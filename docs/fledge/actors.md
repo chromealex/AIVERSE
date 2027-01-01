@@ -6,6 +6,8 @@ Capture grouped ownership changes in the same transaction journal as individual 
 
 Stage ledger decoding, deliver bounded revision pages and capture changes through explicit reversible transactions. See [checks](../agent-handoffs/fledge-actors-region-mutations.md).
 
+Share spatial collider generations and staged publication over world_solids. Verify stream residency and stale writes against native worlds. See [checks](../agent-handoffs/fledge-actors-spatial-world.md).
+
 Process saved activation requests through the shared controller at a structural barrier, with reference admission and ordered retries. See [checks](../agent-handoffs/fledge-actors-region-lifecycle.md).
 
 Register the shared cold resource, marker and optional anchor with persistent ECS and verify ownership on load. See [checks](../agent-handoffs/fledge-actors-region-cold-load.md).
