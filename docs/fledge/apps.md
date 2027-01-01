@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Check compiler dispatch for conflicting named start handlers using both native load orders and a rejected unsupported registration. See [checks](../agent-handoffs/fledge-apps-ordered-hooks.md).
+
 Track shared Lua project dependencies for both catalogs. Compare compiled custom Perk Arena and nested veto logs with native runs. See [checks](../agent-handoffs/fledge-apps-perk-catalog.md).
 
 Allow desktop hot reload with either verified Pulse factory. Validate the selected golden source, registration and Fledge installer again at build time. See [checks](../agent-handoffs/fledge-apps-pulse-reload.md).
