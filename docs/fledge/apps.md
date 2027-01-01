@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Share FPS advancement, streaming waits, save and verification control in Fledge while keeping the registered native simulation and content reader available. See [checks](../agent-handoffs/fledge-apps-actor-clock.md).
+
 Allow direct Fledge handlers on shared grid and actor matches with native save parity while keeping pure actor arenas and unsupported servers guarded. See [checks](../agent-handoffs/fledge-apps-actor-direct.md).
 
 Share map request staging and export reporting across the native and standalone headless runners while retaining native module setup. See [checks](../agent-handoffs/fledge-apps-generation-host.md).

@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/actor_timeline_test.fdg",
+    "docs/agent-handoffs/fledge-apps-actor-clock.md",
     "docs/agent-handoffs/fledge-apps-actor-direct.md",
     "tests/fledge/modules/headless_generation_guard_test.fdg",
     "engine/fledge/game/headless_generate.fdg",
