@@ -16,8 +16,16 @@ struct _Reader {
 
 fn _format(r:_Reader) -> bool = r.tokens[r.at]=="string"&&r.tokens[r.at+1]=="."&&r.tokens[r.at+2]=="format"&&r.tokens[r.at+3]=="("
 
-fn _encounter(r:_Reader,name:str) -> bool =
-	r.project&&name=="encounters"&&_peek(r)=="."&&contains(["active","boss","bosses","mob","telegraphs","waves_allowed","cast"],r.tokens[r.at+1])&&r.tokens[r.at+2]=="("
+fn _project_query(r:_Reader,name:str) -> bool {
+	if !r.project||(name!="encounters"&&name!="raid")||_peek(r)!="." { return false }
+	let method=r.tokens[r.at+1]
+	if method==""||r.tokens[r.at+2]!="(" { return false }
+	if name=="raid" {
+		return contains(["active","phase","time_left","players","player","points","point","can_use","receipt",
+			"extract","fail","progress","complete","give","spawn_loot"],method)
+	}
+	return contains(["active","boss","bosses","mob","telegraphs","waves_allowed","cast"],method)
+}
 
 fn _project_table(r:_Reader,name:str) -> bool = r.project&&(name=="std"||name=="core")
 fn _parameter(r: _Reader, name: str) -> bool = name==r.state||name==r.command||name==r.definition
@@ -408,8 +416,8 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	let formatting=r.extended&&_format(r)
 	var name = _name(r)?
 	if r.project&&name=="twin" { fail("twin: unavailable in a project") }
-	let encounter=_encounter(r,name)
-	if r.extended&&!formatting&&_peek(r)=="."&&!encounter&&!_project_table(r,name)&&!_library(name,r.tokens[r.at+1])&&!contains(["fx","game","twin","math","f32","f64"],name) {
+	let project_query=_project_query(r,name)
+	if r.extended&&!formatting&&_peek(r)=="."&&!project_query&&!_project_table(r,name)&&!_library(name,r.tokens[r.at+1])&&!contains(["fx","game","twin","math","f32","f64"],name) {
 		return Node {line:0,op:"var",text:name,args:[]}
 	}
 	if _take(r,".") { name = name+"."+_name(r)? }
@@ -431,7 +439,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = encounter||r.project&&(name=="core.trig_started"||name=="std.triggers"||name=="game.after")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
+	let query = project_query||r.project&&(name=="core.trig_started"||name=="std.triggers"||name=="game.after")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
 	if r.extended&&(query||rule_lookup(name)||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {

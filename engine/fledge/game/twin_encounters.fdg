@@ -17,16 +17,6 @@ fn _unit(value:vm.Value,what:str) -> pools.Entity! {
 	return pools.unpacked(unchecked(u64(value.n)))
 }
 
-fn _coord(args:[vm.Value],i:int,key:str) -> num.Num! {
-	if i>=len(args) { fail(key+": number expected, got no value") }
-	let value=args[i]
-	if value.kind!=vm.INTEGER&&value.kind!=vm.FIXED {
-		let kind=value.kind==vm.STRING ? "string" : vm._display(value,true)
-		fail(key+": number expected, got "+kind)
-	}
-	if let x=vm._amount(value) { return x } else why { fail(key+": "+why) }
-}
-
 fn _cast(g:game.Game,config:enc.EncounterConfig,args:[vm.Value]) -> bool! {
 	let caster=_unit(vm._at(args,0),"unit")?
 	let key=vm._at(args,1)
@@ -34,7 +24,7 @@ fn _cast(g:game.Game,config:enc.EncounterConfig,args:[vm.Value]) -> bool! {
 	let id=split(key.text,"\0")[0]
 	let attack=heroes._at(config.rules.attacks,a=>a.id==id)
 	if attack<0 { fail("unknown attack '"+id+"'") }
-	let aim=api.at(_coord(args,2,"x")?,_coord(args,3,"z")?)
+	let aim=api.at(vm._coord(args,2,"x")?,vm._coord(args,3,"z")?)
 	let value=vm._at(args,4)
 	let target=value.kind==vm.NIL ? pools.nobody() : (_unit(value,"target unit")?)
 	return enc.enc_cast(g,caster,attack,aim,target,1000)

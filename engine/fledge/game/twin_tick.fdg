@@ -14,6 +14,7 @@ use game/project_budget
 use game/project_calls
 use game/twin_api as api
 use game/twin_encounters
+use game/twin_raid
 use game/twin_map as map_queries
 use game/twin_actions as unit_actions
 use game/twin_orders as player_orders
@@ -139,9 +140,10 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 	}
 	let mark = len(names)
 	// Locally shadowed libraries remain ordinary Lua table calls.
-	if node.op=="query"&&starts_with(node.text,"encounters.")&&_resolve(names,"encounters")!="" {
-		let owner=syntax.Node {line:node.line,op:"var",text:"encounters",args:[]}
-		let key=syntax.Node {line:node.line,op:"string",text:node.text[11..],args:[]}
+	let library=node.op!="query" ? "" : (starts_with(node.text,"raid.") ? "raid" : (starts_with(node.text,"encounters.") ? "encounters" : ""))
+	if library!=""&&_resolve(names,library)!="" {
+		let owner=syntax.Node {line:node.line,op:"var",text:library,args:[]}
+		let key=syntax.Node {line:node.line,op:"string",text:node.text[len(library)+1..],args:[]}
 		let args=[syntax.Node {line:node.line,op:"index",text:"",args:[owner,key]}]
 		for v in node.args { push(args,v) }
 		node.op="apply"
@@ -1061,6 +1063,7 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
+		if starts_with(name,"raid.") { return [twin_raid.call(h,g,name,args)?] }
 		if starts_with(name,"encounters.") { return [twin_encounters.call(h,g,name,args)?] }
 		if name=="game.after" { return project_calls.after(h,g,args)? }
 		if name=="game.data" { return [project_state.data(h,g,_at(args,0))?] }
@@ -1361,6 +1364,16 @@ fn _put(h:Hook,table,key,value:Value) -> ! {
 fn _arg_int(v:Value) -> long! {
 	if v.kind==FIXED { return num.floored(_amount(v)?) }
 	return _integer(v)?
+}
+
+fn _coord(args:[Value],i:int,key:str) -> num.Num! {
+	if i>=len(args) { fail(key+": number expected, got no value") }
+	let value=args[i]
+	if value.kind!=INTEGER&&value.kind!=FIXED {
+		let kind=value.kind==STRING ? "string" : _display(value,true)
+		fail(key+": number expected, got "+kind)
+	}
+	if let x=_amount(value) { return x } else why { fail(key+": "+why) }
 }
 
 fn _lookup_index(name:str,arg:Value) -> long! {

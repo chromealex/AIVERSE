@@ -1,0 +1,143 @@
+// RaidApi.cpp for simulation projects. Lua only owns fresh result tables.
+// Raid state, extraction, inventory changes and receipts stay in the shared
+// ECS. Serial argument checks and projections are SIMD/GPU-TWIN exempt.
+use game/game
+use game/game_core as core
+use game/pairs
+use game/raid
+use game/raid_data as defs
+use game/raid_queries as queries
+use game/rule_api as api
+use game/rule_heroes as heroes
+use game/sides
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _key(value:vm.Value,kind:str) -> str! {
+	if value.kind!=vm.STRING { fail(kind+" id (string) expected") }
+	return split(value.text,"\0")[0]
+}
+
+fn _optional(args:[vm.Value],i:int,key:str,default_:long) -> long! {
+	let value=vm._at(args,i)
+	if value.kind==vm.NIL { return default_ }
+	return vm._lookup_index(key,value)?
+}
+
+fn _items(h:vm.Hook,g:game.Game,items:[pairs.Pair[int,int]]) -> vm.Value! {
+	let fields:{str:vm.Value}={}
+	let catalog=core.rules(g).mech.items
+	for item in items {
+		vm._spend(h)?
+		fields[catalog[item.a].id]=vm._number(item.b)
+	}
+	return vm._record(h,fields)
+}
+
+fn _player(h:vm.Hook,g:game.Game,r:defs.RaidRules,p:raid.RaidPlayer) -> vm.Value! {
+	let objectives:{str:vm.Value}={}
+	for i in 0..len(r.objectives) {
+		vm._spend(h)?
+		objectives[r.objectives[i].id]=vm._record(h,{"done":vm._bool(p.obj_done[i]==1),"progress":vm._number(p.obj_progress[i])})
+	}
+	return vm._record(h,{"slot":vm._number(p.slot),"team":vm._number(p.team),"status":vm._text(raid.status_name(min(6,p.status))),
+		"value":vm._number(raid.raid_secured_value(g,p)),"kills":vm._number(p.kills),
+		"secured":_items(h,g,p.secured)?,"lost":_items(h,g,p.lost)?,"carried":_items(h,g,heroes.carried(g,p.slot))?,
+		"objectives":vm._record(h,objectives)})
+}
+
+fn _index(r:defs.RaidRules,key:vm.Value) -> int! {
+	let id=_key(key,"point")?
+	let i=queries.find_point(r,id)
+	if i<0 { fail("unknown extraction point '"+id+"'") }
+	return i
+}
+
+fn _point(h:vm.Hook,r:defs.RaidRules,s:raid.RaidStore,i:int) -> vm.Value {
+	let d=r.points[i]
+	let p=s.points[i]
+	let phases=["locked","sleep","inbound","open","departing"]
+	return vm._record(h,{"id":vm._text(d.id),"phase":vm._text(phases[min(4,p.phase)]),
+		"x":vm._fx(p.x),"z":vm._fx(p.z),"radius":vm._fx(d.radius),"fill":vm._fx(p.fill),
+		"channel":vm._fx(d.channel),"used":vm._number(p.used),"caller":vm._number(p.caller)})
+}
+
+fn _side(g:game.Game,key:vm.Value) -> raid.RaidPlayer! {
+	let player=vm._lookup_index("player",key)?
+	if player>0&&player<256 {
+		if let p=sides.maybe(g,g.raid_player,player) { return p }
+	}
+	fail("player "+str(player)+" is not a raider")
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> vm.Value! {
+	if !queries.raid_active(g)||raid.raid_store(g)==none {
+		if name=="raid.active" { return vm._bool(false) }
+		if name=="raid.phase"||name=="raid.time_left" { return vm._nil() }
+		if name=="raid.players"||name=="raid.points" { return vm._record(h,{}) }
+		fail("the game has no raid (rules \"raid\")")
+	}
+	let r=pairs.the(queries.raid_rules(g))
+	let s=pairs.the(raid.raid_store(g))
+	if name=="raid.active" { return vm._bool(true) }
+	if name=="raid.phase" {
+		let phases=["briefing","running","over"]
+		return vm._text(phases[min(2,s.phase)])
+	}
+	if name=="raid.time_left" {
+		if let time=heroes.raid_time_left(g) { return vm._fx(time) }
+		return vm._nil()
+	}
+	if name=="raid.players" {
+		let list=vm._record(h,{})
+		for slot in sides.having(g,g.raid_player) { units.append(h,list,vm._number(sides.of(g,g.raid_player,slot).slot)) }
+		return list
+	}
+	if name=="raid.points" {
+		let list=vm._record(h,{})
+		for i in 0..len(r.points) {
+			vm._spend(h)?
+			units.append(h,list,_point(h,r,s,i))
+		}
+		return list
+	}
+	let first=vm._at(args,0)
+	if name=="raid.point" { return _point(h,r,s,_index(r,first)?) }
+	if name=="raid.spawn_loot" {
+		let id=_key(first,"loot table")?
+		let table=queries.find_loot(r,id)
+		if table<0 { fail("unknown loot table '"+id+"'") }
+		let at=api.at(vm._coord(args,1,"x")?,vm._coord(args,2,"z")?)
+		let slot=_optional(args,3,"player",0)?
+		return vm._number(raid.raid_spawn_loot(g,table,at,int(max(0,min(255,slot)))))
+	}
+	let p=_side(g,first)?
+	let second=vm._at(args,1)
+	if name=="raid.player" { return _player(h,g,r,p)? }
+	if name=="raid.receipt" { return vm._text(raid.raid_receipt_json(g,p)) }
+	if name=="raid.can_use" { return vm._bool(raid.raid_can_use_point(g,p.slot,_index(r,second)?)) }
+	if name=="raid.extract" {
+		let point=second.kind==vm.NIL ? -1 : (_index(r,second)?)
+		return vm._bool(raid.raid_extract(g,p.slot,point))
+	}
+	if name=="raid.fail" {
+		let how=second.kind==vm.STRING ? split(second.text,"\0")[0] : "dead"
+		if !contains(["dead","timeout","abandoned"],how) { fail("raid.fail: \"dead\", \"timeout\" or \"abandoned\" expected") }
+		let status=how=="timeout" ? raid.RaidStatus.TimedOut : (how=="abandoned" ? raid.RaidStatus.Abandoned : raid.RaidStatus.Dead)
+		return vm._bool(raid.raid_resolve(g,p.slot,status))
+	}
+	if name=="raid.give" {
+		let id=_key(second,"item")?
+		let item=heroes._at(core.rules(g).mech.items,x=>x.id==id)
+		if item<0 { fail("unknown item '"+id+"'") }
+		let count=_optional(args,2,"count",1)?
+		return vm._bool(raid.raid_give(g,p.slot,item,int(max(0,min(1000,count))),vm._truth(vm._at(args,3))))
+	}
+	if name!="raid.progress"&&name!="raid.complete" { fail("unknown raid call") }
+	let id=_key(second,"objective")?
+	let k=queries.find_objective(r,id)
+	if k<0 { fail("unknown objective '"+id+"'") }
+	let amount=name=="raid.complete" ? r.objectives[k].count_ : int(max(-100000,min(100000,_optional(args,2,"amount",1)?)))
+	raid.raid_progress(g,p.slot,k,amount)
+	return vm._bool(raid.raid_objective_done(g,p.slot,k))
+}

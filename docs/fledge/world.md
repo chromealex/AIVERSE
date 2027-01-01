@@ -1,6 +1,7 @@
 # Fledge in the engine: world
 
 Complete [campaign perception](../agent-handoffs/fledge-world-match-senses.md) with typed sampling, search, validation and cleanup. Compare the native query results and guard memories in both numeric modes.
+Run customized Extraction Raid scripts against the shared raid ECS. Check inventory, points, actions and receipt bytes against Lua. See [checks](../agent-handoffs/fledge-world-project-raid.md).
 
 Load customized boss arena stories through the project VM. Bind the encounter API to ECS and allow immutable phase label arrays. See [checks](../agent-handoffs/fledge-world-project-encounters.md).
 
