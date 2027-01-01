@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Generate matching compiled and interpreted named command and filter predicates for standalone headless projects. Check costs, persistence and existing direct command behavior. See [checks](../agent-handoffs/fledge-apps-order-predicates.md).
+
 Select the Fledge interpreter automatically for standalone script projects and preserve native state admission before replacing a handler. See [checks](../agent-handoffs/fledge-apps-auto-script-host.md).
 
 Compile direct native commands and interpret edits with a separately saved command state in generated Fledge projects. See [checks](../agent-handoffs/fledge-apps-generated-orders.md).
