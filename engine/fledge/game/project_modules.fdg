@@ -11,6 +11,7 @@ use game/outpost_rules
 use game/pairs
 use game/pools
 use game/native
+use game/script_projection as projection
 use game/native_registry as registry
 use game/native_system
 use game/num
@@ -89,6 +90,7 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: dat
 		fields = resource_goal.setup(r.g, id, config)?
 		if id=="income" {
 			r.g.core.native.legacy_ticks[id] = true
+			if feature("interpreter") { r.g.core.native.projections[id] = projection.income() }
 			let count = len(game_core.rules(r.g).resources)
 			r.g.core.native.can_tick[id] = ()=>has(fields,"amount")&&has(fields,"resource")&&fields["resource"]>=0&&fields["resource"]<count
 		}

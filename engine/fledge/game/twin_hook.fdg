@@ -121,7 +121,7 @@ fn _admitted(g:game.Game,b:Binding,source:str) -> tick.Hook! {
 
 // Keep only the running version and one validated candidate. Restore may
 // validate several edits before installing the last one.
-fn _program(b:Binding,source:str) -> runtime.Script! {
+fn _program(g:game.Game,b:Binding,source:str) -> runtime.Script! {
 	if b.base==none { fail("no replaceable native tick") }
 	if has(b.programs,source) { return b.programs[source] }
 	for old in keys(b.programs) {
@@ -131,14 +131,14 @@ fn _program(b:Binding,source:str) -> runtime.Script! {
 			remove(b.programs,old)
 		}
 	}
-	let program=runtime.prepare(b.id,source,b.fields)?
+	let program=runtime.prepare(g.core.native,b.id,source,b.fields)?
 	b.programs[source]=program
 	return program
 }
 
 fn _fold(g:game.Game,b:Binding,source:str) -> str! {
 	if source!="static" {
-		if feature("interpreter") { _program(b,source)? }
+		if feature("interpreter") { _program(g,b,source)? }
 		else { _admitted(g,b,source)? }
 	}
 	return source
@@ -203,7 +203,7 @@ fn _replace(r:sim.Run,b:Binding,source:str) -> bool {
 		return true
 	}
 	if feature("interpreter") {
-		if let program=_program(b,source) {
+		if let program=_program(r.g,b,source) {
 			let base=pairs.the(b.base)
 			for i in 0..len(r.systems) {
 				if r.systems[i].name!=base.name { continue }

@@ -98,6 +98,9 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	if let p = profiler { twin_hook.profiling(r,p) }
 	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
 	if a.fledge_twin!="" {
+		if !native.loaded(r.g.core.native,a.fledge_twin)||!has(r.g.core.native.projections,a.fledge_twin) {
+			fail("invalid Fledge twin module "+a.fledge_twin)
+		}
 		let source=text(a.project+"/native/"+a.fledge_twin+".twin.fdg")?
 		if source=="static" { fail("expected Fledge source") }
 		if sim.apply_data(r,native.twin_target(a.fledge_twin),data.bytes_of(source))!=sim.EditResult.Ok {

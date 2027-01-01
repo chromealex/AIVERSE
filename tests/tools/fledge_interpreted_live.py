@@ -115,7 +115,8 @@ def exercise(exe, project):
     target.write_bytes(source)
     run(exe, project, "--save-at", "4", "--save", "compiled.sav")
     check_counter(project / "compiled.sav", 80, 1)
-    for unsupported in (("--fledge-twin", "unknown"), LIVE + LIVE):
+    for unsupported in (("--fledge-twin", "unknown"), ("--fledge-twin", "income"), LIVE + LIVE,
+                        ("--fledge-twin", "../pulse"), ("--fledge-twin", "pulse:other")):
         reason = run(exe, project, *unsupported, error=True)
         assert "invalid Fledge twin module" in reason, reason
     for invalid in (b"", b"static", b"fn tick(", source + b"\0"):

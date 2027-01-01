@@ -1,6 +1,7 @@
 // apps/headless/main.cpp. No argv[0]. The host resolves the default skirmish
 // directory and passes the NEMI_PLANET_HPA default before parsing CLI overrides.
 use game/num
+use game/live_command
 use restore_checks
 use game_data
 use real
@@ -112,6 +113,8 @@ fn _ratio(s: str) -> num.Num {
 	return num.zero()
 }
 
+fn twin_name(id:str) -> bool = id!=""&&live_command.is_name("fledge:"+id)&&!contains(id,":")&&id!="."&&id!=".."
+
 fn _bench(a: Args) -> bool = a.bench_paths>0||a.bench_nav>0||a.bench_group>0
 
 const USAGE = "usage: nemi_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--workers N] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B"
@@ -157,7 +160,7 @@ fn parse_with_hpa(args:[str],default_project,hpa:str) -> Args! {
 			if k=="--project" { a.project = _value(args,i)? }
 			else if k=="--fledge-twin"&&feature("interpreter") {
 				let id=_value(args,i)?
-				if a.fledge_twin!=""||(id!="pulse"&&id!="income") { fail("invalid Fledge twin module") }
+				if a.fledge_twin!=""||!twin_name(id) { fail("invalid Fledge twin module") }
 				a.fledge_twin=id
 			}
 			else if k=="--map" { a.map_file = _value(args,i)? }

@@ -36,15 +36,20 @@ if feature("interpreter") {
 		let left=twins._baseline(a,manifest,read)?
 		let right=twins._baseline(a,manifest,read)?
 		let report=twins._empty()?
-		for e in right.g.core.native.entries {
+		let me=right.g.core.native
+		for e in me.entries {
 			let id=e.id
+			if !has(me.projections,id)||!cli.twin_name(id) {
+				push(data.member(report,"missing").items,data.text_of(id))
+				continue
+			}
 			let file=fs.join(a.project,"native/"+id+".twin.fdg")
-			if (id!="income"&&id!="pulse")||!fs.exists(file) {
+			if !fs.exists(file) {
 				push(data.member(report,"missing").items,data.text_of(id))
 				continue
 			}
 			let source=read(file)?
-			let s=Comparison {script:runtime.prepare(id,source,e.fields)?,id,error:""}
+			let s=Comparison {script:runtime.prepare(me,id,source,e.fields)?,id,error:""}
 			push(programs,s)
 			_attach(right,s)?
 			push(data.member(report,"twinned").items,data.text_of(id))

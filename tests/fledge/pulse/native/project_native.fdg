@@ -5,6 +5,7 @@ use game/game_core
 use game/game_data as defs
 use game/match_run as run
 use game/native
+use game/script_projection as projection
 use game/native_code
 use game/num
 use game/pools
@@ -99,13 +100,14 @@ fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed
 	fields["pulse"] = 0
 	let e = native.Entry { id, version:1, command, config:data.write(cfg), fields, valid:_valid }
 	let g = r.g
-	let owner = run.Owner { target:"native:pulse", most:65536, save:() => e.config,
+	let owner = run.Owner { target:"native:"+id, most:65536, save:() => e.config,
 		fold:(before,payload) => _fold(g,payload), install:(state,live) => _reload(g,e,state,live) }
 	if !run.own(r,owner) { fail("native module 'pulse': live config target is invalid") }
 	g.core.native.reload[owner.target] = (config,saved) => _saved(g,config,saved)
 	g.core.native.legacy_ticks[id] = true
+	if feature("interpreter") { g.core.native.projections[id] = projection.pulse() }
 	g.core.native.can_tick[id] = () => _can_tick(fields)
-	run.add(r,"native.pulse",false,world => _tick(world,fields,FACTOR))
+	run.add(r,"native."+id,false,world => _tick(world,fields,FACTOR))
 	return e
 }
 
