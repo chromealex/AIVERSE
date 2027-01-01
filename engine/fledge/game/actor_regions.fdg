@@ -15,6 +15,7 @@ use game/num
 use game/pairs
 use game/pools
 use game/region_pending as pending
+use game/region_activation as activation
 use game/vec
 use game/vehicle_rules
 use game/vehicles
@@ -37,12 +38,6 @@ const SPAWNED = pending.SPAWNED
 const MOVED = pending.MOVED
 const RETIRED = pending.RETIRED
 const MOST_MOVES = pending.MOST_MOVES
-const _MOST_WISHES = 1024
-
-struct Wish { // a region that shall rest or wake
-	x, y, z: int
-	awake: bool
-}
 
 // A thing that sleeps: loot, or a car in a list of one.
 struct Sleeper {
@@ -79,7 +74,7 @@ struct Regions {
 	moved: u64
 	// Rest.
 	radius, budget: int // 0: nothing rests
-	wishes: [Wish]
+	wishes: [activation.Wish]
 	changed: u64 // regions that were laid to rest
 	asleep: [Sleeper] // by id
 	told: [int] // of the last tick: see TOLD_*
@@ -592,25 +587,10 @@ fn moves_bytes(a: archive.Archive, r: Regions) {
 	if a.ok&&!a.writing { r.moves = q.destinations; r.moved = q.applied }
 }
 
-fn _wish_before(a, b: Wish) -> bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z
-
 fn wishes_bytes(a: archive.Archive, r: Regions) {
-	_layout(a, 1)
-	r.changed = archive.unsigned(a, r.changed)
-	let n = _many(a, len(r.wishes), _MOST_WISHES)
-	if !a.writing { r.wishes = [] }
-	for i in 0..n {
-		if !a.writing { push(r.wishes, Wish { x: 0, y: 0, z: 0, awake: false }) }
-		let w = r.wishes[i]
-		w.x = archive.signed(a, w.x, 4)
-		w.y = archive.signed(a, w.y, 4)
-		w.z = archive.signed(a, w.z, 4)
-		let awake = archive.wide(a, w.awake ? 1 : 0, 1)
-		w.awake = awake==1
-		if awake>1||!a.writing&&any(r.wishes[..i], y => y.x==w.x&&y.y==w.y&&y.z==w.z) { a.ok = false }
-		if !a.ok { return }
-	}
-	sort_by(r.wishes, (x, y) => _wish_before(x, y))
+	let q = activation.Queue { pending:r.wishes, applied:r.changed }
+	activation.through(a,q)
+	if a.ok&&!a.writing { r.wishes = q.pending; r.changed = q.applied }
 }
 
 const _THING = "aiverse.actor.loot"

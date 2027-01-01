@@ -1,0 +1,150 @@
+// Reference: tests/fledge/compare/old_sums/region_lifecycle.cpp.
+use archive
+use ecs
+use ecs_registry as registry
+use ecs_world as world
+use game/archive as stream
+use game/pairs
+use game/persistent_ecs as kept
+use game/region_activation as a
+use game/region_lifecycle as life
+use game/system_access as access
+use game/vec
+use hashes
+use region_book as book
+use region_cold as cold
+use region_dormancy as d
+use region_ledger as ledger
+
+struct Brain { tick:u64 }
+struct Links { all:[ecs.Entity] }
+struct Schedule { tick:fn(u64), declaration:access.Access }
+fn _through(ar:archive.Archive,v:Brain)->Brain {
+	v.tick = u64(archive.wide(ar,long(v.tick),4))
+	return v
+}
+fn _set(v:Brain,t:u64) { v.tick = t }
+fn _visit(links:Links,report:fn(ecs.Entity)) { for target in links.all { report(target) } }
+fn _show(r:life.Runtime,count:int,applied:u64,sum:u64) {
+	let q = pairs.the(r.queue)
+	let ar = archive.writer()
+	a.through(ar,q)
+	assert ar.ok&&len(ar.data)==16+count*13&&q.applied==applied
+	assert hashes.fnv64_bytes(hashes.FNV64,ar.data)==sum
+}
+fn _run(legacy:bool)->bool! {
+	let reg = registry.registry(registry.types())
+	let tags = registry.component[u64](reg,"RegionStableIdentity",none)?
+	let markers = registry.component[int](reg,"RegionDormant",none)?
+	let brain_key = registry.key[world.Pool[Brain]]("Brain")
+	let brain = registry.bind_component[Brain](reg,brain_key,x => Brain {tick:x.tick})?
+	let links = registry.component[Links](reg,"Links",x => Links {all:x.all[..]})?
+	let b = ledger.empty()
+	let c = d.controller(reg,b,cold.Store {rows:[]},tags,markers,none,e => vec.new_v3(),access.read(access.named("position"),["Transform"]))
+	let clock = d.register[Brain](c,brain_key,"clock",1,() => Brain {tick:0},x => Brain {tick:x.tick},_through)?
+	let plan = d.plan()
+	assert d.elapsed(plan,clock,v => v.tick,_set,4294967295,(v,id,n) => true)
+	let refs = life.references()
+	life.add_component[Links](refs,"Links",() => links,_visit)
+	let wake = [false]
+	let g = life.Guard {plan,may_park:(x,group) => true,may_wake:(x,group) => wake[0],refs,reads:access.read(access.named("admission"),["Pins"])}
+	let r = life.runtime(c,legacy ? none : g)
+	let parts = kept.registry()
+	let systems:[Schedule] = []
+	let add:fn(access.Access,fn(u64)) = (declaration,tick) => push(systems,Schedule {tick,declaration})
+	if let _ = life.install(parts,() => r,17,add) { return false } else why { assert why=="regionLifecycle.maxTransitionsPerTick must be 1..16" }
+	life.install(parts,() => r,1,add)?
+	if let _ = life.install(parts,() => r,1,add) { return false } else why { assert why=="region lifecycle already installed or region resources pre-owned" }
+	assert len(parts.all)==5&&len(systems)==1
+	kept.seal(parts)
+	let sys = systems[0]
+	let decl = sys.declaration
+	assert decl.structural&&access.may_write_world(decl,"RegionActivationQueue")
+	assert access.may_read(decl,"Links")!=legacy&&access.may_read(decl,"Pins")!=legacy
+	let w = reg.scene
+	let member = world.create(w.entities)
+	let stranger = world.create(w.entities)
+	world.put(tags,member,101)
+	world.put(brain,member,Brain {tick:0})
+	world.put(links,stranger,Links {all:[member]})
+	ledger.room(b,1)
+	assert book.spawn(b.rows,b.live,b.notes,b.before,b.book,book.Owned {id:101,x:0,y:-1,z:2,revision:0,live:1},book.MOST)
+	let home = d.Cell {x:0,y:-1,z:2}
+	let other = d.Cell {x:0,y:-1,z:3}
+	if legacy {
+		assert life.request(r,home,false)
+		sys.tick(0)
+		assert !world.has(brain,member)
+		assert life.request(r,home,true)
+		sys.tick(1)
+		return world.data_at(brain,world.read_row(brain,member)).tick==0&&pairs.the(r.queue).applied==2
+	}
+	assert life.request(r,other,true)&&life.request(r,home,true)&&life.request(r,home,false)&&life.request(r,home,false)
+	_show(r,2,0,13924580776607942762)
+	sys.tick(0)
+	_show(r,2,0,13924580776607942762)
+	assert world.has(brain,member)
+	world.destroy(w,stranger)
+	sys.tick(1)
+	_show(r,2,0,13924580776607942762)
+	world.put(brain,member,Brain {tick:2})
+	sys.tick(2)
+	_show(r,1,1,17840254187508221398)
+	assert !world.has(brain,member)
+	assert life.request(r,home,true)
+	sys.tick(3)
+	_show(r,2,1,211302400896992714)
+	let saved = stream.writer()
+	assert kept.through(parts,saved,none)==""
+	assert life.cancel(r,home)&&life.cancel(r,other)
+	b.rows = []
+	assert kept.through(parts,stream.reader(saved.data),none)==""
+	assert ledger.lives(b,101)
+	_show(r,2,1,211302400896992714)
+	wake[0] = true
+	sys.tick(4)
+	_show(r,1,2,7984455483796628643)
+	assert world.data_at(brain,world.read_row(brain,member)).tick==4
+	assert life.cancel(r,other)&&life.cancel(r,other)
+	_show(r,0,2,2569603968896777606)
+	let outside = world.create(w.entities)
+	world.put(links,member,Links {all:[member,stranger,ecs.nobody()]})
+	assert life.allows(refs,w.entities,[member])
+	world.put(links,member,Links {all:[member,outside]})
+	assert !life.allows(refs,w.entities,[member])&&life.allows(refs,w.entities,[member,outside])
+	for i in 0..17 { assert life.request(r,d.Cell {x:i,y:0,z:0},true) }
+	assert life.step(r,5,20).finished==16
+	r.ledger_present = false
+	assert life.step(r,5,1).reason=="region lifecycle resources unavailable"
+	r.ledger_present = true
+	let q = pairs.the(r.queue)
+	q.applied = 18446744073709551615
+	assert life.step(r,5,1).reason=="invalid region activation queue state"&&len(q.pending)==1
+	r.queue = none
+	return !life.request(r,home,true)&&!life.cancel(r,other)
+}
+test "region lifecycle scheduled ECS activation follows native reference refusal and retry" {
+	if let ok = _run(false) { assert ok } else why { assert why=="" }
+}
+test "region lifecycle legacy pause restores the original clock without guarded admission" {
+	if let ok = _run(true) { assert ok } else why { assert why=="" }
+}
+test "region lifecycle queue capacity replacement and atomic decoding" {
+	let q = a.empty()
+	for i in 0..a.MOST { assert a.request(q,a.Wish {x:-i,y:0,z:0,hot:0}) }
+	assert !a.request(q,a.Wish {x:1,y:0,z:0,hot:1})
+	assert a.request(q,a.Wish {x:0,y:0,z:0,hot:1})
+	assert q.pending[0].x==-1023&&q.pending[1023].hot==1
+	let b = archive.writer()
+	a.through(b,q)
+	assert b.ok
+	q.applied = 12
+	for i in 0..13 { b.data[29+i] = b.data[16+i] }
+	let dup = archive.reader(b.data)
+	a.through(dup,q)
+	assert !dup.ok&&q.applied==12&&len(q.pending)==a.MOST
+	b.data[28] = 2
+	let invalid = archive.reader(b.data)
+	a.through(invalid,q)
+	assert !invalid.ok&&q.applied==12&&q.pending[0].hot==0
+}
