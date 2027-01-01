@@ -17,6 +17,7 @@ use game/headless_json
 use game/headless_replay as files
 use game/headless_desync as diagnose
 use game/headless_twins as twins
+use game/interpreted_twins
 use game/twin_hook
 use game/twin_profile as sampling
 use game/headless_save as saves
@@ -44,6 +45,10 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	let text: fn(str) -> str! = path => str(read(path)?)
 	let actor = options.needs_project(a)&&data.text_in(headless_json.parse_file(a.project+"/game.json",read)?, "module", "game")=="actor"
 	let mode = options.mode(a, actor)
+	if mode=="fledge-twin-parity" {
+		let reply=interpreted_twins.compare(a,text)?
+		return Reply {code:reply.code,out:reply.out,error:""}
+	}
 	if mode=="lua-twin-parity" {
 		let reply = twins.compare_logging(a,text,twins.find(a.project),stderr)?
 		return Reply { code: reply.code, out: reply.out, error: reply.error }

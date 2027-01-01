@@ -49,7 +49,7 @@ fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
 	return projects.start(w,name=>read(root+name))?
 }
 
-fn _differences(left,right:sim.Run) -> data.Node {
+fn _differences(left,right:sim.Run,compiled,script:str) -> data.Node {
 	let out = data.new_list()
 	let a = left.g.core.native.entries
 	let b = right.g.core.native.entries
@@ -64,8 +64,8 @@ fn _differences(left,right:sim.Run) -> data.Node {
 			let d = data.new_object()
 			data.put(d,"module",data.text_of(a[i].id))
 			data.put(d,"key",data.text_of(key))
-			data.put(d,"cpp",data.text_of(has(x,key) ? str(x[key]) : "missing"))
-			data.put(d,"lua",data.text_of(has(y,key) ? str(y[key]) : "missing"))
+			data.put(d,compiled,data.text_of(has(x,key) ? str(x[key]) : "missing"))
+			data.put(d,script,data.text_of(has(y,key) ? str(y[key]) : "missing"))
 			push(out.items,d)
 			if len(out.items)==32 { return out }
 		}
@@ -80,8 +80,8 @@ fn _differences(left,right:sim.Run) -> data.Node {
 			let d = data.new_object()
 			data.put(d,"module",data.text_of(id))
 			data.put(d,"key",data.text_of("[array]"+key))
-			data.put(d,"cpp",data.text_of(has(ax,key) ? "size "+str(len(ax[key])) : "missing"))
-			data.put(d,"lua",data.text_of(has(ay,key) ? "size "+str(len(ay[key])) : "missing"))
+			data.put(d,compiled,data.text_of(has(ax,key) ? "size "+str(len(ax[key])) : "missing"))
+			data.put(d,script,data.text_of(has(ay,key) ? "size "+str(len(ay[key])) : "missing"))
 			push(out.items,d)
 			if len(out.items)==32 { return out }
 		}
@@ -89,7 +89,10 @@ fn _differences(left,right:sim.Run) -> data.Node {
 	return out
 }
 
-fn _compare(left,right:sim.Run,limit:u64,report:data.Node,drive:(fn(sim.Run,int))?) -> ! {
+fn _compare(left,right:sim.Run,limit:u64,report:data.Node,drive:(fn(sim.Run,int))?) -> ! =
+	compare_labelled(left,right,limit,report,drive,"cpp","lua")
+
+fn compare_labelled(left,right:sim.Run,limit:u64,report:data.Node,drive:(fn(sim.Run,int))?,compiled,script:str) -> ! {
 	var ticks:u64 = 0
 	var equal = sim.state_checksum(left)==sim.state_checksum(right)
 	while equal {
@@ -105,7 +108,7 @@ fn _compare(left,right:sim.Run,limit:u64,report:data.Node,drive:(fn(sim.Run,int)
 	data.put(report,"ticks",data.parse(str(unchecked(long(ticks))))?)
 	if !equal {
 		data.put(report,"firstDivergence",data.parse(str(right.g.tick))?)
-		let diff = _differences(left,right)
+		let diff = _differences(left,right,compiled,script)
 		data.put(report,"differences",diff)
 		if len(diff.items)==0 { data.put(report,"note",data.text_of("module state is equal: the twin changed the world or players differently")) }
 	}

@@ -1,0 +1,8 @@
+// The match owns the roster and Q16 balances. The interpreter sees
+// only live seats and may issue grants for this module's resource.
+fn tick(now,rate,resource,amount:long) -> long {
+	if now%rate==0 {
+		for player in live_players() { give(player,resource,amount) }
+	}
+	return amount
+}

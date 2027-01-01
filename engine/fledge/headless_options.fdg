@@ -22,7 +22,7 @@ struct Args {
 	bench_ratio: num.Num
 	checksum_log, tick_times: str
 	workers: int
-	profile, quiet, dump, lua_twin_parity, require_twins: bool
+	profile, quiet, dump, lua_twin_parity, fledge_twin_parity, require_twins: bool
 	twin_ticks: u64
 	playtest, playtest_report, softlock: str
 	difficulty: int
@@ -37,7 +37,7 @@ fn usual(default_project: str) -> Args = Args {
 	save_file: "", load_file: "", save_at: 0, restore_at: 0, restore_ticks: 100, verify_restore: false, cow_snapshots: false
 	bench_paths: 0, bench_clear: 0, bench_nav: 0, bench_body: -1, bench_group: 0, bench_flow: -1, planet_hpa: -1, vision_debug: 0, bench_ratio: num.zero()
 	checksum_log: "", tick_times: "", workers: -1, profile: false, quiet: false, dump: false
-	lua_twin_parity: false, require_twins: false, twin_ticks: 1200
+	lua_twin_parity: false, fledge_twin_parity: false, require_twins: false, twin_ticks: 1200
 	playtest: "", playtest_report: "", softlock: "", difficulty: 1
 	stuck_seconds: -1.0, dead_end_seconds: -1.0, idle_seconds: -1.0, frozen_seconds: -1.0, playtest_frames: true, playtest_twin: true
 }
@@ -146,6 +146,7 @@ fn parse_with_hpa(args:[str],default_project,hpa:str) -> Args! {
 		else if k=="--with-state" { a.desync_state = true }
 		else if k=="--quiet" { a.quiet = true }
 		else if k=="--lua-twin-parity" { a.lua_twin_parity = true }
+		else if k=="--fledge-twin-parity"&&feature("interpreter") { a.fledge_twin_parity = true }
 		else if k=="--require-twins" { a.require_twins = true }
 		else if k=="--profile" { a.profile = true }
 		else if k=="--dump" { a.dump = true }
@@ -200,6 +201,7 @@ fn parse_with_hpa(args:[str],default_project,hpa:str) -> Args! {
 			i++
 		}
 	}
+	if a.fledge_twin_parity&&(a.lua_twin_parity||a.replay!=""||a.desync_diff_a!=""||a.playtest_report!="") { fail("conflicting script comparison modes") }
 	if a.verify_restore&&(a.replay!=""||_bench(a)||a.max_seconds==0) { fail(CONFLICT) }
 	return a
 }
@@ -209,6 +211,7 @@ fn needs_project(a: Args) -> bool = a.desync_diff_a==""&&a.playtest_report==""&&
 fn mode(a: Args, actor: bool) -> str {
 	if a.desync_diff_a!="" { return "desync-diff" }
 	if a.playtest_report!="" { return "playtest-report" }
+	if a.fledge_twin_parity { return "fledge-twin-parity" }
 	if a.replay==""&&actor { return "actor" }
 	if a.lua_twin_parity { return "lua-twin-parity" }
 	return a.replay=="" ? "play" : "replay"

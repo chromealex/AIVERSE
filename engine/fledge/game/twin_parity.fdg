@@ -31,12 +31,14 @@ fn declared(modules:data.Node) -> [str] {
 
 // A clean unmodified pair is valid for the library. The CLI additionally
 // needs a loaded twin, with full coverage only when explicitly required.
-fn answer(report:data.Node,seed:u64,require_twins:bool) -> Answer! {
+fn answer(report:data.Node,seed:u64,require_twins:bool) -> Answer! = labelled(report,seed,require_twins,"LUA")?
+
+fn labelled(report:data.Node,seed:u64,require_twins:bool,language:str) -> Answer! {
 	let accepted = data.member(report,"ok").text=="true"&&len(data.member(report,"twinned").items)>0&&
 		(!require_twins||len(data.member(report,"missing").items)==0)
 	if !accepted { data.put(report,"ok",data.parse("false")?) }
 	data.put(report,"seed",data.parse(str(unchecked(long(seed))))?)
-	return Answer {code:accepted ? 0 : 1,out:"LUA TWIN PARITY "+data.write(report)}
+	return Answer {code:accepted ? 0 : 1,out:language+" TWIN PARITY "+data.write(report)}
 }
 
 fn native_plan(project,override_,manifest:str) -> [str] {
