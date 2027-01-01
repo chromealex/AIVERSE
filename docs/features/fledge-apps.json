@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-host-catalog.md",
     "docs/agent-handoffs/fledge-apps-services-catalog.md",
     "docs/agent-handoffs/fledge-apps-prompt-catalog.md",
     "engine/fledge/game/twin_units.fdg",
