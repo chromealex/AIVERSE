@@ -71,6 +71,14 @@ test "wizard bonus keeps old matches untouched and resource purchases separate" 
 	}
 }
 
+test "wizard bonus ten percent follows fx division without rounding up" {
+	let p = _match(@"{""wiz_up_hp"":1}")?
+	assert run.step(p.run)
+	let hp = core.stat(p.g,p.placed[0],kinds.Stat.MaxHp)
+	if num.FLOAT { assert hp==num.of(100)*(num.of(110)/num.of(100)) }
+	else { assert hp==num.from_steps(7208900) }
+}
+
 test "wizard bonus scales wounded units and marks a new unit once across delivery and restore" {
 	let p = _match(@"{""wiz_up_hp"":5,""wiz_up_arm"":2,""wiz_up_start"":1}")?
 	let g = p.g

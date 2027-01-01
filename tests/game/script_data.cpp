@@ -441,6 +441,15 @@ void scriptSourceQueries() {
         return game::checkScriptSyntax(path, text).empty();
     };
     std::string error;
+    for (bool inRules : {true, false}) {
+        Json input = rules, scene = map;
+        if (inRules) input.set("wizardData", Json::parse(R"(["scripts/wizard/meta_config.json"])"));
+        else scene.set("wizardData", Json::parse(R"(["scripts/wizard/tutorial_steps.json"])"));
+        std::string why;
+        NEMI_TEST_CHECK(!game::embedScripts(input, scene, read, &why));
+        NEMI_TEST_CHECK(why.find("wizardData requires standalone Fledge headless") != std::string::npos);
+        NEMI_TEST_CHECK(files.empty() && !input.has("$scriptSources"));
+    }
     NEMI_TEST_CHECK(game::embedScripts(rules, map, read, &error) && error.empty());
     const std::vector<std::string> expected{"scripts/root.lua", "scripts/view.lua",
         "scripts/lib/one.lua", "scripts/shared.lua", "scripts/unlisted.lua"};

@@ -85,7 +85,8 @@ fn _apply(g:game.Game,player:int,upgrades:[_Upgrade],e:pools.Entity) {
 		if let stat = u.stat {
 			let level = _level(g,u)
 			if level<=0 { continue }
-			if let p = u.percent { actions.add_buff(g,e,stat,num.zero(),num.ratio(100+p*level,100),num.zero()) }
+			// Script.cpp fxNew divides two Real values. ratio would round fixed point.
+			if let p = u.percent { actions.add_buff(g,e,stat,num.zero(),num.of(100+p*level)/num.of(100),num.zero()) }
 			if let a = u.add { actions.add_buff(g,e,stat,num.of(a*level),num.one(),num.zero()) }
 		}
 	}

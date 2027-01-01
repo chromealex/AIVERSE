@@ -7,14 +7,17 @@ import shutil
 import subprocess
 import tempfile
 
-from tools.fledge.build_battle import ENGINE, _document, rule_fragments
+from tools.fledge.build_battle import ENGINE, rule_fragments
+from tools.pkg.asset_packs import strip_comments
 from tools.fledge.headless_data import inputs
 
 WIZARD = Path("scripts/wizard")
 LEGACY = {"meta_bonus.lua", "tutorial.lua", "meta_config.lua", "tutorial_steps.lua"}
 
 
-def export(project, destination):
+def inventory_project(project, destination):
+    if project.is_symlink():
+        raise ValueError("expected an unlinked project")
     root = project.resolve(strict=True)
     target = destination.resolve()
     if destination.is_symlink() or target.exists() or target.is_relative_to(root):
@@ -32,10 +35,17 @@ def export(project, destination):
             files.append(rel)
     inventory = set(files)
 
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("ambiguous project document")
+        return result
+
     def document(path):
-        if path not in inventory or path.suffix != ".json" or path.is_absolute():
+        if path not in inventory or path.suffix != ".json" or path.is_absolute() or ":" in str(path) or "\\" in str(path):
             raise ValueError("missing or non-local project document")
-        doc = _document(root / path)
+        text = (root / path).read_text(encoding="utf-8-sig")
+        doc = json.loads(strip_comments(text), object_pairs_hook=unique)
         if not isinstance(doc, dict):
             raise ValueError("expected an object")
         return doc
@@ -51,6 +61,12 @@ def export(project, destination):
         maps.append(path.as_posix())
     if not maps or set(maps).intersection(rules):
         raise ValueError("expected separate maps and rules")
+    return root, target, inventory, rules, maps
+
+
+def export(project, destination):
+    root, target, inventory, rules, maps = inventory_project(project, destination)
+    files = sorted(inventory)
     sources = {}
     for rel in files:
         if rel == WIZARD / "hints.json":
