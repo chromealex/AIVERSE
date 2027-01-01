@@ -22,6 +22,7 @@ use game/wall_loads as walls
 use game_rows as doc
 use match_people as m
 use region_book as book
+use region_cold as cold
 use region_ledger
 use region_owners as owners
 use region_rest as rest
@@ -37,7 +38,6 @@ const MOVED = pending.MOVED
 const RETIRED = pending.RETIRED
 const MOST_MOVES = pending.MOST_MOVES
 const _MOST_WISHES = 1024
-const _MOST_MARKS = pending.MOST_MARKS
 
 struct Wish { // a region that shall rest or wake
 	x, y, z: int
@@ -616,31 +616,27 @@ fn wishes_bytes(a: archive.Archive, r: Regions) {
 const _THING = "aiverse.actor.loot"
 const _CAR = "aiverse.actor.vehicle"
 
-fn _sleeper_bytes(a: archive.Archive, s: Sleeper) {
-	s.id = archive.unsigned(a, s.id)
-	s.x = archive.signed(a, s.x, 4)
-	s.y = archive.signed(a, s.y, 4)
-	s.z = archive.signed(a, s.z, 4)
-	s.revision = archive.unsigned(a, s.revision)
-	if s.id==0||s.revision==0 { a.ok = false }
-	_layout(a, 1) // parts
-	let name = archive.text(a, s.car!=none ? _CAR : _THING)
-	_layout(a, 1)
-	if !a.writing {
-		if name==_THING { s.thing = host.blank_thing() } else if name==_CAR { s.car = host.blank_car() } else { a.ok = false }
-	}
-	let one = archive.writer()
-	if a.writing { _body_bytes(one, s) }
-	let n = archive.count(a, len(one.data), 1)
-	if a.writing { pairs.append(a.data, one.data) } else {
-		if n>archive.left(a) { a.ok = false }
-		if !a.ok { return }
-		let part = archive.reader(a.data[a.at..a.at+n])
-		part.from_steps = a.from_steps
-		a.at += n
-		_body_bytes(part, s)
-		if !part.ok||archive.left(part)!=0 { a.ok = false }
-	}
+fn _record(s: Sleeper) -> cold.Record? {
+	if (s.car==none)==(s.thing==none) { return none }
+	let a = archive.writer()
+	_body_bytes(a,s)
+	if !a.ok { return none }
+	let owner = book.Owned { id:s.id, x:s.x, y:s.y, z:s.z, revision:s.revision, live:1 }
+	let blob = cold.Blob { name:s.car!=none ? _CAR : _THING, version:1, data:a.data }
+	return cold.Record { owner, components:[blob] }
+}
+
+fn _sleeper(r: cold.Record, from_steps: bool) -> Sleeper? {
+	if len(r.components)!=1||r.components[0].version!=1 { return none }
+	let b = r.components[0]
+	let o = r.owner
+	let s = Sleeper { id:o.id, revision:o.revision, who:pools.nobody(), x:o.x, y:o.y, z:o.z, thing:none, car:none }
+	if b.name==_THING { s.thing = host.blank_thing() } else if b.name==_CAR { s.car = host.blank_car() } else { return none }
+	let part = archive.reader(b.data)
+	part.from_steps = from_steps
+	_body_bytes(part,s)
+	if !part.ok||archive.left(part)!=0 { return none }
+	return s
 }
 
 fn _body_bytes(a: archive.Archive, s: Sleeper) {
@@ -650,16 +646,18 @@ fn _body_bytes(a: archive.Archive, s: Sleeper) {
 
 // Whose handle an id is comes from the ties.
 fn sleepers_bytes(a: archive.Archive, r: Regions) {
-	_layout(a, 1)
-	let n = _many(a, len(r.asleep), _MOST_MARKS)
-	if !a.writing { r.asleep = [] }
-	for i in 0..n {
-		if !a.writing { push(r.asleep, Sleeper { id: 0, revision: 0, who: pools.nobody(), x: 0, y: 0, z: 0, thing: none, car: none }) }
-		_sleeper_bytes(a, r.asleep[i])
-		if !a.writing&&any(r.asleep[..i], y => y.id==r.asleep[i].id) { a.ok = false }
-		if !a.ok { return }
+	if a.writing {
+		cold.write(a,len(r.asleep),i => _record(r.asleep[i]))
+		return
 	}
-	sort_by(r.asleep, s => s.id)
+	let store = cold.Store { rows:[] }
+	cold.through(a,store)
+	if !a.ok { return }
+	let next:[Sleeper] = []
+	for row in store.rows {
+		if let s = _sleeper(row,a.from_steps) { push(next,s) } else { a.ok = false; return }
+	}
+	r.asleep = next
 }
 
 fn ties_bytes(a: archive.Archive, r: Regions) {
@@ -705,7 +703,7 @@ fn _sound(h: host.Host, r: Regions) -> bool {
 		let row = _row(r, s.id)
 		if row<0 { return false }
 		let o = r.b.rows[row]
-		if o.live!=1||o.x!=s.x||o.y!=s.y||o.z!=s.z||o.revision!=s.revision { return false }
+		if !cold.matches(o,s.id,s.x,s.y,s.z,s.revision) { return false }
 		s.who = _who(r, s.id)
 	}
 	for t in r.ties {
@@ -810,4 +808,32 @@ test "orders" {
 	assert _why(_sent(grid, 3, 500))==""
 	_step(grid) // it does not fall asleep before it goes
 	assert pairs.the(grid.regions).moved==1
+}
+
+test "cold actor payload rejection preserves prior sleepers" {
+	let h = _made("deathmatch", "{\"residency\":{\"radius\":1,\"maxTransitionsPerTick\":1}}")
+	let r = pairs.the(h.regions)
+	_step(h)
+	_step(h)
+	let out = archive.writer()
+	sleepers_bytes(out,r)
+	let stored = cold.Store {rows:[]}
+	let scan = archive.reader(out.data)
+	cold.through(scan,stored)
+	assert scan.ok&&archive.left(scan)==0&&len(stored.rows)==2
+	let previous = r.asleep[0].revision
+	stored.rows[0].owner.revision += 1
+	let b = stored.rows[1].components[0]
+	let name = b.name
+	for fault in 0..3 {
+		b.name = fault==0 ? "other" : name
+		b.version = fault==1 ? 2 : 1
+		if fault==2 { push(b.data,0) }
+		let altered = archive.writer()
+		cold.through(altered,stored)
+		assert altered.ok
+		let input = archive.reader(altered.data)
+		sleepers_bytes(input,r)
+		assert !input.ok&&len(r.asleep)==2&&r.asleep[0].revision==previous
+	}
 }

@@ -9,6 +9,7 @@ use game/persistent_ecs as ecs
 use game/pools
 use game/region_pending as pending
 use game/vec
+use region_cold
 use region_ledger
 use world_saves
 
@@ -108,7 +109,7 @@ fn register(parts: ecs.Registry, h: host.Host) {
 		_resource(parts, "move_requests", pending.MOVE_SCHEMA, a => regions.moves_bytes(a, _current(h)))
 		if r.radius>0 {
 			_resource(parts, "activation_queue", 1, a => regions.wishes_bytes(a, _current(h)))
-			_resource(parts, "cold_store", 1, a => regions.sleepers_bytes(a, _current(h)))
+			_resource(parts, "cold_store", region_cold.SCHEMA, a => regions.sleepers_bytes(a, _current(h)))
 			_component(parts, "dormant", a => _markers(a, r, order))
 			_component(parts, "dormant_anchor", a => _anchors(a, r, order, loaded))
 		}

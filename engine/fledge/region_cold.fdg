@@ -1,0 +1,126 @@
+// RegionColdStore.h. A portable resource retains opaque, versioned ECS
+// payloads. Runtime handles and activation policy belong to the caller.
+// GPU-TWIN and SIMD exempt for canonical archive order and bounds checks.
+use archive
+use game/pairs
+use region_book as book
+
+const SCHEMA = 1
+const MAX_ENTITIES = 65536
+const MAX_COMPONENTS = 64
+const MAX_NAME = 128
+const MAX_BYTES = 1048576
+const MAX_TOTAL = 16777216
+
+struct Blob { name:str, version:long, data:[u8] }
+struct Record { owner:book.Owned, components:[Blob] }
+struct Store { rows:[Record] } // sorted by persistent id
+
+fn find(s:Store,id:u64)->Record? {
+	let i = pairs.lower_by(s.rows,id,(r,x) => r.owner.id<x)
+	if i==len(s.rows)||s.rows[i].owner.id!=id { return none }
+	return s.rows[i]
+}
+
+fn matches(o:book.Owned,id:u64,x,y,z:int,revision:u64)->bool =
+	o.live==1&&id!=0&&o.id==id&&o.x==x&&o.y==y&&o.z==z&&revision!=0&&o.revision==revision
+
+// 8 bytes of schema and count, 32 per record, 12 per component in
+// addition to the name and payload. The archive can have a prefix.
+fn _used(a:archive.Archive)->int = a.writing ? len(a.data) : a.at
+fn _room(a:archive.Archive,start,n:int)->bool {
+	if n>MAX_TOTAL-(_used(a)-start) { a.ok = false }
+	return a.ok
+}
+
+fn _read_block(a:archive.Archive,start,limit:int)->[u8] {
+	let n = archive.wide(a,0,4)
+	if !a.ok||n>limit||n>archive.left(a)||!_room(a,start,int(n)) { a.ok = false; return [] }
+	let from = a.at
+	a.at += int(n)
+	return a.data[from..a.at]
+}
+
+fn _row(a:archive.Archive,o:book.Owned)->book.Owned {
+	let id = archive.unsigned(a,o.id)
+	let x = archive.signed(a,o.x,4)
+	let y = archive.signed(a,o.y,4)
+	let z = archive.signed(a,o.z,4)
+	let revision = archive.unsigned(a,o.revision)
+	if id==0||revision==0 { a.ok = false }
+	return book.Owned {id,x,y,z,revision,live:1}
+}
+
+// An actor match already has sorted rows. Encode one sleeper at a time
+// without retaining a second set of all component bytes.
+fn write(a:archive.Archive,n:int,at:fn(int)->Record?) {
+	if !a.ok||!a.writing||n<0||n>MAX_ENTITIES { a.ok = false; return }
+	let start = _used(a)
+	archive.wide(a,SCHEMA,4)
+	archive.wide(a,n,4)
+	var last = u64(0)
+	for i in 0..n {
+		if !_room(a,start,32) { return }
+		if let r = at(i) {
+			if r.owner.id<=last||len(r.components)==0||len(r.components)>MAX_COMPONENTS { a.ok = false; return }
+			last = r.owner.id
+			_row(a,r.owner)
+			if !a.ok { return }
+			archive.wide(a,len(r.components),4)
+			var blobs = r.components
+			if len(blobs)>1 {
+				blobs = blobs[..]
+				sort_by(blobs,b => b.name)
+			}
+			var name = ""
+			for b in blobs {
+				if b.name==name||len(b.name)>MAX_NAME||b.version<1||b.version>4294967295||len(b.data)>MAX_BYTES { a.ok = false; return }
+				if !_room(a,start,12+len(b.name)+len(b.data)) { return }
+				name = b.name
+				archive.text(a,name)
+				archive.wide(a,b.version,4)
+				archive.wide(a,len(b.data),4)
+				pairs.append(a.data,b.data)
+			}
+		} else { a.ok = false; return }
+	}
+}
+
+fn through(a:archive.Archive,s:Store) {
+	if a.writing {
+		write(a,len(s.rows),i => s.rows[i])
+		return
+	}
+	let start = _used(a)
+	if archive.wide(a,0,4)!=SCHEMA { a.ok = false; return }
+	let count = archive.wide(a,0,4)
+	if !a.ok||count>MAX_ENTITIES { a.ok = false; return }
+	let rows:[Record] = []
+	let seen:{u64:bool} = {}
+	for i in 0..int(count) {
+		if !_room(a,start,32) { return }
+		let o = _row(a,book.Owned {id:0,x:0,y:0,z:0,revision:0,live:0})
+		let n = archive.wide(a,0,4)
+		if !a.ok||has(seen,o.id)||n==0||n>MAX_COMPONENTS { a.ok = false; return }
+		seen[o.id] = true
+		let components:[Blob] = []
+		for j in 0..int(n) {
+			if !_room(a,start,12) { return }
+			let name = str(_read_block(a,start,MAX_NAME))
+			let version = archive.wide(a,0,4)
+			if !a.ok||name==""||version==0 { a.ok = false; return }
+			let data = _read_block(a,start,MAX_BYTES)
+			if !a.ok { return }
+			push(components,Blob { name,version,data })
+		}
+		if len(components)>1 {
+			sort_by(components,b => b.name)
+			for k in 1..len(components) {
+				if components[k-1].name==components[k].name { a.ok = false; return }
+			}
+		}
+		push(rows,Record { owner:o, components })
+	}
+	sort_by(rows,r => r.owner.id)
+	s.rows = rows
+}
