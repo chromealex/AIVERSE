@@ -111,6 +111,17 @@ def exercise(exe, project):
         expected = f"Replay OK: 80 ticks, {count} commands, 4 checkpoints"
         assert run(exe, project, "--replay", replay).strip() == expected
 
+    # Generated projects keep the twin next to their module. The same
+    # script must produce the same counter regardless of the layout.
+    nested = native / "pulse" / target.name
+    nested.parent.mkdir()
+    nested.write_bytes(source)
+    run(exe, project, *LIVE, "--save-at", "4", "--save", "nested.sav")
+    check_counter(project / "nested.sav", 80, 2)
+    target.write_bytes((TWINS / "pulse.twin.fdg").read_bytes())
+    assert "ambiguous" in run(exe, project, *LIVE, error=True).lower()
+    nested.unlink()
+
     # An on-disk v2 edit without an explicit request must leave v1 in control.
     target.write_bytes(source)
     run(exe, project, "--save-at", "4", "--save", "compiled.sav")

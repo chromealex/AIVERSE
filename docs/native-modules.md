@@ -157,6 +157,30 @@ Stage 35). State stays in NativeState; implement `adoptState` when a new version
 Generated modules already contain the `NEMI_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
 they use the next build or the Stage 36 hot relaunch, or the module's Lua twin below.
 
+### Generated Fledge twins
+
+`tools/agent_bridge/native_module.py new` writes `native/<id>/<id>.twin.fdg` alongside
+the C++ module. Pass a Fledge function body with `--twin-tick FILE`. For example,
+the Pulse projection supplies the tick, period, Q16 amount and current counter.
+
+```fdg
+if now%second==0 { return state+third }
+return state
+```
+
+The generated function takes four `long` arguments named `now,second,third,state`.
+With no body a new template returns the state unchanged. Regeneration preserves
+the tick region and surrounding helpers. Port existing Lua logic explicitly.
+The project must register a matching projection in its Fledge installer
+(see `tests/fledge/pulse/native/project_native.fdg`). The generator does not
+translate C++ or register a projection.
+
+Build headless with `NEMI_FLEDGE_INTERPRETER=ON`. Run
+`nemi_headless --project DIR --fledge-twin-parity --twin-ticks 600 --require-twins`
+to compare against compiled handlers, or `--fledge-twin ID` to activate a script
+in a new match. A flat `native/<id>.twin.fdg` also works. Keep one location per id.
+For generated bundles use the Fledge parity command with `carry_over.py --parity-cmd`.
+
 ### Lua twins (LivePatch, Debug builds)
 
 `native/<module>/<id>.twin.lua` duplicates the module's gameplay hooks in deterministic simulation Lua. A running
@@ -167,8 +191,7 @@ and compares `Simulation::stateChecksum()` every tick (example and harness: `tes
 `tests/livepatch/twins/pulse.twin.lua`). A logic edit changes both files in the same project patch. Contract, hook
 signatures and the state proxy `s`: `engine/game/NativeLua.h` and docs/livepatch.md Stage 39. Check a whole project
 with `nemi_headless --project DIR --lua-twin-parity` (both sides played by the same computer players; exit 0 when
-equal on every tick). `tools/agent_bridge/native_module.py new` writes the twin next to each generated module;
-`examples/native/income/income.twin.lua` is the twin of the income example.
+equal on every tick). Existing projects may still contain this older format, as in `examples/native/income/income.twin.lua`.
 
 ```lua
 -- native/pulse/pulse.twin.lua: same logic as PulseModule::tick

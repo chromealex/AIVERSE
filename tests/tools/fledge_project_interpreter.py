@@ -52,8 +52,14 @@ def verify(work, library):
     rules = json.loads((pulse / "rules.json").read_text())
     rules["nativeModules"][0]["id"] = "clockwork"
     (project / "rules.json").write_text(json.dumps(rules))
-    (project / "native/clockwork.twin.fdg").write_bytes(
-        (ROOT / "tests/livepatch/twins/pulse.twin.fdg").read_bytes())
+    # Build the actual nested script through the generator. The installer
+    # above supplies the projection, not the generated C++ skeleton.
+    body = project / "tick.inc"
+    body.write_text("if now%second==0 { return state+third }\nreturn state\n")
+    subprocess.run([sys.executable, "-B", ROOT / "tools/agent_bridge/native_module.py",
+                    "new", "--project", ".", "--id", "clockwork", "--twin-tick", body.name],
+                   cwd=project, check=True, stdout=subprocess.PIPE)
+    assert (project / "native/clockwork/clockwork.twin.fdg").is_file()
     (work / "project_tick_test.fdg").write_text(CHECK)
     env = dict(os.environ, TMPDIR=str(work), CPATH=str(ROOT))
     for key in ("LIBRARY_PATH", "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"):

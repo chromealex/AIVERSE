@@ -62,6 +62,13 @@ def income(exe, project):
     target.write_text(source, encoding="utf-8")
     ok = run(exe, project)
     assert ok["twinned"] == ["income"] and not ok["missing"], ok
+    nested = native / "income" / target.name
+    nested.parent.mkdir()
+    target.rename(nested)
+    assert run(exe, project) == ok
+    target.write_bytes(nested.read_bytes())
+    assert "ambiguous" in run(exe, project, status=2).lower()
+    nested.unlink()
     assert "conflicting" in run(exe, project, "--lua-twin-parity", status=2)
     target.write_bytes(source.encode("utf-8") + b"\0")
     assert "invalid Fledge script source" in run(exe, project, status=2)

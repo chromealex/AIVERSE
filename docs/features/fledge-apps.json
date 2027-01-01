@@ -3,7 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/native-modules.md",
     "tools/agent_bridge/native_module.py",
+    "tools/agent_bridge/carry_over.py",
+    "tests/agent_bridge/test_native_module.py",
     "tests/tools/fledge_generated_twins.py",
     "docs/agent-handoffs/fledge-apps-generated-twins.md",
     "engine/fledge/game/script_order.fdg",

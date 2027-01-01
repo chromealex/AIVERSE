@@ -101,7 +101,9 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		if !native.loaded(r.g.core.native,a.fledge_twin)||!has(r.g.core.native.projections,a.fledge_twin) {
 			fail("invalid Fledge twin module "+a.fledge_twin)
 		}
-		let source=text(a.project+"/native/"+a.fledge_twin+".twin.fdg")?
+		let file=interpreted_twins.find(a.project,a.fledge_twin,true)?
+		if file=="" { fail("missing Fledge twin for "+a.fledge_twin) }
+		let source=text(file)?
 		if source=="static" { fail("expected Fledge source") }
 		if sim.apply_data(r,native.twin_target(a.fledge_twin),data.bytes_of(source))!=sim.EditResult.Ok {
 			fail(r.why=="" ? "cannot install Fledge twin "+a.fledge_twin : r.why)

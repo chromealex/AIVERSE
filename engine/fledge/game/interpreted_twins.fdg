@@ -10,6 +10,23 @@ use game_data as data
 use headless_options as cli
 use fs
 
+// Probe only the two supported layouts, once per projected module. Never
+// build a path from an invalid name or read a file before ruling out a clash.
+fn find(project,id:str,registered:bool) -> str! {
+	if !cli.twin_name(id) { fail("invalid Fledge twin module") }
+	if !registered { return "" }
+	let root=fs.join(project,"native")
+	let leaf=id+".twin.fdg"
+	let flat=fs.join(root,leaf)
+	let nested=fs.join(root,id+"/"+leaf)
+	let direct=fs.exists(flat)
+	if fs.exists(nested) {
+		if direct { fail("ambiguous Fledge twin for "+id) }
+		return nested
+	}
+	return direct ? flat : ""
+}
+
 if feature("interpreter") {
 	fn _compare(a:cli.Args,read:fn(str)->str!,programs:[runtime.Script]) -> policy.Answer! {
 		let manifest=data.parse(read(a.project+"/game.json")?)?
@@ -19,12 +36,8 @@ if feature("interpreter") {
 		let me=right.g.core.native
 		for e in me.entries {
 			let id=e.id
-			if !has(me.projections,id)||!cli.twin_name(id) {
-				push(data.member(report,"missing").items,data.text_of(id))
-				continue
-			}
-			let file=fs.join(a.project,"native/"+id+".twin.fdg")
-			if !fs.exists(file) {
+			let file=find(a.project,id,has(me.projections,id))?
+			if file=="" {
 				push(data.member(report,"missing").items,data.text_of(id))
 				continue
 			}

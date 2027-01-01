@@ -10,15 +10,15 @@ the project's git working copy:
   5. commits (reviewable branch; never pushes, never touches main);
   6. optionally runs the build/test command (--build-cmd, argv form, run in the project folder) and reports
      carried_over with a build id only when it exits 0; otherwise the patch stays applied.
-  7. when the bundle carries a native/<module>/<id>.twin.lua (the C++ port of an accepted lua:<id> edit, Stage 45),
+  7. when the bundle carries a native Fledge twin (or an existing legacy Lua twin),
      a passing build also needs --parity-cmd (argv, run in the project folder after the build, normally
-     `nemi_headless --project . --lua-twin-parity --twin-ticks 600`): its "LUA TWIN PARITY {json}" line must
+     `nemi_headless --project . --fledge-twin-parity --twin-ticks 600`): its "FLEDGE TWIN PARITY {json}" line must
      report ok, and that report is recorded with carried_over.
 Prints {"patch_id","status","commit_sha","build","branch"[,"parity"]}. With --store and --token (a local bridge store) it also
 records the result with mark_project_patch; otherwise report it with livepatch_mark_project_patch.
 
   carry_over.py --project DIR --patch-id HEX32 --bundle bundle.json [--build-cmd "cmake --build b --target x"]
-                [--parity-cmd "build/nemi_headless --project . --lua-twin-parity --twin-ticks 600"]
+                [--parity-cmd "build/nemi_headless --project . --fledge-twin-parity --twin-ticks 600"]
 """
 import argparse
 import base64
@@ -31,7 +31,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from store import BridgeError, Store, hex_id, project_path, target_id, twin_with_cpp  # noqa: E402
+from store import BridgeError, Store, hex_id, project_path, target_id, twin_with_cpp, twin_parity_ok  # noqa: E402
 
 
 class CarryError(RuntimeError):
@@ -81,26 +81,36 @@ def matches_manifest(entry, indexed, working):
             and working == indexed.replace(b"\n", b"\r\n"))
 
 
-PARITY_PREFIX = "LUA TWIN PARITY "
-
-
 def bundle_twins(files):
-    """Module ids of the Lua twins this bundle carries (native/.../<id>.twin.lua)."""
-    out = []
-    for f in files:
-        name = f["path"].split("/")[-1]
-        if f["path"].startswith("native/") and name.endswith(".twin.lua"):
-            out.append(name[:-len(".twin.lua")])
-    return out
+    """One parity command can prove only one script language per bundle."""
+    twins = {}
+    for entry in files:
+        path = entry["path"]
+        if not path.startswith("native/"):
+            continue
+        name = path.split("/")[-1]
+        for suffix, language in ((".twin.fdg", "FLEDGE"), (".twin.lua", "LUA")):
+            if name.endswith(suffix):
+                module = name[:-len(suffix)]
+                if language == "FLEDGE" and path not in (f"native/{name}", f"native/{module}/{name}"):
+                    raise CarryError("unsupported Fledge twin location")
+                modules = twins.setdefault(language, set())
+                if module in modules:
+                    raise CarryError("ambiguous twin location")
+                modules.add(module)
+    if len(twins) > 1:
+        raise CarryError("split Fledge and Lua twins into separate parity runs")
+    return next(iter(twins.items()), ("", set()))
 
 
-def parse_parity(stdout):
-    """The last LUA TWIN PARITY {json} line of nemi_headless output, or None."""
+def parse_parity(stdout, language="LUA"):
+    """Read the last report for the expected runtime only."""
+    prefix = language + " TWIN PARITY "
     report = None
     for line in stdout.splitlines():
-        if line.startswith(PARITY_PREFIX):
+        if line.startswith(prefix):
             try:
-                report = json.loads(line[len(PARITY_PREFIX):])
+                report = json.loads(line[len(prefix):])
             except ValueError:
                 report = None
     return report if isinstance(report, dict) else None
@@ -111,6 +121,7 @@ def carry(project, patch_id, bundle, build_cmd=None, build_id=None, run=subproce
         raise CarryError("patch id: 32 lowercase hex digits")
     project = pathlib.Path(project).resolve()
     files, diff = check_bundle(bundle)
+    language, twins = bundle_twins(files)
     # Bundles name project-relative files, even when the project is nested
     # inside a larger working tree. Do not rely on git apply's cwd/prefix
     # handling, which differs between Git versions.
@@ -166,18 +177,15 @@ def carry(project, patch_id, bundle, build_cmd=None, build_id=None, run=subproce
         argv = shlex.split(build_cmd) if isinstance(build_cmd, str) else list(build_cmd)
         rc = run(argv, cwd=project).returncode
         result["build_exit"] = rc
-        twins = bundle_twins(files)
         if rc == 0 and twins:
             # The ported C++ must equal the accepted twin every tick before the edit counts as carried.
             if not parity_cmd:
-                raise CarryError("this patch ports a Lua twin edit to C++: pass --parity-cmd "
-                                 "(nemi_headless --project . --lua-twin-parity) to prove the C++ equals the twin")
+                raise CarryError(f"pass --parity-cmd (nemi_headless --project . --{language.lower()}-twin-parity)")
             pargv = shlex.split(parity_cmd) if isinstance(parity_cmd, str) else list(parity_cmd)
             pr = run(pargv, cwd=project, capture_output=True, text=True)
-            report = parse_parity(pr.stdout or "")
+            report = parse_parity(pr.stdout or "", language)
             result["parity"] = report
-            ok = pr.returncode == 0 and report is not None and report.get("ok") is True and \
-                all(t in (report.get("twinned") or []) for t in twins)
+            ok = pr.returncode == 0 and all(twin_parity_ok(report, t) for t in twins)
             result["parity_exit"] = pr.returncode
             if not ok:
                 rc = 1
@@ -196,7 +204,7 @@ def main(argv=None):
     ap.add_argument("--bundle", help="bundle JSON (files, diff_base64); default: read from --store")
     ap.add_argument("--build-cmd")
     ap.add_argument("--build-id")
-    ap.add_argument("--parity-cmd", help="Lua twin ports: nemi_headless --project . --lua-twin-parity ...")
+    ap.add_argument("--parity-cmd", help="Fledge twins: nemi_headless --project . --fledge-twin-parity ...")
     ap.add_argument("--store", help="local bridge SQLite store (records the result)")
     ap.add_argument("--token", help="agent token for --store")
     a = ap.parse_args(argv)

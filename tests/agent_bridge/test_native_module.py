@@ -20,9 +20,7 @@ PARAMS=["period:int=20:1","amount:fixed=1.5:0","unit:type=mushroom"]
 LOGIC={"SETUP":'state.values["pulse"] = 0;\n',
        "TICK":'const int64_t period = state.values.at("cfg.period");\n'
               'if (int64_t(sim.tick()) % period == 0) state.values["pulse"] += state.values.at("cfg.amount");\n'}
-TWIN_TICK=('if game.tick() % s.v["cfg.period"] == 0 then\n'
-           '  s.v.pulse = s.v.pulse + s.v["cfg.amount"]\n'
-           'end\n')
+TWIN_TICK="if now%second==0 { return state+third }\nreturn state\n"
 
 
 def project(tmp,rules='// demo\n{\n  "types": {}\n}\n'):
@@ -66,24 +64,63 @@ class NativeModuleTests(unittest.TestCase):
         self.assertIn('out.values["cfg.rate"] = q16(x);', body)
         self.assertNotIn(".raw", body)
 
-    def test_golden_twin_matches_generator(self):
-        # LivePatch Stage 39: the generator writes the Lua twin next to the C++; the goldens are the files that
-        # tests/livepatch/lua_twin.cpp runs against the C++ v1 and v2 modules.
+    def test_generated_fledge_twin_preserves_script_and_cpp_on_regeneration(self):
         with tempfile.TemporaryDirectory() as tmp:
-            params=[native_module.parse_param(x) for x in PARAMS]
             p=project(tmp)
-            twin={rel:new for rel,_,new in native_module.generate(p,"pulse",params,"Pulse (LivePatch Stage 34 golden)",
-                                                                 LOGIC,TWIN_TICK)}["native/pulse/pulse.twin.lua"]
-            self.assertEqual(twin,(ROOT/"tests/livepatch/twins/pulse.twin.lua").read_text())
-            q=project(pathlib.Path(tmp)/"v2")
-            v2={rel:new for rel,_,new in native_module.generate(q,"pulse",params,"Pulse (LivePatch Stage 34 golden)",LOGIC,
-                                                               TWIN_TICK.replace("+ s.v","+ 2 * s.v"))}
-            self.assertEqual(v2["native/pulse/pulse.twin.lua"],(ROOT/"tests/livepatch/twins/pulse_v2.twin.lua").read_text())
-            write(p,native_module.generate(p,"pulse",params,None,LOGIC,TWIN_TICK))
-            again={rel:new for rel,_,new in native_module.generate(p,"pulse",[native_module.parse_param("period:int=10:1")])}
-            self.assertIn('s.v.pulse = s.v.pulse + s.v["cfg.amount"]',again["native/pulse/pulse.twin.lua"])  # kept
+            params=[native_module.parse_param(x) for x in PARAMS]
+            rel="native/pulse/pulse.twin.fdg"
+            changes=native_module.generate(p,"pulse",params,None,LOGIC,TWIN_TICK)
+            write(p,changes)
+            self.assertFalse(list(p.rglob("*.lua")))
+            twin=(p/rel).read_text()
+            self.assertIn("fn tick(now,second,third,state:long) -> long",twin)
+            self.assertIn("if now%second==0 { return state+third }",twin)
+            self.assertEqual(native_module.generate(p,"pulse",params),[])
+            helper="fn hooks() -> long = 1\n"
+            (p/rel).write_text(twin+helper)
+            write(p,native_module.generate(p,"pulse",[native_module.parse_param("period:int=10:1")]))
+            self.assertIn("return state+third",(p/rel).read_text())
+            self.assertIn(helper,(p/rel).read_text())
+            self.assertIn('state.values["pulse"] +=',(p/"native/pulse/PulseModule.cpp").read_text())
+            write(p,native_module.generate(p,"pulse",params,twin_tick=TWIN_TICK.replace("+third","+2*third")))
+            self.assertIn("return state+2*third",(p/rel).read_text())
+            self.assertIn(helper,(p/rel).read_text())
             with self.assertRaises(native_module.GenError):
-                native_module.generate(p,"pulse",params,None,None,"-- LOGIC-TICK-END")
+                native_module.generate(p,"pulse",params,twin_tick="// LOGIC-TICK-END")
+
+    def test_migration_requires_explicit_fledge_and_never_rewrites_lua(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=project(tmp)
+            legacy=p/"native/pulse/pulse.twin.lua"
+            legacy.parent.mkdir(parents=True)
+            original=(ROOT/"tests/livepatch/twins/pulse.twin.lua").read_bytes()
+            legacy.write_bytes(original)
+            for body in [None,"","  "]:
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p,"pulse",[],twin_tick=body)
+            write(p,native_module.generate(p,"pulse",[],twin_tick=TWIN_TICK))
+            self.assertEqual(legacy.read_bytes(),original)
+            self.assertEqual(native_module.generate(p,"pulse",[]),[])
+            twin=legacy.with_suffix(".fdg")
+            self.assertIn("return state+third",twin.read_text())
+            for malformed in ["custom script",twin.read_text()+"// LOGIC-TICK-END\n"]:
+                twin.write_text(malformed)
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p,"pulse",[])
+                self.assertEqual(twin.read_text(),malformed)
+
+    def test_flat_twin_cannot_be_shadowed_by_generated_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=project(tmp)
+            flat=p/"native/pulse.twin.fdg"
+            flat.parent.mkdir()
+            original=(ROOT/"tests/livepatch/twins/pulse.twin.fdg").read_bytes()
+            flat.write_bytes(original)
+            for body in (None,TWIN_TICK):
+                with self.assertRaisesRegex(native_module.GenError,"ambiguous Fledge twin"):
+                    native_module.generate(p,"pulse",[],twin_tick=body)
+            self.assertEqual(flat.read_bytes(),original)
+            self.assertFalse((p/"native/pulse").exists())
 
     def test_regeneration_keeps_logic_and_rules_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -141,14 +178,14 @@ class CarryOverTests(unittest.TestCase):
             got=store.get_project_patch(agent,pid)
             self.assertEqual((got["files"],got["status"]),(bundle["files"],"proposed"))
             db=str(pathlib.Path(tmp)/"bridge.sqlite")
-            # The bundle carries the module's Lua twin: without a parity command the build is not "carried".
+            # The bundle carries the module's Fledge twin: without a parity command the build is not "carried".
             with self.assertRaisesRegex(carry_over.CarryError,"parity-cmd"):
                 carry_over.carry(p,"9"*32,bundle,[sys.executable,"-c","pass"])
             subprocess.run(["git","checkout","-q","work"],cwd=p,check=True)
             subprocess.run(["git","branch","-q","-D","livepatch/"+"9"*32],cwd=p,check=True)
             subprocess.run(["git","reset","-q","--hard"],cwd=p,check=True)
             subprocess.run(["git","clean","-qfd"],cwd=p,check=True)
-            parity='print("LUA TWIN PARITY "+__import__("json").dumps({"ok":True,"ticks":1200,"twinned":["pulse"],"firstDivergence":-1}))'
+            parity='print("FLEDGE TWIN PARITY "+__import__("json").dumps({"ok":True,"ticks":1200,"twinned":["pulse"],"firstDivergence":-1}))'
             rc=carry_over.main(["--project",str(p),"--patch-id",pid,"--store",db,
                                 "--token",agent,"--build-cmd",f"{sys.executable} -c pass","--build-id","build-7",
                                 "--parity-cmd",f"{sys.executable} -c '{parity}'"])
@@ -165,11 +202,21 @@ class CarryOverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=self.repo(tmp)
             bundle=native_module.bundle(native_module.generate(p,"pulse",[],None,LOGIC))
-            fail='print("LUA TWIN PARITY "+__import__("json").dumps({"ok":False,"ticks":3,"twinned":["pulse"],"firstDivergence":3})); raise SystemExit(1)'
+            fail='print("FLEDGE TWIN PARITY "+__import__("json").dumps({"ok":False,"ticks":3,"twinned":["pulse"],"firstDivergence":3})); raise SystemExit(1)'
             r=carry_over.carry(p,"8"*32,bundle,[sys.executable,"-c","pass"],parity_cmd=[sys.executable,"-c",fail])
             self.assertEqual((r["status"],r["build"],r["parity"]["firstDivergence"]),("applied","",3))
             self.assertEqual(carry_over.parse_parity("x\nLUA TWIN PARITY {\"ok\":true}\n"),{"ok":True})
             self.assertIsNone(carry_over.parse_parity("LUA TWIN PARITY nope"))
+
+    def test_lua_report_cannot_approve_fledge_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=self.repo(tmp)
+            bundle=native_module.bundle(native_module.generate(p,"pulse",[],None,LOGIC,TWIN_TICK))
+            legacy='LUA TWIN PARITY '+json.dumps({"ok":True,"ticks":1200,"twinned":["pulse"],"firstDivergence":-1})
+            self.assertIsNone(carry_over.parse_parity(legacy,language="FLEDGE"))
+            report=carry_over.carry(p,"6"*32,bundle,[sys.executable,"-c","pass"],
+                                   parity_cmd=[sys.executable,"-c","print("+repr(legacy)+")"])
+            self.assertEqual((report["status"],report["build"]),("applied",""))
 
     def test_failed_build_stays_applied_and_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
