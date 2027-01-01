@@ -3,6 +3,11 @@
   "id": "fledge-actors",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/region_activation.fdg",
+    "engine/fledge/game/region_lifecycle.fdg",
+    "tests/fledge/modules/region_lifecycle_test.fdg",
+    "tests/fledge/compare/old_sums/region_lifecycle.cpp",
+    "docs/agent-handoffs/fledge-actors-region-lifecycle.md",
     "engine/fledge/game/region_cold_archive.fdg",
     "docs/agent-handoffs/fledge-actors-region-cold-load.md",
     "engine/fledge/region_dormancy.fdg",
