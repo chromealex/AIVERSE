@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/MapWays.cpp",
+    "engine/fledge/MapWays.h",
+    "engine/fledge/exports/core.fdg",
+    "engine/fledge/map_steps.fdg",
+    "tests/fledge/modules/road_clearance_test.fdg",
+    "docs/agent-handoffs/fledge-world-road-clearance.md",
     "engine/game/Fidelity.cpp",
     "tests/tests_fidelity.inc",
     "docs/agent-handoffs/fledge-world-placement-calls.md",
