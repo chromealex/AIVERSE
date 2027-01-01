@@ -135,6 +135,9 @@ fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
 		host_templates.save(g,m.out)
 		return len(m.out)
 	}
+	if what==10 {
+		return host_templates.effects(g,crossing.Row { w:_taken(at,n), at:0 }) ? 1 : 0
+	}
 	if what==5 {
 		if let saved = m.saved { transfer.write(saved,at,n) }
 		else { _move(at, _longs_at(m.out, 0), n*8) }

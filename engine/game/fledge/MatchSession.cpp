@@ -27,7 +27,7 @@ int64_t bitsOf(Real v) {
 
 // The operations of the function that nemi_game_fdg_match gives.
 enum Operation { Load = 0, RunSystem = 1, RunCommand = 2, Think = 3, Save = 4, CopyOut = 5, Refresh = 6, Call = 7,
-                 LoadScripts = 8, SaveScripts = 9 };
+                 LoadScripts = 8, SaveScripts = 9, LoadEffects = 10 };
 // What Fledge asks of scripts and native modules (engine/fledge/game/script.fdg).
 enum Ask { Damage, AllowCast, AllowCommand, ScriptCommand, Standard, AllowBuild, AllowTrain, Action, AllowNamed, HasFunction, QueueEffect, Condition, ModuleCommand, ModuleFilter, Sight };
 
@@ -92,7 +92,16 @@ public:
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
-    int64_t run(int what, int64_t a, const void* at, int64_t n) { Inside in(memory.get()); return call(what, a, at, n); }
+    int64_t run(int what, int64_t a, const void* at, int64_t n) {
+        Inside in(memory.get());
+        if (what == RunSystem && a == int(MatchSystem::ScriptTick) && scriptHost) {
+            MatchArgs pending;
+            scriptHost->takeFledgeEffects(pending);
+            if (!pending.w.empty() && call(LoadEffects, 0, pending.w.data(), int64_t(pending.w.size())) != 1)
+                throw std::logic_error("inconsistent Fledge effect queue");
+        }
+        return call(what, a, at, n);
+    }
     // What the last operation left: of Save, or of Call.
     std::unique_ptr<int64_t[]> copyOut(int64_t n) {
         // Both transfer.write and the flat reply copy fill every word.
@@ -275,12 +284,15 @@ private:
     static void queueEffect(ScriptEngine& scripts, MatchReader& in, size_t n) {
         const auto* args = reinterpret_cast<const Json*>(intptr_t(in.next()));
         const auto fn = textFrom(in);
+        const bool inlineJson = !args && !scripts.fledgeRules().empty();
+        auto json = inlineJson ? textFrom(in) : std::string{};
         EffectCtx c;
         c.caster = entityFrom(in); c.target = entityFrom(in); c.budgetEnt = entityFrom(in);
         c.owner = uint8_t(in.next()); c.sourceType = uint16_t(in.next()); c.depth = int(in.next()); c.group = uint32_t(in.next()); c.budgetDef = int16_t(in.next());
         c.scale = realFrom(in); c.areaRadius = realFrom(in); c.point = pointFrom(in); c.origin = pointFrom(in);
         std::vector<Entity> targets; while (in.at < n) targets.push_back(entityFrom(in));
-        scripts.queueEffect(fn, args, c, std::move(targets));
+        if (inlineJson) scripts.queueFledgeEffect(fn, std::move(json), c, std::move(targets));
+        else scripts.queueEffect(fn, args, c, std::move(targets));
     }
     int64_t asked(int what, int64_t* w, MatchReader& in, size_t n) {
         if (what == ModuleCommand) { core.native().command(core, sim, commandFrom(in, n)); return 1; }

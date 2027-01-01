@@ -780,9 +780,13 @@ fn _of_call(fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, 
 	return o
 }
 fn script_engine_call_action(g: game.Game, me: script.ScriptEngine, fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, at: vec.V3, trigger: str) {
+	// A borrowed Json holds only a host address. Ask the owner to supply
+	// the document through ScriptAction rather than using its empty tree.
 	if let s = me.rules {
-		rule_scripts.run(g, s, fn_, rule_scripts.call_with(g, args_.tree, player, unit, at, trigger))
-		return
+		if args_.at==0||me.standard&HOST_COMMANDS==0 {
+			rule_scripts.run(g, s, fn_, rule_scripts.call_with(g, args_.tree, player, unit, at, trigger))
+			return
+		}
 	}
 	script.ask(me, script.ACTION, _of_call(fn_, args_, player, unit, at, trigger))
 }
@@ -800,11 +804,16 @@ fn script_engine_allow_named(g: game.Game, me: script.ScriptEngine, fn_: str, pl
 }
 fn script_engine_queue_effect(g: game.Game, me: script.ScriptEngine, e: ability_data.EffectDef, ctx: game_state.EffectCtx, targets: [pools.Entity]) {
 	if let s = me.rules {
-		rule_scripts.queue_effect(g, s, e.script_fn, e.script_args.tree, ctx, targets)
-		return
+		if me.standard&HOST_COMMANDS==0 {
+			rule_scripts.queue_effect(g, s, e.script_fn, e.script_args.tree, ctx, targets)
+			return
+		}
 	}
 	let o: [long] = [e.script_args.at]
 	script.text(o, e.script_fn)
+	if me.rules!=none&&e.script_args.at==0&&me.standard&HOST_COMMANDS!=0 {
+		script.text(o,json_dump(e.script_args,-1))
+	}
 	for n in [ctx.caster, ctx.target_, ctx.budget_ent] { script.entity(o, n) }
 	for v in [long(ctx.owner), ctx.source_type, ctx.depth, ctx.group, ctx.budget_def, unchecked(long(num.bits(ctx.scale))), unchecked(long(num.bits(ctx.area_radius)))] { push(o, v) }
 	script.point(o, ctx.point)

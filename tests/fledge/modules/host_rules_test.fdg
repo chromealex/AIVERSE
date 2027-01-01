@@ -1,5 +1,6 @@
 use c as std_c
 use game/host_rules as host
+use game/grid_fields as fields
 use game/crossing as wire
 use game/match_setup as setup
 use game/pairs
@@ -17,9 +18,9 @@ test "mixed host selects event handlers from both documents and rejects incompat
 	assert contains(both,"on_burning_hits")&&contains(both,"progression_can_offer")
 	assert host.plan(boss,boss)[0]!=""
 	assert host.plan(perk,@"{""scripts"":[""legacy.lua""]}")[0]!=""
-	for name in ["lab","missing"] {
-		assert host.plan("{\"fledgeRules\":[\""+name+"\"]}","{}")[0]!=""
-	}
+	assert host.plan(@"{""fledgeRules"":[""missing""]}","{}")[0]!=""
+	let lab = @"{""fledgeRules"":[""lab""]}"
+	assert host.plan(lab,perk)[0]!=""&&host.plan(boss,lab)[0]!=""
 }
 
 test "mixed host retains the native callback and saves event state and log entries once" {
@@ -167,4 +168,62 @@ test "bench mode six reads whole ECS tables and sends dirty records exactly once
 	wire.give_entity(duplicate,played.placed[1])
 	wire.give_str(duplicate,tables.as_bytes(extra))
 	assert !host.attach(g,wire.Row {w:duplicate,at:0})
+}
+
+test "lab sessions reuse the falling fuel hook and consume native chain heal once" {
+	let plan = host.plan("{}",@"{""fledgeRules"":[""lab""]}")
+	assert plan[0]==""&&plan[3]=="17"&&contains(plan,"chain_heal")
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[3,3]},{""type"":""scout"",""owner"":2,""pos"":[9,9]}]}")
+	wish.rules = @"{""types"":{""scout"":{""health"":{""max"":100},""move"":{""speed"":2}},""tree"":{""health"":{""max"":10}}},
+		""fields"":{""fuel"":{""type"":""int"",""min"":0,""max"":100}}}"
+	let played = setup.begin(wish)?
+	let g = played.g
+	let caster = played.placed[0]
+	let slot = pools.row(g.unit,caster)
+	g.unit.data[slot].hp = num.of(29)
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,plan[2])
+	push(words,1)
+	wire.give_list_int(words,array(17,0))
+	for _ in 0..3 {
+		g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+		for _ in 0..2 {
+			assert host.attach(g,wire.Row {w:words,at:0})
+			let d = pairs.the(fields.grid_fields_data(g))
+			let index = fields.grid_field_find(d,"fuel")
+			assert index>=0&&len(d.hooks)==1&&len(d.hooks_of[index])==1
+			assert d.hooks_of[index][0]==0&&d.hooks[0].field==index&&d.hooks[0].value_==1&&d.hooks[0].fall
+		}
+	}
+	let batch:[long] = [2]
+	let good:[long] = [1]
+	let args = @"{""amount"":13,""jumps"":1,""jumpRadius"":2}"
+	for json in [args,"{"] {
+		let row:[long] = []
+		wire.give_str(row,"chain_heal")
+		wire.give_str(row,json)
+		push(row,1)
+		wire.give_entity(row,caster)
+		wire.give_entity(row,pools.nobody())
+		push(row,65535)
+		wire.give_v3(row,pools.get(g.transform,caster).pos)
+		push(row,unchecked(long(num.bits(num.one()))))
+		wire.give_list_entity(row,[caster])
+		for word in row {
+			push(batch,word)
+			if json==args { push(good,word) }
+		}
+	}
+	let s = pairs.the(rules.of(g))
+	assert !host.effects(g,wire.Row {w:batch,at:0})&&len(s.effects)==0
+	let input = wire.Row {w:good,at:0}
+	assert host.effects(g,input)&&input.at==len(good)&&len(s.effects)==1
+	assert host.attach(g,wire.Row {w:words,at:0})
+	assert g.unit.data[slot].hp==num.of(29)
+	for _ in 0..2 {
+		rules.tick(g,s)
+		assert g.unit.data[slot].hp==num.of(42)&&len(s.effects)==0&&s.errors==0
+	}
 }

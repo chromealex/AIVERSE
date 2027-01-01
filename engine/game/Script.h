@@ -58,6 +58,7 @@ class GameCore;
 struct Rules;
 struct EffectDef;
 struct EffectCtx;
+struct MatchArgs;
 
 using ScriptReader = std::function<bool(const std::string& relativePath, std::string& out)>;
 
@@ -198,6 +199,9 @@ public:
     bool hasSimulationVm() const;
     const std::string& fledgeRules() const;
     void fledgeLog(bool wrong, uint32_t tick, const std::string& text);
+    // Owned JSON survives the session that queued the effect, including a nested native callback.
+    void queueFledgeEffect(const std::string& fn, std::string json, const EffectCtx& ctx, std::vector<Entity> targets);
+    void takeFledgeEffects(MatchArgs& out);
     bool hasUserScripts() const { return userScripts_; }
     // Writes the VM's `state` and changed entity data into the world (ScriptStore / ScriptData). Runs as the system
     // "scripts.flush" at the end of every tick (ECS-only E4.3) and before checksums, rollback snapshots and saves;

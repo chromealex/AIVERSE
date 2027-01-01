@@ -1,4 +1,5 @@
 #include "engine/game/GameCore.h"
+#include "engine/game/GridFields.h"
 #include "engine/core/ApiVersion.h"
 #include "engine/game/Script.h"
 #include "engine/game/ScriptInternal.h"
@@ -522,6 +523,10 @@ void directRegistrations() {
     const char* bench = R"({"fledgeRules":["bench"]})";
     reject(bench, scripted);
     reject(direct, bench);
+    const char* lab = R"({"fledgeRules":["lab"]})";
+    reject(lab, scripted);
+    reject(bench, lab);
+    reject(lab, scripts);
     reject(R"({"fledgeRules":["perk_arena","perk_arena"]})", "{}");
     reject(R"({"fledgeRules":"boss_arena"})", "{}");
     reject(R"({"fledgeRules":[]})", "{}");
@@ -531,6 +536,8 @@ void directRegistrations() {
         Json rules = base, map = level;
         if (common) rules.set("fledgeRules", Json::parse(common));
         if (local) map.set("fledgeRules", Json::parse(local));
+        if (common && local) rules.set("triggers", Json::parse(R"([{"id":"grant","event":"start","actions":[
+            {"type":"script","fn":"on_burning_hits","perk":"test_trigger","level":4}]}])"));
         std::string error;
         NEMI_TEST_CHECK(game::embedScripts(rules, map, read, &error));
         NEMI_TEST_CHECK(!reads && error.empty() && !rules.has("$scriptSources"));
@@ -559,6 +566,11 @@ void directRegistrations() {
     NEMI_TEST_CHECK(!line.error && line.tick == both->tick() && line.text == "player 2 took burning_hits at level 7");
     NEMI_TEST_CHECK(both->world().resourceConst<game::ScriptStore>()->state != initialBurning);
     NEMI_TEST_CHECK(!combined->hasSimulationVm() && !combined->errorCount());
+
+    // The trigger path passes a borrowed JSON address through the match callback.
+    both->step();
+    NEMI_TEST_CHECK(combined->log().size() == entries + 2 && !combined->errorCount());
+    NEMI_TEST_CHECK(combined->log().back().text.ends_with(" took test_trigger at level 4"));
 
     // Independent canonical encoding of the two assignments in raid.lua's start callback.
     Json lua = base;
@@ -816,6 +828,87 @@ void benchData(bool cow) {
     }
 }
 
+// The single-ally case of abilities.lua. C++ owns the queue across short
+// Fledge loans, including those that settle before the scripts phase.
+void labSessions(bool compiled) {
+    auto rules = Json::parse(R"({"types":{"scout":{"health":{"max":100},"move":{"speed":2}},
+        "tree":{"health":{"max":10}}},"fields":{"fuel":{"type":"int","min":0,"max":100}},
+        "playerAbilities":[{"id":"test_mend","target":"none","effects":[{"type":"script","fn":"chain_heal",
+            "affects":"self","amount":7,"jumpRadius":2,"jumps":1}]}],
+        "victory":{"mode":"survive","seconds":600}})");
+    const auto map = Json::parse(R"({"size":[12,12],"players":[{"team":1},{"team":2}],
+        "entities":[{"type":"scout","owner":1,"pos":[3,3]},{"type":"scout","owner":2,"pos":[9,9]}]})");
+    if (compiled) rules.set("fledgeRules", Json::parse(R"(["lab"])"));
+    else rules.set("scripts", Json::parse(R"(["scripts/lab.lua"])"));
+    std::string error;
+    NEMI_TEST_CHECK(game::embedScripts(rules, map, [](const std::string& path, std::string& text) {
+        text = R"lua(
+            on_field_threshold("fuel", 1, function(e) end, "fall")
+            function chain_heal(ctx)
+                assert(ctx.owner == 1 and ctx.targets[1] == ctx.caster)
+                local x, z = game.pos(ctx.caster)
+                local near = game.units{owner=ctx.owner, kind="unit", x=x, z=z, radius=fx(ctx.args.jumpRadius)}
+                assert(#near == 1)
+                game.heal(near[1], fx(ctx.args.amount))
+            end
+        )lua";
+        return path == "scripts/lab.lua";
+    }, &error));
+    Simulation sim(SimConfig{}, std::make_unique<game::GameCore>());
+    sim.setup(rules, map);
+    auto& core = game::hostOf(sim);
+    auto* scripts = core.scripts();
+    NEMI_TEST_CHECK(scripts && scripts->hasSimulationVm() == !compiled && scripts->hasFunction("chain_heal"));
+    auto oneHook = [&] {
+        const auto* data = game::gridFieldsData(sim.world());
+        NEMI_TEST_CHECK(data && data->hooks.size() == 1);
+        const int fuel = game::gridFieldFind(*data, "fuel");
+        const auto& hook = data->hooks.front();
+        NEMI_TEST_CHECK(fuel >= 0 && hook.field == fuel && hook.value == 1 && hook.fall);
+        NEMI_TEST_CHECK(data->hooksOf.at(fuel).size() == 1 && data->hooksOf.at(fuel).front() == 0);
+    };
+    sim.step();
+    oneHook();
+    Entity caster = kNullEntity;
+    sim.world().each<game::Unit, Owner>([&](Entity e, game::Unit& u, Owner& owner) {
+        if (owner.player == 1) { caster = e; u.hp = Real::fromInt(29); }
+    });
+    NEMI_TEST_CHECK(caster.valid());
+    game::EffectCtx ctx;
+    ctx.owner = 1;
+    ctx.caster = caster;
+    auto args = Json::parse(R"({"amount":13,"jumpRadius":2,"jumps":1})");
+    scripts->queueEffect("chain_heal", &args, ctx, {caster});
+    // Lua borrows immutable rules. The mixed host snapshots the JSON when queued.
+    if (compiled) args.set("amount", Json::number(int64_t(71)));
+    for (int i = 0; i < 3; ++i) {
+        Command c;
+        c.type = game::kCmdStop; c.player = 1; c.tick = sim.tick(); c.units = {caster};
+        core.applyCommand(sim, c);
+        sim.settle();
+        oneHook();
+        NEMI_TEST_CHECK(sim.world().get<game::Unit>(caster).hp == Real::fromInt(29));
+    }
+    for (int i = 0; i < 2; ++i) {
+        sim.step();
+        oneHook();
+        NEMI_TEST_CHECK(sim.world().get<game::Unit>(caster).hp == Real::fromInt(42));
+        NEMI_TEST_CHECK(!scripts->errorCount());
+    }
+    // Real payload dispatch borrows the rules' JSON and leaves the match before the script phase.
+    ctx.target = caster;
+    ctx.point = sim.world().get<Transform>(caster).pos;
+    core.applyPayload(sim, core.playerAbilityFor(sim, 1, 0).payload, ctx);
+    sim.settle();
+    NEMI_TEST_CHECK(sim.world().get<game::Unit>(caster).hp == Real::fromInt(42));
+    for (int i = 0; i < 2; ++i) {
+        sim.step();
+        oneHook();
+        NEMI_TEST_CHECK(sim.world().get<game::Unit>(caster).hp == Real::fromInt(49));
+        NEMI_TEST_CHECK(!scripts->errorCount());
+    }
+}
+
 void scriptSourceQueries() {
     Json rules = Json::parse(R"({"scripts":["scripts/root.lua","scripts/root.lua"]})");
     const auto map = Json::parse(R"({"viewScripts":["scripts/view.lua"]})");
@@ -832,14 +925,11 @@ void scriptSourceQueries() {
     };
     std::string error;
     for (bool inRules : {true, false}) {
-        for (const char* id : {"lab"}) {
-            Json direct = Json::object(), level = Json::object();
-            (inRules ? direct : level).set("fledgeRules", Json::parse(std::string("[\"") + id + "\"]"));
-            std::string diagnostic;
-            NEMI_TEST_CHECK(!game::embedScripts(direct, level, read, &diagnostic));
-            NEMI_TEST_CHECK(diagnostic.find("fledgeRules requires standalone Fledge headless") != std::string::npos);
-            NEMI_TEST_CHECK(files.empty() && !direct.has("$scriptSources"));
-        }
+        Json direct = Json::object(), level = Json::object();
+        (inRules ? direct : level).set("fledgeRules", Json::parse(R"(["lab"])"));
+        std::string diagnostic;
+        NEMI_TEST_CHECK(game::embedScripts(direct, level, read, &diagnostic));
+        NEMI_TEST_CHECK(diagnostic.empty() && files.empty() && !direct.has("$scriptSources"));
 
         Json input = rules, scene = map;
         if (inRules) input.set("wizardData", Json::parse(R"(["scripts/wizard/meta_config.json"])"));
@@ -873,6 +963,8 @@ int main() {
     scriptedCommands(true);
     benchData(false);
     benchData(true);
+    labSessions(false);
+    labSessions(true);
     scriptSourceQueries();
     queryBindings();
     auto paused = match(false);

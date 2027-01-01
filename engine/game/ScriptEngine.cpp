@@ -47,7 +47,13 @@ int evFromSim(uint16_t t) {
 }
 
 struct Handler { Ev ev = EvStart; int ref = LUA_NOREF; uint32_t period = 0; int area = -1; std::string where; uint16_t simType = 0; };
-struct PendingEffect { std::string fn; const Json* args = nullptr; EffectCtx ctx; std::vector<Entity> targets; };
+struct PendingEffect {
+    std::string fn;
+    const Json* args = nullptr; // Lua uses the rules' own argument object
+    EffectCtx ctx;
+    std::vector<Entity> targets;
+    std::string json = {}; // direct handlers own a copy, never a pointer into a borrowed match
+};
 
 void setInt(lua_State* L, const char* k, int64_t v) { lua_pushinteger(L, v); lua_setfield(L, -2, k); }
 void setStr(lua_State* L, const char* k, const std::string& v) { lua_pushlstring(L, v.data(), v.size()); lua_setfield(L, -2, k); }
@@ -988,14 +994,35 @@ void ScriptEngine::callAction(Simulation& sim, const std::string& fn, const Json
 }
 
 void ScriptEngine::queueEffect(const EffectDef& e, const EffectCtx& ctx, std::vector<Entity> targets) {
-    if constexpr (!kUserScriptDispatch) return;
     queueEffect(e.scriptFn, &e.scriptArgs, ctx, std::move(targets));
 }
 
 void ScriptEngine::queueEffect(const std::string& fn, const Json* args, const EffectCtx& ctx, std::vector<Entity> targets) {
+    if (!fledgeRules().empty()) {
+        queueFledgeEffect(fn, args ? args->dump(-1) : "null", ctx, std::move(targets));
+        return;
+    }
     if constexpr (!kUserScriptDispatch) return;
     if (!hasSimulationVm()) return;
     impl_->effects.push_back({fn, args, ctx, std::move(targets)});
+}
+
+void ScriptEngine::queueFledgeEffect(const std::string& fn, std::string json, const EffectCtx& ctx, std::vector<Entity> targets) {
+    impl_->effects.push_back({fn, nullptr, ctx, std::move(targets), std::move(json)});
+}
+
+void ScriptEngine::takeFledgeEffects(MatchArgs& out) {
+    auto& effects = impl_->effects;
+    if (effects.empty() || fledgeRules().empty()) return;
+    out.add(int64_t(effects.size()));
+    for (const auto& effect : effects) {
+        const auto& ctx = effect.ctx;
+        out.text(effect.fn).text(effect.json).add(int64_t(ctx.owner)).add(ctx.caster).add(ctx.target)
+            .add(int64_t(ctx.sourceType)).add(ctx.point).add(ctx.scale).add(int64_t(effect.targets.size()));
+        for (Entity target : effect.targets) out.add(target);
+    }
+    // Drain before entering Fledge. Effects queued by a nested call belong to the next dispatch.
+    effects.clear();
 }
 
 uint32_t ScriptEngine::ownStandard() const {

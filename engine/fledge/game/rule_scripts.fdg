@@ -457,7 +457,18 @@ fn flush(g:game.Game) {
 	}
 }
 
-fn bind_handlers(g: game.Game, s: Scripts) {
+fn bind_handlers(g: game.Game, s: Scripts) { _bind(g,s,false) }
+
+// A borrowed match can already contain the hooks of an earlier session.
+// On refresh the host replaces the field configuration, not the handlers.
+fn bind_host(g:game.Game,s:Scripts,refresh:bool) {
+	if !refresh { _bind(g,s,true); return }
+	for h in s.handlers {
+		if h.when==When.Threshold { h.index = _threshold(g,h,true) }
+	}
+}
+
+fn _bind(g:game.Game,s:Scripts,reuse:bool) {
 	let known = game_core.trigger_set(g)
 	for h in s.handlers {
 		if h.when==When.Every { h.period = max(1, num.cut(num.times(h.value, g.tick_rate))) }
@@ -465,7 +476,7 @@ fn bind_handlers(g: game.Game, s: Scripts) {
 			h.index = triggers.find_area(known, h.area)
 			if h.index<0 { wrong(s, g.tick, "on_enter, on_leave: unknown area '"+h.area+"' (map \"areas\")") }
 		}
-		if h.when==When.Threshold { h.index = _threshold(g, h) }
+		if h.when==When.Threshold { h.index = _threshold(g, h, reuse) }
 		if h.when==When.Threshold&&h.index<0 { wrong(s, g.tick, "on_field_threshold: unknown field '"+h.field+"'") }
 		push(s.disabled, 0)
 		push(s.inside, [])
@@ -484,10 +495,19 @@ fn begin(g: game.Game, s: Scripts) {
 	flush(g)
 }
 
-fn _threshold(g: game.Game, h: _Handler) -> int {
+fn _threshold(g: game.Game, h: _Handler, reuse:bool) -> int {
 	if let d = grid_fields.grid_fields_data(g) {
 		let f = grid_fields.grid_field_find(d, h.field)
-		if f>=0 { return grid_fields.grid_field_add_hook(g, f, outside.grid_field_data_raw(d.defs[f], h.value), h.fall) }
+		if f>=0 {
+			let raw = outside.grid_field_data_raw(d.defs[f], h.value)
+			if reuse {
+				for i in d.hooks_of[f] {
+					let hook = d.hooks[i]
+					if hook.field==f&&hook.value_==raw&&hook.fall==h.fall { return i }
+				}
+			}
+			return grid_fields.grid_field_add_hook(g,f,raw,h.fall)
+		}
 	}
 	return -1
 }

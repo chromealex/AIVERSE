@@ -4,6 +4,9 @@ use game_data as data
 use game/crossing
 use game/direct_rules as direct
 use game/game
+use game/game_state
+use game/num
+use json_tree
 use game/outside
 use game/pairs
 use game/pools
@@ -19,7 +22,7 @@ const STANDALONE = "fledgeRules requires standalone Fledge headless"
 fn _scripts(names:[str]) -> rules.Scripts! {
 	if len(names)==0 { fail("missing fledgeRules") }
 	for name in names {
-		if name!="fledge:boss_arena"&&name!="fledge:perk_arena"&&name!="fledge:extraction"&&name!="fledge:scripted"&&name!="fledge:bench" {
+		if name!="fledge:boss_arena"&&name!="fledge:perk_arena"&&name!="fledge:extraction"&&name!="fledge:scripted"&&name!="fledge:bench"&&name!="fledge:lab" {
 			fail(STANDALONE+": "+name)
 		}
 	}
@@ -62,8 +65,10 @@ fn attach(g:game.Game,row:crossing.Row) -> bool {
 			me.standard |= outside.HOST_COMMANDS
 			if token=="fledge:bench" { me.standard |= HOST_DATA }
 			// ScriptEngine::load already validated the project references.
-			rules.bind_handlers(g,made)
+			rules.bind_host(g,made,false)
 		} else { return false }
+	} else if token=="fledge:lab" {
+		rules.bind_host(g,pairs.the(me.rules),true)
 	}
 	let s = pairs.the(me.rules)
 	if len(disabled)!=len(s.handlers) { return false }
@@ -153,4 +158,34 @@ fn order(g:game.Game,row:crossing.Row) -> long {
 		return takes(g,o) ? 1 : 0
 	}
 	return -1
+}
+
+// The native host retains pending effects across loans. Import its batch
+// once, immediately before the script phase, in the original queue order.
+fn effects(g:game.Game,row:crossing.Row) -> bool {
+	if let s = rules.of(g) {
+		let count = crossing.next(row)
+		if count<0||count>(len(row.w)-row.at)/11 { return false }
+		let prior = len(s.effects)
+		for _ in 0..int(count) {
+			let name = crossing.take_str(row)
+			let args = crossing.take_str(row)
+			let ctx = game_state.new_effect_ctx()
+			ctx.owner = int(crossing.next(row))
+			ctx.caster = crossing.take_entity(row)
+			ctx.target_ = crossing.take_entity(row)
+			ctx.source_type = int(crossing.next(row))
+			ctx.point = crossing.take_v3(row)
+			ctx.scale = num.of_bits(unchecked(u64(crossing.next(row))))
+			let targets = crossing.take_list_entity(row)
+			if let tree = json_tree.read(args) {
+				rules.queue_effect(g,s,name,tree,ctx,targets)
+			} else {
+				while len(s.effects)>prior { pop(s.effects) }
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }

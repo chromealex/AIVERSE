@@ -67,10 +67,13 @@ def prepare(folder):
         inputs(game.resolve(), view_only=(game == direct))
 
 
-def compare(folder, runner, native, source, direct, scene):
+def compare(folder, runner, native, source, direct, scene, *, long_lab=False):
     title = source.name + "/" + scene
     # Cross the first 30 s war chest and restore just before it fires.
     seconds, save_at = (35, 29) if source.name == "scripted" else (10, 5)
+    if long_lab:
+        # Fire/attrition, programs, rewind and bounty report after a minute.
+        seconds, save_at = 65, 59
     ticks = seconds * 20
     cases = {"fledge": (runner, direct)}
     if native:
@@ -100,7 +103,7 @@ def compare(folder, runner, native, source, direct, scene):
         assert [int(r.split()[0]) for r in rows[1:]] == list(range(20, ticks + 1, 20)) + [ticks]
         assert rows[-1] == rows[-2] and re.fullmatch(str(ticks) + r" [0-9a-f]{16}", rows[-1])
         if scene == "maps/valley.json" and source.name == "lab source":
-            assert rows[-1] == "200 d26e09df573458e6"
+            assert rows[-1] == ("1300 3a0786557a6b55c0" if long_lab else "200 d26e09df573458e6")
         logs[label] = rows
         checksum = "Checksum: " + rows[-1].split()[1]
         assert checksum in out and checksum in invoke(label, "--load", label + ".sav")[0]
@@ -151,10 +154,14 @@ if __name__ == "__main__":
     parser.add_argument("--compare", type=Path, metavar="NATIVE")
     parser.add_argument("--templates", type=Path, help="installed stock templates directory")
     parser.add_argument("--mixed", action="store_true",
-                        help="compare bench and the four stock templates supported by the native GameCore host")
+                        help="compare Lab, bench and the four stock templates on the native GameCore host")
     parser.add_argument("--bench-only", action="store_true",
                         help="exercise per-entity data and all bench maps without requiring Lab or stock templates")
+    parser.add_argument("--lab-only", action="store_true",
+                        help="compare Lab to the original at 10 and 65 seconds, restoring across the minute")
     args = parser.parse_args()
+    if args.lab_only and (not args.compare or args.bench_only or args.mixed or args.templates):
+        parser.error("--lab-only requires --compare NATIVE and no other suite options")
     if args.bench_only and (not args.compare or args.mixed or args.templates):
         parser.error("--bench-only requires --compare NATIVE and no template options")
     if args.mixed and not (args.templates and args.compare):
@@ -165,8 +172,12 @@ if __name__ == "__main__":
         native = args.compare.resolve() if args.compare else None
         prepare(folder)
         source, direct = folder / "lab source", folder / "direct lab"
-        if not args.mixed and not args.bench_only:
+        if not args.bench_only:
             compare(folder, runner, native, source, direct, "maps/valley.json")
+        if args.lab_only:
+            compare(folder, runner, native, source, direct, "maps/valley.json", long_lab=True)
+            sys.exit(0)
+        if not args.mixed and not args.bench_only:
             compare(folder, runner, native, source / "bench", direct / "bench", "maps/n100_order.json")
         compare(folder, runner, native, source / "bench", direct / "bench", "maps/n100_data.json")
         if native:
