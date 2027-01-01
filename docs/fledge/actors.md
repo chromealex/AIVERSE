@@ -234,6 +234,7 @@ including two changes to one entity in a single transaction and a fork from an o
 - `engine/actor/ActorDurableProjectile.h`: `game/actor.fdg`
 - `engine/actor/Project.h`: `actor_project.fdg`
 - `engine/mechanics/world/RegionEntityLedger.h`: `region_book.fdg`, `region_ledger.fdg`, `region_mutations.fdg`
+- `engine/mechanics/world/SpatialWorld.h`: `game/spatial_world.fdg`, `world_solids.fdg`, `cell_loads.fdg` (one generation sequence shared across host worlds)
 - `engine/mechanics/world/RegionOwners.h`: `region_owners.fdg`, `region_mutations.fdg`, `game/actor_regions.fdg`
 - `engine/mechanics/world/RegionLifecycleRuntime.h`: `game/region_activation.fdg`, `game/region_lifecycle.fdg`, `game/region_resources.fdg`
 - `engine/mechanics/world/RegionColdStore.h`: `region_cold.fdg`, `region_dormancy.fdg`, `game/region_cold_archive.fdg`
