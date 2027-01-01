@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_standard_overrides.py",
+    "docs/agent-handoffs/fledge-apps-standard-overrides.md",
     "docs/agent-handoffs/fledge-apps-project-values.md",
     "docs/agent-handoffs/fledge-apps-spatial-catalog.md",
     "engine/fledge/game/rule_grid.fdg",
