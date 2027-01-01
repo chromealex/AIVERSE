@@ -43,30 +43,43 @@ void main() {
 )";
 
 inline constexpr const char* kFragment = R"(
+struct Layer {
+    mat4x4 place;
+    vec4 move;
+};
 struct Corner {
     vec4 position;
     vec2 uv;
     vec4 tint;
 };
+layout(std140) uniform U0 { Layer u0; };
+
 uniform highp sampler2D tex0;
 
 smooth in vec2 _vs2fs_location0;
 smooth in vec4 _vs2fs_location1;
 layout(location = 0) out vec4 _fs2p_location0;
 
-vec3 without_alpha(vec4 c) {
-    if ((c.w <= 0.0)) {
+vec3 without_alpha(vec4 c_1) {
+    if ((c_1.w <= 0.0)) {
         return vec3(0.0);
     }
-    return (c.xyz / vec3(c.w));
+    return (c_1.xyz / vec3(c_1.w));
 }
 
 void main() {
     Corner corner = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1);
-    vec4 _e5 = texture(tex0, vec2(corner.uv));
-    vec4 c_3 = (corner.tint * _e5);
-    vec3 _e7 = without_alpha(c_3);
-    _fs2p_location0 = vec4(_e7, max(c_3.w, 0.0));
+    vec4 c = vec4(0.0);
+    vec4 t = texture(tex0, vec2(corner.uv));
+    c = (corner.tint * t);
+    float _e11 = u0.move.z;
+    if ((_e11 > 1.5)) {
+        c = (corner.tint * vec4((t.xyz * t.w), t.w));
+    }
+    vec4 _e21 = c;
+    vec3 _e22 = without_alpha(_e21);
+    float _e24 = c.w;
+    _fs2p_location0 = vec4(_e22, max(_e24, 0.0));
     return;
 }
 )";
@@ -107,8 +120,12 @@ inline __attribute__((always_inline)) float3 without_alpha(float4 c) {
     return c.xyz / c.w;
 }
 
-fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> picture [[texture(0)]], sampler pixels [[sampler(0)]]) {
-    float4 c = corner.tint * picture.sample(pixels, corner.uv);
+fragment float4 fs_main(Corner corner [[stage_in]], constant Layer& layer [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler pixels [[sampler(0)]]) {
+    float4 t = picture.sample(pixels, corner.uv);
+    float4 c = corner.tint * t;
+    if (layer.move_.z > 1.5f) {
+        c = corner.tint * float4(t.xyz * t.w, t.w);
+    }
     return float4(without_alpha(c), max(c.w, 0.0f));
 }
 
@@ -140,24 +157,24 @@ vec2 turned(vec2 uv_2, float down) {
     return vec2(uv_2.x, ((down > 0.5) ? (1.0 - uv_2.y) : uv_2.y));
 }
 
-vec3 without_alpha(vec4 c) {
-    if ((c.w <= 0.0)) {
+vec3 without_alpha(vec4 c_1) {
+    if ((c_1.w <= 0.0)) {
         return vec3(0.0);
     }
-    return (c.xyz / vec3(c.w));
+    return (c_1.xyz / vec3(c_1.w));
 }
 
 vec3 from_srgb(vec3 display) {
-    vec3 c_2 = max(display, vec3(0.0));
-    vec3 low = (c_2 / vec3(12.92));
-    vec3 high = pow(((c_2 + vec3(0.055)) / vec3(1.055)), vec3(2.4));
-    return vec3(((c_2.x <= 0.04045) ? low.x : high.x), ((c_2.y <= 0.04045) ? low.y : high.y), ((c_2.z <= 0.04045) ? low.z : high.z));
+    vec3 c_3 = max(display, vec3(0.0));
+    vec3 low = (c_3 / vec3(12.92));
+    vec3 high = pow(((c_3 + vec3(0.055)) / vec3(1.055)), vec3(2.4));
+    return vec3(((c_3.x <= 0.04045) ? low.x : high.x), ((c_3.y <= 0.04045) ? low.y : high.y), ((c_3.z <= 0.04045) ? low.z : high.z));
 }
 
-vec4 light_of(vec4 c_1) {
-    vec3 _e1 = without_alpha(c_1);
+vec4 light_of(vec4 c_2) {
+    vec3 _e1 = without_alpha(c_2);
     vec3 _e7 = from_srgb(clamp(_e1, vec3(0.0), vec3(1.0)));
-    return vec4((_e7 * c_1.w), c_1.w);
+    return vec4((_e7 * c_2.w), c_2.w);
 }
 
 void main() {
@@ -193,33 +210,38 @@ smooth in vec2 _vs2fs_location0;
 smooth in vec4 _vs2fs_location1;
 layout(location = 0) out vec4 _fs2p_location0;
 
-vec3 without_alpha(vec4 c) {
-    if ((c.w <= 0.0)) {
+vec3 without_alpha(vec4 c_1) {
+    if ((c_1.w <= 0.0)) {
         return vec3(0.0);
     }
-    return (c.xyz / vec3(c.w));
+    return (c_1.xyz / vec3(c_1.w));
 }
 
 vec3 from_srgb(vec3 display) {
-    vec3 c_2 = max(display, vec3(0.0));
-    vec3 low = (c_2 / vec3(12.92));
-    vec3 high = pow(((c_2 + vec3(0.055)) / vec3(1.055)), vec3(2.4));
-    return vec3(((c_2.x <= 0.04045) ? low.x : high.x), ((c_2.y <= 0.04045) ? low.y : high.y), ((c_2.z <= 0.04045) ? low.z : high.z));
+    vec3 c_3 = max(display, vec3(0.0));
+    vec3 low = (c_3 / vec3(12.92));
+    vec3 high = pow(((c_3 + vec3(0.055)) / vec3(1.055)), vec3(2.4));
+    return vec3(((c_3.x <= 0.04045) ? low.x : high.x), ((c_3.y <= 0.04045) ? low.y : high.y), ((c_3.z <= 0.04045) ? low.z : high.z));
 }
 
-vec4 light_of(vec4 c_1) {
-    vec3 _e1 = without_alpha(c_1);
+vec4 light_of(vec4 c_2) {
+    vec3 _e1 = without_alpha(c_2);
     vec3 _e7 = from_srgb(clamp(_e1, vec3(0.0), vec3(1.0)));
-    return vec4((_e7 * c_1.w), c_1.w);
+    return vec4((_e7 * c_2.w), c_2.w);
 }
 
 void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1);
+    Layer layer = u0;
     vec4 t = texture(tex0, vec2(corner_1.uv));
-    float _e8 = u0.move.z;
-    if ((_e8 > 0.5)) {
-        vec4 _e12 = light_of(t);
-        _fs2p_location0 = (corner_1.tint * _e12);
+    if ((layer.move.z > 1.5)) {
+        vec3 _e13 = from_srgb(t.xyz);
+        _fs2p_location0 = (corner_1.tint * vec4((_e13 * t.w), t.w));
+        return;
+    }
+    if ((layer.move.z > 0.5)) {
+        vec4 _e24 = light_of(t);
+        _fs2p_location0 = (corner_1.tint * _e24);
         return;
     }
     _fs2p_location0 = (corner_1.tint * t);
@@ -276,6 +298,9 @@ vertex Corner vs_main(light_vertex_in in_ [[stage_in]], constant Layer& layer [[
 
 fragment float4 fs_main(Corner corner [[stage_in]], constant Layer& layer [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler pixels [[sampler(0)]]) {
     float4 t = picture.sample(pixels, corner.uv);
+    if (layer.move_.z > 1.5f) {
+        return corner.tint * float4(from_srgb(t.xyz) * t.w, t.w);
+    }
     if (layer.move_.z > 0.5f) {
         return corner.tint * light_of(t);
     }
@@ -328,10 +353,10 @@ smooth in vec2 _vs2fs_location0;
 layout(location = 0) out vec4 _fs2p_location0;
 
 vec3 from_srgb(vec3 display) {
-    vec3 c_2 = max(display, vec3(0.0));
-    vec3 low = (c_2 / vec3(12.92));
-    vec3 high = pow(((c_2 + vec3(0.055)) / vec3(1.055)), vec3(2.4));
-    return vec3(((c_2.x <= 0.04045) ? low.x : high.x), ((c_2.y <= 0.04045) ? low.y : high.y), ((c_2.z <= 0.04045) ? low.z : high.z));
+    vec3 c_3 = max(display, vec3(0.0));
+    vec3 low = (c_3 / vec3(12.92));
+    vec3 high = pow(((c_3 + vec3(0.055)) / vec3(1.055)), vec3(2.4));
+    return vec3(((c_3.x <= 0.04045) ? low.x : high.x), ((c_3.y <= 0.04045) ? low.y : high.y), ((c_3.z <= 0.04045) ? low.z : high.z));
 }
 
 vec3 to_srgb(vec3 light) {

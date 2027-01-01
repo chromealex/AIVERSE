@@ -339,7 +339,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device S1_Spark* spark
     }
     S1_Eight numbers = given_born[i];
     S1_Eight zero = S1_Eight{float4(0.0f), float4(0.0f)};
-    S1_Live spark = run_buf1(program, 0u, live(born[i], zero), numbers, 0.0f);
+    S1_Live spark = run_buf1(program, uint(0), live(born[i], zero), numbers, 0.0f);
     if (spark.wrong != 0u) {
         atomic_fetch_add_explicit(&errors[0], spark.wrong, memory_order_relaxed);
     }
@@ -786,7 +786,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device S1_Spark* spark
         return;
     }
     S1_Spark moved = S1_Spark{float4(place, age), float4(v, life), old.tint, old.size_};
-    S1_Live spark = run_buf6(program, 1u, live(moved, own[slot]), given[slot], seconds);
+    S1_Live spark = run_buf6(program, uint(1), live(moved, own[slot]), given[slot], seconds);
     if (spark.wrong != 0u) {
         atomic_fetch_add_explicit(&errors[0], spark.wrong, memory_order_relaxed);
     }

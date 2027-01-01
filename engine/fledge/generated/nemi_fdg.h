@@ -279,7 +279,7 @@ enum { ReaderDo_SET = 0, ReaderDo_UPDATE = 1, ReaderDo_AGAIN = 2, ReaderDo_SCREE
 typedef uint8_t LayerDo;
 enum { LayerDo_EVENT = 0, LayerDo_FRAME = 1, LayerDo_KEYBOARD = 2, LayerDo_LANGUAGE = 3, LayerDo_PRESS_KEY = 4, LayerDo_CARET = 5, LayerDo_NO_CARET = 6, LayerDo_RIGHT_TO_LEFT = 7, LayerDo_IS_SCROLLING = 8, LayerDo_IS_OPEN = 9 };
 typedef uint8_t PaintDo;
-enum { PaintDo_CLOSE = 0, PaintDo_LIGHT = 1, PaintDo_BEGIN = 2, PaintDo_ADD = 3, PaintDo_DROP = 4, PaintDo_SHOW = 5, PaintDo_TURN = 6, PaintDo_SHARE = 7, PaintDo_SHOWS = 8, PaintDo_LOAD_SHARED = 9, PaintDo_LOAD_POINTS = 10, PaintDo_LOAD_PICTURE = 11, PaintDo_DROP_TEXTURE = 12, PaintDo_CLIP = 13, PaintDo_SET_CLIP = 14, PaintDo_MASK = 15, PaintDo_ADD_MASK = 16, PaintDo_IS_READY = 17, PaintDo_DRAWS = 18, PaintDo_IS_LIGHT = 19 };
+enum { PaintDo_CLOSE = 0, PaintDo_LIGHT = 1, PaintDo_BEGIN = 2, PaintDo_ADD = 3, PaintDo_DROP = 4, PaintDo_SHOW = 5, PaintDo_TURN = 6, PaintDo_SHARE = 7, PaintDo_SHOWS = 8, PaintDo_LOAD_SHARED = 9, PaintDo_LOAD_POINTS = 10, PaintDo_LOAD_PICTURE = 11, PaintDo_DROP_TEXTURE = 12, PaintDo_CLIP = 13, PaintDo_SET_CLIP = 14, PaintDo_MASK = 15, PaintDo_ADD_MASK = 16, PaintDo_IS_READY = 17, PaintDo_DRAWS = 18, PaintDo_IS_LIGHT = 19, PaintDo_LOAD_SPLASH = 20 };
 typedef uint8_t LettersDo;
 enum { LettersDo_ADD = 0, LettersDo_HELP = 1, LettersDo_LATER = 2, LettersDo_HAS = 3, LettersDo_FACE = 4, LettersDo_EFFECTS = 5, LettersDo_WIDTH = 6, LettersDo_LINE = 7, LettersDo_VERSION = 8, LettersDo_PICTURE = 9, LettersDo_DROP = 10 };
 typedef uint8_t PoolDo;

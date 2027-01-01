@@ -2511,6 +2511,7 @@ static void f__zone_actor_screen(S_actor_screen__Pen * v0, S_actor_screen_Screen
 static inline int32_t f_over_actor_screen(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, float v5, float v6, float v7);
 static void f__row_actor_screen(S_actor_screen__Pen * v0, int32_t v1, int64_t v2, float v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7);
 static void f__say_actor_screen(S_actor_screen__Pen * v0, int32_t v1);
+static void f__note_actor_screen(S_actor_screen__Pen * v0, S_actor_screen_ScreenPanel v1, int32_t v2);
 static inline int32_t f_panel(tn_arr * v0, tn_arr * v1, tn_arr * v2);
 static inline int32_t f_wall_actor_screen(tn_arr * v0, S_actor_screen_ScreenCircle v1, double v2, double v3, double v4);
 static inline int32_t f_feel_actor_screen(tn_arr * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, uint8_t v5, double v6);
@@ -23520,6 +23521,37 @@ tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_ks = ks; tn_ksd = 0;
 f__row_actor_screen(v0, v1, INT64_C(0), (0.0f), 0, 0, 0, 0);
 }
+static void f__note_actor_screen(S_actor_screen__Pen * v0, S_actor_screen_ScreenPanel v1, int32_t v2) {
+tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
+uint8_t t_1 = v1.f14;
+uint8_t t_2 = t_1;
+if (t_2) {
+uint8_t t_3 = v1.f13;
+t_2 = (!t_3);
+}
+uint8_t t_4 = t_2;
+if (t_4) {
+int32_t t_5 = v0->f1;
+t_4 = (t_5 > 0);
+}
+uint8_t t_6 = t_4;
+if (t_6) {
+int32_t t_7 = v0->f1;
+tn_arr * t_8 = v0->f0;
+int32_t t_9 = t_8->len;
+t_6 = (t_7 < t_9);
+}
+if (t_6) {
+tn_arr * t_10 = v0->f0;
+int32_t t_11 = v0->f1;
+int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(t_11, 1, &t_12), 0)) tn_panic(217, 89288343850, 0, 0);
+int64_t t_13 = (int64_t)t_12;
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_10->len, 0)) tn_panic(1, 89288343850, t_13, t_10->len);
+((S_actor_screen_ScreenMark *)t_10->p)[t_13].f0 = 10;
+}
+tn_ks = ks; tn_ksd = 0;
+f__say_actor_screen(v0, v2);
+}
 static inline int32_t f_panel(tn_arr * v0, tn_arr * v1, tn_arr * v2) {
 S_actor_screen_ScreenPanel v3;
 S_actor_screen__Pen * v4;
@@ -23527,7 +23559,7 @@ int32_t v5;
 int32_t v6;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 int64_t t_1 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v1->len, 0)) tn_panic(1, 89288343850, t_1, v1->len);
+if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v1->len, 0)) tn_panic(1, 89288343856, t_1, v1->len);
 S_actor_screen_ScreenPanel t_2 = ((S_actor_screen_ScreenPanel *)v1->p)[t_1];
 v3 = t_2;
 S_actor_screen__Pen * t_3 = tn_alloc(sizeof(S_actor_screen__Pen));
@@ -23566,12 +23598,12 @@ f__row_actor_screen(v4, 1, INT64_C(0), (0.0f), t_17, 0, 0, 0);
 uint8_t t_18 = v3.f19;
 if (t_18) {
 tn_ks = ks; tn_ksd = 0;
-f__say_actor_screen(v4, 2);
+f__note_actor_screen(v4, v3, 2);
 } else {
 int32_t t_19 = v3.f1;
 if ((t_19 == 0)) {
 tn_ks = ks; tn_ksd = 0;
-f__say_actor_screen(v4, 3);
+f__note_actor_screen(v4, v3, 3);
 }
 }
 uint8_t t_20 = v3.f14;
@@ -23637,7 +23669,7 @@ f__say_actor_screen(v4, 8);
 uint8_t t_34 = v3.f17;
 if (t_34) {
 tn_ks = ks; tn_ksd = 0;
-f__say_actor_screen(v4, 9);
+f__note_actor_screen(v4, v3, 9);
 }
 uint8_t t_35 = v3.f20;
 uint8_t t_36 = (!t_35);
@@ -23656,12 +23688,12 @@ f__row_actor_screen(v4, 10, INT64_C(0), (0.0f), t_39, t_40, 0, 0);
 uint8_t t_41 = v3.f21;
 if (t_41) {
 tn_ks = ks; tn_ksd = 0;
-f__say_actor_screen(v4, 11);
+f__note_actor_screen(v4, v3, 11);
 }
 int32_t t_42 = v3.f0;
 if ((t_42 <= 0)) {
 tn_ks = ks; tn_ksd = 0;
-f__say_actor_screen(v4, 12);
+f__note_actor_screen(v4, v3, 12);
 }
 int32_t t_43 = v3.f8;
 if ((t_43 >= 0)) {
@@ -23693,10 +23725,10 @@ f__row_actor_screen(v4, 15, INT64_C(0), (0.0f), t_54, t_55, 0, 0);
 } else {
 for (v6 = 0; v6 < t_48; v6++) {
 int64_t t_56 = ((int64_t)v6 * (int64_t)2);
-if (__builtin_expect((uint64_t)t_56 >= (uint64_t)l_49, 0)) tn_panic(1, 89288343872, t_56, l_49);
+if (__builtin_expect((uint64_t)t_56 >= (uint64_t)l_49, 0)) tn_panic(1, 89288343878, t_56, l_49);
 int32_t t_57 = ((int32_t *)d_49)[t_56];
 int64_t t_58 = (((int64_t)v6 * (int64_t)2) + (int64_t)1);
-if (__builtin_expect((uint64_t)t_58 >= (uint64_t)l_49, 0)) tn_panic(1, 89288343872, t_58, l_49);
+if (__builtin_expect((uint64_t)t_58 >= (uint64_t)l_49, 0)) tn_panic(1, 89288343878, t_58, l_49);
 int32_t t_59 = ((int32_t *)d_49)[t_58];
 tn_ks = ks; tn_ksd = 0;
 f__row_actor_screen(v4, 15, INT64_C(0), (0.0f), t_57, t_59, 0, 0);
@@ -23746,7 +23778,7 @@ v6 = t_6;
 double t_7 = v1.f2;
 double t_8 = tn_min_f64((400.0), ((v6 * t_7) / (6.0)));
 int32_t t_9 = tn_f2i32(t_8);
-int32_t t_10; if (__builtin_expect(__builtin_add_overflow(t_9, 1, &t_10), 0)) tn_panic(217, 89288343890, 0, 0);
+int32_t t_10; if (__builtin_expect(__builtin_add_overflow(t_9, 1, &t_10), 0)) tn_panic(217, 89288343896, 0, 0);
 v7 = t_10;
 v8 = 0;
 double t_11 = v1.f0;
@@ -23755,7 +23787,7 @@ v9 = (t_11 + ((f_sin2((v5 - v6))) * t_12));
 double t_13 = v1.f1;
 double t_14 = v1.f2;
 v10 = (t_13 + ((f_cos2((v5 - v6))) * t_14));
-int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v7, 1, &t_15), 0)) tn_panic(217, 89288343894, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v7, 1, &t_15), 0)) tn_panic(217, 89288343900, 0, 0);
 int32_t t_16 = t_15;
 int64_t l_17 = v0->len; void *d_17 = (void *)v0->p;
 int32_t t_18 = (- v7);
@@ -23779,7 +23811,7 @@ t_24 = (v8 < t_25);
 }
 if (t_24) {
 int64_t t_26 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t_26 >= (uint64_t)l_17, 0)) tn_panic(1, 89288343902, t_26, l_17);
+if (__builtin_expect((uint64_t)t_26 >= (uint64_t)l_17, 0)) tn_panic(1, 89288343908, t_26, l_17);
 ((S_actor_screen_ScreenWall *)d_17)[t_26] = ((S_actor_screen_ScreenWall){ .f0 = v9, .f1 = v10, .f2 = ((float)(f_atan2(v15, v16))), .f3 = ((float)v17) });
 v8 = (v8 + 1);
 }
@@ -23806,7 +23838,7 @@ t_32 = (v8 < t_33);
 }
 if (t_32) {
 int64_t t_34 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t_34 >= (uint64_t)l_17, 0)) tn_panic(1, 89288343902, t_34, l_17);
+if (__builtin_expect((uint64_t)t_34 >= (uint64_t)l_17, 0)) tn_panic(1, 89288343908, t_34, l_17);
 ((S_actor_screen_ScreenWall *)d_17)[t_34] = ((S_actor_screen_ScreenWall){ .f0 = v9, .f1 = v10, .f2 = ((float)(f_atan2(v15, v16))), .f3 = ((float)v17) });
 v8 = (v8 + 1);
 }
@@ -23823,7 +23855,7 @@ S_actor_screen_ScreenFeel v7;
 int32_t v8;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 int64_t t_1 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v0->len, 0)) tn_panic(1, 89288343923, t_1, v0->len);
+if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v0->len, 0)) tn_panic(1, 89288343929, t_1, v0->len);
 S_actor_screen_ScreenFeel t_2 = ((S_actor_screen_ScreenFeel *)v0->p)[t_1];
 v7 = t_2;
 int32_t t_3;
@@ -23845,7 +23877,7 @@ break;
 }
 }
 v8 = t_3;
-if (__builtin_expect((uint32_t)v4 != v4, 0)) tn_panic(17, 89288343925, v4, 5);
+if (__builtin_expect((uint32_t)v4 != v4, 0)) tn_panic(17, 89288343931, v4, 5);
 v7.f6 = v4;
 double t_7 = v7.f2;
 v7.f2 = (t_7 + v6);
@@ -23855,7 +23887,7 @@ double t_9 = v7.f2;
 t_8 = (t_9 > (0.38));
 }
 if (t_8) {
-int32_t t_10; if (__builtin_expect(__builtin_add_overflow(v8, 2, &t_10), 0)) tn_panic(217, 89288343928, 0, 0);
+int32_t t_10; if (__builtin_expect(__builtin_add_overflow(v8, 2, &t_10), 0)) tn_panic(217, 89288343934, 0, 0);
 v8 = t_10;
 v7.f2 = (0.0);
 }
@@ -23873,9 +23905,9 @@ int64_t t_17 = v7.f3;
 int64_t t_18 = (v1 - ((int64_t)t_17));
 int64_t t_19 = INT64_C(4);
 int64_t t_20 = t_19 < t_18 ? t_19 : t_18;
-if (__builtin_expect((int32_t)t_20 != t_20, 0)) tn_panic(17, 89288343935, t_20, 4);
-int32_t t_21; if (__builtin_expect(__builtin_mul_overflow(4, ((int32_t)t_20), &t_21), 0)) tn_panic(217, 89288343935, 0, 0);
-int32_t t_22; if (__builtin_expect(__builtin_add_overflow(v8, t_21, &t_22), 0)) tn_panic(217, 89288343935, 0, 0);
+if (__builtin_expect((int32_t)t_20 != t_20, 0)) tn_panic(17, 89288343941, t_20, 4);
+int32_t t_21; if (__builtin_expect(__builtin_mul_overflow(4, ((int32_t)t_20), &t_21), 0)) tn_panic(217, 89288343941, 0, 0);
+int32_t t_22; if (__builtin_expect(__builtin_add_overflow(v8, t_21, &t_22), 0)) tn_panic(217, 89288343941, 0, 0);
 v8 = t_22;
 v7.f0 = (0.09);
 }
@@ -23884,14 +23916,14 @@ if ((v2 > ((int64_t)t_23))) {
 v7.f1 = (0.18);
 }
 }
-if (__builtin_expect((uint32_t)v3 != v3, 0)) tn_panic(17, 89288343940, v3, 5);
+if (__builtin_expect((uint32_t)v3 != v3, 0)) tn_panic(17, 89288343946, v3, 5);
 v7.f5 = v3;
-if (__builtin_expect((uint32_t)v1 != v1, 0)) tn_panic(17, 89288343941, v1, 5);
+if (__builtin_expect((uint32_t)v1 != v1, 0)) tn_panic(17, 89288343947, v1, 5);
 v7.f3 = v1;
-if (__builtin_expect((uint32_t)v2 != v2, 0)) tn_panic(17, 89288343942, v2, 5);
+if (__builtin_expect((uint32_t)v2 != v2, 0)) tn_panic(17, 89288343948, v2, 5);
 v7.f4 = v2;
 int64_t t_24 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)v0->len, 0)) tn_panic(1, 89288343943, t_24, v0->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)v0->len, 0)) tn_panic(1, 89288343949, t_24, v0->len);
 ((S_actor_screen_ScreenFeel *)v0->p)[t_24] = v7;
 return v8;
 }
