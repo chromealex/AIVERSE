@@ -1,8 +1,13 @@
 // engine/net/lockstep/Desync.cpp. GPU-TWIN and SIMD exempt for on-demand
 // diagnostic snapshots, ordered section comparisons and file I/O.
 use desync as d
+use encoding
 use game/pairs
 use match_bytes as bytes
+
+// Simulation::serialize and match_run.write both end with the 64-bit
+// simulation checksum. Only use fresh host snapshots, never input files.
+fn snapshot_sum(state:[u8]) -> u64 = encoding.get_le(state,len(state)-8,8)
 
 struct Report {
 	head:d.DesyncHead
@@ -10,6 +15,18 @@ struct Report {
 	parts:[d.DesyncPart]
 	labels:[d.DesyncLabel]
 	values:[d.DesyncValue]
+}
+
+// Append the two header strings to the section name buffer. The state
+// remains borrowed until encode copies it directly into the final report.
+fn assemble(tick:long,checksum,data_hash,seed:u64,detail:int,build,name:str,
+	names,state:[u8],parts:[d.DesyncPart],labels:[d.DesyncLabel],values:[d.DesyncValue],with_values:bool) -> Report {
+	let head = d.DesyncHead {checksum,data_hash,seed,tick,fate:0,
+		detail,build:len(names),build_size:len(build),label:len(names)+len(build),label_size:len(name),
+		state:0,state_size:len(state),entries:len(parts),labels:len(labels),values:len(values),has_values:with_values}
+	for c in build { push(names,c) }
+	for c in name { push(names,c) }
+	return Report {head,text:names,state,parts,labels,values}
 }
 
 fn text(r:Report,at,size:int) -> str = str(bytes.slice(r.text,at,size))

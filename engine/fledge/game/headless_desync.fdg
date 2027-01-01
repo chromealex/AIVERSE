@@ -11,10 +11,9 @@ use game/headless_replay as files
 use game/match_run as sim
 use game/replay
 use headless_options as options
-use relaunch
+use headless_desync_report as output
 
 fn _bad(error: str) -> files.Reply = files.Reply { code: 2, out: "", error }
-fn _sum(h: d.DesyncHead) -> str = relaunch.hex16(unchecked(long(h.checksum)))
 fn _text(r: reports.Report, at, size: int) -> str = reports.text(r,at,size)
 
 fn _sections(words:[long],detail:int,names:[u8])->[d.DesyncPart] =
@@ -27,9 +26,7 @@ fn capture(a: options.Args, rep: replay.Replay, build: str, with_values:bool, re
 	let report = live.from_named_replay(rep,build,label,a.desync_at,
 		record => projects.restore_role(record,read,-1,a.planet_hpa,a.vision_debug,sim.Role.Offline),
 		a.desync_detail,a.desync_state,with_values)?
-	let h = report.head
-	if !reports.save(report,a.desync_report,write) { fail("cannot write "+a.desync_report) }
-	return files.Reply { code: 0, out: $"Desync report: tick {h.tick}, checksum {_sum(h)}, {h.entries} sections -> {a.desync_report}", error: "" }
+	return files.Reply { code: 0, out: output.save(report,a.desync_report,write)?, error: "" }
 }
 
 fn _load(path: str, read: fn(str) -> [u8]!) -> reports.Report! = reports.load(path,read)?

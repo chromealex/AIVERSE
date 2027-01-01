@@ -4,12 +4,16 @@
 # registers its systems with the one game host (engine/game/HostSystems.h).
 set(VOXEL_GAME_DIR "${CMAKE_CURRENT_LIST_DIR}/..")
 set(NEMI_VOXEL_LIBS NEMI::lib_voxel_world NEMI::lib_voxel_light NEMI::lib_voxel_mesh NEMI::lib_voxel_gen
-    NEMI::lib_voxel_ticks NEMI::lib_voxel_nav NEMI::lib_voxel_replication)
-add_library(nemi_voxelgame STATIC VoxelGame.cpp VoxelSession.cpp)
-target_link_libraries(nemi_voxelgame PUBLIC nemi_engine nemi_net ${NEMI_VOXEL_LIBS})
-# Sessions build their Simulation on game::GameCore (the one host).
-target_link_libraries(nemi_voxelgame PUBLIC nemi_game)
-target_include_directories(nemi_voxelgame PUBLIC ${PROJECT_SOURCE_DIR})
+    NEMI::lib_voxel_ticks NEMI::lib_voxel_nav)
+# Compile the simulation once. Keep the complete archive for direct linkers,
+# while offline GameCore hosts need neither VoxelSession nor its transport.
+add_library(nemi_voxelgame_objects OBJECT VoxelGame.cpp)
+target_include_directories(nemi_voxelgame_objects PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(nemi_voxelgame_objects PUBLIC nemi_engine ${NEMI_VOXEL_LIBS})
+add_library(nemi_voxelgame_core STATIC)
+target_link_libraries(nemi_voxelgame_core PUBLIC nemi_voxelgame_objects nemi_game)
+add_library(nemi_voxelgame STATIC VoxelSession.cpp)
+target_link_libraries(nemi_voxelgame PUBLIC nemi_voxelgame_objects nemi_game nemi_net NEMI::lib_voxel_replication)
 add_library(NEMI::voxelgame ALIAS nemi_voxelgame)
 if(NEMI_GAME_WITH_VOXEL_SYSTEMS)
     # Every program that links the game host gets the registration object; it references makeVoxelHost(), which
@@ -19,7 +23,7 @@ if(NEMI_GAME_WITH_VOXEL_SYSTEMS)
     target_link_libraries(nemi_voxelgame_registration PRIVATE nemi_engine)
     target_include_directories(nemi_voxelgame_registration PRIVATE ${PROJECT_SOURCE_DIR})
     target_sources(nemi_game INTERFACE $<TARGET_OBJECTS:nemi_voxelgame_registration>)
-    target_link_libraries(nemi_game INTERFACE nemi_voxelgame)
+    target_link_libraries(nemi_game INTERFACE nemi_voxelgame_core)
 else()
     # Packaged client without the module: voxel projects are refused with the packaging.engineModules message.
     add_library(nemi_voxelgame_registration OBJECT VoxelHostDisabled.cpp)

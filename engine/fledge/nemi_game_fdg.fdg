@@ -25,6 +25,7 @@ use encoding
 use game/lua_tokens
 use game/script_event_names
 use game/match_transfer as transfer
+use game/pairs
 use game/outcome as match_report
 use game/tables
 use required_files
@@ -50,6 +51,8 @@ use game/vec
 use game/vision
 use game/world
 use headless_files as files
+use game/headless_replay as recording_files
+use headless_desync_report
 use headless_options as cli
 use game/twin_parity
 use playtest_output as output
@@ -58,7 +61,7 @@ use game_data as data
 let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
 
 // A match lies in a memory of its own; C++ holds the function and calls it with an operation.
-struct Match { saved: transfer.Saved?, g: game.Game, out: [long], names: [str] }
+struct Match { saved: transfer.Saved?, g: game.Game, out, scratch: [long], names: [str] }
 
 extern fn _move(to, from: ptr, bytes: long) = "memcpy"
 extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
@@ -71,7 +74,7 @@ fn _taken(at: ptr, n: long) -> [long] {
 
 // `standard`: which of the standard functions of a script are the engine's own rules, a bit each. Bit 30 of `hooks`: the game has scripts of its own. `host` answers for the scripts and native modules.
 @export(nemi_game_fdg_match) fn match_of(hooks, standard, modules: int, host: fn(int, ptr, long) -> long) -> fn(int, long, ptr, long) -> long {
-	let m = Match { saved: none, g: game.new_game(), out: [], names: [] }
+	let m = Match { saved: none, g: game.new_game(), out: [], scratch: [], names: [] }
 	m.g.core.script = script.new_engine(hooks&0x3FFFFFFF, standard, hooks>>30&1!=0, host)
 	m.g.core.native.hooks = modules
 	return (what, a, at, n) => _operate(m, what, a, at, n)
@@ -79,7 +82,12 @@ fn _taken(at: ptr, n: long) -> [long] {
 
 fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
 	let g = m.g
-	if what==0 { crossing.load(g, crossing.Row { w: _taken(at, n), at: 0 }) } // the match from C++
+	if what==0 {
+		// Loading decodes every field. Keep the owned word buffer for the
+		// return trip instead of growing another array from zero each tick.
+		m.scratch = _taken(at,n)
+		crossing.load(g, crossing.Row { w:m.scratch, at:0 })
+	}
 	if what==6 { crossing.refresh(g, crossing.Row { w: _taken(at, n), at: 0 }) } // and what a script did to it
 	if what==1 { // RunSystem passes the current worker count instead of a buffer.
 		let batch = g.core.path_batch
@@ -93,7 +101,8 @@ fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
 		computer_player_host.computer_player_update(g, int(a), _taken(at, n)[0])
 	}
 	if what==4 { // how many words the match has: their number, that of the sections, the sections, the words; then the commands
-		let words: [long] = []
+		let words = m.scratch
+		pairs.clear(words)
 		let cuts: [long] = []
 		crossing.save(g, words, cuts)
 		let saved = transfer.Saved { words:words, cuts:cuts, commands:[] }
@@ -348,6 +357,13 @@ fn _read_report(file:str) -> [u8]! {
 fn _write_report(file:str,bytes:[u8]) -> bool {
 	return files.write(file,str(bytes))
 }
+
+@export(nemi_game_fdg_recording_sum) fn recording_sum(rules,map_file:str) -> u64 =
+	unchecked(u64(recording_files.data_sum(rules,map_file,files.read)))
+
+@export(nemi_game_fdg_desync_report) fn desync_report(path,replay_path,build:str,mark:checks.ReplayMark,
+	data_hash,seed:u64,detail,count:int,state:[u8],entry:fn(int,[u64])->str,code:[long]) -> str =
+	headless_desync_report.report(path,replay_path,build,mark,data_hash,seed,detail,count,state,entry,code)
 
 @export(nemi_game_fdg_offline_report) fn offline_report(first,second,dir:str,code:[long]) -> [str] {
 	if first!="" {

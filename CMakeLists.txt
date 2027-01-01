@@ -3809,7 +3809,7 @@ if(NEMI_BUILD_HEADLESS)
         message(FATAL_ERROR "NEMI_FLEDGE_INTERPRETER requires standalone Fledge headless. Check the project, compiler pin and NEMI_FLEDGE_HEADLESS setting.")
     else()
         add_executable(nemi_headless apps/headless/main.cpp)
-        target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
+        target_link_libraries(nemi_headless PRIVATE nemi_game)
         if(NEMI_PLATFORM STREQUAL "macos" AND NOT NEMI_NATIVE_HOT_RELOAD
            AND NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt"
            AND NOT NEMI_PLUGIN_SOURCES AND NOT NEMI_PLUGIN_FRAMEWORKS

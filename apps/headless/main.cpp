@@ -5,7 +5,6 @@
 #include "engine/fledge/MatchReport.h"
 #include "engine/game/fledge/generated/nemi_game_fdg.h"
 #include <bit>
-#include "engine/net/lockstep/Desync.h"
 #include "engine/platform/TemplatesDir.h"
 #include <algorithm>
 #include "engine/data/JsonCompose.h"
@@ -220,6 +219,11 @@ static bool verifyRestore(Simulation& sim, const std::vector<game::ComputerPlaye
 // ---------------------------------------------------------------- agent playtest (docs/playtest.md)
 static fl_str rawText(const std::string& s) { return {s.data(), int64_t(s.size())}; }
 static std::string copyText(fl_str s) { return s.len ? std::string(s.ptr, size_t(s.len)) : std::string{}; }
+static uint64_t recordingSum(const std::string& rules, const std::string& map) {
+    auto sum = nemi_game_fdg_recording_sum(rawText(rules), rawText(map));
+    if (const char* why = nemi_game_fdg_error()) throw std::runtime_error(why);
+    return sum;
+}
 static bool readBytes(const std::string& path, std::string& out) {
     fl_str data{};
     if (nemi_game_fdg_read_file(rawText(path), &data)) return false;
@@ -244,7 +248,7 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
     o.seconds = a.maxSeconds;
     o.difficulty = a.difficulty;
     o.module = module; o.rulesPath = rulesPath; o.mapPath = mapPath;
-    o.dataHash = hashGameData(rulesPath, mapPath);
+    o.dataHash = recordingSum(rulesPath, mapPath);
     o.observer.passiveSlots = game::passiveSlotsOfMap(mapJson);
     if (a.stuckSeconds > 0) o.observer.stuckSeconds = a.stuckSeconds;
     if (a.deadEndSeconds > 0) o.observer.deadEndSeconds = a.deadEndSeconds;
@@ -367,7 +371,7 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     // Only a recording consumes the archive header. Hash its inputs before the first tick.
     if (!a.record.empty()) {
         rep.module = module; rep.rulesPath = rulesPath; rep.mapPath = mapPath;
-        rep.dataHash = hashGameData(rulesPath, mapPath);
+        rep.dataHash = recordingSum(rulesPath, mapPath);
         rep.seed = a.seed; rep.tickRate = cfg.tickRate; rep.inputDelay = cfg.inputDelayTicks;
     }
     const auto interval = a.record.empty() && a.checksumLog.empty() ? 0 : rep.checksumInterval;
@@ -495,42 +499,51 @@ static std::unique_ptr<Simulation> replaySimulation(const Replay& rep) {
     return sim;
 }
 
-// --replay F --desync-report OUT [--at TICK] [--detail 1|2] [--with-state]: this machine's state sections at TICK
-// (default: the end of the replay) for desync diagnosis (engine/net/lockstep/Desync.h).
-static int desyncReport(const Args& a, const Replay& rep) {
-    net::lockstep::DesyncReport r;
-    std::string err;
-    if (!net::lockstep::captureDesyncFromReplay(rep, a.desyncAt, replaySimulation, r, a.desyncDetail, a.desyncState, &err)) {
-        std::fprintf(stderr, "desync report: %s\n", err.c_str()); return 2;
-    }
-    r.label = fs::path(a.replay).filename().string();
-    if (!writeBytes(a.desyncReport, r.encode())) { std::fprintf(stderr, "desync report: cannot write %s\n", a.desyncReport.c_str()); return 2; }
-    std::printf("Desync report: tick %u, checksum %016llx, %zu sections -> %s\n", r.tick, static_cast<unsigned long long>(r.checksum),
-                r.sections.entries.size(), a.desyncReport.c_str());
-    return 0;
-}
-
 static int replay(const Args& a) {
     Replay rep;
     std::string err;
     std::string bytes;
     if (!readBytes(a.replay, bytes)) { std::fprintf(stderr, "replay: cannot open %s\n", a.replay.c_str()); return 2; }
     if (!rep.decode(bytes, &err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
-    if (hashGameData(rep.rulesPath, rep.mapPath) != rep.dataHash) { std::fprintf(stderr, "replay: data files changed\n"); return 2; }
+    if (recordingSum(rep.rulesPath, rep.mapPath) != rep.dataHash) { std::fprintf(stderr, "replay: data files changed\n"); return 2; }
     if (!rep.playableHere(&err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
-    if (!a.desyncReport.empty()) return desyncReport(a, rep);
-    auto sim = replaySimulation(rep);
+    std::unique_ptr<Simulation> sim;
+    try { sim = replaySimulation(rep); }
+    catch (const std::exception& e) {
+        if (a.desyncReport.empty()) throw;
+        std::fprintf(stderr, "desync report: %s\n", e.what());
+        return 2;
+    }
     for (auto& c : rep.commands) sim->submit(c);
     // Keep exceptions inside the C++ host while Fledge owns the checkpoint cursor.
     std::exception_ptr error;
+    const auto seek = [&](int64_t tick) { while (sim->tick() < tick) sim->step(); };
     const auto advance = [&](int64_t tick) {
-        while (sim->tick() < tick) sim->step();
+        seek(tick);
         return ReplayMark{sim->tick(), std::bit_cast<int64_t>(sim->checksum())};
     };
     int64_t code = 2;
-    const auto text = nemi_game_fdg_play_recording(sim->tick(), replayMark(&rep, -1), rep.commands.size(),
+    fl_str text{};
+    if (!a.desyncReport.empty()) {
+        seek(std::min(a.desyncAt, rep.endTick));
+        const auto sections = sim->checksumSections(a.desyncDetail, false);
+        auto state = a.desyncState ? sim->serialize() : std::string{};
+        const ReplayMark mark{sim->tick(), state.empty() ? std::bit_cast<int64_t>(sim->checksum()) : 0};
+        // Extension section names and hashes are opaque. Borrow them for this call only.
+        const auto entry = [&](int32_t i, fl_arr_u64 row) {
+            const auto& e = sections.entries.at(size_t(i));
+            row.ptr[0] = e.id;
+            row.ptr[1] = e.hash;
+            row.ptr[2] = e.level;
+            return rawText(e.name);
+        };
+        text = nemi_game_fdg_desync_report(rawText(a.desyncReport), rawText(a.replay), rawText(Replay::currentBuildId()),
+            mark, rep.dataHash, rep.seed, a.desyncDetail, int32_t(sections.entries.size()),
+            {reinterpret_cast<uint8_t*>(state.data()), int64_t(state.size())}, MatchCallback{error, entry}, {&code, 1});
+    } else text = nemi_game_fdg_play_recording(sim->tick(), replayMark(&rep, -1), rep.commands.size(),
         int32_t(rep.checksums.size()), {replayMark, &rep}, MatchCallback{error, advance}, {&code, 1});
     if (error) std::rethrow_exception(error);
+    if (const char* why = nemi_game_fdg_error()) throw std::runtime_error(why);
     std::fprintf(code == 2 ? stderr : stdout, "%.*s\n", int(text.len), text.ptr);
     return int(code);
 }

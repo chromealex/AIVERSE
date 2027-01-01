@@ -97,13 +97,24 @@ def full(build, checkout, templates):
     for mode in ("AUTO", "OFF"):
         out = build / mode
         cmake("-G", "Unix Makefiles", "-S", ROOT, "-B", out, "-DCMAKE_BUILD_TYPE=Release",
-              "-DNEMI_PORTABLE_PATHS=ON", f"-DNEMI_NATIVE_DIR={ROOT / HOST}",
+              "-DNEMI_BUILD_TESTS=ON", "-DNEMI_PORTABLE_PATHS=ON", f"-DNEMI_NATIVE_DIR={ROOT / HOST}",
               f"-DNEMI_TEMPLATES_DIR={templates}", f"-DNEMI_CONTENT_DIR={templates / 'voxel_sandbox'}",
               f"-DNEMI_FLEDGE_SOURCE={checkout}", f"-DNEMI_FLEDGE_HEADLESS={mode}")
         link = (out / "CMakeFiles/nemi_headless.dir/link.txt").read_text()
         assert ("program.c.o" in link) == (mode == "AUTO")
-        for marker in ("main.cpp.o", "libnemi_voxelgame.a", "libnemi_game.a"):
+        for marker in ("main.cpp.o", "libnemi_voxelgame_core.a", "libnemi_game.a"):
             assert (marker in link) == (mode == "OFF"), marker
+        for marker in ("libnemi_voxelgame.a", "libnemi_net.a", "VoxelSession.cpp.o"):
+            assert marker not in link, marker
+        # The native session consumer must still receive both simulation and transport.
+        targets = out / "games/voxel-sandbox/CMakeFiles"
+        core = (targets / "nemi_voxelgame_core.dir/link.txt").read_text()
+        complete = (targets / "nemi_voxelgame.dir/link.txt").read_text()
+        assert "VoxelGame.cpp.o" in core and "VoxelSession.cpp.o" not in core
+        assert "VoxelGame.cpp.o" in complete and "VoxelSession.cpp.o" in complete
+        session = (targets / "nemi_voxel_game_tests.dir/link.txt").read_text()
+        for marker in ("libnemi_voxelgame.a", "libnemi_net.a"):
+            assert marker in session, marker
         if mode == "AUTO":
             cmake("--build", out, "--target", "nemi_headless_factory_check")
 

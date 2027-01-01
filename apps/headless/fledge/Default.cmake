@@ -72,7 +72,7 @@ function(nemi_headless_sample_factory result directory)
     set(expected "")
     set(samples
         "games/bunker-wars:da3d0791c452a50588c74f1e857da6281dfda17a9e35b68e00b62506d33cbe67:14"
-        "games/voxel-sandbox:d2be6e7a4065fc1ff7007ab6516e3906367b16c222a4aafacec37941c9efe941:11"
+        "games/voxel-sandbox:1a366c0fd90103533809533b3870f845432624c618da1c86443cc36ce3f4b7fd:11"
         "demos/campaign-encounter:ca532e2380fc33d2101f2cada1548658da5caae1582919675ba1654c97a83f9b"
         "demos/fog-memory:527347b5d6537a4d3f135ce2f12ca681f519c61ce95f8d543fd8b6d79b7e701a"
         "demos/order-upgrade:80297e2f0649a2ae677dddc437698f128b1111ef7af9a53ac6f2d6f3c29de8ce"

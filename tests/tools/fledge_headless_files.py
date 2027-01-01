@@ -67,7 +67,7 @@ def check_fps(root, project, run):
     print("FPS save, cross-load and unavailable paths passed", flush=True)
 
 
-def compare(original, new, project, repeats, fps=None):
+def compare(original, new, project, repeats, fps=None, fixed_baseline=False):
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         (root / "game").symlink_to(project, target_is_directory=True)
@@ -140,8 +140,13 @@ def compare(original, new, project, repeats, fps=None):
         # The old std::ofstream path printed success even when no file was written.
         missing = "absent/match.sav"
         flags = ("--quiet", "--save", missing, "--save-at", "1")
-        old, _ = run("original", *flags)
-        assert any(line.startswith("Saved " + missing) for line in old) and not (root / missing).exists()
+        old, err = run("original", *flags, status=2 if fixed_baseline else 0)
+        if fixed_baseline:
+            assert "Save failed: cannot write " + missing in err
+            assert not any(line.startswith(("Saved ", "Checksum:")) for line in old)
+        else:
+            assert any(line.startswith("Saved " + missing) for line in old)
+        assert not (root / missing).exists()
         for path, failed in ((missing, missing), ("blocked.sav", "blocked.sav.ai")):
             if path != failed:
                 (root / failed).mkdir()
@@ -186,8 +191,9 @@ if __name__ == "__main__":
     parser.add_argument("project", type=Path)
     parser.add_argument("--fps", type=Path, metavar="PROJECT")
     parser.add_argument("--repeats", type=int, default=11)
+    parser.add_argument("--fixed-baseline", action="store_true", help="original already reports failed writes")
     args = parser.parse_args()
     if args.repeats < 0:
         parser.error("--repeats must be nonnegative")
     compare(args.original.resolve(), args.new.resolve(), args.project.resolve(), args.repeats,
-            args.fps.resolve() if args.fps else None)
+            args.fps.resolve() if args.fps else None, args.fixed_baseline)

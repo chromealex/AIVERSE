@@ -1,28 +1,20 @@
 // Live match access stays outside the offline report codec.
-use desync as d
 use game/digest
 use game/hash_sections
 use game/match_run as sim
-use game/pairs
 use game/replay
-use match_bytes as bytes
-
 use game/lockstep_reports as reports
 
 fn capture(r:sim.Run,build,name:str,detail:int,keep,with_values:bool) -> reports.Report {
-	let checksum=unchecked(u64(sim.checksum(r)))
 	let raw=digest.new_hasher()
 	raw.by_parts=true
 	sim.hash(r,raw,true)
 	let names:[u8]=[]
 	let rows=hash_sections.collect(raw.said,detail,with_values,names)
 	let state:[u8]=keep ? sim.write(r) : []
-	let head=d.DesyncHead {checksum,data_hash:0,seed:r.seed,tick:r.g.tick,fate:0,
-		detail,build:len(names),build_size:len(build),label:len(names)+len(build),label_size:len(name),
-		state:0,state_size:len(state),entries:len(rows.parts),labels:len(rows.labels),values:len(rows.values),has_values:with_values}
-	pairs.append(names,bytes.letters(build))
-	pairs.append(names,bytes.letters(name))
-	return reports.Report {head,text:names,state,parts:rows.parts,labels:rows.labels,values:rows.values}
+	let checksum = len(state)>=8 ? reports.snapshot_sum(state) : unchecked(u64(sim.checksum(r)))
+	return reports.assemble(r.g.tick,checksum,0,r.seed,detail,build,name,
+		names,state,rows.parts,rows.labels,rows.values,with_values)
 }
 
 fn identify(r:reports.Report,rep:replay.Replay) {

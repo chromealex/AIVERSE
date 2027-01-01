@@ -80,21 +80,23 @@ public:
 
     int64_t run(int what, int64_t a, const void* at, int64_t n) { Inside in(memory); return call(what, a, at, n); }
     // What the last operation left: of Save, or of Call.
-    std::vector<int64_t> copyOut(int64_t n) {
-        std::vector<int64_t> out(static_cast<size_t>(n));
+    std::unique_ptr<int64_t[]> copyOut(int64_t n) {
+        // Both transfer.write and the flat reply copy fill every word.
+        auto out = std::make_unique_for_overwrite<int64_t[]>(size_t(n));
         Inside in(memory);
-        call(CopyOut, 0, out.data(), n);
+        call(CopyOut, 0, out.get(), n);
         return out;
     }
     // C++ gets what Fledge did. The commands that were sent stay here.
     void bring() {
-        const auto out = copyOut(run(Save, 0, nullptr, 0));
+        const auto n = run(Save, 0, nullptr, 0);
+        const auto out = copyOut(n);
         MatchReader in;
-        in.size = size_t(out[0]); in.sections = size_t(out[1]); in.cuts = out.data() + 2; in.w = in.cuts + in.sections; in.had = &had;
+        in.size = size_t(out[0]); in.sections = size_t(out[1]); in.cuts = out.get() + 2; in.w = in.cuts + in.sections; in.had = &had;
         if (in.sections != had.cuts.size()) throw std::logic_error("the game layer gives back other sections of a match");
         takeMatch(in, sim);
         floatShips();
-        sent.insert(sent.end(), out.begin() + 2 + ptrdiff_t(in.sections + in.size), out.end());
+        sent.insert(sent.end(), out.get() + 2 + in.sections + in.size, out.get() + n);
     }
     // Ships that came to a planet with water: their probes are components that only C++ has yet.
     void floatShips() {
@@ -245,8 +247,9 @@ void runMatchCommand(Simulation& sim, const Command& c) {
 
 int64_t callMatch(Simulation& sim, MatchCall what, const MatchArgs& args, std::vector<int64_t>* more) {
     auto invoke = [&](Session& s) {
-        const auto out = s.copyOut(s.run(Call, int(what), args.w.data(), int64_t(args.w.size())));
-        if (more) more->assign(out.begin() + 1, out.end());
+        const auto n = s.run(Call, int(what), args.w.data(), int64_t(args.w.size()));
+        const auto out = s.copyOut(n);
+        if (more) more->assign(out.get() + 1, out.get() + n);
         return out[0];
     };
     // A report only reads the snapshot. Never write the serialized copy back over native project state.
