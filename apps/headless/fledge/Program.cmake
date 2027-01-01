@@ -130,6 +130,15 @@ if(NOT _nemi_headless_kit)
     nemi_add_community("")
 endif()
 if(NEMI_BUILD_TESTS)
+    if(NEMI_FLEDGE_INTERPRETER)
+        set(_interpreter_cases)
+        if(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND _pulse_version STREQUAL "1")
+            list(APPEND _interpreter_cases $<TARGET_FILE:nemi_headless> --pulse $<TARGET_FILE:nemi_headless>)
+        endif()
+        add_test(NAME fledge_headless_interpreted_twins COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_twins.py" ${_interpreter_cases}
+            --library $<TARGET_FILE:nemi_script> --include "${NEMI_FLEDGE_SOURCE}/include")
+    endif()
     if(_typed_income)
         add_test(NAME fledge_headless_typed_income COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_typed_income.py" $<TARGET_FILE:nemi_headless>
