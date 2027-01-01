@@ -302,7 +302,7 @@ Complete typed [softlock requests and results](../agent-handoffs/fledge-apps-sof
 | The report of a playtest, classes of runs, balance and pages ([checks](../agent-handoffs/fledge-apps-playtest-docs.md)) | `engine/fledge/playtest_report.fdg` | `game/offline_reports.fdg` for direct document input, native callers remain |
 | Who is stuck, idle or at a dead end in a playtest, its pictures from above (docs/playtest.md) | `engine/fledge/playtest_watch.fdg`, `playtest_frame.fdg` | `engine/playtest/Playtest.cpp` (rest of it: reading the simulation and encoding PNG) |
 | Mechanics from a description, typed parts, atomic changes and undo ([checks](../agent-handoffs/fledge-apps-mechanic-composer.md)) | `engine/fledge/mechanic_blocks.fdg`, `mechanic_words.fdg`, `mechanic_plan.fdg`, `mechanic_composer.fdg` | Existing editor and demo C++ callers |
-| Whether the player of a map can get stuck (docs/softlock-check.md) | `engine/fledge/softlock.fdg` | the search of `engine/playtest/SoftlockCheck.cpp` (rest of it: the calls) |
+| Whether the player of a map can get stuck (docs/softlock-check.md) | `engine/fledge/softlock.fdg` | Native map, editor and test callers |
 | Report of a build about its pack, atlas and parts | `apps/editor/fledge/build_report.fdg` | `packReportJson` and the texts of `tools/nemibuild/main.cpp`, `AtlasStats::toJson`, `report` |
 | The task of the agent that finishes the wizard's game, and what its program writes | `apps/editor/fledge/agent_work.fdg` | `apps/editor/core/WizardAgent.cpp` (rest of it: finding and running the program) |
 | Programs that a build needs and where they are: CMake, Emscripten, a JDK, the Android SDK, Xcode, compilers | `tools/nemibuild/fledge/toolchains.fdg` | the search of `tools/nemibuild/Toolchains.cpp` |
@@ -438,6 +438,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `engine/playtest/SoftlockCheck.cpp`: `softlock.fdg` and `game/headless_softlock.fdg` accept typed requests and preserve the complete native result including errors and witness order. [Checks](../agent-handoffs/fledge-apps-softlock-proof.md)
+- `engine/playtest/SoftlockCheck.h`: `softlock.fdg` and `softlock_map.fdg` own options, model, adjacency and result data. Native model users still need the header.
 - `engine/playtest/PlaytestReport.cpp`: `playtest_report.fdg` and `game/offline_reports.fdg` cover classification, summary, Markdown and HTML from parsed runs. [Checks](../agent-handoffs/fledge-apps-playtest-docs.md).
 
 - `engine/playtest/MechanicComposer.cpp`: `mechanic_composer.fdg`, `mechanic_plan.fdg`, `mechanic_words.fdg`, `mechanic_blocks.fdg`. JSON validation, typed planning, changes and undo. [Native matrix](../agent-handoffs/fledge-apps-mechanic-composer.md).

@@ -141,9 +141,10 @@ fn _steps(m: grid.MapGrid, layer: int, step: [int], cell: int) -> [int] {
 			let to = grid.offset_cell(m, cell, dx, dy)
 			if to<0||!sphere.can_move_cells(m, cell, to, layer) { continue }
 			let diagonal = dx!=0&&dy!=0
-			push(step,to)
-			push(step,diagonal ? grid.offset_cell(m, cell, dx, 0) : -1)
-			push(step,diagonal ? grid.offset_cell(m, cell, 0, dy) : -1)
+			search.append_step(step,search.Step {
+				cell: to, corner_a: diagonal ? grid.offset_cell(m, cell, dx, 0) : -1,
+				corner_b: diagonal ? grid.offset_cell(m, cell, 0, dy) : -1
+			})
 		}
 	}
 	return step
@@ -175,7 +176,7 @@ fn _move(x: search.Move) -> report._Move = report._Move { kind: x.kind, index: x
 
 fn _look(s: model.Maker[num.Num], r: search.Result) -> report.Look = report.Look {
 	verdict: r.status, home: r.comes_back, whole: len(s.missing)==0, states: r.situations, regions: r.places, player: s.slot, sealed: s.unreachable,
-	width: s.s.round ? 0 : s.s.wide, height: s.s.round ? 0 : s.s.high, cells: len(s.walkable), fault: "", unit: s.kind<0 ? "" : s.s.kinds[s.kind].id,
+	width: s.s.round ? 0 : s.s.wide, height: s.s.round ? 0 : s.s.high, cells: len(s.walkable), fault: r.error, unit: s.kind<0 ? "" : s.s.kinds[s.kind].id,
 	vars: map(s.vars, v => v.name), gates: map(s.gates, g => report._Gate { name: g.name, open: g.open, cells: g.cells }),
 	links: map(s.links, k => k.name), acts: map(s.actions, a => report._Act { name: a.name, goal: a.goal, cells: a.cells,
 		needs: map(a.needs, n => report._Need { about: n.variable, sign: n.cmp, value: n.value }) }),
@@ -201,7 +202,10 @@ struct Options {
 }
 struct Model { grid:grid.MapGrid, scene:model.Maker[num.Num], map_:search.Map }
 
-fn usual() -> Options = Options {player:0,unit:"",destroy_walls:true,puzzle:none,budget:200000,max_findings:16,reduce:true}
+fn usual() -> Options {
+	let o = search.options()
+	return Options {player:0,unit:"",destroy_walls:true,puzzle:none,budget:long(o.budget),max_findings:int(o.max_findings),reduce:o.reduce}
+}
 
 fn _grid(x:grid.MapGrid) -> grid.MapGrid {
 	let m = grid.new_map_grid()
@@ -253,7 +257,10 @@ fn frame(m:Model,result:search.Result,finding,size:int,encode:fn(int,int,[u8])->
 
 fn inspect(g:game.Game,text:str,o:Options,frames:bool,encode:fn(int,int,[u8])->[u8]!) -> Outcome! {
 	let m = prepare(g,text,o)?
-	let result = search.validated(m.map_,u64(max(o.budget,0)),u64(max(o.max_findings,0)),o.reduce)?
+	let result = search.evaluate(m.map_,len(m.scene.walkable),true,search.Options {
+		budget:u64(max(o.budget,0)),max_findings:u64(max(o.max_findings,0)),reduce:o.reduce
+	})
+	if result.status==search.INVALID { fail(result.error) }
 	let pictures:[[u8]] = []
 	if frames {
 		for i in 0..len(result.findings) { push(pictures,frame(m,result,i,512,encode)?) }

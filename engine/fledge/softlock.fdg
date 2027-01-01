@@ -69,11 +69,25 @@ struct Map {
 	steps: fn(int) -> [int]
 }
 
+// Keep the callback buffer packed for the two graph passes.
+value struct Step { cell, corner_a, corner_b: int }
+
+fn append_step(row: [int], s: Step) {
+	push(row,s.cell)
+	push(row,s.corner_a)
+	push(row,s.corner_b)
+}
+
+struct Options { budget, max_findings: u64, reduce: bool }
+
+fn options() -> Options = Options { budget: 200000, max_findings: 16, reduce: true }
+
 value struct Move { kind, index, cell, arrive: int }
 
 struct Finding { start: int, way: [Move], area: [int], vars: [long], closed, missed: [int] }
 
 struct Result {
+	error: str
 	status, places: int
 	situations: long
 	comes_back: bool // no goal: safe is who can come back
@@ -92,6 +106,7 @@ fn wrong(m: Map) -> str {
 	let cells = len(m.walkable)
 	if cells==0 { return NO_CELLS }
 	if len(m.starts)==0 { return "no start" }
+	if len(m.first)!=len(m.stock) { return "missing variable flags" }
 	for s in m.starts {
 		if s<0||s>=cells||m.walkable[s]==0 { return "a start is not on a walkable cell" }
 	}
@@ -937,7 +952,7 @@ fn check(m: Map, budget: long, most: int, reduce: bool) -> Result {
 	w.seen = array(len(w.nodes), 0)
 	_analyse(w)
 	let r = Result {
-		status: SAFE, places: len(w.nodes), situations: 0, comes_back: !any(m.actions, a => a.goal), findings: [], solution: [], unused: [], impossible: []
+		error: "", status: SAFE, places: len(w.nodes), situations: 0, comes_back: !any(m.actions, a => a.goal), findings: [], solution: [], unused: [], impossible: []
 	}
 	for i in 0..len(m.actions) { if !m.actions[i].possible { push(r.impossible, i) } }
 	for i in 0..len(m.starts) {
@@ -948,6 +963,18 @@ fn check(m: Map, budget: long, most: int, reduce: bool) -> Result {
 	r.findings = r.findings[..min(len(r.findings), most)]
 	for i in 0..len(m.actions) { if w.used[i]==0&&m.actions[i].possible { push(r.unused, i) } }
 	return r
+}
+
+fn dimensions(cells: int, walkable: [u8], available: bool) -> bool = available&&cells>0&&cells==len(walkable)
+
+// The typed authoring API returns the same empty, invalid result on every
+// bad request. The native export uses the throwing form for its error slot.
+fn evaluate(m: Map, cells: int, available: bool, o: Options) -> Result {
+	var message = NO_CELLS
+	if dimensions(cells,m.walkable,available) {
+		if let r = validated(m,o.budget,o.max_findings,o.reduce) { return r } else why { message = why }
+	}
+	return Result { error: message, status: INVALID, places: 0, situations: 0, comes_back: false, findings: [], solution: [], unused: [], impossible: [] }
 }
 
 // Invalid dimensions take priority over options. Validate the rest of the

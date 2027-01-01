@@ -290,7 +290,7 @@ use process_forms
 @export(nemi_fdg_softlock) fn softlock_check(
 	row: [long], names: [str], walkable: [u8], cells: int, available: bool, steps: fn(int) -> [int], budget, most: u64, reduce: bool
 ) -> [long]! {
-	if !available||cells!=len(walkable) { fail(softlock.NO_CELLS) }
+	if !softlock.dimensions(cells,walkable,available) { fail(softlock.NO_CELLS) }
 	let m = softlock.read(row, names, walkable, steps)
 	let result = softlock.validated(m, budget, most, reduce)?
 	return softlock.written(result)
