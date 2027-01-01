@@ -1,0 +1,190 @@
+"""Check external interpreted projects with the real AUTO selector and its build guards."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = ROOT / "tests/tools/fledge_headless_targets"
+PULSE = ROOT / "tests/fledge/pulse"
+
+
+def exercise(base, source, kit, runtime):
+    project = base / "External game"
+    native = project / "native"
+    installer = native / "project_native.fdg"
+    pulse = native / "pulse.twin.fdg"
+    income = native / "income/income.twin.fdg"
+    income.parent.mkdir(parents=True)
+    for name in ("game.json", "map.json", "rules.json"):
+        shutil.copyfile(PULSE / name, project / name)
+    shutil.copyfile(PULSE / "native/project_native.fdg", installer)
+    shutil.copyfile(ROOT / "tests/livepatch/twins/pulse.twin.fdg", pulse)
+    shutil.copyfile(ROOT / "examples/native/income/income.twin.fdg", income)
+    rules = project / "rules.json"
+    config = json.loads(rules.read_bytes())
+    config["nativeModules"].append({"id": "income"})
+    config["resources"] = {"gold": {"kind": "stock", "start": 0}}
+    rules.write_text(json.dumps(config), encoding="utf-8")
+    env = dict(os.environ)
+    for key in ("FLEDGE", "NEMI_FLEDGE_HEADLESS_KIT", "NEMI_FLEDGE_SOURCE", "NEMI_FLEDGE_INTERPRETER_RUNTIME"):
+        env.pop(key, None)
+
+    def invoke(command, ok=True):
+        result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, timeout=120)
+        output = result.stdout + result.stderr
+        assert (result.returncode == 0) == ok, (command[0], result.returncode, output[-600:])
+        return output
+
+    def select(on, *, enabled=True, offline=False, explicit=False, mode="deterministic"):
+        build = base / ("offline" if offline else "checkout")
+        # A translated CMake process may default to another CPU.
+        target = []
+        if offline and sys.platform == "darwin":
+            arch = json.loads((kit / "manifest.json").read_bytes())["arch"]
+            target.append(f"-DCMAKE_OSX_ARCHITECTURES={arch}")
+        invoke(["cmake", "-S", FIXTURE, "-B", build, *target, "-DNEMI_FLEDGE_HEADLESS=AUTO",
+                "-DEXPECT=" + ("ON" if on else "OFF"), f"-DNEMI_CONTENT_DIR:PATH={project}",
+                f"-DNEMI_NATIVE_DIR:PATH={native if explicit else ''}", f"-DNEMI_NUMERIC_MODE={mode}",
+                f"-DNEMI_FLEDGE_SOURCE:PATH={'' if offline else source}",
+                f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit if offline else ''}",
+                f"-DNEMI_FLEDGE_INTERPRETER_RUNTIME:PATH={runtime if offline else ''}",
+                "-DNEMI_FLEDGE_INTERPRETER=" + ("ON" if enabled else "OFF")])
+        return build
+
+    def guard(build, ok=True):
+        output = invoke(["cmake", "--build", build, "--target", "nemi_headless_data_check"], ok)
+        if not ok:
+            assert b"Project inputs changed" in output, output[-400:]
+
+    def replace(path, raw):
+        stamp = path.stat()
+        path.write_bytes(raw)
+        os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+    def verify_inputs(*flags, ok=True):
+        return invoke([sys.executable, "-B", "-m", "tools.fledge.headless_data", project,
+                       "--interpreter", *flags], ok).decode().strip().split(";")
+
+    names = verify_inputs()
+    assert names.index("native/pulse.twin.fdg") < names.index("native/income/income.twin.fdg")
+    verify_inputs("--check", "--installer")
+    verify_inputs("--check", ok=False)
+    verify_inputs("--check", "--installer", "--ai", ok=False)
+    ai = native / "project_ai.fdg"
+    shutil.copyfile(ROOT / "engine/fledge/project_ai.fdg", ai)
+    verify_inputs("--check", "--installer", ok=False)
+    verify_inputs("--check", "--installer", "--ai")
+    ai.rename(base / ai.name)
+
+    original = rules.read_bytes()
+    for mode in ("deterministic", "float"):
+        select(False, enabled=False, mode=mode)
+        build = select(True, explicit=mode == "float", mode=mode)
+        guard(build)
+        # No new path or timestamp to trigger CMake's glob/reconfigure machinery.
+        for path in (pulse, income):
+            raw = path.read_bytes()
+            replace(path, raw[:-1] + b"\0")
+            guard(build, False)
+            replace(path, raw)
+            guard(build)
+        stale = original.replace(b'"income"', b'"incomx"')
+        assert stale != original and len(stale) == len(original)
+        replace(rules, stale)
+        guard(build, False)
+        replace(rules, original)
+        guard(build)
+
+    if kit:
+        mode = json.loads((kit / "manifest.json").read_bytes())["mode"]
+        select(False, offline=True, mode=mode, enabled=False)
+        build = select(True, offline=True, mode=mode)
+        guard(build)
+        invoke(["cmake", "--build", build, "--target", "nemi_headless_kit_check"])
+        raw = income.read_bytes()
+        replace(income, b"\xff" + raw[1:])
+        guard(build, False)
+        replace(income, raw)
+        guard(build)
+        saved = installer.read_bytes()
+        replace(installer, saved + b" ")
+        select(False, offline=True, mode=mode)
+        replace(installer, saved)
+        select(True, offline=True, mode=mode)
+
+    raw = income.read_bytes()
+    for bad in (b"", b"static", b"\xff", b"source\0tail", b"x" * 262145):
+        replace(income, bad)
+        select(False)
+    replace(income, raw)
+    for i, leaf in enumerate(("income.twin.fdg", "other.twin.fdg", "income/pulse.twin.fdg",
+                              "income/extra.fdg", "module.cpp", "CMakeLists.txt")):
+        path = native / leaf
+        path.write_bytes(raw)
+        select(False)
+        path.rename(base / f"extra-{i}")
+    for i, path in enumerate((pulse, income, income.parent, installer)):
+        moved = path.rename(base / f"linked-{i}")
+        path.symlink_to(moved, target_is_directory=moved.is_dir())
+        select(False)
+        path.rename(base / f"link-{i}")
+        moved.rename(path)
+    os.link(pulse, base / "same inode")
+    select(False)
+    moved = pulse.rename(base / "original")
+    shutil.copyfile(moved, pulse)
+    for bad in ("..", "bad/id", "a" * 58, "pulse"):
+        rules.write_text(json.dumps(dict(config, nativeModules=[*config["nativeModules"], {"id": bad}])),
+                         encoding="utf-8")
+        select(False)
+    for key in (b'"nativeModules":', b'"id":'):
+        rules.write_bytes(original.replace(key, key + b'null, ' + key, 1))
+        select(False)
+    part = project / "other.json"
+    modules = config["nativeModules"]
+    rules.write_text(json.dumps(dict(config, nativeModules=modules[1:], include=[part.name])), encoding="utf-8")
+    part.write_text(json.dumps({"nativeModules": modules[:1]}), encoding="utf-8")
+    names = verify_inputs()
+    assert names.index("native/income/income.twin.fdg") < names.index("native/pulse.twin.fdg")
+    guard(select(True))
+    part.write_text(json.dumps({"nativeModules": modules}), encoding="utf-8")
+    select(False)
+    rules.write_bytes(original)
+    guard(select(True))
+
+    # The built-in Income registration requires no project installer. Pulse does.
+    installer.rename(base / installer.name)
+    select(False)
+    pulse.rename(base / pulse.name)
+    select(False)
+    config["nativeModules"] = [{"id": "income"}]
+    rules.write_text(json.dumps(config), encoding="utf-8")
+    select(False, enabled=False)
+    guard(select(True))
+    verify_inputs("--check")
+    verify_inputs("--check", "--installer", ok=False)
+    income.rename(native / income.name)
+    select(False)  # Empty nested directory left next to the flat script.
+    income.parent.rename(base / "empty")
+    guard(select(True))
+    (native / income.name).rename(base / income.name)
+    select(False)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--kit", type=Path)
+    parser.add_argument("--runtime", type=Path)
+    args = parser.parse_args()
+    if bool(args.kit) != bool(args.runtime):
+        parser.error("--kit and --runtime must be supplied together")
+    with tempfile.TemporaryDirectory() as work:
+        exercise(Path(work).resolve(), args.source.resolve(strict=True),
+                 args.kit and args.kit.resolve(strict=True), args.runtime and args.runtime.resolve(strict=True))
+    print("Interpreter project AUTO, module layouts, installer selection and rebuild guards passed.")

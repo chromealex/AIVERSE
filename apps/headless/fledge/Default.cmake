@@ -585,6 +585,15 @@ function(nemi_headless_default result)
             AND (EXISTS "${_native_dir}/project_native.fdg" OR EXISTS "${_native_dir}/project_ai.fdg")))
        AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json")
         file(GLOB native_inputs CONFIGURE_DEPENDS "${_native_dir}" "${_native_dir}/*")
+        if(NEMI_FLEDGE_INTERPRETER AND NOT sample AND NOT IS_SYMLINK "${_native_dir}")
+            # A new or removed nested twin changes eligibility even when
+            # its module directory and every top-level entry stay in place.
+            foreach(entry IN LISTS native_inputs)
+                if(NOT entry STREQUAL _native_dir AND IS_DIRECTORY "${entry}" AND NOT IS_SYMLINK "${entry}")
+                    file(GLOB module_inputs CONFIGURE_DEPENDS "${entry}/*")
+                endif()
+            endforeach()
+        endif()
         file(GLOB extensions CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts")
         file(GLOB actor_pack CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/content.rpak")
         set(binding)
@@ -651,6 +660,11 @@ function(nemi_headless_default result)
             list(APPEND binding --external-sample)
         endif()
         if(binding OR (NOT NEMI_FLEDGE_RULES AND NOT extensions))
+            # Keep the same interpreter policy in the build-time --check.
+            # It must never make an otherwise invalid rules binding eligible.
+            if(NEMI_FLEDGE_INTERPRETER)
+                list(APPEND binding --interpreter)
+            endif()
             execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" ${binding}
                 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RESULT_VARIABLE status
                 OUTPUT_VARIABLE inputs OUTPUT_STRIP_TRAILING_WHITESPACE TIMEOUT ${check_timeout} ERROR_QUIET)

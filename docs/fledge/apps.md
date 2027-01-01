@@ -111,6 +111,23 @@ budget. Use only deterministic, trusted implementations. Loading or replaying
 a match requires the same functions in the receiving build. The recording
 contains the Fledge source and does not embed native code.
 
+### External projects with interpreted ticks
+
+With `NEMI_FLEDGE_HEADLESS=AUTO` and `NEMI_FLEDGE_INTERPRETER=ON`, a game
+can keep a Fledge installer at `native/project_native.fdg` and its scripts
+at `native/<id>.twin.fdg` or `native/<id>/<id>.twin.fdg`. Use one layout
+per ID. Each script must belong to a module in the composed rules.
+A project whose only module is the built-in `income` can ship just
+`native/income.twin.fdg` with no installer. Leave `NEMI_NATIVE_DIR` unset
+for this layout. A custom installer must register its script projection.
+
+The build checks file names, sources and registrations. A file on disk
+does not activate the script. Use `--fledge-twin <id>` to opt in at launch.
+An explicit interpreter kit must match the project installer. Script edits
+are checked again at build time and are recorded when applied to a match.
+This selection path accepts no additional CMake or C++ project files.
+Use the separate trusted bindings option for native functions.
+
 ### Local interpreter kits
 
 A producer with the pinned Fledge checkout can prepare a source kit for a

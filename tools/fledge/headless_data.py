@@ -53,6 +53,58 @@ def _project_object(pairs):
     return doc
 
 
+def _twin_object(pairs):
+    doc = _project_object(pairs)
+    if len(doc) != len(pairs) and ("nativeModules" in doc or "id" in doc):
+        raise ValueError("ambiguous native registration")
+    return doc
+
+
+def _twin_dependencies(root, entries, docs, installer):
+    # game_data._add appends nativeModules in fragment order. project_modules
+    # rejects duplicate IDs, even if only one of them supplies a twin.
+    ids = {}
+    for doc in docs:
+        modules = doc.get("nativeModules", [])
+        if not isinstance(modules, list):
+            raise ValueError("expected nativeModules array")
+        for item in modules:
+            name = item.get("id") if isinstance(item, dict) else None
+            if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,57}", name)
+                    or name in (".", "..") or name in ids):
+                raise ValueError("invalid or duplicate Fledge twin module")
+            ids[name] = None
+    if not installer.is_file() and list(ids) != ["income"]:
+        raise ValueError("missing project installer")
+
+    # Exactly the two layouts used by interpreted_twins.find. Inspect actual
+    # directory entries so case-insensitive lookups cannot add aliases.
+    for entry in entries:
+        if entry.is_symlink():
+            raise ValueError("linked Fledge twin input")
+        if entry.is_dir():
+            name = entry.name
+            children = list(entry.iterdir())
+            if len(children) != 1 or children[0].name != name + ".twin.fdg":
+                raise ValueError("unexpected nested Fledge twin inputs")
+            entry = children[0]
+        else:
+            name = entry.name.removesuffix(".twin.fdg")
+            if name == entry.name:
+                raise ValueError("unexpected native file")
+        if name not in ids or ids[name] is not None:
+            raise ValueError("undeclared or ambiguous Fledge twin")
+        if entry.is_symlink() or not entry.is_file() or entry.stat().st_nlink != 1:
+            raise ValueError("expected a regular Fledge twin")
+        with entry.open("rb") as stream:
+            source = stream.read(262145)
+        if not source or len(source) > 262144 or b"\0" in source or source == b"static":
+            raise ValueError("invalid Fledge script source")
+        source.decode("utf-8")
+        ids[name] = entry.relative_to(root).as_posix()
+    return [path for path in ids.values() if path is not None]
+
+
 def _view_dependencies(root, declared, files, names):
     # Match Script.cpp requiredFiles and battle_project._required. The
     # headless runner embeds these texts, it does not run view code.
@@ -80,7 +132,7 @@ def _view_dependencies(root, declared, files, names):
 
 
 def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False, wizard=None,
-           sample=None, external_sample=False):
+           sample=None, external_sample=False, interpreter=False):
     if view_only and (bound or root.resolve(strict=True) != root):
         raise ValueError("unexpected view project")
     root = root.resolve(strict=True)
@@ -110,6 +162,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     native = root / "native"
     installer = native / "project_native.fdg"
     ai = native / "project_ai.fdg"
+    twins = []
     if native.is_symlink():
         raise ValueError("linked native directory")
     # The BW policy registers at link time. Rules can also request its
@@ -132,9 +185,13 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             raise ValueError("sample factory changed")
     elif native.exists():
         entries = list(native.iterdir())
-        if not entries or any(path not in (installer, ai) or path.is_symlink() or not path.is_file()
-                              for path in entries):
+        if not entries:
             raise ValueError("unsupported native inputs")
+        for path in entries:
+            if interpreter and path not in (installer, ai):
+                twins.append(path)
+            elif path not in (installer, ai) or path.is_symlink() or not path.is_file():
+                raise ValueError("unsupported native inputs")
     if ai.is_file():
         # stage_ai_modules copies the project's sibling decision modules.
         decisions = root / "fledge"
@@ -166,7 +223,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         if not (root / path).is_file():
             raise ValueError("missing input")
         text = strip_comments((root / path).read_text(encoding="utf-8-sig"))
-        doc = json.loads(text, object_pairs_hook=_project_object)
+        doc = json.loads(text, object_pairs_hook=_twin_object if twins else _project_object)
         if not isinstance(doc, dict):
             raise ValueError("expected object")
         if planet and game_map:
@@ -175,7 +232,10 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             if (not isinstance(world, dict) or not isinstance(world.get("bodies"), list)
                     or not world["bodies"] or not isinstance(doc.get("physis"), dict)):
                 raise ValueError("planet map requires world bodies and PHYSIS")
-        if sample and "nativeModules" in doc:
+        if twins and "nativeModules" in doc:
+            if not rules:
+                raise ValueError("only rules can declare Fledge twin modules")
+        elif sample and "nativeModules" in doc:
             modules = doc["nativeModules"]
             if (not rules or not isinstance(modules, list) or len(modules) != 1
                     or not isinstance(modules[0], dict) or modules[0].get("id") != sample):
@@ -277,6 +337,11 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     layers = [name for doc in docs for name in doc.get("wizardData", [])]
     sequences = {}
     game_map = manifest.get("module", "game") == "game"
+    if twins:
+        if not game_map:
+            raise ValueError("Fledge twins require a game module")
+        for name in _twin_dependencies(root, twins, docs, installer):
+            names[name] = None
     if sample and (not game_map or sum("nativeModules" in doc for doc in docs) not in ((0, 1) if bw else (1,))):
         raise ValueError("missing or ambiguous sample registration")
     # ActorRunner runs game handlers only in matches with a grid. Mirror
@@ -367,7 +432,7 @@ if __name__ == "__main__":
     parser.add_argument("--wizard-digest")
     parser.add_argument("--kit-catalog-digest")
     parser.add_argument("--wizard-float", action="store_true")
-    for flag in ("bound", "check", "installer", "ai", "view-only", "lab", "catalog"):
+    for flag in ("bound", "check", "installer", "ai", "view-only", "lab", "catalog", "interpreter"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     try:
@@ -386,7 +451,8 @@ if __name__ == "__main__":
             wizard = argparse.Namespace(check=True, wizard_digest=args.kit_catalog_digest)
         names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index,
                        view_only=args.view_only, lab=args.lab, catalog=args.catalog,
-                       wizard=wizard, sample=args.sample, external_sample=args.external_sample)
+                       wizard=wizard, sample=args.sample, external_sample=args.external_sample,
+                       interpreter=args.interpreter)
         if args.check:
             builtin = args.sample in BUILTIN_COPIES and not args.external_sample
             if builtin and args.installer:
