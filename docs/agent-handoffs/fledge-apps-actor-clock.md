@@ -29,5 +29,5 @@ instances, project content, the snapshot and exception propagation.
   Next reduce shared actor grid copying and recheck before landing.
 
 Progress remains 31.4% switched and 59.8% written. Callback glue still
-has the same line count as the retired C++ scheduler. Float runtime,
+accounts for most of the former C++ scheduler size. Float runtime,
 web and real streamed collision delays were not exercised.
