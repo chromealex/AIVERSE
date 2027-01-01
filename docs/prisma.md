@@ -4230,7 +4230,7 @@ Shaders of the multi-pass effects live in `engine/render/PrismaShadersExtra.h`
 
 | Effect | Runs | Passes / where | Notes |
 |---|---|---|---|
-| `ambientOcclusion` | Medium+ | AO buffer at size/2 (directions x steps per `aoPlan`), 4x4 depth-aware reconstruction at matched texel centers + apply | normals reconstructed from depth; world radius, `maxPixels` cap, `maxDistance` fade, occlusion colour |
+| `ambientOcclusion` | Medium+ | GTAO at size/2 (slices × taps per `aoPlan`, split between both horizons), 4x4 depth-aware reconstruction at matched texel centers + apply | normals reconstructed from depth; world radius, `maxPixels` cap, `maxDistance` fade, occlusion colour |
 | `screenSpaceReflections` | High | 1 full-size pass | depth-buffer ray march in equal screen steps with per-pixel/per-frame jitter + crossing bisection (2026-11-29, see below); surfaces chosen by reconstructed normal (`minNormalY`), Schlick fresnel, edge/distance fade, cone `roughness` |
 | `lensFlare` | Medium+ | bright pass, ghosts + halo, blur at size/4 (High: /2) | composite adds it before tone mapping; `dirt` multiplies flare **and bloom** by a dirt texture (`dirtTexture`, PNG) or procedural smudges |
 | `smaa` | Medium+ | edges, weights, blend after the composite (display-referred) | SMAA 1x (luma edges, orthogonal search, corner rounding; no diagonals), lookup textures `third_party/smaa` (MIT); replaces FXAA when both are listed |
@@ -4550,7 +4550,7 @@ candidates) to `RtFrameResources::luma`; hits evaluate every candidate of their 
 `lumaPbrReflected` (shader text reused, not copied), shadow-casting lights through the TLAS with `shadowRays`
 (`lumaLights`, default true). **AO at hits** (`hitAo`, default false; `hitAoRays` 1..2, `hitAoRadius` 0 = the
 `ambientOcclusion` radius or 1, `hitAoStrength` 0.5): short cosine rays around the hit normal, occluded share
-weighted by `1 - t / radius`; the hit radiance is scaled by it, as PRISMA SSAO scales the raster pixel — use it
+weighted by `1 - t / radius`; the hit radiance is scaled by it, as PRISMA GTAO scales the raster pixel — use it
 with `ambientOcclusion`. Fog and exposure: the kernel fogs the reflected segment with the model shader's fog, the
 composite scales the replaced term by the view-ray transmittance (total = the model fog over the whole path); the
 composite runs on scene-linear radiance before exposure / tone mapping, like the raster pixels. Not at hits:

@@ -90,41 +90,63 @@ NEMI_WEB_SHADER_SOURCE(kAo,
     vec2 rs = pxProject(P + T * p0.x, vp0, vp1, vp2, vp3, cam.w).xy - center;
     float radiusPx = min(length(rs / p2.xy), p1.w);
     if (radiusPx < 1.0) RETURN(vec4(1.0, 0.0, 0.0, 1.0));
-    // Lift the origin off the surface by the depth-precision error at this
-    // distance: coplanar neighbours then read as open, not as banded acne on
-    // grazing floors.
-    P += N * (viewDist * 0.01 + p0.x * 0.02);
     // Static sample pattern, independent of the frame seed and odd viewport sizes.
     vec2 aoTexel = floor(s / px.xy);
     float noise = fract(52.9829189 * fract(dot(aoTexel, vec2(0.06711056, 0.00583715))));
     float noise2 = fract(52.9829189 * fract(dot(aoTexel + vec2(5.0, 3.0), vec2(0.00583715, 0.06711056))));
-    float occlusion = 0.0, samples = 0.0;
-    float r2 = p0.x * p0.x;
+    // Portable expansion of shaders/gtao.fdg for the pre-Fledge PRISMA ABI.
+    // Each slice spans V and a screen direction projected perpendicular to V.
+    // Integrate 2 sin(theta) (nv cos(theta) + nt sin(theta)) from the horizon
+    // to the tangent plane. Normalise by the same slices with no blockers.
+    float nv = clamp(dot(N, V), 0.00001, 1.0);
+    float inv_r2 = 1.0 / (p0.x * p0.x);
+    float blocked = float(0.0);
+    float weight = float(0.0);
     for (int i = 0; i < 8; i++) {
         if (float(i) >= p1.x) break;
-        float angle = (float(i) + noise) * 6.2831853 / p1.x;
-        vec2 dir = vec2(cos(angle), sin(angle));
-        for (int j = 0; j < 8; j++) {
-            if (float(j) >= p1.y) break;
-            float t = (float(j) + 0.5 + noise2 * 0.5) / p1.y;
-            vec2 q = center + dir * p2.xy * (radiusPx * t);
-            // Rotate each radial ring so one missed direction cannot remove
-            // a full spoke of contact shadow. No additional depth taps.
-            dir = vec2(-0.73736888 * dir.x - 0.67549029 * dir.y,
-                        0.67549029 * dir.x - 0.73736888 * dir.y);
-            if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) continue;
-            q = (floor(q / p2.xy) + 0.5) * p2.xy;
-            float ds = TEX0(TUV(q)).r;
-            if (ds >= 0.99999) { samples += 1.0; continue; }
-            vec3 v = pxWorld(q, ds, ivp0, ivp1, ivp2, ivp3, cam.w) - P;
-            float dist2 = dot(v, v);
-            float cosine = dot(N, v) / sqrt(dist2 + 0.000001);
-            float falloff = clamp(1.0 - dist2 / r2, 0.0, 1.0);
-            occlusion += max(cosine - p0.z, 0.0) * falloff;
-            samples += 1.0;
+        float angle = (float(i) + noise) * 3.14159265 / p1.x;
+        vec2 delta_uv = vec2(cos(angle), sin(angle)) * p2.xy;
+        vec3 axis3 = pxWorld(center + delta_uv * 8.0, d, ivp0, ivp1, ivp2, ivp3, cam.w) - P;
+        vec3 lateral = axis3 - V * dot(axis3, V);
+        float slope = dot(N, lateral) / max(length(lateral), 0.0000001);
+        float tangent_cos = -slope / sqrt(nv * nv + slope * slope);
+        float half_arc = acos(clamp(tangent_cos, -1.0, 1.0));
+        for (int side = 0; side < 2; side++) {
+            float orientation = 1.0 - 2.0 * float(side);
+            float nt = slope * orientation;
+            float limit_cos = tangent_cos * orientation;
+            float limit_angle = side == 1 ? 3.14159265 - half_arc : half_arc;
+            float horizon = limit_cos;
+            // Split the existing tap budget between opposite half-slices.
+            float taps = floor((p1.y + 1.0 - float(side)) * 0.5);
+            for (int j = 0; j < 4; j++) {
+                if (float(j) >= taps) break;
+                float t = (float(j) + 0.35 + 0.6 * noise2) / taps;
+                vec2 q = center + delta_uv * (orientation * max(1.0, radiusPx * t * t));
+                if (q.x < 0.0 || q.y < 0.0 || q.x >= 1.0 || q.y >= 1.0) break;
+                q = (floor(q / p2.xy) + 0.5) * p2.xy;
+                float ds = TEX0(TUV(q)).r;
+                if (ds >= 0.99999) continue;
+                vec3 ray = pxWorld(q, ds, ivp0, ivp1, ivp2, ivp3, cam.w) - P;
+                float dist2 = dot(ray, ray);
+                float inv_dist = 1.0 / sqrt(max(dist2, 0.000000000001));
+                float above = dot(N, ray) * inv_dist;
+                float confidence = smoothstep(p0.z, p0.z + 0.08, above);
+                float falloff = max(0.0, 1.0 - dist2 * inv_r2);
+                float candidate = clamp(dot(V, ray) * inv_dist, -1.0, 1.0);
+                horizon = max(horizon, mix(limit_cos, candidate, confidence * falloff));
+            }
+            float full = max(0.0, nv + nt * limit_angle);
+            weight += full;
+            if (horizon > limit_cos) {
+                float h = clamp(horizon, -1.0, 1.0);
+                float arc = limit_angle - acos(h);
+                float obscured = nv * h * h + nt * (arc + h * sqrt(max(0.0, 1.0 - h * h)));
+                blocked += clamp(obscured, 0.0, full);
+            }
         }
     }
-    float ao = 1.0 - occlusion / max(samples, 1.0) * 2.0 * p0.y;
+    float ao = 1.0 - p0.y * blocked / max(weight, 0.00001);
     ao = pow(clamp(ao, 0.0, 1.0), p0.w);
     // Fade out in the distance (depth precision, fog).
     ao = mix(ao, 1.0, smoothstep(p1.z * 0.7, p1.z, viewDist));
