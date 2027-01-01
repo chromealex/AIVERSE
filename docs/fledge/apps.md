@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Remove Lua from the target scripting architecture, including the Lua language VM and generated or packaged scripts. Migrate every script to interpreted Fledge and retain explicit C and C++ host registrations. Start with live headless Income and Pulse comparisons using libfledge. See [checks](../agent-handoffs/fledge-apps-interpreted-twins.md).
+
 Use one Fledge restore verifier for standalone matches and project builds with native extensions. Compare rewind, continuations, command history and the first mismatch against the legacy host. See [checks](../agent-handoffs/fledge-apps-restore-checks.md).
 
 Route the sixteen shipped demo, RTS and AI factories through standalone Fledge when the build supplies their registration separately from the project. Verify both the factory and its rule declaration on rebuild. See [checks](../agent-handoffs/fledge-apps-external-examples.md).

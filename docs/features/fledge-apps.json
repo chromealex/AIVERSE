@@ -3,6 +3,13 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/scripts/Interpreter.c",
+    "engine/fledge/scripts/Interpreter.h",
+    "engine/fledge/game/interpreted_twins.fdg",
+    "engine/fledge/game/twin_parity.fdg",
+    "examples/native/income.twin.fdg",
+    "tests/tools/fledge_interpreted_twins.py",
+    "docs/agent-handoffs/fledge-apps-interpreted-twins.md",
     "engine/fledge/restore_checks.fdg",
     "tests/fledge/modules/restore_checks_test.fdg",
     "tests/tools/fledge_restore_checks.py",
