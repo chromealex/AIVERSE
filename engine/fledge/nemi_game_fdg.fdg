@@ -215,7 +215,7 @@ fn _run_at(g: game.Game, i: int) {
 	if i==39 { game_core.freeze_outcome(g) }
 	if i==40 { game_core.gameplay_clock(g) }
 	if i==41 { rule_scripts.tick(g,pairs.the(rule_scripts.of(g))) }
-	if i==42 { rule_scripts.flush(g) }
+	if i==42 { host_templates.flush(g) }
 }
 
 // Native project factories still need a C++ host. Numbers cross by value,

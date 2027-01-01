@@ -1,5 +1,6 @@
 // A match while the game layer in Fledge has it.
 #include "engine/game/fledge/MatchSession.h"
+#include "engine/core/Hash.h"
 #include "engine/core/WorkerPool.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
@@ -11,6 +12,7 @@
 #include "engine/sim/Simulation.h"
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -151,12 +153,23 @@ private:
         if (!store) { scriptHost = nullptr; return; } // setup can borrow the match before ScriptEngine::load
         const auto& token = scriptHost->fledgeRules();
         std::vector<int64_t> words;
-        words.reserve(6 + token.size() / 8 + store->state.size() / 8 + store->disabled.size());
+        const bool sendData = token == "fledge:bench";
+        const auto& world = sim.world();
+        const auto dataCount = sendData ? world.countExisting<ScriptData>() : 0;
+        words.reserve(6 + token.size() / 8 + store->state.size() / 8 + store->disabled.size() +
+                      (sendData ? 1 + dataCount * 12 : 0)); // size hint for x, z, hp rows
         giveText(words, token);
         giveText(words, store->state);
         words.push_back(store->started);
         words.push_back(int64_t(store->disabled.size()));
         words.insert(words.end(), store->disabled.begin(), store->disabled.end());
+        if (sendData) {
+            words.push_back(int64_t(dataCount));
+            world.eachExistingConst<ScriptData>([&](Entity e, const ScriptData& data) {
+                words.push_back(int64_t(e.packed()));
+                giveText(words, data.blob);
+            });
+        }
         if (!call(LoadScripts, 0, words.data(), int64_t(words.size())))
             throw std::logic_error("inconsistent Fledge rule state");
     }
@@ -193,6 +206,38 @@ private:
             const bool wrong = in.next() != 0;
             const auto tick = uint32_t(in.next());
             scriptHost->fledgeLog(wrong, tick, text());
+        }
+        if (scriptHost->fledgeRules() == "fledge:bench") {
+            require(in.at < count);
+            const auto rows = size_t(in.next());
+            require(rows <= (count - in.at) / 2);
+            // Lua pushData creates components on first touch. Keep data_dirty order:
+            // saves and the checksum iterate the dense ScriptData pool.
+            for (size_t i = 0; i < rows; ++i) {
+                require(count - in.at >= 2);
+                const auto e = entityFrom(in);
+                require(world.alive(e));
+                const auto* old = world.tryGetConst<ScriptData>(e);
+                if constexpr (std::endian::native == std::endian::little) {
+                    // A stationary unit often writes identical data. Avoid allocating or detaching a COW pool.
+                    if (old && int64_t(old->blob.size()) == words[in.at]) {
+                        const auto span = 1 + (old->blob.size() + 7) / 8;
+                        require(span <= count - in.at);
+                        if (!std::memcmp(old->blob.data(), words + in.at + 1, old->blob.size())) {
+                            in.at += span;
+                            continue;
+                        }
+                    }
+                }
+                auto blob = text();
+                if (old && old->blob == blob) continue;
+                Hasher hash;
+                hash.bytes(blob.data(), blob.size());
+                auto& data = old ? world.get<ScriptData>(e) : world.add<ScriptData>(e);
+                data.blob = std::move(blob);
+                data.hash = hash.value();
+                data.serial = 0; // Lua VM cache stamp, excluded from saves and hashes
+            }
         }
         require(in.at == count);
     }

@@ -519,6 +519,9 @@ void directRegistrations() {
     const char* scripted = R"({"fledgeRules":["scripted"]})";
     reject(direct, scripted);
     reject(scripted, direct);
+    const char* bench = R"({"fledgeRules":["bench"]})";
+    reject(bench, scripted);
+    reject(direct, bench);
     reject(R"({"fledgeRules":["perk_arena","perk_arena"]})", "{}");
     reject(R"({"fledgeRules":"boss_arena"})", "{}");
     reject(R"({"fledgeRules":[]})", "{}");
@@ -706,6 +709,108 @@ void scriptedCommands(bool compiled) {
     NEMI_TEST_CHECK(live->checksum() == disk->checksum() && live->serialize() == disk->serialize());
 }
 
+// bench.lua mode 6 with two existing units and no extra spawns. Seed the
+// second entity first to exercise non-sorted ScriptData pool order as well.
+void benchData(bool cow) {
+    auto make = [&](bool compiled) {
+        auto rules = Json::parse(R"({"types":{"dummy":{"health":{"max":100},"move":{"speed":2}}},
+            "victory":{"mode":"survive","seconds":600},
+            "triggers":[{"id":"data","event":"start","actions":[{"type":"setVariable","name":"bench_mode","value":6}]}]})");
+        auto map = Json::parse(R"({"size":[12,12],"players":[{"team":1},{"team":2}],
+            "entities":[{"type":"dummy","owner":1,"pos":[2,3]},{"type":"dummy","owner":2,"pos":[8,9]}]})");
+        if (compiled) map.set("fledgeRules", Json::parse(R"(["bench"])"));
+        else rules.set("scripts", Json::parse(R"(["scripts/bench.lua"])"));
+        std::string error;
+        NEMI_TEST_CHECK(game::embedScripts(rules, map, [](const std::string& path, std::string& text) {
+            text = R"lua(
+                on("start", function()
+                    state.mode = fx.int(game.var("bench_mode"))
+                    state.u = {}
+                    state.sum = fx(0)
+                end)
+                on("tick", function(tick)
+                    if state.mode == 6 then
+                        for _, h in ipairs(game.units{kind = "unit"}) do
+                            local x, z = game.pos(h)
+                            local d = game.data(h)
+                            d.x, d.z, d.hp = x, z, game.hp(h)
+                        end
+                    end
+                end)
+            )lua";
+            return path == "scripts/bench.lua";
+        }, &error));
+        auto sim = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
+        sim->setup(rules, map);
+        auto* scripts = game::hostOf(*sim).scripts();
+        NEMI_TEST_CHECK(scripts && scripts->hasSimulationVm() == !compiled && scripts->hasUserScripts());
+        sim->world().enableCowSnapshots(cow);
+        return sim;
+    };
+    auto lua = make(false);
+    auto live = make(true);
+    Entity seeded = kNullEntity;
+    lua->world().each<game::Unit, Owner>([&](Entity e, game::Unit&, Owner& o) {
+        if (o.player == 2) seeded = e;
+    });
+    NEMI_TEST_CHECK(seeded.valid());
+    game::ScriptData external;
+    {
+        game::script::Vm vm;
+        NEMI_TEST_CHECK(vm.open(game::script::Mode::Sim, 16u << 20));
+        NEMI_TEST_CHECK(luaL_dostring(vm.L, "return {extra='from host'}") == LUA_OK);
+        std::string where;
+        NEMI_TEST_CHECK(game::script::serialize(vm.L, -1, external.blob, where));
+        Hasher h;
+        h.bytes(external.blob.data(), external.blob.size());
+        external.hash = h.value();
+    }
+    for (auto* sim : {lua.get(), live.get()}) {
+        sim->world().add<game::ScriptData>(seeded, external);
+        sim->step();
+    }
+    auto compare = [&](Simulation& actual) {
+        const World& source = lua->world();
+        const World& world = actual.world();
+        NEMI_TEST_CHECK(source.countExisting<game::ScriptData>() == 2 && world.countExisting<game::ScriptData>() == 2);
+        source.eachExistingConst<game::ScriptData>([&](Entity e, const game::ScriptData& expected) {
+            const auto* row = world.tryGetConst<game::ScriptData>(e);
+            NEMI_TEST_CHECK(row && row->blob == expected.blob && row->hash == expected.hash);
+            Hasher h;
+            h.bytes(row->blob.data(), row->blob.size());
+            NEMI_TEST_CHECK(h.value() == row->hash);
+            for (const char* key : {"x", "z", "hp"}) NEMI_TEST_CHECK(game::hasScriptDataKey(world, e, key));
+            NEMI_TEST_CHECK(game::hasScriptDataKey(world, e, "extra") == (e == seeded));
+        });
+        NEMI_TEST_CHECK(source.resourceConst<game::ScriptStore>()->state == world.resourceConst<game::ScriptStore>()->state);
+        NEMI_TEST_CHECK(!game::hostOf(*lua).scripts()->errorCount() && !game::hostOf(actual).scripts()->errorCount());
+        NEMI_TEST_CHECK(actual.checksum() == lua->checksum());
+    };
+    compare(*live);
+    SimSnapshot snap;
+    live->saveState(snap);
+    const auto saved = live->serialize();
+    NEMI_TEST_CHECK(!saved.empty());
+    const auto first = live->world().get<game::ScriptData>(seeded).blob;
+    auto damage = [&](Simulation& sim) {
+        sim.world().get<game::Unit>(seeded).hp = Real::fromRatio(111, 2);
+        sim.step();
+    };
+    damage(*lua);
+    damage(*live);
+    compare(*live);
+    NEMI_TEST_CHECK(live->world().get<game::ScriptData>(seeded).blob != first);
+    live->loadState(snap);
+    auto disk = make(true);
+    NEMI_TEST_CHECK(disk->deserialize(saved));
+    for (auto* sim : {live.get(), disk.get()}) {
+        NEMI_TEST_CHECK(sim->world().get<game::ScriptData>(seeded).blob == first);
+        damage(*sim);
+        compare(*sim);
+    }
+    NEMI_TEST_CHECK(live->serialize() == disk->serialize());
+}
+
 void scriptSourceQueries() {
     Json rules = Json::parse(R"({"scripts":["scripts/root.lua","scripts/root.lua"]})");
     const auto map = Json::parse(R"({"viewScripts":["scripts/view.lua"]})");
@@ -722,7 +827,7 @@ void scriptSourceQueries() {
     };
     std::string error;
     for (bool inRules : {true, false}) {
-        for (const char* id : {"lab", "bench"}) {
+        for (const char* id : {"lab"}) {
             Json direct = Json::object(), level = Json::object();
             (inRules ? direct : level).set("fledgeRules", Json::parse(std::string("[\"") + id + "\"]"));
             std::string diagnostic;
@@ -761,6 +866,8 @@ int main() {
     directRegistrations();
     scriptedCommands(false);
     scriptedCommands(true);
+    benchData(false);
+    benchData(true);
     scriptSourceQueries();
     queryBindings();
     auto paused = match(false);

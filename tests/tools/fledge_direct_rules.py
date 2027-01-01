@@ -151,21 +151,26 @@ if __name__ == "__main__":
     parser.add_argument("--compare", type=Path, metavar="NATIVE")
     parser.add_argument("--templates", type=Path, help="installed stock templates directory")
     parser.add_argument("--mixed", action="store_true",
-                        help="compare only the four registrations supported by the native GameCore host")
+                        help="compare bench and the four stock templates supported by the native GameCore host")
+    parser.add_argument("--bench-only", action="store_true",
+                        help="exercise per-entity data and all bench maps without requiring Lab or stock templates")
     args = parser.parse_args()
+    if args.bench_only and (not args.compare or args.mixed or args.templates):
+        parser.error("--bench-only requires --compare NATIVE and no template options")
     if args.mixed and not (args.templates and args.compare):
         parser.error("--mixed requires --templates TEMPLATES and --compare NATIVE")
     with tempfile.TemporaryDirectory() as work:
         folder = Path(work)
         runner = args.runner.resolve()
         native = args.compare.resolve() if args.compare else None
-        if not args.mixed:
-            prepare(folder)
-            source, direct = folder / "lab source", folder / "direct lab"
+        prepare(folder)
+        source, direct = folder / "lab source", folder / "direct lab"
+        if not args.mixed and not args.bench_only:
             compare(folder, runner, native, source, direct, "maps/valley.json")
             compare(folder, runner, native, source / "bench", direct / "bench", "maps/n100_order.json")
-            if native:
-                all_bench_maps(folder, source / "bench", direct / "bench", native, runner)
+        compare(folder, runner, native, source / "bench", direct / "bench", "maps/n100_data.json")
+        if native:
+            all_bench_maps(folder, source / "bench", direct / "bench", native, runner)
         if args.templates:
             for name in ("boss_arena", "perk_arena", "extraction", "scripted"):
                 case = folder / (name + " comparison")

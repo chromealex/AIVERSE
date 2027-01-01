@@ -17,7 +17,7 @@ test "mixed host selects event handlers from both documents and rejects incompat
 	assert contains(both,"on_burning_hits")&&contains(both,"progression_can_offer")
 	assert host.plan(boss,boss)[0]!=""
 	assert host.plan(perk,@"{""scripts"":[""legacy.lua""]}")[0]!=""
-	for name in ["lab","bench","missing"] {
+	for name in ["lab","missing"] {
 		assert host.plan("{\"fledgeRules\":[\""+name+"\"]}","{}")[0]!=""
 	}
 }
@@ -110,4 +110,61 @@ test "scripted host runs start and decodes the native order payload in Q16" {
 	let orders = pools.get(g.orders,scout).queue
 	assert len(orders)==1&&orders[0].point.x==num.ratio(17,4)&&orders[0].point.z==num.ratio(15,2)
 	assert len(s.ready)==0&&s.errors==0
+}
+
+test "bench mode six reads whole ECS tables and sends dirty records exactly once" {
+	let doc = @"{""fledgeRules"":[""bench""]}"
+	let other = @"{""fledgeRules"":[""perk_arena""]}"
+	assert host.plan(doc,other)[0]!=""&&host.plan(other,doc)[0]!=""
+	let plan = host.plan(doc,"{}")
+	assert plan[0]==""&&plan[1]=="fledge:bench"&&plan[3]=="2"
+	let played = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,3]},{""type"":""scout"",""owner"":2,""pos"":[8,9]}]}"))?
+	let g = played.g
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+	let state = tables.table()
+	tables.set_whole(state,"mode",6)
+	let extra = tables.table()
+	tables.set_text(extra,"extra","from host")
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,tables.as_bytes(state))
+	push(words,1)
+	wire.give_list_int(words,[0,0])
+	let count_at = len(words)
+	push(words,1)
+	wire.give_entity(words,played.placed[1])
+	wire.give_str(words,tables.as_bytes(extra))
+	let input = wire.Row {w:words,at:0}
+	assert host.attach(g,input)&&input.at==len(words)
+	let s = pairs.the(rules.of(g))
+	rules.tick(g,s)
+	host.flush(g)
+	for pass in 0..2 {
+		let out:[long] = []
+		host.save(g,out)
+		let row = wire.Row {w:out,at:0}
+		assert wire.take_str(row)==tables.as_bytes(state)
+		assert wire.next(row)==1&&len(wire.take_list_int(row))==2
+		assert wire.next(row)==0 // no log messages
+		let count = int(wire.next(row))
+		assert count==(pass==0 ? 2 : 0)
+		let seen:[pools.Entity] = []
+		for _ in 0..count {
+			let e = wire.take_entity(row)
+			assert any(played.placed,x=>x==e)&&!any(seen,x=>x==e)
+			push(seen,e)
+			let record = tables.table_of(wire.take_str(row))
+			let pos = pools.get(g.transform,e).pos
+			assert tables.number(record,"x")==pos.x&&tables.number(record,"z")==pos.z
+			assert tables.number(record,"hp")==num.of(40)
+			assert tables.text(record,"extra")==(e==played.placed[1] ? "from host" : "")
+		}
+		assert row.at==len(out)
+	}
+	let duplicate = words[..]
+	duplicate[count_at] = 2
+	wire.give_entity(duplicate,played.placed[1])
+	wire.give_str(duplicate,tables.as_bytes(extra))
+	assert !host.attach(g,wire.Row {w:duplicate,at:0})
 }

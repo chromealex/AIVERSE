@@ -6,16 +6,20 @@ use game/direct_rules as direct
 use game/game
 use game/outside
 use game/pairs
+use game/pools
 use game/rule_scripts as rules
 use game/script_commands as cmds
 use game/tables
 
+// Separate from the standard function mask and outside.HOST_COMMANDS.
+// Only the bench plan exchanges per-entity tables with the native store.
+const HOST_DATA = 1<<28
 const STANDALONE = "fledgeRules requires standalone Fledge headless"
 
 fn _scripts(names:[str]) -> rules.Scripts! {
 	if len(names)==0 { fail("missing fledgeRules") }
 	for name in names {
-		if name!="fledge:boss_arena"&&name!="fledge:perk_arena"&&name!="fledge:extraction"&&name!="fledge:scripted" {
+		if name!="fledge:boss_arena"&&name!="fledge:perk_arena"&&name!="fledge:extraction"&&name!="fledge:scripted"&&name!="fledge:bench" {
 			fail(STANDALONE+": "+name)
 		}
 	}
@@ -56,20 +60,50 @@ fn attach(g:game.Game,row:crossing.Row) -> bool {
 			me.rules = made
 			me.user = true
 			me.standard |= outside.HOST_COMMANDS
+			if token=="fledge:bench" { me.standard |= HOST_DATA }
 			// ScriptEngine::load already validated the project references.
 			rules.bind_handlers(g,made)
 		} else { return false }
 	}
 	let s = pairs.the(me.rules)
 	if len(disabled)!=len(s.handlers) { return false }
+	if (me.standard&HOST_DATA!=0)!=(token=="fledge:bench") { return false }
+	if token=="fledge:bench" {
+		// Native ECS owns membership, including entity generation and removals.
+		// Load whole tables so updating x/z/hp preserves unrelated keys.
+		rules.restored(g)
+		pools.empty(s.data)
+		let count = crossing.next(row)
+		if count<0||count>(len(row.w)-row.at)/2 { return false }
+		for _ in 0..int(count) {
+			let e = crossing.take_entity(row)
+			if !pools.alive(g.living,e)||pools.row_at(s.data,e.index)>=0 { return false }
+			let blob = crossing.take_str(row)
+			pools.put(s.data,e,tables.table_of(blob))
+		}
+	}
 	s.state = tables.table_of(state)
 	s.started = started
 	s.disabled = disabled
 	return true
 }
 
+// Do not consume the per-entity write list until the host takes it. A
+// nested bring() may occur before the scheduled script flush.
+fn flush(g:game.Game) {
+	if pairs.the(g.core.script).standard&HOST_DATA==0 { rules.flush(g) }
+}
+
 fn save(g:game.Game,out:[long]) {
 	let s = pairs.the(rules.of(g))
+	let with_data = pairs.the(g.core.script).standard&HOST_DATA!=0
+	var dirty = s.data_dirty
+	if with_data {
+		if len(dirty)>0 { dirty = dirty[..] }
+		// Publish diagnostics before writing the log. This also resets seen
+		// generations, so a second transfer only includes new accesses.
+		rules.flush(g)
+	}
 	crossing.give_str(out,tables.as_bytes(s.state))
 	push(out,s.started ? 1 : 0)
 	crossing.give_list_int(out,s.disabled)
@@ -80,6 +114,18 @@ fn save(g:game.Game,out:[long]) {
 		crossing.give_str(out,item.text)
 	}
 	pairs.clear(s.said)
+	if with_data {
+		let count_at = len(out)
+		push(out,0)
+		for e in dirty {
+			if !pools.alive(g.living,e) { continue }
+			if let t = pools.find(s.data,e) {
+				crossing.give_entity(out,e)
+				crossing.give_str(out,tables.as_bytes(t))
+				out[count_at] += 1
+			}
+		}
+	}
 }
 
 // ScriptEngine::runCommand owns validation, payment and cooldowns. Only
