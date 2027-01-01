@@ -1,6 +1,6 @@
 # Fledge in the engine: apps
 
-Move normal match tick scheduling from the native fallback into Fledge and share checkpoint, save and report timing with standalone. Verify replay, restore, early exit, save continuation and cost against the prior OFF host. See [checks](../agent-handoffs/fledge-apps-match-clock.md).
+Reserve transfer buffers from the previous match size and reuse them across native callback refreshes. Move normal match tick scheduling from the native fallback into Fledge and share checkpoint, save and report timing with standalone. Verify replay, restore, early exit, save continuation and cost against the prior OFF host. See [checks](../agent-handoffs/fledge-apps-match-clock.md).
 
 Select the six existing standalone Fledge rule registrations by name in game rules and maps. Drop Lua inputs from verified copies, preserving native fixtures for comparison. See [checks](../agent-handoffs/fledge-apps-direct-rules.md).
 
