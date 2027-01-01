@@ -1,5 +1,7 @@
 #include <nemilib/modeling/Inspector.h>
 #include "tests/AlwaysCheck.h"
+#include "libraries/modeling/FledgeMesh.h"
+#include <limits>
 #include <cmath>
 #include <iostream>
 using namespace nemi;
@@ -9,6 +11,10 @@ bool readContentFile(const std::string&,std::string&) { return false; }
 }
 int main(int argc,char** argv) {
     NEMI_TEST_CHECK(argc==2);
+    for (float v : {-0.f, 0.1f, std::nextafter(1.f, 2.f), std::numeric_limits<float>::min(), std::numeric_limits<float>::max()}) {
+        const float decoded = float(Json::parse(same(v).dump(-1)).toDouble());
+        NEMI_TEST_CHECK(decoded == v && std::signbit(decoded) == std::signbit(v));
+    }
     auto doc=Json::parse(R"({"version":1,"nodes":[{"id":"cube","geometry":{"kind":"box"}},
         {"id":"sphere","geometry":{"kind":"sphere","radius":1,"segments":64,"rings":32}},
         {"id":"open","geometry":{"kind":"mesh","vertices":[[0,0,0],[1,0,0],[0,1,0]],"indices":[0,1,2]}}]})");
