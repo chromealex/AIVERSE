@@ -115,6 +115,31 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_HeadlessFlags) == FL_ALIGNOF(int64_t));
 typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_int__str
+#define FL_TYPE_fl_fn_int__str
+typedef struct { fl_str (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__str) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_bool__long
+#define FL_TYPE_fl_fn_bool__long
+typedef struct { int64_t (*fn)(void *ctx, bool); void *ctx; } fl_fn_bool__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_bool__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_bool__ReplayMark
+#define FL_TYPE_fl_fn_bool__ReplayMark
+typedef struct { ReplayMark (*fn)(void *ctx, bool); void *ctx; } fl_fn_bool__ReplayMark;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_bool__ReplayMark) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__bool
+#define FL_TYPE_fl_fn_void__bool
+typedef struct { bool (*fn)(void *ctx); void *ctx; } fl_fn_void__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__bool) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_str__bool
+#define FL_TYPE_fl_fn_str__bool
+typedef struct { bool (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__bool) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_fn_int__ReplayMark
 #define FL_TYPE_fl_fn_int__ReplayMark
 typedef struct { ReplayMark (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__ReplayMark;
@@ -176,6 +201,11 @@ fl_fn_int_long_ptr_long__long nemi_game_fdg_match(int32_t hooks, int32_t standar
 fl_arr_str nemi_game_fdg_options(fl_arr_str argv, fl_str project, fl_arr_HeadlessFlags flags);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_group_sample(int32_t n, int64_t tick, int64_t rate, bool mean, bool histogram, fl_arr_long words, fl_arr_long near);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_restore_interval(int64_t at, int64_t ticks, int64_t seconds, int64_t rate, int64_t current);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_restore_end(bool done, bool errors, fl_arr_long code);
+bool nemi_game_fdg_restore_verify(int64_t at, int64_t initial, fl_arr_long expected, fl_fn_int__str load, fl_fn_bool__long bots, fl_fn_bool__ReplayMark sample, fl_fn_void__bool commands, fl_fn_void__bool errors, fl_fn_str__bool emit);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_checkpoint_log(int64_t rate, ReplayMark last, int32_t count, fl_fn_int__ReplayMark get_mark);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
