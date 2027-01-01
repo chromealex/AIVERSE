@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/host_rules.fdg",
+    "tests/fledge/modules/host_rules_test.fdg",
+    "tests/tools/fledge_direct_rules.py",
+    "docs/agent-handoffs/fledge-world-host-rules.md",
     "engine/game/GameCoreAccess.cpp",
     "tests/game/core_access.cpp",
     "engine/game/fledge/generated/nemi_game_fdg.c",

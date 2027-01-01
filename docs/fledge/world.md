@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Bind compiled template handlers to native GameCore sessions and persist their state through the existing ECS store. Check native extensions, snapshots, replay and mixed host timing. See [checks](../agent-handoffs/fledge-world-host-rules.md).
+
 Use Fledge declarations for native GameCore scheduling. Check all 45 against the prior table, repair three audited writes and repeat the sample parity suite. See [checks](../agent-handoffs/fledge-world-access-switch.md).
 
 Run standard Fledge systems and external native commands without starting a simulation Lua VM. Preserve explicitly exported module libraries, script overrides, diagnostics and archive behavior and compare Release timings. See [checks](../agent-handoffs/fledge-world-standard-no-vm.md).
