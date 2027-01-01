@@ -10,6 +10,7 @@ use game/outside
 use game/persistent_ecs as kept
 use game/process_frame as frames
 use game/process_gravity as gravity
+use game/root_registry as registry
 use game/surface
 use game/vec
 use nature_falls as terra
@@ -232,34 +233,14 @@ fn evaluate(s: surface.Surface,p: terra.Rooted,b: Binding) -> soil.RootHold? {
 
 fn _event(g: game.Game,s: surface.Surface,p: terra.Rooted,b: Binding,revision: u64,tick: long) -> Fall? {
 	let f = _frame(s,b)?
-	var dx = p.hold.x
-	var dz = p.hold.z
-	if dx==0&&dz==0 {
-		let k = soil.falls_to(p.id)
-		dx = soil.east(k)
-		dz = soil.south(k)
-	}
+	let event = registry.event(p,p.hold,revision,u64(tick))
+	let dx = event.dx
+	let dz = event.dz
 	let tangent = outside.fixed_math_fx_normalize(f.east*num.ratio(dx,1000)+f.south*num.ratio(dz,1000))
 	return Fall {
 		id:p.id,kind:p.roots.kind,x:p.x,z:p.z,height:p.planted,dx,dz,holds:p.hold.holds,exposed:p.hold.lost,
 		revision,tick:u64(tick),body_id:b.body_id,planted:b.planted,tangent,gravity:gravity.at(g,b.planted)
 	}
-}
-
-fn _unchanged(p: terra.Rooted,h: soil.RootHold) -> bool {
-	let a = p.hold
-	return _same(p.hold_of,p.id)&&p.hold_kind==p.roots.kind&&a.lost==h.lost&&a.holds==h.holds&&
-		a.shown==h.shown&&a.falls==h.falls&&a.x==h.x&&a.z==h.z
-}
-
-// The planar validator excludes grass. Planet forests may also hold a
-// live clump with a grass profile, never a fallen or uprooted one.
-fn _sound(p: terra.Rooted) -> bool {
-	if p.roots.kind!=soil.GRASS {return terra.fault_of(p)==""}
-	return !p.fallen&&!p.hold.falls&&p.id.key!=0&&p.id.species!=0&&soil.good_roots(p.roots)&&soil.good_care(p.care)&&
-		p.x>=-soil.FIELD&&p.x<=soil.FIELD&&p.z>=-soil.FIELD&&p.z<=soil.FIELD&&
-		(p.hold_of.key==0||_same(p.hold_of,p.id)&&p.hold_kind==soil.GRASS)&&
-		p.hold.holds>=0&&p.hold.holds<=1000&&p.hold.lost==0
 }
 
 fn reconcile(g: game.Game,s: surface.Surface,land: terra.Land?,delivery: Delivery?,bindings: [Binding],revision: u64,tick: long) -> Outcome? {
@@ -268,30 +249,25 @@ fn reconcile(g: game.Game,s: surface.Surface,land: terra.Land?,delivery: Deliver
 	if let l = land {out.authority_revision=l.revision}
 	if len(bindings)==0 {return out}
 	let l = land?
-	if revision==0||len(l.plants)>1000000 {return none}
+	if revision==0||len(l.plants)>registry.MAX {return none}
 	let rows = _sorted(bindings)
-	let plants = copy(l.plants)
-	sort_by(plants,(a,b)=>forest.plant_before(a.id,b.id))
+	let r = registry.empty()
+	if !registry.restore(r,l.plants,true) {return none}
+	let plants = r.plants
 	var j = 0
 	for i in 0..len(plants) {
-		var p = plants[i]
-		if i>0&&_same(plants[i-1].id,p.id) {return none}
-		let grass = p.roots.kind==soil.GRASS
-		if !_sound(p) {return none}
+		let p = plants[i]
 		if j>=len(rows)||!_same(rows[j].id,p.id) {continue}
 		let b = rows[j]
 		j++
 		let h = evaluate(s,p,b)?
-		if grass||_unchanged(p,h) {continue}
-		p.hold = h
-		p.hold_of = p.id
-		p.hold_kind = p.roots.kind
-		if h.falls&&!p.fallen {
-			p.fallen = true
-			push(out.falls,_event(g,s,p,b,revision,tick)?)
+		if p.roots.kind==soil.GRASS {continue}
+		let changed = registry.observe(plants,i,h)?
+		if !changed {continue}
+		if plants[i].fallen&&!p.fallen {
+			push(out.falls,_event(g,s,plants[i],b,revision,tick)?)
 		}
-		push(out.changed,p)
-		plants[i] = p
+		push(out.changed,plants[i])
 	}
 	if j!=len(rows) {return none}
 	if len(out.changed)>0 {

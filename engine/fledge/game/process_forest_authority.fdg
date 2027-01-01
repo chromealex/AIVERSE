@@ -44,7 +44,7 @@ fn fresh() -> nature.Rooted {
 	return nature.Rooted {
 		id:blank,x:0,z:0,planted:0,roots:_tree(),
 		hold:soil.RootHold { lost:0,holds:1000,shown:false,falls:false,x:0,z:0 },
-		hold_of:blank,hold_kind:soil.TREE,care:_care(),fallen:false
+		hold_of:blank,hold_kind:soil.TREE,hold_height:0,care:_care(),fallen:false
 	}
 }
 
@@ -105,7 +105,7 @@ fn rooted_io(a:ar.Archive, p:nature.Rooted) -> nature.Rooted {
 	let dz = ar.signed(a,p.hold.z,4)
 	let hold = soil.RootHold { lost,holds,shown,falls,x:dx,z:dz }
 	let care = _environment(a,p.care)
-	return nature.Rooted { id,x,z,planted,roots,hold_of,hold_kind,hold,care,fallen:ar.flag(a,p.fallen) }
+	return nature.Rooted { id,x,z,planted,roots,hold_of,hold_kind,hold_height:p.hold_height,hold,care,fallen:ar.flag(a,p.fallen) }
 }
 
 fn _patch() -> Patch = Patch {

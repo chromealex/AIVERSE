@@ -11,6 +11,7 @@ use game/process_evolve as regions
 use game/process_forest_config as policy
 use game/process_gravity as gravity
 use game/process_roots as roots
+use game/root_registry as registry
 use nature_falls as terra
 use planet_sites
 use planet_steps
@@ -34,13 +35,14 @@ fn reconcile(c:ledger.Context, eco:ecology.State, v:ledger.Resource, threshold:i
 	let out = roots.Outcome { changed:[],falls:[],authority_revision:land.revision }
 	if threshold==0 { return out }
 	if !ecology.valid(eco) { return none }
-	let plants = copy(land.plants)
-	sort_by(plants,(a,b)=>forest.plant_before(a.id,b.id))
+	let r = registry.empty()
+	if !registry.restore(r,land.plants,true) { return none }
+	let plants = r.plants
 	let rows = roots._sorted(d.bindings)
 	for i in 0..len(plants) {
-		var p = plants[i]
+		let p = plants[i]
 		let b = rows[i]
-		if !roots._sound(p)||!roots._same(p.id,b.id)||(i>0&&roots._same(p.id,plants[i-1].id)) { return none }
+		if !roots._same(p.id,b.id) { return none }
 		if p.fallen||p.roots.kind==soil.GRASS||!ecology._known_dead(eco,p.id) { continue }
 		if let log = _log(v,p.id) {
 			if log.left==0||log.first==0||!planet_sites.spent(unchecked(long(log.first)),unchecked(long(log.left)),threshold) { continue }
@@ -50,14 +52,10 @@ fn reconcile(c:ledger.Context, eco:ecology.State, v:ledger.Resource, threshold:i
 			let lean = [long(0),long(0)]
 			planet_sites.leans([g.x,g.y,g.z],regions._basis(frame),lean)
 			let h = soil.RootHold { lost:p.hold.lost,holds:0,shown:p.hold.shown,falls:true,x:int(lean[0]),z:int(lean[1]) }
-			if roots._unchanged(p,h) { return none }
-			p.hold = h
-			p.hold_of = p.id
-			p.hold_kind = p.roots.kind
-			p.fallen = true
-			push(out.falls,roots._event(c.g,c.s,p,b,land.revision+1,c.tick)?)
-			push(out.changed,p)
-			plants[i] = p
+			let changed = registry.observe(plants,i,h)?
+			if !changed||!plants[i].fallen { return none }
+			push(out.falls,roots._event(c.g,c.s,plants[i],b,land.revision+1,c.tick)?)
+			push(out.changed,plants[i])
 		}
 	}
 	if len(out.falls)>0 {

@@ -5,6 +5,7 @@ use game/num
 use game/pairs
 use game/persistent_ecs as kept
 use game/process_roots as roots
+use game/process_forest_authority as authority
 use game/surface
 use game/vec
 use nature_falls as terra
@@ -24,7 +25,7 @@ fn _tree(key: u64) -> terra.Rooted = terra.Rooted {
 	id:soil.PlantId {key,species:1},x:0,z:0,planted:0,
 	roots:soil.RootForm {kind:soil.TREE,radius:180,depth:120,shows:10,falls:280,parts:6},
 	hold:soil.RootHold {lost:0,holds:1000,shown:false,falls:false,x:0,z:0},
-	hold_of:soil.PlantId {key:0,species:0},hold_kind:0,
+	hold_of:soil.PlantId {key:0,species:0},hold_kind:0,hold_height:0,
 	care:soil.PlantCare {age:0,ripe:0,life:0,light:1000,water:1000,food:1000},fallen:false
 }
 
@@ -164,4 +165,24 @@ test "planet roots recheck the committed receipt after an owner stages another f
 	assert len(f.d.events)==1&&!f.d.events[0].acknowledged
 	assert roots.commit(f.d,first,7,x=>roots.append(f.d,[other]))
 	assert len(f.d.events)==2&&roots.pending(f.d)[0].id.key==5&&f.d.events[1].acknowledged
+}
+
+test "planet roots resample a nonzero support height after load without a second fall" {
+	let f = _fixture()?
+	let b = f.rows[0]
+	b.planted=surface.project(f.s,b.planted,num.of(2))
+	let height=roots._cm(surface.altitude(f.s,b.planted))
+	assert height>120
+	f.land.plants[0].planted=height
+	let first=pairs.the(roots.reconcile(f.m.g,f.s,f.land,f.d,[b],1,7))
+	assert len(first.falls)==1&&first.authority_revision==1&&f.land.plants[0].hold_height==height
+	let out=ar.writer()
+	authority.rooted_io(out,f.land.plants[0])
+	let input=ar.reader(out.data)
+	f.land.plants[0]=authority.rooted_io(input,authority.fresh())
+	assert input.ok&&f.land.plants[0].hold_height==0&&f.land.plants[0].planted==height
+	let reloaded=pairs.the(roots.reconcile(f.m.g,f.s,f.land,f.d,[b],2,8))
+	assert len(reloaded.changed)==1&&len(reloaded.falls)==0&&reloaded.authority_revision==2
+	let retry=pairs.the(roots.reconcile(f.m.g,f.s,f.land,f.d,[b],2,9))
+	assert len(retry.changed)==0&&len(f.d.events)==1&&retry.authority_revision==2
 }

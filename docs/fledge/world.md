@@ -306,7 +306,7 @@ Whole-build checks (2026-12-29). Fledge tests prompt decisions. The native fixtu
 | Water of the simulation: what a pool or river covers, currents, banks, waves of a round planet, joints and falls of rivers | `water.fdg` | C++ of `engine/world/nereid`: `NereidFootprintDistance.h`, `NereidCurrentField.h`, `NereidRiverGrade.h`, `NereidFlowObstacles.h`, `NereidSphereWater.h`, `NereidConfluenceFlow.h`, `NereidCascadeFlow.h`, `NereidBuoyancySystems.h` |
 | Floods along rivers; banks that wash away and sand that settles | `flood.fdg`, `shore.fdg` | C++ of `NereidFloodRouting.h`, `NereidErosion.h`, `NereidSedimentTransport.h`, a part of `NereidPlanetSedimentTransport.h` |
 | Pools and rivers from the wet cells of old maps | `water_cells.fdg` | C++ of `NereidRasterImport.h` |
-| Plants in the ground: how they look, roots that hold or fall, patches of grass | `plant_soil.fdg` | C++ of `TerraWeaveVegetationSoil.h`, `TerraWeaveRootEvents.h`, a part of `TerraWeaveVertexWind.h` |
+| Plants in the ground: how they look, roots that hold or fall, patches of grass | `plant_soil.fdg`, `game/root_registry.fdg` | C++ of `TerraWeaveVegetationSoil.h`, `TerraWeaveRootEvents.h`, a part of `TerraWeaveVertexWind.h` |
 | The life of a forest: growth, shade, seeds, death; dead wood, and what it gives to soil and water | `forest.fdg`, `dead_wood.fdg`, `squares.fdg` | C++ of `TerraWeaveForestEcology.h`, `TerraWeaveForestDeadwood.h`, `TerraWeaveForestNutrientCycle.h`, `TerraWeaveForestMicroNutrients.h` |
 | Grass on ground that changes, banks after a flood, strokes of digging | `grass_cover.fdg`, `earthworks.fdg` | C++ of `TerraWeaveGrassCover.h`, `TerraWeaveShoreRecovery.h`, `TerraWeaveEarthworks.h` |
 | Landscapes: heights, climate, kinds of land, where plants stand; mountains; round planets | `lattice.fdg`, `land.fdg`, `mountains.fdg`, `globe.fdg` | C++ of `TerraWeave.h`, `TerraWeaveAlpine.h`, `TerraWeaveSphere.h`, a part of `TerraWeaveHeightmap.h` |
@@ -573,6 +573,7 @@ and `plants.cpp` keep sums of its meshes and pictures.
 ## Ready, waits for its callers
 
 - `libraries/include/nemilib/world/WorldProcessesSuite.h` — `game/process_map.fdg` and `game/process_suite.fdg` read flags and install all seven groups with optional host callbacks. The original C++ hydration header still calls this API. [Native order and checks](../agent-handoffs/fledge-world-process-installers.md).
+- `engine/world/TerraWeaveRootEvents.h`: `game/root_registry.fdg`, `game/process_roots.fdg` and `game/process_forest_falls.fdg` share planar and surface changes. [Native traces](../agent-handoffs/fledge-world-root-registry.md).
 - `engine/world/TerraWeaveForestHarvestEcs.h`: `game/process_harvest.fdg` and `game/process_deadwood.fdg` persist removals, export wood and restore rooted recruits. [Archive and timing checks](../agent-handoffs/fledge-world-forest-harvest.md).
 - `engine/vehicles/VehicleRules.cpp`: `game/vehicle_rules.fdg` reads driving settings and resolves types. Grid matches and actor files share the surface and wheel readers. [Native checks](../agent-handoffs/fledge-world-vehicle-rules.md).
 - `engine/vehicles/Vehicles.h`: `game/vehicles.fdg` owns the types, defaults, seating and control API. The common host, step, rules and persistence modules below supply the remaining operations.

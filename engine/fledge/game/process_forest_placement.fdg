@@ -121,6 +121,7 @@ fn _place(p:Places, item:data.Node, cfg:config.Config, policies:{int:forest.Fore
 		plant.hold = support
 		plant.hold_of = plant.id
 		plant.hold_kind = plant.roots.kind
+		plant.hold_height = plant.planted
 	} else { fail("planetForest invalid initial roots") }
 	push(plants,plant)
 	push(bindings,binding)
