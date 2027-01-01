@@ -1,6 +1,8 @@
 # Fledge in the engine: world
 
 Finish the [shared driving rules](../agent-handoffs/fledge-world-vehicle-rules.md) with direct document reads, type lookup, surface overrides and controller validation. Check duplicates and diagnostics against the native parser.
+Expose the [wave and entity primitives](../agent-handoffs/fledge-world-project-core-waves.md) to standard project Lua. Compare route assignment, events, spawning, RNG and wave snapshots against ScriptStd.cpp.
+
 Expose the [standard Lua core API](../agent-handoffs/fledge-world-project-core.md) for player, victory, trigger action and command rules through the existing typed match owners. Compare results with ScriptStd.cpp.
 
 Run [project overrides](../agent-handoffs/fledge-world-project-standard.md) for standard victory, waves, triggers and commands. Compare tick scheduling and command arguments with ScriptEngine.
