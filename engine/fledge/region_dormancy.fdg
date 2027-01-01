@@ -1,0 +1,432 @@
+// RegionColdStore.h. The host owns the ECS, ledger and cold resource.
+// Run at a quiescent structural barrier. Admission and component policies
+// may inspect the world but may only modify private decoded values.
+// GPU-TWIN and SIMD exempt for serial structural transitions and codecs.
+use archive
+use ecs
+use ecs_world as world
+use ecs_registry as registry
+use game/pairs
+use game/system_access as access
+use game/vec
+use region_book as book
+use region_cold as cold
+use region_ledger as ledger
+use region_owners as owners
+
+value struct Cell { x,y,z:int }
+struct Binding[T] {
+	name,kind:str
+	version:long
+	pool:world.Pool[T]
+	blank:fn()->T
+	clone:fn(T)->T
+	io:fn(archive.Archive,T)->T
+}
+struct Codec {
+	kind:str
+	version:long
+	present:fn(ecs.Entity)->bool
+	encode:fn(ecs.Entity)->[u8]?
+	remove:fn(ecs.Entity)
+	decode:fn(ecs.Entity,[u8])->(fn())?
+}
+struct Controller {
+	registry_:registry.Registry
+	b:owners.Book
+	store:cold.Store
+	tags:world.Pool[u64]
+	markers:world.Pool[int]
+	anchors:world.Pool[vec.V3]?
+	position:fn(ecs.Entity)->vec.V3?
+	reads:access.Access
+	codecs:{str:Codec}
+}
+
+fn controller(registry_:registry.Registry,b:owners.Book,store:cold.Store,tags:world.Pool[u64],markers:world.Pool[int],anchors:world.Pool[vec.V3]?,position:fn(ecs.Entity)->vec.V3?,reads:access.Access)->Controller =
+	Controller {registry_,b,store,tags,markers,anchors,position,reads,codecs:{}}
+
+fn dependencies(c:Controller)->access.Access {
+	let a = access.include(access.named("world.regionLifecycle"),c.reads)
+	access.read(a,["RegionStableIdentity"])
+	access.write(a,["RegionDormant"])
+	if c.anchors!=none { access.write(a,["RegionDormantAnchor"]) }
+	access.read_world(a,["RegionEntityLedger"])
+	access.write_world(a,["RegionColdStore"])
+	for name in pairs.in_order_of_keys(c.codecs) { access.write(a,[c.codecs[name].kind]) }
+	a.structural = true
+	return a
+}
+
+fn _encode[T](b:Binding[T],v:T)->[u8]? {
+	let a = archive.writer()
+	b.io(a,v)
+	if !a.ok||len(a.data)>cold.MAX_BYTES { return none }
+	return a.data
+}
+fn _read[T](b:Binding[T],data:[u8])->T? {
+	let a = archive.reader(data)
+	let v = b.io(a,b.blank())
+	if !a.ok||archive.left(a)!=0 { return none }
+	return v
+}
+fn _take[T](b:Binding[T],e:ecs.Entity)->[u8]? {
+	let i = world.read_row(b.pool,e)
+	if i<0 { return none }
+	return _encode(b,b.clone(world.data_at(b.pool,i)))
+}
+fn _put[T](b:Binding[T],e:ecs.Entity,v:T) { world.put(b.pool,e,v) }
+fn _restore[T](b:Binding[T],e:ecs.Entity,data:[u8])->(fn())? {
+	let v = _read(b,data)?
+	let add:fn() = () => _put(b,e,v)
+	return add
+}
+
+// The registry checks the typed key. The portable name is independent
+// of the component's local type name. Bind again after world replacement.
+fn register[T](c:Controller,k:registry.Key[world.Pool[T]],name:str,version:long,blank:fn()->T,clone:fn(T)->T,io:fn(archive.Archive,T)->T)->Binding[T]! {
+	let kind = k.name
+	if kind=="Transform"||kind=="RegionStableIdentity"||kind=="RegionDormant"||kind=="RegionDormantAnchor" { fail("reserved region component") }
+	if len(name)==0||len(name)>cold.MAX_NAME||version<1||version>4294967295||len(c.codecs)>=cold.MAX_COMPONENTS||has(c.codecs,name) { fail("invalid cold codec") }
+	for key in keys(c.codecs) { if c.codecs[key].kind==kind { fail("duplicate cold component type") } }
+	if let pool = registry.read_pool(c.registry_,k) {
+		let b = Binding {name,kind,version,pool,blank,clone,io}
+		c.codecs[name] = Codec {kind,version,present:e => world.has(pool,e),encode:e => _take(b,e),
+			remove:e => world.drop(pool,e),decode:(e,data) => _restore(b,e,data)}
+		return b
+	}
+	fail("unknown cold component")
+}
+
+struct Work { from:u64, update:fn(u64,u64)->[u8]! }
+struct Policy { kind:str, prepare:(fn([u8])->Work?)? }
+struct Plan { rules:{str:Policy} }
+fn plan()->Plan = Plan {rules:{}}
+
+fn _insert(p:Plan,name:str,policy:Policy)->bool {
+	if name==""||len(name)>cold.MAX_NAME||len(p.rules)>=cold.MAX_COMPONENTS||has(p.rules,name) { return false }
+	for k in keys(p.rules) { if p.rules[k].kind==policy.kind { return false } }
+	p.rules[name] = policy
+	return true
+}
+fn paused[T](p:Plan,b:Binding[T])->bool = _insert(p,b.name,Policy {kind:b.kind,prepare:none})
+
+fn _apply[T](b:Binding[T],v:T,tick:fn(T)->u64,update:fn(T,u64,u64,u64)->bool,id,from,to:u64)->[u8]! {
+	if !update(v,id,from,to)||tick(v)!=to { fail("cold policy refused or did not record target tick") }
+	if let data = _encode(b,v) {
+		if let restored = _read(b,data) {
+			if tick(restored)==to { return data }
+		}
+		fail("advanced cold timestamp is not persistent")
+	}
+	fail("advanced cold payload exceeds codec budget")
+}
+fn _work[T](b:Binding[T],tick:fn(T)->u64,update:fn(T,u64,u64,u64)->bool,data:[u8])->Work? {
+	let v = _read(b,data)?
+	let from = tick(v)
+	return Work {from,update:(id,to) => _apply(b,v,tick,update,id,from,to)}
+}
+fn clocked[T](p:Plan,b:Binding[T],tick:fn(T)->u64,update:fn(T,u64,u64,u64)->bool)->bool =
+	_insert(p,b.name,Policy {kind:b.kind,prepare:data => _work(b,tick,update,data)})
+
+fn _elapsed[T](v:T,id,from,to,limit:u64,update:fn(T,u64,u64)->bool,set:fn(T,u64))->bool {
+	if to>limit||!update(v,id,to-from) { return false }
+	set(v,to)
+	return true
+}
+fn elapsed[T](p:Plan,b:Binding[T],tick:fn(T)->u64,set:fn(T,u64),limit:u64,update:fn(T,u64,u64)->bool)->bool =
+	clocked(p,b,tick,(v,id,from,to) => _elapsed(v,id,from,to,limit,update,set))
+
+fn validate(c:Controller,p:Plan,complete:bool)->! {
+	if len(p.rules)==0 { fail("empty cold advancement plan") }
+	for name in keys(p.rules) {
+		if !has(c.codecs,name)||c.codecs[name].kind!=p.rules[name].kind { fail("cold policy does not match registered codec") }
+	}
+	if complete&&len(p.rules)!=len(c.codecs) { fail("cold plan does not cover all registered codecs") }
+}
+
+struct Member { e:ecs.Entity, owner:book.Owned, pos:vec.V3 }
+fn _same(o:book.Owned,cell:Cell)->bool = o.x==cell.x&&o.y==cell.y&&o.z==cell.z
+fn _member(c:Controller,e:ecs.Entity,cell:Cell)->Member? {
+	if !world.alive(c.registry_.scene.entities,e) { return none }
+	let pos = c.position(e)?
+	let row = world.read_row(c.tags,e)
+	if row<0 { return none }
+	let id = world.data_at(c.tags,row)
+	let i = ledger.row(c.b,id)
+	if id==0||i<0||c.b.rows[i].live!=1||!_same(c.b.rows[i],cell) { return none }
+	return Member {e,owner:c.b.rows[i],pos}
+}
+fn _stored(c:Controller,o:book.Owned)->bool {
+	if let r = cold.find(c.store,o.id) { return cold.matches(o,r.owner.id,r.owner.x,r.owner.y,r.owner.z,r.owner.revision) }
+	return false
+}
+fn _marked(c:Controller,e:ecs.Entity)->bool {
+	let i = world.read_row(c.markers,e)
+	return i>=0&&world.data_at(c.markers,i)==1
+}
+
+// Shared post-load validator for hosts that persist cold state.
+fn consistency(c:Controller)->str {
+	let error = "dormant tag, region ledger and parked payload disagree"
+	if len(c.markers.owner)!=len(c.store.rows) { return error }
+	let seen:{u64:bool} = {}
+	for i in 0..len(c.markers.owner) {
+		let e = c.markers.owner[i]
+		if !world.alive(c.registry_.scene.entities,e)||c.position(e)==none||world.data_at(c.markers,i)!=1 { return error }
+		let row = world.read_row(c.tags,e)
+		if row<0 { return error }
+		let id = world.data_at(c.tags,row)
+		if id==0||has(seen,id)||!ledger.lives(c.b,id)||!_stored(c,c.b.rows[ledger.row(c.b,id)]) { return error }
+		seen[id] = true
+	}
+	return ""
+}
+
+fn _group(c:Controller,entities:[ecs.Entity],cell:Cell,dormant,ordered:bool)->[Member]! {
+	if len(entities)==0||len(entities)>cold.MAX_ENTITIES { fail("empty or oversized cold group") }
+	let invalid = ordered ? "invalid or duplicate cold group member" : (dormant ? "invalid or non-dormant ECS entity" : "invalid, duplicated or already dormant entity")
+	let seen:{u64:bool} = {}
+	let group:[Member] = []
+	for e in entities {
+		if let m = _member(c,e,cell) {
+			let id = m.owner.id
+			if has(seen,id) { fail(invalid) }
+			seen[id] = true
+			if dormant {
+				if !_marked(c,e) { fail(ordered ? "invalid or stale dormant group member" : invalid) }
+				if !_stored(c,m.owner) { fail(ordered ? "invalid or stale dormant group member" : "stale cold record or changed region owner") }
+			} else if world.has(c.markers,e)||cold.find(c.store,id)!=none {
+				fail(ordered ? "parking group member is already dormant" : invalid)
+			}
+			push(group,m)
+		} else { fail(invalid) }
+	}
+	if ordered { sort_by(group,m => m.owner.id) }
+	return group
+}
+
+fn _fits(rows:[cold.Record])->bool {
+	let a = archive.writer()
+	cold.write(a,len(rows),i => rows[i])
+	return a.ok
+}
+fn _store(c:Controller,group:[Member],guard:Plan?,now:u64)->! {
+	if len(c.codecs)==0 { fail("empty region group or parking codec registry") }
+	if len(group)>cold.MAX_ENTITIES-len(c.store.rows) { fail("region cold entity budget exceeded") }
+	let names = pairs.in_order_of_keys(c.codecs)
+	let next = c.store.rows[..]
+	var total = 0
+	for m in group {
+		let parts:[cold.Blob] = []
+		for name in names {
+			let codec = c.codecs[name]
+			if !codec.present(m.e) { continue }
+			if let p = guard {
+				if !has(p.rules,name) { fail("live parkable component has no explicit policy") }
+			}
+			if let data = codec.encode(m.e) {
+				if let p = guard {
+					if let prepare = p.rules[name].prepare {
+						if let work = prepare(data) {
+							if work.from!=now { fail("parkable component clock is not at current tick") }
+						} else { fail("parkable component clock is not at current tick") }
+					}
+				}
+				total += len(data)
+				if total>cold.MAX_TOTAL { fail("region cold byte budget exceeded") }
+				push(parts,cold.Blob {name,version:codec.version,data})
+			} else { fail("cannot serialize a parked ECS component") }
+		}
+		if len(parts)==0 { fail("entity has no registered parkable components") }
+		push(next,cold.Record {owner:m.owner,components:parts})
+	}
+	// The prior records come first until all active payloads are staged.
+	let rows = next[..]
+	sort_by(rows,r => r.owner.id)
+	if !_fits(rows) { fail("parked resource exceeds persistence limits") }
+	for i in 0..len(group) {
+		let m = group[i]
+		for part in next[len(c.store.rows)+i].components { c.codecs[part.name].remove(m.e) }
+		if let anchors = c.anchors { world.put(anchors,m.e,m.pos) }
+		world.put(c.markers,m.e,1)
+	}
+	c.store.rows = rows
+}
+
+fn park(c:Controller,entities:[ecs.Entity],cell:Cell)->! {
+	if len(entities)==0||len(c.codecs)==0 { fail("empty region group or parking codec registry") }
+	if len(entities)>cold.MAX_ENTITIES-len(c.store.rows) { fail("region cold entity budget exceeded") }
+	let group = _group(c,entities,cell,false,false)?
+	_store(c,group,none,0)?
+}
+
+fn park_guarded(c:Controller,entities:[ecs.Entity],cell:Cell,now:u64,p:Plan,admit:fn(Cell,[ecs.Entity])->bool)->! {
+	let group = _group(c,entities,cell,false,true)?
+	validate(c,p,false)?
+	if !admit(cell,map(group,m => m.e)) { fail("cold parking eligibility refused") }
+	_store(c,group,p,now)?
+}
+
+struct Change { row,part:int, work:Work }
+fn _prepare(c:Controller,group:[Member],p:Plan,target:u64,complete:bool)->[Change]! {
+	validate(c,p,false)?
+	if !complete&&len(p.rules)!=1 { fail("invalid cold advancement component") }
+	let changes:[Change] = []
+	for m in group {
+		let row = pairs.lower_by(c.store.rows,m.owner.id,(r,id) => r.owner.id<id)
+		let parts = c.store.rows[row].components
+		if len(parts)==0 { fail("missing cold group payload") }
+		var matched = false
+		for i in 0..len(parts) {
+			let b = parts[i]
+			if !has(p.rules,b.name) {
+				if complete { fail("parked component has no explicit policy") }
+				continue
+			}
+			matched = true
+			let codec = c.codecs[b.name]
+			if codec.version!=b.version||codec.present(m.e) { fail("stale or already resident cold component") }
+			if let prepare = p.rules[b.name].prepare {
+				if let work = prepare(b.data) {
+					if work.from>target { fail("cold advancement cannot rewind a component") }
+					if work.from<target { push(changes,Change {row,part:i,work}) }
+				} else { fail("corrupt cold component payload") }
+			} else if codec.decode(m.e,b.data)==none { fail("corrupt cold component payload") }
+		}
+		if !matched { fail("cold group member has no matching policy") }
+	}
+	return changes
+}
+
+// Copy only the changed component lists. No callback receives the stored bytes.
+fn _stage(s:cold.Store,changes:[Change],target:u64)->cold.Store! {
+	if len(changes)==0 { return s }
+	let rows = s.rows[..]
+	var total = 0
+	var last = -1
+	for change in changes {
+		let i = change.row
+		let k = change.part
+		let source = s.rows[i]
+		let old = source.components[k]
+		let data = change.work.update(source.owner.id,target)?
+		total += len(data)
+		if total>cold.MAX_TOTAL { fail("advanced cold payload exceeds codec budget") }
+		if last!=i {
+			rows[i] = cold.Record {owner:source.owner,components:source.components[..]}
+			last = i
+		}
+		rows[i].components[k] = cold.Blob {name:old.name,version:old.version,data}
+	}
+	if !_fits(rows) { fail("advanced cold store exceeds persistence limits") }
+	return cold.Store {rows}
+}
+
+fn advance(c:Controller,entities:[ecs.Entity],cell:Cell,target:u64,p:Plan,complete:bool)->! {
+	let group = _group(c,entities,cell,true,true)?
+	let changes = _prepare(c,group,p,target,complete)?
+	let candidate = _stage(c.store,changes,target)?
+	c.store.rows = candidate.rows
+}
+
+fn _wake(c:Controller,store:cold.Store,group:[Member])->! {
+	let add:[fn()] = []
+	let gone:{u64:bool} = {}
+	for m in group {
+		let r = pairs.the(cold.find(store,m.owner.id))
+		if len(r.components)==0 { fail("empty cold component record") }
+		for b in r.components {
+			if !has(c.codecs,b.name)||c.codecs[b.name].version!=b.version||c.codecs[b.name].present(m.e) {
+				fail("unknown, mismatched or already resident component")
+			}
+			if let put = c.codecs[b.name].decode(m.e,b.data) { push(add,put) }
+			else { fail("corrupt cold component payload") }
+		}
+		gone[m.owner.id] = true
+	}
+	let keep = filter(store.rows,r => !has(gone,r.owner.id))
+	for put in add { put() }
+	for m in group {
+		world.drop(c.markers,m.e)
+		if let anchors = c.anchors { world.drop(anchors,m.e) }
+	}
+	c.store.rows = keep
+}
+
+fn wake(c:Controller,entities:[ecs.Entity],cell:Cell)->! {
+	if len(entities)==0||len(entities)>cold.MAX_ENTITIES { fail("empty or oversized region wake group") }
+	let group = _group(c,entities,cell,true,false)?
+	_wake(c,c.store,group)?
+}
+
+fn advance_and_wake(c:Controller,entities:[ecs.Entity],cell:Cell,target:u64,p:Plan,complete:bool,admit:fn(Cell,[ecs.Entity])->bool)->! {
+	let group = _group(c,entities,cell,true,true)?
+	let changes = _prepare(c,group,p,target,complete)?
+	if !admit(cell,map(group,m => m.e)) { fail("cold wake admission refused") }
+	let candidate = _stage(c.store,changes,target)?
+	_wake(c,candidate,group)?
+}
+
+struct Group { entities:[ecs.Entity], dormant:bool }
+fn _collect(c:Controller,cell:Cell)->Group! {
+	let live:{u64:ecs.Entity} = {}
+	for i in 0..len(c.tags.owner) {
+		let e = c.tags.owner[i]
+		let id = world.data_at(c.tags,i)
+		if id==0||has(live,id)||!world.alive(c.registry_.scene.entities,e)||c.position(e)==none||!ledger.lives(c.b,id) {
+			fail("inconsistent live ECS identity binding")
+		}
+		live[id] = e
+	}
+	let entities:[ecs.Entity] = []
+	var sleeping = 0
+	for i in 0..int(c.b.book[book.LIVE]) {
+		let id = c.b.live[i]
+		let o = c.b.rows[ledger.row(c.b,id)]
+		if !_same(o,cell) { continue }
+		if len(entities)>=cold.MAX_ENTITIES { fail("region exceeds cold group entity budget") }
+		if !has(live,id) { fail("region entity is not materialized") }
+		let e = live[id]
+		if world.has(c.markers,e) {
+			if !_marked(c,e)||!_stored(c,o) { fail("dormant region record is missing or stale") }
+			sleeping += 1
+		} else if cold.find(c.store,id)!=none { fail("hot entity unexpectedly has a cold payload") }
+		push(entities,e)
+	}
+	if sleeping!=0&&sleeping!=len(entities) { fail("mixed active and dormant entities in one region") }
+	return Group {entities,dormant:sleeping!=0}
+}
+
+fn set_active(c:Controller,cell:Cell,active:bool)->! {
+	let g = _collect(c,cell)?
+	if len(g.entities)==0||active!=g.dormant { return }
+	if active { wake(c,g.entities,cell)? } else { park(c,g.entities,cell)? }
+}
+
+fn set_guarded(c:Controller,cell:Cell,active:bool,now:u64,p:Plan,may_park,may_wake:fn(Cell,[ecs.Entity])->bool)->! {
+	validate(c,p,true)?
+	let g = _collect(c,cell)?
+	if len(g.entities)==0 { return }
+	if g.dormant {
+		if active { advance_and_wake(c,g.entities,cell,now,p,true,may_wake)? }
+		else {
+			let group = _group(c,g.entities,cell,true,true)?
+			_prepare(c,group,p,now,true)?
+		}
+	} else if !active { park_guarded(c,g.entities,cell,now,p,may_park)? }
+}
+
+fn retire(c:Controller,e:ecs.Entity,cell:Cell)->! {
+	if let m = _member(c,e,cell) {
+		if !world.has(c.markers,e) { fail("retiring entity is not valid and dormant") }
+		if !_stored(c,m.owner) { fail("cannot retire stale cold region payload") }
+		let b = c.b
+		ledger.room(b,1)
+		if !book.despawn(b.rows,b.live,b.notes,b.before,b.book,m.owner) { fail("ledger refused dormant retirement") }
+		remove(c.store.rows,pairs.lower_by(c.store.rows,m.owner.id,(r,id) => r.owner.id<id))
+		world.destroy(c.registry_.scene,e)
+		return
+	}
+	fail("retiring entity is not valid and dormant")
+}
