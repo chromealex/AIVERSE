@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Exercise the compiled planet-demo project_native.fdg in a single Fledge runner."""
+"""Compare two headless hosts on planetary paths, or check one compiled planet-demo."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -131,12 +132,105 @@ def check(program, root, mode):
     return expected[suite.END]
 
 
+def benchmark_text(text):
+    """Keep path counts, tile bins, lengths, HPA usage, fallbacks and all formatting."""
+    text = re.sub(r"(clearance pass |graph build \+ queries |avg=|max=)\d+(?:\.\d+)? ms",
+                  r"\1<time> ms", text)
+    text = re.sub(r" build +\d+\.\d ms  found=", " build <time> ms  found=", text)
+    text = re.sub(r"\(found \d+\.\d{3}, unreachable \d+\.\d{3}\)",
+                  "(found <time>, unreachable <time>)", text)
+    # The winner of the microbenchmark depends on the two measured durations.
+    return re.sub(r"  grid +\d+\.\d{2} us  navmesh +\d+\.\d{2} us  -> (grid|navmesh)$",
+                  "  grid <time> us  navmesh <time> us  -> <fastest>", text, flags=re.MULTILINE)
+
+
+def compare(original, new, root):
+    from fledge_native_desync import recording, string
+
+    project = Path(__file__).resolve().parents[2] / "examples/projectiles"
+    programs = {"original": original, "new": new}
+    for label in programs:
+        folder = root / label
+        folder.mkdir()
+        (folder / "game").symlink_to(project, target_is_directory=True)
+
+    def invoke(label, env_value, override, *flags, scene="planet", status=0):
+        args = [programs[label], "--project", "game", "--map", f"maps/{scene}.json",
+                "--seed", "7", "--workers", "0", "--quiet", "--max-seconds", "3"]
+        if override:
+            args += ["--planet-hpa", override]
+        proc = subprocess.run([*args, *flags], cwd=root / label, timeout=120,
+                              env={**os.environ, "NEMI_PLANET_HPA": env_value},
+                              text=True, capture_output=True)
+        assert proc.returncode == status and not proc.stderr, (label, flags, proc.returncode, proc.stderr[-250:])
+        return proc.stdout
+
+    def bench(*flags, scene="planet", status=0, env_value="0", override=None):
+        outputs = [benchmark_text(invoke(label, env_value, override, *flags, scene=scene, status=status))
+                   for label in programs]
+        assert outputs[0] == outputs[1], (flags, outputs)
+        return outputs[0]
+
+    assert bench("--bench-paths", "16", "--bench-body", "999", status=2) == "--bench-body: no surface\n"
+    assert bench("--bench-nav", "8", status=2) == "--bench-nav: flat maps only (planets keep the grid / HPA*)\n"
+    nav = bench("--bench-nav", "64", "--bench-clear", "1", "--bench-ratio", "0.1", scene="demo")
+    assert nav.startswith("Map 40x24, 64 queries (ground layer)\n") and nav.count("mesh answered") == 3, nav
+    assert "tiles:" in nav and "Per 16x16 tile" in nav
+
+    def capture(label, value, override, name):
+        def run(*flags):
+            return invoke(label, value, override, *flags)
+
+        folder = root / label / name
+        folder.mkdir()
+        replay = name + "/game.rpl"
+        log = name + "/sums"
+        out = run("--record", replay, "--checksum-log", log)
+        rows = (folder / "sums").read_bytes()
+        sums = rows.decode().splitlines()
+        assert sums[0] == "# tickRate 20" and sums[-1] == sums[-2]
+        assert [int(line.split()[0]) for line in sums[1:]] == [20, 40, 60, 60]
+        assert "Checksum: " + sums[-1].split()[1] in out.splitlines()
+        played = run("--replay", replay)
+        assert re.fullmatch(r"Replay OK: 60 ticks, \d+ commands, 3 checkpoints\n", played), played
+        report = run("--replay", replay, "--desync-report", name + "/report", "--at", "20", "--detail", "2")
+        assert report.startswith("Desync report: tick 20, checksum " + sums[1].split()[1] + ", ")
+        payload, build, data_hash = recording((folder / "game.rpl").read_bytes())
+        raw = (folder / "report").read_bytes()
+        header = struct.unpack_from("<4sIIQQQ", raw)
+        assert header == (b"DYSC", 2, 20, int(sums[1].split()[1], 16), data_hash, 7)
+        writer, offset = string(raw, 36)
+        assert writer == build
+        out, count = re.subn(r"  sim=\d+ ms \(\d+x realtime\)$", "", out, flags=re.MULTILINE)
+        assert count == 1, out
+        return rows, payload, played, out, report, raw[:36] + raw[offset:]
+
+    for wanted, value, opposite in (("on", "1", "0"), ("off", "0", "1")):
+        paths = bench("--bench-paths", "16", env_value=value)
+        explicit = bench("--bench-paths", "16", "--bench-body", "0", env_value=opposite, override=wanted)
+        assert paths == explicit and paths.startswith("Body p: faceSize 16, 1536 cells\n"), paths
+        assert paths.count("16 queries: found=") == 4 and " fallback=" in paths
+        reference = None
+        for name, env_value, override in ((wanted, value, None), ("override-" + wanted, opposite, wanted)):
+            a, b = [capture(label, env_value, override, name) for label in programs]
+            assert a == b, (name, "match or replay differs")
+            if reference is not None:
+                # The output destination differs. Compare sums, recording and playback.
+                assert a[:3] == reference[:3], (name, "CLI disagrees with effective environment")
+            reference = a
+        print("planet-hpa", wanted, "paths, checksums, recording, replay and desync agree", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fledge", type=Path)
+    parser.add_argument("fledge", type=Path, help="planet-demo runner or original headless host")
+    parser.add_argument("new", type=Path, nargs="?", help="candidate for the projectile comparison")
     parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
+        if args.new:
+            compare(args.fledge.resolve(strict=True), args.new.resolve(strict=True), Path(tmp))
+            return
         result = check(args.fledge.resolve(strict=True), Path(tmp), args.numeric_mode)
         print("planet-demo", args.numeric_mode, suite.END, result, "OK")
 

@@ -1,4 +1,5 @@
 use game/match_run as sim
+use game/pairs
 use fs
 use process
 use game/headless_twins as twins
@@ -23,6 +24,16 @@ test "twin baseline drives both matches and never claims a missing twin" {
 		assert data.member(report,"ticks").text==str(n)&&data.member(report,"firstDivergence").text=="-1"
 		assert data.member(report,"ok").text=="false"&&len(data.member(report,"twinned").items)==0
 	}
+}
+
+test "twin baseline respects planetary path defaults and explicit overrides" {
+	let m = data.parse(_read("p/game.json")?)?
+	let env = cli.parse_with_hpa([],"p","1")?
+	let explicit = cli.parse_with_hpa(["--planet-hpa","off"],"p","1")?
+	let on = twins._baseline(env,m,_read)?
+	let off = twins._baseline(explicit,m,_read)?
+	assert pairs.the(on.g.state).grid.sphere_hpa_min_cells==0
+	assert pairs.the(off.g.state).grid.sphere_hpa_min_cells==1<<30
 }
 
 test "twin baseline detects disagreement before the first step" {

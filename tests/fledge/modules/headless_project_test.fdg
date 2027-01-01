@@ -70,6 +70,11 @@ test "headless project: planet path override reaches replay and explicit CLI win
 	let b = cli.parse_with_hpa(["--planet-hpa","on"],"p","0")?
 	let on = project.restore_configured(rep,read,0,b.planet_hpa)?
 	assert pairs.the(on.g.state).grid.sphere_hpa_min_cells==0
+	let c = cli.parse_with_hpa(["--planet-hpa","off"],"p","1")?
+	let fresh = project.open(c,read)?
+	let off = project.restore_configured(rep,read,0,c.planet_hpa)?
+	assert pairs.the(fresh.run.g.state).grid.sphere_hpa_min_cells==1<<30
+	assert pairs.the(off.g.state).grid.sphere_hpa_min_cells==1<<30
 }
 
 test "headless project: vision diagnostics survive host dispatch only" {

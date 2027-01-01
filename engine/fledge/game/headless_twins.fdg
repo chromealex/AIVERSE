@@ -45,7 +45,7 @@ fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
 	let root = a.project+"/"
 	let p = policy.plan(a.project,a.map_file,manifest)
 	if p.map_path==root { fail("headless: missing map file") }
-	let w = projects._wish(p.module,p.rules_path,p.map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,-1)?
+	let w = projects._wish(p.module,p.rules_path,p.map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,a.planet_hpa)?
 	return projects.start(w,name=>read(root+name))?
 }
 
