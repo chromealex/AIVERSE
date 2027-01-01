@@ -48,3 +48,7 @@ build and an explicit request. No removal of legacy runtime support here.
 Next migrate Wizard authoring without routing data documents into the
 legacy client script executor. Progress 31.4% switched, 59.9% written.
 Remaining legacy count fell by ten lines as the example left production.
+
+Follow-up 6d264b6a82 removed the fixture from READY after progress.py
+warned that tests are outside the production inventory. Rerun without
+warnings confirmed the same 673942 remaining and 279730 ready.
