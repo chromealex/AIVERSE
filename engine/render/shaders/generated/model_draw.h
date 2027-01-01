@@ -14157,8 +14157,8 @@ S4_Way faceted_exit(vec3 q_1, vec3 d_1, uint seed_1, ivec2 cell_var_1) {
         {
             int _e66 = plane_1;
             vec3 _e68 = facet_normal(uint(_e66));
-            int _e70 = plane_1;
-            float _e73 = random(seed_1, cell_var_1, (7u + uint(_e70)));
+            int _e69 = plane_1;
+            float _e73 = random(seed_1, cell_var_1, uint((7 + _e69)));
             float _e79 = random(seed_1, cell_var_1, 11u);
             int _e84 = plane_1;
             float offset_1 = ((_e84 == 4) ? (0.72 + (0.24 * _e79)) : (0.68 + (0.24 * _e73)));
@@ -14744,8 +14744,8 @@ S4_Way micro_shadow_entry(vec3 q_1, vec3 d_1, float limit_1, uint seed_1, ivec2 
             {
                 int _e135 = plane_1;
                 vec3 _e137 = facet_normal(uint(_e135));
-                int _e139 = plane_1;
-                float _e142 = random(seed_1, cell_var_1, (7u + uint(_e139)));
+                int _e138 = plane_1;
+                float _e142 = random(seed_1, cell_var_1, uint((7 + _e138)));
                 float _e148 = random(seed_1, cell_var_1, 11u);
                 int _e153 = plane_1;
                 float offset_1 = ((_e153 == 4) ? (0.72 + (0.24 * _e148)) : (0.68 + (0.24 * _e142)));
@@ -25997,7 +25997,7 @@ inline __attribute__((always_inline)) S4_Way faceted_exit(float3 q, float3 d, ui
     float3 g = float3(0.0f);
     for (int plane = 0, plane_end8 = 5; plane < plane_end8; plane++) {
         float3 normal = facet_normal(uint(plane));
-        float offset = select(0.68f + 0.24f * random(seed, cell_var, 7u + uint(plane)), 0.72f + 0.24f * random(seed, cell_var, 11u), plane == 4);
+        float offset = select(0.68f + 0.24f * random(seed, cell_var, uint(7 + plane)), 0.72f + 0.24f * random(seed, cell_var, 11u), plane == 4);
         float distance_ = offset - dot(normal, q);
         float speed = dot(normal, d);
         if ((!macro_look_finite(distance_)) || (!macro_look_finite(speed))) {
@@ -26263,7 +26263,7 @@ inline __attribute__((always_inline)) S4_Way micro_shadow_entry(float3 q, float3
     if (((grain_layout == 3u) || (grain_layout == 4u)) || (grain_layout == 10u)) {
         for (int plane = 0, plane_end11 = 5; plane < plane_end11; plane++) {
             float3 normal = facet_normal(uint(plane));
-            float offset = select(0.68f + 0.24f * random(seed, cell_var, 7u + uint(plane)), 0.72f + 0.24f * random(seed, cell_var, 11u), plane == 4);
+            float offset = select(0.68f + 0.24f * random(seed, cell_var, uint(7 + plane)), 0.72f + 0.24f * random(seed, cell_var, 11u), plane == 4);
             float distance_ = offset - dot(normal, q);
             float speed = dot(normal, d);
             if ((!macro_look_finite(distance_)) || (!macro_look_finite(speed))) {
