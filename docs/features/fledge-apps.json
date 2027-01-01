@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-multi-live.md",
     "engine/fledge/game/host_rules.fdg",
     "engine/view/game/GameViewScriptFledge.inl",
     "docs/agent-handoffs/fledge-apps-wizard-host.md",
