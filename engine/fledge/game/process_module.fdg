@@ -32,6 +32,11 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 
 fn install_with(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
 	host:(fn(run.Run,process_forest.Runtime)->!)?) -> ! {
+	hydrate(r,cfg,map_,placed,host)?
+}
+
+fn hydrate(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
+	host:(fn(run.Run,process_forest.Runtime)->!)?) -> doc.MapHydration! {
 	let suite = cfg.kind==data.OBJECT ? data.new_object() : cfg
 	for key in cfg.names {
 		if key!="planetForest"&&key!="planetBanks"&&key!="planetForestPhysics" { data.put(suite,key,data.member(cfg,key)) }
@@ -50,12 +55,13 @@ fn install_with(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
 	let support = flags["crowdGravitySupport"]
 	if support&&!planet { fail("CROWD gravity support requires planetary Surface") }
 	let plan = doc.prepare_with_flags(r.g.living,map_,flags,placed,(e,k)=>false)?
-	process_echo.install(r,plan.items)?
+	let totals = doc.summary(plan)
+	if totals.zones+totals.portals+totals.emitters+totals.receivers>0 { process_echo.attach(r,plan.items)? }
 	var graph: fracture.Structure? = none
-	if any(plan.items,x=>x.kind=="FractureBond"||x.kind=="FractureMember") {
+	if totals.bonds+totals.members>0 {
 		graph = process_fracture.bind(r,plan.items)?
 	}
-	if plan.flags["aetherStratification"] { process_stratification.install(r,plan.items)? } else { process_aether.install(r,plan.items)? }
+	if plan.flags["aetherStratification"] { process_stratification.install(r,plan.items)? } else if totals.gas_cells+totals.ducts+totals.fluxes>0 { process_aether.install(r,plan.items)? }
 	if plan.flags["morphGravity"] { process_morph_gravity.install(r,plan.items)? } else if plan.flags["morph"] { process_morph.install(r,plan.items)? }
 	if planet {
 		if plan.flags["crowd"] { process_crowd_surface.install(r,plan.items,support)? }
@@ -84,4 +90,5 @@ fn install_with(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
 		let trees = process_forest.install(r,forest,map_,placed,areas,edges)?
 		if physics { if let attach = host { attach(r,trees)? } }
 	}
+	return totals
 }

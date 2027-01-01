@@ -15,9 +15,26 @@ struct Item {
 fn integer(cfg: data.Node,key: str) -> long = long(data.member(cfg,key).text)
 fn flag(cfg: data.Node,key: str) -> bool = data.member(cfg,key).text=="true"
 
+struct MapHydration {
+	zones,members,gas_cells: int
+	portals,emitters,receivers: int
+	bonds,ducts,fluxes: int
+	extra: {str:bool}
+}
+
 struct Plan {
+	counts: {str:int}
 	items: [Item]
 	flags: {str:bool}
+}
+
+fn summary(p:Plan) -> MapHydration {
+	let c = p.counts
+	return MapHydration {
+		zones:get(c,"EchoZone",0),members:get(c,"FractureMember",0),gas_cells:get(c,"AetherGasCell",0),
+		portals:get(c,"EchoPortal",0),emitters:get(c,"EchoEmitter",0),receivers:get(c,"EchoReceiver",0),
+		bonds:get(c,"FractureBond",0),ducts:get(c,"AetherDuct",0),fluxes:get(c,"AetherFlux",0),extra:p.flags
+	}
 }
 
 let _limits: {str:int} = {
@@ -63,7 +80,7 @@ fn _enable(plan: Plan,kind: str,cfg: data.Node) {
 // The host supplies existing component ownership. No registration or mutation
 // until every authored reference, including those on disabled links, resolves.
 fn prepare(living: world.Entities,map_,config: data.Node,placed: [pools.Entity],owns: fn(pools.Entity,str)->bool) -> Plan! {
-	return prepare_with_flags(living,map_,suite_flags(config)?,placed,owns)?
+	return _prepare(living,map_,suite_flags(config)?,placed,owns)?
 }
 
 // WorldProcessesMapHydration.h validates the same entity in this order,
@@ -76,56 +93,106 @@ let _order = [
 	"EchoPortal","EchoEmitter","EchoReceiver","FractureBond","AetherDuct","AetherFlux"
 ]
 
+// Native preflight validates every row before applying any quotas, then
+// checks basic links before extended links. Field order comes from the map.
+let _roots = ["MorphNode","CrowdAgent","ImprintCell","CircuitNode","GranularField","EvolveRegion","SocietyPerson"]
+let _names = ["MORPH nodes","CROWD agents","IMPRINT cells","CIRCUIT nodes","GRANULAR fields","EVOLVE regions","SOCIETY people"]
+let _dead = ["","component on unspawned entity","linked component on unspawned entity","unspawned extended entity","linked feature on unspawned entity"]
+let _duplicate = ["","component owner","linked component owner","extended ECS component","linked ECS owner"]
+
+fn _resolve(living:world.Entities,ids:{str:pools.Entity},staged:{str:{u64:bool}},owns:fn(pools.Entity,str)->bool,edges:[Item],extended:bool) -> ! {
+	let targets: {str:{str:str}} = {}
+	for item in edges {
+		if item.kind=="CrowdSlot" { continue }
+		if !has(targets,item.kind) {
+			let fields: {str:str} = {}
+			for f in forms.fields_of(item.kind) { if f.kind==forms.LINK { fields[f.name]=f.target } }
+			targets[item.kind]=fields
+		}
+		let fields = targets[item.kind]
+		for i in 0..len(item.config.names) {
+			let key = item.config.names[i]
+			if !has(fields,key) { continue }
+			let id = item.config.items[i].text
+			if id=="" { continue }
+			if !has(ids,id)||!pools.alive(living,ids[id]) {
+				fail("World Processes: "+(extended ? "stale extended map link " : "stale map entity ref ")+id)
+			}
+			let target = ids[id]
+			let required = fields[key]
+			if required!="Entity"&&!owns(target,required)&&(!has(staged,required)||!has(staged[required],pools.packed(target))) {
+				if extended { fail("World Processes: incompatible extended target "+id) }
+				fail("World Processes: incompatible target for "+item.kind)
+			}
+			item.links[key]=target
+		}
+	}
+}
+
 fn prepare_with_flags(living: world.Entities,map_: data.Node,flags: {str:bool},placed: [pools.Entity],owns: fn(pools.Entity,str)->bool) -> Plan! {
-	let plan = Plan {items:[],flags}
+	let enabled:{str:bool} = {}
+	for key in keys(flags) { enabled[key]=flags[key] }
+	return _prepare(living,map_,enabled,placed,owns)?
+}
+
+fn _prepare(living:world.Entities,map_:data.Node,flags:{str:bool},placed:[pools.Entity],owns:fn(pools.Entity,str)->bool) -> Plan! {
+	let plan = Plan {counts:{},items:[],flags}
 	let entities = data.member(map_,"entities")
 	if entities.kind!=data.LIST {
 		if len(placed)>0 { fail("World Processes: map.entities missing") }
 		return plan
 	}
 	if len(entities.items)!=len(placed) { fail("World Processes: map ECS placement count mismatch") }
-	let ids: {str:int} = {}
-	let counts: {str:int} = {}
+	let ids: {str:pools.Entity} = {}
+	let counts = plan.counts
 	var repeated = false
-	var linked = false
+	let linked: [Item] = []
+	let extended: [Item] = []
+	var excess = false
 	for i in 0..len(placed) {
 		let obj = entities.items[i]
 		let id = data.text_in(obj,"id","")
 		if id!="" {
 			if has(ids,id) { repeated = true }
-			ids[id] = i
+			ids[id] = placed[i]
 		}
 		let components = data.member(obj,"components")
 		if components.kind!=data.OBJECT { continue }
-		for kind in _order {
+		if len(components.names)==1&&!contains(_order,components.names[0]) { continue }
+		for kind in (len(components.names)==1 ? components.names : _order) {
 			if !data.has_name(components,kind) { continue }
 			let group = forms.group_of(kind)
-			if !pools.alive(living,placed[i]) { fail("World Processes: component on unspawned entity") }
+			if group==forms.NO_FORM { continue }
+			if !pools.alive(living,placed[i]) { fail("World Processes: "+_dead[group]) }
 			let cfg = data.member(components,kind)
 			_validate(kind,cfg)?
-			if owns(placed[i],kind) { fail("World Processes: duplicate component owner") }
-			if kind=="EvolveArea"&&!data.has_name(components,"EvolveRegion") { fail("World Processes: EvolveArea requires EvolveRegion on same entity") }
+			if kind=="EvolveArea"&&data.member(components,"EvolveRegion").kind!=data.OBJECT { fail("World Processes: EvolveArea requires EvolveRegion on same entity") }
+			if owns(placed[i],kind) { fail("World Processes: duplicate "+_duplicate[group]) }
 			counts[kind] = get(counts,kind,0)+1
-			if has(_limits,kind)&&counts[kind]>_limits[kind] { fail("World Processes: map component budget exceeded") }
-			if group==forms.LINKED||group==forms.EXTENDED_LINKS { linked = true }
-			_enable(plan,kind,cfg)
-			push(plan.items,Item {entity:placed[i],kind,config:cfg,links:{}})
+			if group!=forms.EXTENDED&&counts[kind]>_limits[kind] { excess=true }
+			if group==forms.EXTENDED||group==forms.EXTENDED_LINKS { _enable(plan,kind,cfg) }
+			let item = Item {entity:placed[i],kind,config:cfg,links:{}}
+			push(plan.items,item)
+			if group==forms.LINKED { push(linked,item) }
+			if group==forms.EXTENDED_LINKS { push(extended,item) }
 		}
 	}
-	if repeated&&linked { fail("World Processes: ambiguous duplicate map entity ID") }
+	if excess { fail("World Processes: map component budget exceeded") }
+	for i in 0..len(_roots) {
+		let k = _roots[i]
+		if get(counts,k,0)>_limits[k] { fail("World Processes: too many "+_names[i]) }
+	}
+	if len(linked)==0&&len(extended)==0 { return plan }
+	if repeated { fail("World Processes: ambiguous duplicate map entity ID") }
+	// Distinct map IDs may point to the same spawned entity. Index component
+	// ownership by the full handle, never by a row or a recycled index alone.
+	let staged: {str:{u64:bool}} = {}
 	for item in plan.items {
-		for f in forms.fields_of(item.kind) {
-			if f.kind!=forms.LINK { continue }
-			let id = data.text_in(item.config,f.name,"")
-			if id=="" { continue }
-			if !has(ids,id)||!pools.alive(living,placed[ids[id]]) { fail("World Processes: stale map entity ref "+id) }
-			let i = ids[id]
-			let target = placed[i]
-			if f.target!="Entity"&&!owns(target,f.target)&&!data.has_name(data.member(entities.items[i],"components"),f.target) {
-				fail("World Processes: incompatible target "+id)
-			}
-			item.links[f.name] = target
-		}
+		if item.kind!="CrowdSlot"&&!contains(_roots,item.kind)&&item.kind!="EchoZone"&&item.kind!="FractureMember"&&item.kind!="AetherGasCell" { continue }
+		if !has(staged,item.kind) { staged[item.kind]={} }
+		staged[item.kind][pools.packed(item.entity)]=true
 	}
+	_resolve(living,ids,staged,owns,linked,false)?
+	_resolve(living,ids,staged,owns,extended,true)?
 	return plan
 }

@@ -1,0 +1,62 @@
+// Initial rows and failures from tests/fledge/compare/old_sums/process_hydration.cpp.
+use ecs_world as world
+use game_data as data
+use game/pools
+use game/game
+use game/match_setup as setup
+use game/match_run as run
+use game/process_map as doc
+use game/process_module as module_
+use game/persistent_ecs as kept
+
+let _receiver = @"{""components"":{""EchoReceiver"":{""zone"":""alias"",""threshold"":1,""enabled"":false}}}"
+let _slot = @"{""components"":{""CrowdSlot"":{""x"":0,""z"":0,""enabled"":true}}}"
+let _force = @"{""components"":{""MorphForce"":{""node"":""missing"",""x"":0,""y"":0,""z"":0,""enabled"":false}}}"
+let _field = @"{""components"":{""GranularField"":{""capacity"":1000,""initialMass"":0,""enabled"":true}}}"
+
+fn _map(rows:str) -> data.Node! = data.parse(@"{""entities"":["+rows+"]}")?
+
+fn _reject(rows,reason:str) -> ! {
+	let m = _map(rows)?
+	let w = world.entities()
+	let placed:[pools.Entity] = []
+	for row in data.member(m,"entities").items {
+		let id = data.text_in(row,"id","")
+		push(placed,id=="dead" ? pools.nobody() : (id=="alias" ? placed[0] : pools.of_world(world.create(w))))
+	}
+	if let _ = doc.prepare(w,m,data.new_object(),placed,(e,k)=>false) { assert false } else why {
+		assert why=="World Processes: "+reason
+	}
+}
+
+test "world map hydration rejects native failures in order" {
+	_reject(_force+","+_receiver,"stale map entity ref alias")?
+	_reject(_force,"stale extended map link missing")?
+	_reject(@"{""id"":""missing""},"+_force,"incompatible extended target missing")?
+	_reject(@"{""id"":""live""},{""id"":""alias""},"+_receiver,"incompatible target for EchoReceiver")?
+	_reject(@"{""id"":""dead"",""components"":{""CrowdSlot"":{""x"":0,""z"":0,""enabled"":true}}}","linked feature on unspawned entity")?
+	_reject(@"{""components"":{""EchoPortal"":{""to"":""z"",""from"":""a"",""loss"":0,""bidirectional"":true,""enabled"":false}}}","stale map entity ref z")?
+	let fields = join(array(17,_field),",")
+	_reject(fields,"too many GRANULAR fields")?
+	_reject(fields+@",{""id"":""dead"",""components"":{""EchoZone"":{""enabled"":true}}}","component on unspawned entity")?
+}
+
+fn _check(r:run.Run) -> ! {
+	let m = _map(@"{""id"":""hall"",""components"":{""EchoZone"":{""enabled"":true}}},{""id"":""alias""},"+_receiver+","+_slot)?
+	let hall = game.create(r.g)
+	let placed = [hall,hall,game.create(r.g),game.create(r.g)]
+	let flags = doc.suite_flags(data.new_object())?
+	let p = doc.prepare_with_flags(r.g.living,m,flags,placed,(e,k)=>false)?
+	assert !flags["crowd"]&&p.flags["crowd"]&&p.items[1].links["zone"]==hall
+	let t = module_.hydrate(r,data.new_object(),m,placed,none)?
+	assert t.zones==1&&t.receivers==1&&t.extra["crowd"]&&!t.extra["morph"]
+	assert t.members+t.gas_cells+t.bonds+t.ducts+t.fluxes+t.portals+t.emitters==0
+}
+
+test "world map hydration returns installed components from stable aliases" {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{},{}],""entities"":[]}")
+	w.host = setup.Host {characters:false,begin:(s,r)=>_check(r)}
+	let r = setup.begin(w)?.run
+	assert kept._find(r.parts,"echo.hearing")>=0&&kept._find(r.parts,"crowd.slot")>=0
+	assert run.step(r)
+}

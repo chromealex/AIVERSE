@@ -56,6 +56,10 @@ test "world map validates all authored component groups and typed flags" {
 	let m = _map(entities)
 	let p = doc.prepare(w,m,data.new_object(),placed,(e,k)=>false)?
 	assert len(p.items)==33
+	let totals = doc.summary(p)
+	assert totals.zones==1&&totals.members==1&&totals.gas_cells==1
+	assert totals.portals==1&&totals.emitters==1&&totals.receivers==1
+	assert totals.bonds==1&&totals.ducts==1&&totals.fluxes==1
 	for key in ["morph","crowd","imprint","circuit","granular","evolve","society"] { assert p.flags[key] }
 	let empty = data.new_object()
 	let flags = doc.prepare(w,empty,data.parse("{\"morphGravity\":true,\"crowdGravitySupport\":true}")?,[],(e,k)=>false)?.flags
@@ -67,5 +71,5 @@ test "world map validates all authored component groups and typed flags" {
 		push(entities,_obj("GranularField","")?)
 		push(placed,pools.of_world(world.create(w)))
 	}
-	if let _ = doc.prepare(w,_map(entities),empty,placed,(e,k)=>false) { assert false } else why { assert contains(why,"budget") }
+	if let _ = doc.prepare(w,_map(entities),empty,placed,(e,k)=>false) { assert false } else why { assert why=="World Processes: too many GRANULAR fields" }
 }
