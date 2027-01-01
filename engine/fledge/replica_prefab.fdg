@@ -1,0 +1,167 @@
+// ReplicaPrefab.h. Only the local scene can declare assets and parents.
+// GPU-TWIN: exempt — bounded catalog validation and playback control I/O.
+use game_data as data
+use game_document as doc
+use match_bytes as bytes
+use encoding
+use math
+
+extern fn fmod(x:f64,y:f64) -> f64
+
+fn valid_id(id:str) -> bool {
+	if len(id)==0||len(id)>64 { return false }
+	for i in 0..len(id) {
+		let c=id[i]
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false }
+	}
+	return true
+}
+
+fn valid_path(path:str) -> bool {
+	if len(path)==0||len(path)>240 { return false }
+	var begin=0
+	for i in 0..len(path)+1 {
+		if i==len(path)||path[i]=='/' {
+			let n=i-begin
+			if n==0||n==1&&path[begin]=='.'||n==2&&path[begin]=='.'&&path[begin+1]=='.' { return false }
+			begin=i+1
+		} else {
+			let c=path[i]
+			if c<32||c==127||c==92||c==':' { return false }
+		}
+	}
+	return true
+}
+
+struct Part {
+	asset: str
+	sprite: bool
+	parent: int
+	offset,scale,rotation: [f32]
+}
+
+const INVALID="invalid network prefab definition"
+
+fn _values(row:data.Node,key:str,values:[f32],lo,hi:f64) -> ! {
+	if !data.has_name(row,key) { return }
+	let list=data.member(row,key)
+	if list.kind!=data.LIST||len(list.items)!=len(values) { fail(INVALID) }
+	for i in 0..len(values) {
+		let n=doc.as_double(list.items[i],lo-1.0)
+		if !(n>=lo&&n<=hi) { fail(INVALID) }
+		values[i]=f32(n)
+	}
+}
+
+fn _part(row:data.Node,index:int) -> Part! {
+	let sprite=data.has_name(row,"sprite")
+	let asset=data.text_in(row,sprite ? "sprite" : "model","")
+	if data.has_name(row,"model")==sprite||!valid_path(asset) { fail(INVALID) }
+	for key in row.names {
+		if key!="model"&&key!="sprite"&&key!="parent"&&key!="offset"&&key!="scale"&&key!="rotation" { fail(INVALID) }
+	}
+	var parent= -1
+	if data.has_name(row,"parent") {
+		let n=doc.as_double(data.member(row,"parent"),-1.0)
+		if !(n>=0.0&&n<f64(index)&&n==f64(int(n))) { fail(INVALID) }
+		parent=int(n)
+	}
+	let part=Part {asset,sprite,parent,offset:[0.0,0.0,0.0],scale:[1.0,1.0,1.0],rotation:[0.0,0.0,0.0,1.0]}
+	_values(row,"offset",part.offset,-1024.0,1024.0)?
+	_values(row,"scale",part.scale,0.01,100.0)?
+	_values(row,"rotation",part.rotation,-1024.0,1024.0)?
+	var norm:f64=0.0
+	for v in part.rotation { norm+=f64(v)*f64(v) }
+	if norm<=1e-20 { fail(INVALID) }
+	let divisor=math.sqrt(norm)
+	for i in 0..4 { part.rotation[i]=f32(f64(part.rotation[i])/divisor) }
+	return part
+}
+
+fn read(scene:data.Node) -> {str:[Part]}! {
+	let out:{str:[Part]}={}
+	let entries=data.member(scene,"prefabs")
+	if data.has_name(scene,"prefabs")&&(entries.kind!=data.LIST||len(entries.items)>64) { fail(INVALID) }
+	for entry in entries.items {
+		let id=data.text_in(entry,"id","")
+		let list=data.member(entry,"parts")
+		if len(entry.items)!=2||!valid_id(id)||has(out,id)||list.kind!=data.LIST||len(list.items)<1||len(list.items)>32 { fail(INVALID) }
+		let parts:[Part]=[]
+		for row in list.items { push(parts,_part(row,len(parts))?) }
+		out[id]=parts
+	}
+	let rows=data.member(scene,"replication")
+	if rows.kind==data.LIST {
+		for row in rows.items {
+			if data.text_in(row,"visual","")=="prefab"&&!has(out,data.text_in(row,"prefab","")) { fail(INVALID) }
+		}
+	}
+	return out
+}
+
+struct Clip { name:str,tick:u32,speed:f32,loop:bool }
+struct Playback { prefab:str,clip,previous:Clip,fade:f32 }
+
+fn clip() -> Clip = Clip {name:"",tick:0,speed:1.0,loop:true}
+fn playback(prefab:str) -> Playback = Playback {prefab,clip:clip(),previous:clip(),fade:0.15}
+
+fn valid_clip(c:Clip) -> bool = len(c.name)<=64&&c.speed>=0.0&&c.speed<=8.0
+fn valid(p:Playback) -> bool = valid_id(p.prefab)&&valid_clip(p.clip)&&valid_clip(p.previous)&&p.fade>=0.0&&p.fade<=5.0
+
+fn elapsed(c:Clip,render_tick,seconds_per_tick:f64) -> f64 {
+	let dt=render_tick-f64(c.tick)
+	return (dt>0.0 ? dt : 0.0)*seconds_per_tick
+}
+
+fn sample(c:Clip,seconds:f64,duration:f32) -> f32 {
+	if !(duration>0.0) { return 0.0 }
+	let t=seconds*f64(c.speed)
+	if c.loop { return f32(fmod(t,f64(duration))) }
+	return f64(duration)<t ? duration : f32(t)
+}
+
+fn _put(b:bytes.Bag,c:Clip) {
+	bytes.words(b,c.name)
+	bytes.word(b,long(c.tick))
+	bytes.word(b,long(encoding.f32_bits(f64(c.speed))))
+	bytes.byte(b,c.loop ? 1 : 0)
+}
+
+fn encode(p:Playback) -> [u8] {
+	let size=34+len(p.prefab)+len(p.clip.name)+len(p.previous.name)
+	let b=bytes.Bag {d:array(size,0),n:0}
+	bytes.words(b,p.prefab)
+	_put(b,p.clip)
+	_put(b,p.previous)
+	bytes.word(b,long(encoding.f32_bits(f64(p.fade))))
+	return b.d
+}
+
+fn _string(m:bytes.Mail) -> str {
+	let n=bytes.pass_text(m)
+	if n>64 { m.good=false; return "" }
+	return str(m.b.d[m.at-n..m.at])
+}
+
+fn _float(m:bytes.Mail) -> f32 = f32(encoding.f32_from_bits(u64(bytes.get_word(m))))
+
+fn _get(m:bytes.Mail) -> Clip {
+	let name=_string(m)
+	let tick=bytes.get_word(m)
+	let speed=_float(m)
+	let loop=bytes.get_byte(m)
+	if loop>1 { m.good=false }
+	return Clip {name,tick,speed,loop:loop!=0}
+}
+
+fn decode(packet:[u8]) -> Playback? {
+	if len(packet)<35||len(packet)>226 { return none }
+	let m=bytes.Mail {b:bytes.Bag {d:packet,n:len(packet)},at:0,good:true}
+	let prefab=_string(m)
+	let current=_get(m)
+	let previous=_get(m)
+	let fade=_float(m)
+	let p=Playback {prefab,clip:current,previous,fade}
+	if !m.good||m.at!=len(packet)||!valid(p) { return none }
+	return p
+}
