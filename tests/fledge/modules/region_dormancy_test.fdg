@@ -15,6 +15,7 @@ use region_book as book
 use region_cold as cold
 use region_dormancy as d
 use region_ledger as ledger
+use region_mutations as mutations
 
 struct Brain { n:int, tick:u64 }
 struct Engine { wear:int }
@@ -111,7 +112,11 @@ fn _run()->bool! {
 	assert p.data[world.row(p,s.members[0])].n==27&&p.data[world.row(p,s.members[1])].n==28
 	assert p.data[0].tick==10&&s.engine.pool.data[0].wear==7
 	d.set_active(c,s.cell,false)?
+	let owner = d.journal(c)
+	let watcher = mutations.capture(owner,1)
 	d.retire(c,s.members[0],s.cell)?
+	mutations.stop(owner)
+	assert watcher.ok&&len(watcher.records)==1&&watcher.records[0].id==101&&watcher.records[0].revision==3&&watcher.records[0].live==0
 	_sum(s,65,15596730863675366141)
 	assert ledger.last(c.b)==3&&!ledger.lives(c.b,101)&&!world.alive(c.registry_.scene.entities,s.members[0])
 	d.wake(c,[s.members[1]],s.cell)?

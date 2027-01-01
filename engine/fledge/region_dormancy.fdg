@@ -12,6 +12,7 @@ use game/vec
 use region_book as book
 use region_cold as cold
 use region_ledger as ledger
+use region_mutations as mutations
 use region_owners as owners
 
 value struct Cell { x,y,z:int }
@@ -35,6 +36,7 @@ struct Codec {
 struct Controller {
 	registry_:registry.Registry
 	b:owners.Book
+	writer:mutations.Writer
 	store:cold.Store
 	store_present:bool
 	tags:world.Pool[u64]
@@ -46,7 +48,7 @@ struct Controller {
 }
 
 fn controller(registry_:registry.Registry,b:owners.Book,store:cold.Store,tags:world.Pool[u64],markers:world.Pool[int],anchors:world.Pool[vec.V3]?,position:fn(ecs.Entity)->vec.V3?,reads:access.Access)->Controller =
-	Controller {registry_,b,store,store_present:true,tags,markers,anchors,position,reads,codecs:{}}
+	Controller {registry_,b,writer:mutations.writer(b,mutations.lane()),store,store_present:true,tags,markers,anchors,position,reads,codecs:{}}
 
 fn dependencies(c:Controller)->access.Access {
 	let a = access.include(access.named("world.regionLifecycle"),c.reads)
@@ -421,13 +423,19 @@ fn set_guarded(c:Controller,cell:Cell,active:bool,now:u64,p:Plan,may_park,may_wa
 	} else if !active { park_guarded(c,g.entities,cell,now,p,may_park)? }
 }
 
+// The caller acquires writable resources before starting an observer.
+// The ledger alone cannot roll back entity destruction.
+fn journal(c:Controller)->mutations.Writer {
+	c.writer.b = c.b
+	return c.writer
+}
+
 fn retire(c:Controller,e:ecs.Entity,cell:Cell)->! {
 	if let m = _member(c,e,cell) {
 		if !world.has(c.markers,e) { fail("retiring entity is not valid and dormant") }
 		if !_stored(c,m.owner) { fail("cannot retire stale cold region payload") }
-		let b = c.b
-		ledger.room(b,1)
-		if !book.despawn(b.rows,b.live,b.notes,b.before,b.book,m.owner) { fail("ledger refused dormant retirement") }
+		let w = journal(c)
+		if w.tx!=none||!mutations.despawn(w,m.owner) { fail("ledger refused dormant retirement") }
 		remove(c.store.rows,pairs.lower_by(c.store.rows,m.owner.id,(r,id) => r.owner.id<id))
 		world.destroy(c.registry_.scene,e)
 		return

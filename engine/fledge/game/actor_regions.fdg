@@ -25,6 +25,7 @@ use match_people as m
 use region_book as book
 use region_cold as cold
 use region_ledger
+use region_mutations as mutations
 use region_owners as owners
 use region_rest as rest
 use rule_rows
@@ -66,6 +67,7 @@ fn retired(h: host.Host, e: pools.Entity) {
 struct Regions {
 	layout: Layout?
 	b: owners.Book
+	journal: mutations.Writer // ephemeral observer and scratch, rebound after recovery
 	ties: [owners.OwnedPair] // the handle of each thing and its id, in order of handles
 	marks: {u64: int} // by handle and one more
 	acknowledged: u64
@@ -88,8 +90,17 @@ const TOLD_MIXED = 4 // woken because something came to rest there
 const TOLD_LAID = 5
 const _TOLD = 6
 
-fn _new(radius, budget: int) -> Regions = Regions {
-	layout: none, b: region_ledger.empty(), ties: [], marks: {}, acknowledged: 0, moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
+fn _new(radius, budget: int) -> Regions {
+	let b = region_ledger.empty()
+	return Regions {
+		layout: none, b, journal: mutations.writer(b, mutations.lane()), ties: [], marks: {}, acknowledged: 0,
+		moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
+	}
+}
+
+fn journal(r: Regions) -> mutations.Writer {
+	r.journal.b = r.b
+	return r.journal
 }
 
 fn blank(r: Regions) -> Regions = _new(r.radius, r.budget)
@@ -243,17 +254,15 @@ fn _sync(h: host.Host, r: Regions) {
 	let marks: [u64] = map(pairs.in_order_of_keys(r.marks), key => key-1)
 	let told = array(owners.TOLD, 0)
 	told[owners.TIES] = len(r.asleep)
-	region_ledger.room(r.b, len(now))
 	let lost: [u64] = []
-	let seats = array(len(now), nobody)
+	let seats = array(len(members)+len(riders)+2*len(rides), nobody)
 	let before: [owners.OwnedPair] = []
-	let wrong = owners.reconcile(r.b, now, ties, r.ties, lost, marks, rides, members, riders, seats, before, 0, i => _there(h, pools.unpacked(rides[i].who)), told)
+	let wrong = mutations.reconcile(journal(r), now, ties, r.ties, lost, marks, rides, members, riders, seats, before, 0, i => _there(h, pools.unpacked(rides[i].who)), told)
 	if wrong!=owners.OK { pairs.stop("regionOwnership: the book does not fit the match ("+str(wrong)+")") }
 	r.ties = ties
 	if let order = r.layout { for t in now { if t.rank!=0 { push(order.stable, t.who) } } }
 	r.acknowledged += u64(len(r.marks))
 	r.marks = {}
-	book.sweep(r.b.rows, r.b.notes, r.b.book)
 }
 
 // ---- rest ----
@@ -509,8 +518,7 @@ fn hand_over(h: host.Host, e: pools.Entity, from, to: [int]) -> ! {
 		}
 		push(moving, r.b.rows[at])
 	}
-	region_ledger.room(r.b, len(moving))
-	if !book.transfer(r.b.rows, r.b.notes, r.b.before, r.b.book, moving, to[0], to[1], to[2], true) { fail("transfer failed ledger validation; no owner changed") }
+	if !mutations.transfer(journal(r), moving, to[0], to[1], to[2], true) { fail("transfer failed ledger validation; no owner changed") }
 }
 
 // Before the keys of a tick: only what was ordered up to now is done in it, if the world is there for the tick.
