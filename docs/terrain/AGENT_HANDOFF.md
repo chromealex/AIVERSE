@@ -4670,3 +4670,11 @@ and merged Mac gate remain for integration. See docs/agent-handoffs/ecs-view-str
 `TreeProfile::grownForm` selects a tree that grows towards light; recipes without a form are unchanged.
 See `docs/terrain/terra-plants.md` and `docs/agent-handoffs/terraweave-grown-plants.md` for the tested scope,
 checks that were not run and limits.
+
+### 2027-01-01 · Fledge forest harvest commands
+
+Registration `967f3c4409`, implementation `b617bfd263`. The opt-in
+`game/process_harvest.fdg` owner shares root, ecology and wood state.
+Three native archive digests matched in both modes. The forest and deadwood
+JIT filters passed 13/13 per mode. Planetary bindings remain project-owned.
+No renderer, CTest or full application build here. See [measurements and remaining integration](../agent-handoffs/fledge-world-forest-harvest.md).
