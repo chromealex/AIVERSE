@@ -70,6 +70,13 @@ FL_STATIC_ASSERT(offsetof(HeadlessFlags, luaTwinParity) == 126);
 FL_STATIC_ASSERT(offsetof(HeadlessFlags, requireTwins) == 127);
 FL_STATIC_ASSERT(offsetof(HeadlessFlags, playtestFrames) == 128);
 FL_STATIC_ASSERT(offsetof(HeadlessFlags, playtestTwin) == 129);
+typedef struct GroupFrame { int64_t paths; int64_t fields; int64_t bytes; bool ok; } GroupFrame; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroupFrame) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroupFrame) == 8);
+FL_STATIC_ASSERT(offsetof(GroupFrame, paths) == 0);
+FL_STATIC_ASSERT(offsetof(GroupFrame, fields) == 8);
+FL_STATIC_ASSERT(offsetof(GroupFrame, bytes) == 16);
+FL_STATIC_ASSERT(offsetof(GroupFrame, ok) == 24);
 typedef struct ReplayMark { int64_t tick; int64_t value; } ReplayMark; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(ReplayMark) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(ReplayMark) == 8);
@@ -110,15 +117,35 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 typedef struct { HeadlessFlags *ptr; int64_t len; } fl_arr_HeadlessFlags;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_HeadlessFlags) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_void__GroupFrame
+#define FL_TYPE_fl_fn_void__GroupFrame
+typedef struct { GroupFrame (*fn)(void *ctx); void *ctx; } fl_fn_void__GroupFrame;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__GroupFrame) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_long
 #define FL_TYPE_fl_arr_long
 typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_bool__arr_long
+#define FL_TYPE_fl_fn_bool__arr_long
+typedef struct { fl_arr_long (*fn)(void *ctx, bool); void *ctx; } fl_fn_bool__arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_bool__arr_long) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_fn_void__bool
 #define FL_TYPE_fl_fn_void__bool
 typedef struct { bool (*fn)(void *ctx); void *ctx; } fl_fn_void__bool;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__bool) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__u64
+#define FL_TYPE_fl_fn_void__u64
+typedef struct { uint64_t (*fn)(void *ctx); void *ctx; } fl_fn_void__u64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__u64) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_str__bool
+#define FL_TYPE_fl_fn_str__bool
+typedef struct { bool (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__bool) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_fn_void__ReplayMark
 #define FL_TYPE_fl_fn_void__ReplayMark
@@ -145,11 +172,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_bool__long) == FL_ALIGNOF(void *));
 typedef struct { ReplayMark (*fn)(void *ctx, bool); void *ctx; } fl_fn_bool__ReplayMark;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_bool__ReplayMark) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_fn_str__bool
-#define FL_TYPE_fl_fn_str__bool
-typedef struct { bool (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__bool;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__bool) == FL_ALIGNOF(void *));
-#endif
 #ifndef FL_TYPE_fl_arr_ReplayMark
 #define FL_TYPE_fl_arr_ReplayMark
 typedef struct { ReplayMark *ptr; int64_t len; } fl_arr_ReplayMark;
@@ -175,6 +197,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ActorBoundary) == FL_ALIGNOF(int64_t));
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_void__long
+#define FL_TYPE_fl_fn_void__long
+typedef struct { int64_t (*fn)(void *ctx); void *ctx; } fl_fn_void__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_bool_bool__bool
+#define FL_TYPE_fl_fn_bool_bool__bool
+typedef struct { bool (*fn)(void *ctx, bool, bool); void *ctx; } fl_fn_bool_bool__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_bool_bool__bool) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_fn_int_int_arr_u8__arr_u8
 #define FL_TYPE_fl_fn_int_int_arr_u8__arr_u8
 typedef struct { fl_arr_u8 (*fn)(void *ctx, int32_t, int32_t, fl_arr_u8); void *ctx; } fl_fn_int_int_arr_u8__arr_u8;
@@ -184,11 +216,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_arr_u8__arr_u8) == FL_ALIGNOF(void *))
 #define FL_TYPE_fl_fn_str__str
 typedef struct { fl_str (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__str;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__str) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_void__long
-#define FL_TYPE_fl_fn_void__long
-typedef struct { int64_t (*fn)(void *ctx); void *ctx; } fl_fn_void__long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__long) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_fn_int_str__bool
 #define FL_TYPE_fl_fn_int_str__bool
@@ -234,8 +261,7 @@ int32_t nemi_game_fdg_memory_free(fl_memory *m); /* frees all that is in m, on a
 fl_fn_int_long_ptr_long__long nemi_game_fdg_match(int32_t hooks, int32_t standard, int32_t modules, fl_fn_int_ptr_long__long host);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_arr_str nemi_game_fdg_options(fl_arr_str argv, fl_str project, fl_arr_HeadlessFlags flags);
-/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
-fl_str nemi_game_fdg_group_sample(int32_t n, int64_t tick, int64_t rate, bool mean, bool histogram, fl_arr_long words, fl_arr_long near);
+int32_t nemi_game_fdg_group_clock(HeadlessFlags flags, fl_str kind, bool planet, int32_t w, int32_t h, int64_t rate, int64_t initial, bool histogram, fl_fn_void__GroupFrame step, fl_fn_bool__arr_long positions, fl_fn_void__bool profile, fl_fn_void__u64 checksum, fl_fn_str__bool emit);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_match_clock(HeadlessFlags flags, int64_t tick, int64_t rate, int64_t interval, bool finished, bool save, fl_fn_void__bool begin, fl_fn_void__bool capture, fl_fn_void__ReplayMark step, fl_fn_bool__bool sample, fl_fn_void__bool checkpoint, fl_fn_void__bool report, fl_fn_void__bool write, fl_fn_void__bool errors, fl_arr_long code);
 bool nemi_game_fdg_restore_verify(int64_t at, int64_t initial, fl_arr_long expected, fl_fn_int__str load, fl_fn_bool__long bots, fl_fn_bool__ReplayMark sample, fl_fn_void__bool commands, fl_fn_void__bool errors, fl_fn_str__bool emit);
@@ -257,7 +283,18 @@ fl_arr_str nemi_game_fdg_twin_ids(fl_str modules);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_twin_report(fl_str report, uint64_t seed, bool require_twins, fl_arr_long code);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
-fl_arr_str nemi_game_fdg_playtest_output(fl_str json, fl_str id, fl_str path, fl_str project, fl_str map_file, fl_str relative, fl_str dir, fl_str saved, uint64_t seed, int64_t seconds, fl_arr_long code);
+fl_arr_str nemi_game_fdg_playtest_setup(int32_t level, fl_arr_long think, fl_arr_u8 typed);
+int32_t nemi_game_fdg_playtest_clock(double seconds, int64_t tick, int64_t rate, int64_t interval, bool progress, bool twice, fl_fn_void__long step, fl_fn_bool__bool sample, fl_fn_bool_bool__bool finish, fl_fn_void__bool twin);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_playtest_difference(fl_str why);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_playtest_fields(uint64_t seed, uint64_t checksum, int64_t commands, int32_t status, int32_t result, fl_str winner);
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_playtest_prepare(fl_str dir, fl_str map_path, uint64_t seed, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_playtest_progress(fl_str dir, fl_str id, int64_t tick, int64_t rate);
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_playtest_output(fl_str json, fl_str id, fl_str project, fl_str map_file, fl_str relative, fl_str dir, uint64_t seed, int64_t seconds, fl_str archive, int32_t count, fl_fn_int__str label, fl_fn_int__str picture, fl_arr_long code, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 int32_t nemi_game_fdg_softlock_output(fl_arr_long words, fl_str map_text, fl_str dir, bool frames, fl_fn_int_int_arr_u8__arr_u8 png, fl_arr_long code, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
