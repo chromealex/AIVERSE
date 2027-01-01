@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select standalone Fledge headless for external game projects with an installer and local interpreted scripts. Validate flat and nested module files before each build. See [checks](../agent-handoffs/fledge-apps-project-twins.md).
+
 Build interpreted headless from an explicit source kit with a separately provisioned pinned Fledge runtime and no compiler. See [checks](../agent-handoffs/fledge-apps-interpreter-kit.md).
 
 Allow several interpreted Fledge modules in one match, preserving module order, independent helpers, saves and replays. See [checks](../agent-handoffs/fledge-apps-multi-live.md).
