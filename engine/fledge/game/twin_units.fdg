@@ -2,6 +2,8 @@
 // SIMD and GPU-TWIN exempt for serial Lua argument checks and table copies.
 // rule_api owns the ECS selection, distances, stable ordering and limits.
 use game/components
+use game/direct_control
+use game/driving
 use game/game
 use game/game_core as core
 use game/game_data as defs
@@ -118,6 +120,33 @@ fn _unit(h:vm.Hook,g:game.Game,e:pools.Entity) -> vm.Value! {
 	fields["tags"] = type_tags(h,r,t)?
 	fields["statuses"] = statuses
 	return vm._record(h,fields)
+}
+
+// DrivingApi.cpp checks the player even without a driving configuration.
+// Vehicle queries tolerate missing components, stale entities and non-integers.
+fn driving_query(g:game.Game,name:str,args:[vm.Value]) -> vm.Value! {
+	let first=vm._at(args,0)
+	if name=="driving.car_of" {
+		let slot=vm._lookup_index("player",first)?
+		if slot>0&&slot<256&&driving.driving_data(g)!=none&&direct_control.direct_control_rules(g)!=none {
+			let hero=direct_control.direct_control_hero_of(g,int(slot))
+			if hero!=pools.nobody() {
+				let car=driving.driving_vehicle_of(g,hero)
+				if car!=pools.nobody() { return _handle(car) }
+			}
+		}
+		return vm._nil()
+	}
+	let e=first.kind==vm.INTEGER ? pools.unpacked(unchecked(u64(first.n))) : pools.nobody()
+	let valid=driving.driving_data(g)!=none&&rules.lives(g,e)
+	if name=="driving.speed" { return vm._fx(valid ? driving.driving_speed(g,e) : num.zero()) }
+	if name=="driving.is_vehicle" { return vm._bool(valid&&driving.driving_car(g,e)!=none) }
+	if valid {
+		if let car=driving.driving_car(g,e) {
+			if car.driver!=pools.nobody() { return _handle(car.driver) }
+		}
+	}
+	return vm._nil()
 }
 
 fn query(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {

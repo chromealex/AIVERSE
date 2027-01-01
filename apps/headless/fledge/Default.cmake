@@ -11,7 +11,7 @@ function(nemi_headless_script_dependencies engine)
         "${engine}/game/twin_encounters.fdg" "${engine}/game/twin_raid.fdg"
         "${engine}/game/twin_progression.fdg" "${engine}/game/twin_syntax.fdg"
         "${engine}/game/twin_sandbox.fdg" "${engine}/game/twin_career.fdg"
-        "${engine}/game/twin_commerce.fdg")
+        "${engine}/game/twin_commerce.fdg" "${engine}/game/twin_units.fdg")
 endfunction()
 
 # Read a small regular factory input. An empty result fails admission.

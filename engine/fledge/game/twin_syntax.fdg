@@ -17,9 +17,10 @@ struct _Reader {
 fn _format(r:_Reader) -> bool = r.tokens[r.at]=="string"&&r.tokens[r.at+1]=="."&&r.tokens[r.at+2]=="format"&&r.tokens[r.at+3]=="("
 
 fn _project_query(r:_Reader,name:str) -> bool {
-	if !r.project||(name!="encounters"&&name!="raid"&&name!="progression"&&name!="career"&&name!="commerce")||_peek(r)!="." { return false }
+	if !r.project||(name!="encounters"&&name!="raid"&&name!="progression"&&name!="career"&&name!="commerce"&&name!="driving")||_peek(r)!="." { return false }
 	let method=r.tokens[r.at+1]
 	if method==""||r.tokens[r.at+2]!="(" { return false }
+	if name=="driving" { return contains(["car_of","speed","driver","is_vehicle"],method) }
 	if name=="commerce" {
 		return contains(["active","clock","count","premise","account","businesses","can","param","offers",
 			"act","visit","fine","bind","unbind","sell_out"],method)

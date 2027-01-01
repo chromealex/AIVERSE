@@ -94,6 +94,8 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         mixed(Path(work) / "mixed", args.templates, runners, args.floating)
         for name, seconds, fixed, floating in (
+            ("driving", 1, "e252906016583ea5", "27b413e9b433756e"),
+            ("driving_errors", 1, "897c7b4fdec8fe50", "a0308347ff7b0e2f"),
             ("commerce", 1, "f8a7b78f2a7aa392", "f9fcb6469b78dbd8"),
             ("commerce_errors", 1, "4c72bb91ebc08ec3", "69d8631ff8e4c589"),
             ("commerce_pack", 1, "903586ffad35b2f3", "88c2fc05c6d64579"),
@@ -123,7 +125,7 @@ def main():
             if receipt and "[script t=2] " + receipt not in native:
                 raise ValueError("Missing or changed extraction receipt")
             print(name, expected, flush=True)
-            if args.benchmark and (template or name in ("career", "commerce")):
+            if args.benchmark and (template or name in ("career", "commerce", "driving")):
                 subprocess.run([sys.executable, ROOT / "tools/fledge/headless_speed.py", *runners, project,
                                 "--seed", "7", "--seconds", "120", "--repeats", "8"], check=True)
 
