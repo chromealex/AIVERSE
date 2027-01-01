@@ -142,56 +142,6 @@ fn find_round_steps(g: Ground, steps: [u8], changed: [int]) {
 	}
 }
 
-// ---- Room ----
-
-const _MOST_ROOM = 3
-
-// The distance of each cell to the next one that is closed, at most 3. The edge of a flat map counts as closed.
-fn find_room(width: int, beside: [int], closed, room: [u8]) {
-	let height = len(closed)/width
-	let flat = len(beside)==0
-	let queue: [int] = []
-	for c in 0..len(closed) {
-		let x = c%width
-		let edge = flat&&(x==0||x==width-1||c<width||c>=len(closed)-width)
-		room[c] = closed[c]!=0 ? 0 : (edge ? 1 : _MOST_ROOM)
-		if closed[c]!=0||edge { push(queue, c) }
-	}
-	var i = 0
-	while i<len(queue) {
-		let c = queue[i]
-		i += 1
-		for way in 0..8 {
-			var to = -1
-			if !flat { to = beside[c*8+way] } else {
-				let x = c%width+_right(way)
-				let y = c/width+_down(way)
-				if x>=0&&x<width&&y>=0&&y<height { to = y*width+x }
-			}
-			if to>=0&&room[to]>room[c]+1 {
-				room[to] = room[c]+1
-				push(queue, to)
-			}
-		}
-	}
-}
-
-// The same for a part of a flat map.
-fn find_room_in(width: int, closed, room: [u8], x0, y0, x1, y1: int) {
-	let height = len(closed)/width
-	for y in max(y0, 0)..min(y1+1, height) {
-		for x in max(x0, 0)..min(x1+1, width) {
-			var least = min(_MOST_ROOM, min(min(x, width-1-x), min(y, height-1-y))+1)
-			for v in max(y-2, 0)..min(y+3, height) {
-				for u in max(x-2, 0)..min(x+3, width) {
-					if closed[v*width+u]!=0 { least = min(least, max(abs(u-x), abs(v-y))) }
-				}
-			}
-			room[y*width+x] = least
-		}
-	}
-}
-
 // ---- Straight lines ----
 
 interface Sight {
