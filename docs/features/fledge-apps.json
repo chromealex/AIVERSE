@@ -3,6 +3,13 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/editor/fledge/wizard_meta.fdg",
+    "apps/editor/fledge/wizard_tutorial.fdg",
+    "apps/editor/fledge/wizard_kit.fdg",
+    "apps/editor/fledge/wizard_standalone.fdg",
+    "tools/fledge/wizard_generate.py",
+    "tests/tools/fledge_wizard_direct.py",
+    "docs/agent-handoffs/fledge-apps-wizard-direct.md",
     "engine/fledge/game/wizard_data.fdg",
     "tools/fledge/wizard_export.py",
     "engine/fledge/tools/wizard_export.fdg",
