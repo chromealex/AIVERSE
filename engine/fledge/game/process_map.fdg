@@ -100,26 +100,20 @@ let _names = ["MORPH nodes","CROWD agents","IMPRINT cells","CIRCUIT nodes","GRAN
 let _dead = ["","component on unspawned entity","linked component on unspawned entity","unspawned extended entity","linked feature on unspawned entity"]
 let _duplicate = ["","component owner","linked component owner","extended ECS component","linked ECS owner"]
 
-fn _resolve(living:world.Entities,ids:{str:pools.Entity},staged:{str:{u64:bool}},owns:fn(pools.Entity,str)->bool,edges:[Item],extended:bool) -> ! {
-	let targets: {str:{str:str}} = {}
-	for item in edges {
-		if item.kind=="CrowdSlot" { continue }
-		if !has(targets,item.kind) {
-			let fields: {str:str} = {}
-			for f in forms.fields_of(item.kind) { if f.kind==forms.LINK { fields[f.name]=f.target } }
-			targets[item.kind]=fields
-		}
-		let fields = targets[item.kind]
+fn _resolve(living:world.Entities,ids:{str:pools.Entity},staged:{str:{u64:bool}},owns:fn(pools.Entity,str)->bool,items:[Item],edges:[int],extended:bool) -> ! {
+	for index in edges {
+		let item = items[index]
 		for i in 0..len(item.config.names) {
 			let key = item.config.names[i]
-			if !has(fields,key) { continue }
+			if item.config.items[i].kind!=data.TEXT { continue }
 			let id = item.config.items[i].text
 			if id=="" { continue }
+			let required = forms.target_of(item.kind,key)
+			if required=="" { continue }
 			if !has(ids,id)||!pools.alive(living,ids[id]) {
 				fail("World Processes: "+(extended ? "stale extended map link " : "stale map entity ref ")+id)
 			}
 			let target = ids[id]
-			let required = fields[key]
 			if required!="Entity"&&!owns(target,required)&&(!has(staged,required)||!has(staged[required],pools.packed(target))) {
 				if extended { fail("World Processes: incompatible extended target "+id) }
 				fail("World Processes: incompatible target for "+item.kind)
@@ -146,8 +140,8 @@ fn _prepare(living:world.Entities,map_:data.Node,flags:{str:bool},placed:[pools.
 	let ids: {str:pools.Entity} = {}
 	let counts = plan.counts
 	var repeated = false
-	let linked: [Item] = []
-	let extended: [Item] = []
+	let linked: [int] = []
+	let extended: [int] = []
 	var excess = false
 	for i in 0..len(placed) {
 		let obj = entities.items[i]
@@ -171,10 +165,12 @@ fn _prepare(living:world.Entities,map_:data.Node,flags:{str:bool},placed:[pools.
 			counts[kind] = get(counts,kind,0)+1
 			if group!=forms.EXTENDED&&counts[kind]>_limits[kind] { excess=true }
 			if group==forms.EXTENDED||group==forms.EXTENDED_LINKS { _enable(plan,kind,cfg) }
-			let item = Item {entity:placed[i],kind,config:cfg,links:{}}
-			push(plan.items,item)
-			if group==forms.LINKED { push(linked,item) }
-			if group==forms.EXTENDED_LINKS { push(extended,item) }
+			// Refer to the authoritative row by position across growth of
+			// the plan. Fill its link map only once all rows are in place.
+			let index = len(plan.items)
+			push(plan.items,Item {entity:placed[i],kind,config:cfg,links:{}})
+			if group==forms.LINKED { push(linked,index) }
+			if group==forms.EXTENDED_LINKS { push(extended,index) }
 		}
 	}
 	if excess { fail("World Processes: map component budget exceeded") }
@@ -192,7 +188,7 @@ fn _prepare(living:world.Entities,map_:data.Node,flags:{str:bool},placed:[pools.
 		if !has(staged,item.kind) { staged[item.kind]={} }
 		staged[item.kind][pools.packed(item.entity)]=true
 	}
-	_resolve(living,ids,staged,owns,linked,false)?
-	_resolve(living,ids,staged,owns,extended,true)?
+	_resolve(living,ids,staged,owns,plan.items,linked,false)?
+	_resolve(living,ids,staged,owns,plan.items,extended,true)?
 	return plan
 }
