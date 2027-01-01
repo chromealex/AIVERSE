@@ -1,5 +1,7 @@
 # Fledge in the engine: sim
 
+Complete [in-match perk ownership](../agent-handoffs/fledge-sim-perk-match.md). Compare validated player admission, starting events, selection, progress, stat queries and removal against Perks.h.
+
 Reduce repeated capsule and hull queries within a single motor call. Preserve native contact, cast and push results across masks and scene changes. See [measurements](../agent-handoffs/fledge-sim-rigid-probes.md).
 
 Connect the capsule motor to the Fledge Box3D scene and compare motion, support and pushes against Character.cpp. See [checks](../agent-handoffs/fledge-sim-rigid-walker.md).
