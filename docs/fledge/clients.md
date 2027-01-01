@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+Run both [Pulse revisions](../agent-handoffs/fledge-clients-pulse-embed.md) through the libfledge interpreter and C API. Check replay-safe NativeState values and per-tick simulation checksums against the old Pulse modules and Lua twins.
+
 Load all gameplay sections once from the project document. Check declaration order, defaults, errors and actor locomotion using the same schema. See [checks](../agent-handoffs/fledge-clients-gameplay-project.md).
 
 [Zone commands and proof](../agent-handoffs/fledge-clients-zone-sequence.md) preserve unsigned command order and softlock witnesses in the strategy demo. Compare original C++ exploration with fixed and float matches.
