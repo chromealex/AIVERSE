@@ -176,6 +176,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Headless without C++](../agent-handoffs/fledge-apps-headless-only.md) builds the production runner from the repository root with only C and the pinned compiler or verified kit. Exercise project selection, rejected inputs and the same match checks as the desktop build.
 
+Complete typed [softlock requests and results](../agent-handoffs/fledge-apps-softlock-proof.md), preserve native defaults and invalid results, and compare every witness field against the C++ API and verdicts against cell-by-cell search.
+
 [Softlock checks](../agent-handoffs/fledge-apps-softlock-boundary.md) share verdict names and request validation across native and standalone callers. Read all steps for a cell directly from its provider. Cover gate corners and high-degree cells, invalid requests and zero budgets.
 
 [Runtime template lookup](../agent-handoffs/fledge-apps-runtime-templates.md) allows standalone selection for the relative templates fallback and an empty custom setting. Verify environment and project precedence against TemplatesDir.h. Keep other custom install paths on the native host.
