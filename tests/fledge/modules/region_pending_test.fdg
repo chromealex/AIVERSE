@@ -1,0 +1,119 @@
+// Reference: tests/fledge/compare/old_sums/region_pending.cpp.
+use archive
+use game/num
+use game/pools
+use game/region_pending as q
+use game/vec
+use hashes
+use region_book as book
+use region_ledger as ledger
+use region_owners as owners
+
+fn _check(data:[u8],width:int,read:fn(archive.Archive),unchanged:fn()->bool) {
+	for n in 0..len(data) {
+		let a = archive.reader(data[..n])
+		read(a)
+		assert !a.ok&&unchanged()
+	}
+	for fault in 0..4 {
+		let b = copy(data)
+		if fault==0 { for j in 0..8 { b[16+width+j] = b[16+j] } }
+		if fault==1 { b[0] = 3 }
+		if fault==2 { for j in 0..8 { b[16+j] = 0 } }
+		if fault==3 { b[15] = 1 }
+		let a = archive.reader(b)
+		read(a)
+		assert !a.ok&&unchanged()
+	}
+	let b = copy(data)
+	for j in 0..width {
+		b[16+j] = data[16+width+j]
+		b[16+width+j] = data[16+j]
+	}
+	let a = archive.reader(b)
+	read(a)
+	assert a.ok&&archive.left(a)==0
+}
+
+test "region pending flags coalesce, use nine bytes and decode atomically" {
+	let a = pools.Entity {index:5,gen:0}
+	let b = pools.Entity {index:1,gen:2}
+	let c = pools.Entity {index:4294967294,gen:4294967295}
+	let entries:{u64:int} = {}
+	assert q.mark(entries,a,q.SPAWNED)
+	assert q.mark_many(entries,[b,c,b,a],q.MOVED)
+	assert q.mark(entries,c,q.RETIRED)
+	assert !q.mark(entries,b,3)&&q.marked(entries,b)&&!q.marked(entries,pools.nobody())
+	assert !q.mark_many(entries,[a,pools.nobody()],q.RETIRED)&&entries[6]==3
+	let out = archive.writer()
+	q.dirty_bytes(out,q.Dirty {entries,acknowledged:42})
+	assert out.ok&&len(out.data)==43&&hashes.fnv64_bytes(hashes.FNV64,out.data)==8767067653371074640
+	let other = q.Dirty {entries:{},acknowledged:99}
+	other.entries[77] = 5
+	for bits in [0,8] {
+		let data = copy(out.data)
+		data[24] = bits
+		let input = archive.reader(data)
+		q.dirty_bytes(input,other)
+		assert !input.ok&&other.acknowledged==99&&other.entries[77]==5
+	}
+	_check(out.data,9,x => q.dirty_bytes(x,other),() => other.acknowledged==99&&len(other.entries)==1&&other.entries[77]==5)
+	assert other.acknowledged==42&&len(other.entries)==3&&other.entries[6]==3
+	let again = archive.writer()
+	q.dirty_bytes(again,other)
+	assert again.ok&&hashes.fnv64_bytes(hashes.FNV64,again.data)==8767067653371074640
+}
+
+test "region pending capacity rejects the whole group and counts repeats once" {
+	let entries:{u64:int} = {}
+	for i in 0..65535 { entries[u64(i+1)] = 1 }
+	let a = pools.Entity {index:5,gen:0}
+	let b = pools.Entity {index:1,gen:2}
+	let c = pools.Entity {index:4294967294,gen:4294967295}
+	assert !q.mark_many(entries,[a,b,c],q.MOVED)&&entries[6]==1&&len(entries)==65535
+	assert q.mark_many(entries,[a,b,b],q.MOVED)&&entries[6]==3
+	assert q.mark_many(entries,[a,b,b],q.RETIRED)&&entries[6]==7
+	assert !q.mark(entries,c,q.SPAWNED)&&len(entries)==65536
+	assert !q.mark_many(entries,[],0)&&q.mark_many(entries,[],q.RETIRED)
+}
+
+test "region pending move requests sort and preserve v1 identities atomically" {
+	let first = q.Move {id:42,to:vec.V3 {x:num.of(-9),y:num.ratio(3,2),z:num.of(7)}}
+	let second = q.Move {id:18446744073709551615,to:vec.V3 {x:num.of(2),y:num.zero(),z:num.of(-3)}}
+	let r = q.Requests {destinations:[second,first],applied:18446744073709551615}
+	let out = archive.writer()
+	q.moves_bytes(out,r)
+	let expected = num.FLOAT ? u64(8721744598613538172) : u64(11382638613608688993)
+	assert out.ok&&len(out.data)==80&&hashes.fnv64_bytes(hashes.FNV64,out.data)==expected
+	let other = q.Requests {destinations:[second],applied:77}
+	_check(out.data,32,x => q.moves_bytes(x,other),() => other.applied==77&&len(other.destinations)==1&&other.destinations[0].id==second.id)
+	assert other.applied==r.applied&&len(other.destinations)==2&&other.destinations[0].to==first.to
+	let again = archive.writer()
+	q.moves_bytes(again,other)
+	assert again.ok&&hashes.fnv64_bytes(hashes.FNV64,again.data)==expected
+	out.data[0] = 1
+	let old = archive.reader(out.data)
+	q.moves_bytes(old,other)
+	assert old.ok&&other.destinations[0].id==42&&other.destinations[1].id==second.id
+}
+
+test "region pending admission rejects missing retired and unmaterialized handles" {
+	let b = ledger.empty()
+	ledger.room(b,1)
+	let o = book.Owned {id:42,x:0,y:0,z:0,revision:0,live:1}
+	assert book.spawn(b.rows,b.live,b.notes,b.before,b.book,o,1)
+	let es = pools.new_living()
+	let e = pools.born(es)
+	let ties = [owners.OwnedPair {who:pools.packed(e),other:42}]
+	let moves = [q.Move {id:42,to:vec.new_v3()}]
+	let missing = "staged region move identity index unavailable"
+	let stale = "staged region move references an unresolved identity"
+	assert q.validate([],none,[],x => false)==""
+	assert q.validate(moves,none,ties,x => pools.alive(es,x))==missing
+	assert q.validate(moves,b,[],x => pools.alive(es,x))==stale
+	assert q.validate(moves,b,ties,x => pools.alive(es,x))==""
+	pools.gone(es,e)
+	assert q.validate(moves,b,ties,x => pools.alive(es,x))==stale
+	assert book.despawn(b.rows,b.live,b.notes,b.before,b.book,b.rows[0])
+	assert q.validate(moves,b,ties,x => pools.alive(es,x))==missing
+}

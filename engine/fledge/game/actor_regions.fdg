@@ -14,6 +14,7 @@ use game/game
 use game/num
 use game/pairs
 use game/pools
+use game/region_pending as pending
 use game/vec
 use game/vehicle_rules
 use game/vehicles
@@ -31,18 +32,12 @@ use world_solids
 const SIZE = 32 // of a region
 
 // What was reported about a thing since the last `sync`.
-const SPAWNED = 1
-const MOVED = 2
-const RETIRED = 4
-
-const MOST_MOVES = 64
+const SPAWNED = pending.SPAWNED
+const MOVED = pending.MOVED
+const RETIRED = pending.RETIRED
+const MOST_MOVES = pending.MOST_MOVES
 const _MOST_WISHES = 1024
-const _MOST_MARKS = 65536
-
-struct Move { // of a person or a car, ordered from outside
-	id: u64
-	to: vec.V3
-}
+const _MOST_MARKS = pending.MOST_MARKS
 
 struct Wish { // a region that shall rest or wake
 	x, y, z: int
@@ -79,8 +74,8 @@ struct Regions {
 	ties: [owners.OwnedPair] // the handle of each thing and its id, in order of handles
 	marks: {u64: int} // by handle and one more
 	acknowledged: u64
-	moves: [Move] // by id
-	ready: [Move] // those that were there when the tick began
+	moves: [pending.Move] // by id
+	ready: [pending.Move] // those that were there when the tick began
 	moved: u64
 	// Rest.
 	radius, budget: int // 0: nothing rests
@@ -153,9 +148,7 @@ fn _is_car(h: host.Host, e: pools.Entity) -> bool = _car(h, e)<len(h.cars.owner)
 
 fn mark(h: host.Host, e: pools.Entity, what: int) {
 	if let r = h.regions {
-		let key = pools.packed(e)+1
-		if !has(r.marks, key)&&len(r.marks)>=_MOST_MARKS { pairs.stop("regionOwnership: too many reports in one tick") }
-		r.marks[key] = has(r.marks, key) ? r.marks[key]|what : what
+		if !pending.mark(r.marks,e,what) { pairs.stop("regionOwnership: too many reports in one tick") }
 	}
 }
 
@@ -453,7 +446,7 @@ fn send(h: host.Host, e: pools.Entity, to: vec.V3) -> ! {
 			if x.id==id { continue }
 			for other in _together(h, r, _who(r, x.id))? { if any(group, x => x==other) { fail("overlapping pending vehicle/occupant moves") } }
 		}
-		if at<len(r.moves) { r.moves[at].to = to } else { insert(r.moves, pairs.lower_by(r.moves, id, (x, v) => x.id<v), Move { id, to }) }
+		if at<len(r.moves) { r.moves[at].to = to } else { insert(r.moves, pairs.lower_by(r.moves, id, (x, v) => x.id<v), pending.Move { id, to }) }
 		return
 	}
 	fail("region ownership is not enabled")
@@ -526,11 +519,11 @@ fn hand_over(h: host.Host, e: pools.Entity, from, to: [int]) -> ! {
 }
 
 // Before the keys of a tick: only what was ordered up to now is done in it, if the world is there for the tick.
-fn ready(h: host.Host, there: bool) { if let r = h.regions { r.ready = there ? map(r.moves, x => Move { id: x.id, to: x.to }) : [] } }
+fn ready(h: host.Host, there: bool) { if let r = h.regions { r.ready = there ? map(r.moves, x => pending.Move { id: x.id, to: x.to }) : [] } }
 
 fn _go(h: host.Host, r: Regions) {
 	let groups: [[pools.Entity]] = []
-	let what: [Move] = []
+	let what: [pending.Move] = []
 	let seen: {u64: bool} = {}
 	for x in r.ready {
 		if !any(r.moves, y => y.id==x.id&&y.to==x.to) { continue }
@@ -544,6 +537,10 @@ fn _go(h: host.Host, r: Regions) {
 			push(what, x)
 		} else e { pairs.stop("region move preflight invalidated: "+e) }
 	}
+	if r.moved>u64(18446744073709551615)-u64(len(what)) { pairs.stop("region move counter exhausted") }
+	let dirty:[pools.Entity] = []
+	for group in groups { pairs.append(dirty,group) }
+	if !pending.can_mark_many(r.marks,dirty) { pairs.stop("regionOwnership: dirty group capacity exhausted") }
 	for i in 0..len(what) {
 		let e = _who(r, what[i].id)
 		let car = _car(h, e)
@@ -556,8 +553,9 @@ fn _go(h: host.Host, r: Regions) {
 				}
 			}
 		}
-		for x in groups[i] { mark(h, x, MOVED) }
 	}
+	if len(what)==0 { return }
+	if !pending.mark_many(r.marks,dirty,MOVED) { pairs.stop("regionOwnership: atomic dirty group mark failed") }
 	r.moved += u64(len(what))
 	pairs.drop_where(r.moves, x => any(r.ready, y => y.id==x.id&&y.to==x.to))
 }
@@ -581,41 +579,17 @@ fn _many(a: archive.Archive, n, most: int) -> int {
 }
 
 fn marks_bytes(a: archive.Archive, r: Regions) {
-	_layout(a, 1)
-	r.acknowledged = archive.unsigned(a, r.acknowledged)
-	let old = pairs.in_order_of_keys(r.marks)
-	let n = _many(a, len(old), _MOST_MARKS)
-	if !a.writing { r.marks = {} }
-	for i in 0..n {
-		let key = archive.unsigned(a, a.writing ? old[i] : 0)
-		let what = int(archive.wide(a, a.writing ? r.marks[key] : 0, 1))
-		if key==0||what==0||what>7||!a.writing&&has(r.marks, key) { a.ok = false }
-		if !a.ok { return }
-		r.marks[key] = what
-	}
+	let q = pending.Dirty { entries:r.marks, acknowledged:r.acknowledged }
+	pending.dirty_bytes(a,q)
+	if a.ok&&!a.writing { r.marks = q.entries; r.acknowledged = q.acknowledged }
 }
 
-fn _point(a: archive.Archive, v: vec.V3) -> vec.V3 {
-	let x = archive.number(a, v.x)
-	let y = archive.number(a, v.y)
-	return vec.V3 { x, y, z: archive.number(a, v.z) }
-}
+fn _point(a: archive.Archive, v: vec.V3) -> vec.V3 = pending.point(a,v)
 
 fn moves_bytes(a: archive.Archive, r: Regions) {
-	let layout = archive.wide(a, 2, 4)
-	if layout!=1&&layout!=2 { a.ok = false }
-	r.moved = archive.unsigned(a, r.moved)
-	let n = _many(a, len(r.moves), MOST_MOVES)
-	if !a.writing { r.moves = [] }
-	for i in 0..n {
-		if !a.writing { push(r.moves, Move { id: 0, to: vec.new_v3() }) }
-		let x = r.moves[i]
-		x.id = archive.unsigned(a, x.id)
-		x.to = _point(a, x.to)
-		if x.id==0||!a.writing&&any(r.moves[..i], y => y.id==x.id) { a.ok = false }
-		if !a.ok { return }
-	}
-	sort_by(r.moves, x => x.id)
+	let q = pending.Requests { destinations:r.moves, applied:r.moved }
+	pending.moves_bytes(a,q)
+	if a.ok&&!a.writing { r.moves = q.destinations; r.moved = q.applied }
 }
 
 fn _wish_before(a, b: Wish) -> bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z

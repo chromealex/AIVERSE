@@ -7,6 +7,7 @@ use game/actor_regions as regions
 use game/pairs
 use game/persistent_ecs as ecs
 use game/pools
+use game/region_pending as pending
 use game/vec
 use region_ledger
 use world_saves
@@ -75,6 +76,8 @@ fn _anchors(a: archive.Archive, r: regions.Regions, order: regions.Layout, loade
 }
 
 fn _validate(h: host.Host, r: regions.Regions, order: regions.Layout, loaded: [vec.V3]) -> str {
+	let why = pending.validate(r.moves,r.b,r.ties,e => pools.alive(h.g.living,e))
+	if why!="" { return why }
 	if !regions._sound(h, r) { return "region ledger, identities and parked payload disagree" }
 	if len(order.dormant)!=len(r.asleep)||len(loaded)!=len(r.asleep) { return "dormant row count differs" }
 	let positions: {u64: vec.V3} = {}
@@ -101,8 +104,8 @@ fn register(parts: ecs.Registry, h: host.Host) {
 		let loaded: [vec.V3] = []
 		_component(parts, "stable_identity", a => _identity(a, _current(h), _order(h)))
 		_resource(parts, "entity_ledger", 2, a => region_ledger.bytes(a, _current(h).b))
-		_resource(parts, "dirty_queue", 1, a => regions.marks_bytes(a, _current(h)))
-		_resource(parts, "move_requests", 2, a => regions.moves_bytes(a, _current(h)))
+		_resource(parts, "dirty_queue", pending.DIRTY_SCHEMA, a => regions.marks_bytes(a, _current(h)))
+		_resource(parts, "move_requests", pending.MOVE_SCHEMA, a => regions.moves_bytes(a, _current(h)))
 		if r.radius>0 {
 			_resource(parts, "activation_queue", 1, a => regions.wishes_bytes(a, _current(h)))
 			_resource(parts, "cold_store", 1, a => regions.sleepers_bytes(a, _current(h)))
