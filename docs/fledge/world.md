@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Run project Lua prompt menus and their named command callbacks on the shared prompt store. Compare choices, menu replacement, clipping and failures with native Lua. See [checks](../agent-handoffs/fledge-world-project-prompts.md).
+
 Expose the shared commerce system to Lua projects. Compare banking, properties, private storage, accounts, deals and fines against native Lua. See [checks](../agent-handoffs/fledge-world-project-commerce.md).
 
 Run project Lua career ladders through the shared career owner. Compare script-only joins, rank changes, status tables and perk checks with native Lua. See [checks](../agent-handoffs/fledge-world-project-career.md).

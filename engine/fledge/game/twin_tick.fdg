@@ -16,6 +16,7 @@ use game/twin_api as api
 use game/twin_encounters
 use game/twin_raid
 use game/twin_units
+use game/twin_prompts
 use game/twin_commerce
 use game/twin_career
 use game/twin_progression
@@ -149,6 +150,7 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 		if starts_with(node.text,"raid.") { library="raid" }
 		else if starts_with(node.text,"encounters.") { library="encounters" }
 		else if starts_with(node.text,"driving.") { library="driving" }
+		else if starts_with(node.text,"prompt.") { library="prompt" }
 		else if starts_with(node.text,"commerce.") { library="commerce" }
 		else if starts_with(node.text,"career.") { library="career" }
 		else if starts_with(node.text,"progression.") { library="progression" }
@@ -1076,6 +1078,7 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
 		if starts_with(name,"driving.") { return [twin_units.driving_query(g,name,args)?] }
+		if starts_with(name,"prompt.") { return twin_prompts.call(h,g,name,args)? }
 		if starts_with(name,"commerce.") { return twin_commerce.call(h,g,name,args)? }
 		if starts_with(name,"career.") { return [twin_career.call(h,g,name,args)?] }
 		if starts_with(name,"progression.") { return twin_progression.call(h,g,name,args)? }
@@ -1158,14 +1161,20 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 // Script.cpp safe_tostring tests the public metatable first. Lua's
 // luaL_tolstring then calls the raw method on the actual metatable.
 // sbPrint and fxConcat deliberately keep using type names for tables.
-fn _tostring(h:Hook,g:game.Game,v:Value) -> Value! {
+fn _tostring(h:Hook,g:game.Game,v:Value) -> Value! = _string_value(h,g,v,false)?
+
+// PromptApi.cpp calls luaL_tolstring directly, bypassing the Lua
+// prelude's visible-metatable guard and its error framing.
+fn _string_value(h:Hook,g:game.Game,v:Value,raw:bool) -> Value! {
 	if !base._table(v) { return _text(_display(v,false)) }
 	let meta = base._meta(h,v)
 	if meta.kind==NIL { return _text("table") }
-	let visible = base.metatable(h,"getmetatable",[v])?
 	let key = _text("__tostring")
-	if !base._table(visible)||_index(h,base.access(h,visible,key,false)?,key)?.kind==NIL {
-		return _text("table")
+	if !raw {
+		let visible = base.metatable(h,"getmetatable",[v])?
+		if !base._table(visible)||_index(h,base.access(h,visible,key,false)?,key)?.kind==NIL {
+			return _text("table")
+		}
 	}
 	let method = _index(h,meta,key)?
 	// A proxy can advertise a missing method. Never expose an address.
@@ -1182,6 +1191,7 @@ fn _tostring(h:Hook,g:game.Game,v:Value) -> Value! {
 	h.line = line
 	if first.kind==STRING { return first }
 	if first.kind==INTEGER { return _text(str(first.n)) }
+	if raw { fail("'__tostring' must return a string") }
 	h.line = 0
 	fail("prelude:20: '__tostring' must return a string")
 }
