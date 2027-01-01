@@ -7,6 +7,7 @@ use game/combat
 use game/command
 use game/commerce
 use game/computer_player_host
+use game/core_access
 use game/crossing
 use game/dungeon
 use game/economy
@@ -381,6 +382,21 @@ fn _group_sample(n:int,tick,rate:long,mean,histogram:bool,words:[long],emit:fn(s
 @export(nemi_game_fdg_blob_has_key) fn blob_has_key(blob,key:[u8]) -> bool = tables.blob_has_key_bytes(blob,key)
 @export(nemi_game_fdg_required_files) fn script_dependencies(text:[u8],first:int,next_at:fn(int)->int) -> [str] =
 	required_files.borrowed(text,first,next_at)
+
+@export(nemi_game_fdg_core_access) fn core_access_rows(name:str) -> [str] {
+	if let a = core_access.declared(name) {
+		let rows = [a.structural ? "1" : "0", a.ordered ? "1" : "0", a.stage]
+		for item in a.reads { push(rows,item) }
+		push(rows,"")
+		for item in a.writes { push(rows,item) }
+		push(rows,"")
+		for item in a.world_reads { push(rows,item) }
+		push(rows,"")
+		for item in a.world_writes { push(rows,item) }
+		return rows
+	}
+	return []
+}
 
 @export(nemi_game_fdg_event_names) fn event_names() -> [str] = script_event_names.by_type()
 @export(nemi_game_fdg_outcome_write) fn outcome_write(result:int,tick:long,rows:[match_report.OutcomeRow],out:[u8]) -> bool =

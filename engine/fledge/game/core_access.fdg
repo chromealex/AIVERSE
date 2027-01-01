@@ -64,7 +64,7 @@ fn _base(a:access.Access) -> ! {
 			"Transform","Unit"])
 		access.read_world(a,["DirectControlConfig","DrivingConfig","EncounterConfig","FieldOpsRules","PlayerRoster",
 			"ProgressionConfig","SideRoster"])
-		access.write_world(a,["GameState","ScriptStore"])
+		access.write_world(a,["GameState","NeutralSide","ScriptStore"])
 		a.structural = true
 		return
 	}
@@ -329,7 +329,7 @@ fn _base(a:access.Access) -> ! {
 		access.read(a,["DamageTaken"])
 		access.read(a,["TrafficCar"])
 		access.write(a,["Area","Boarded","BridgeLaid","Buffs","CharacterUnit","Combat","Footprint","GridBody","Hero",
-			"ItemBag","Mobile","Morale","Orders","Owner","PlayerEconomy","PlayerInfo","Projectile","ResourceStock",
+			"ItemBag","Mobile","Morale","Orders","Owner","PlayerEconomy","PlayerInfo","Production","Projectile","ResourceStock",
 			"Statuses","Transform","Transport","Unit","Veteran"])
 		access.read_world(a,["ArsenalRules","EncounterConfig","PlayerRoster","ProgressionConfig","SideRoster",
 			"TrafficConfig"])
@@ -445,7 +445,7 @@ fn _base(a:access.Access) -> ! {
 			"TeleportBack","Trader","Transfer","Transit","Transport","TrapState","Unit","Weathering",
 			"vehicles::VehicleDrive","vehicles::VehicleOccupant"])
 		access.write_world(a,["NeutralSide","ArsenalStore","CommerceStore","DirectControlStore","DrivingDecks",
-			"FieldOpsStore","GameState","GridFieldStore","NativeStore","ProgressionStore","PromptStore","RaidStore",
+			"FieldOpsStore","GameState","GridFieldStore","NativeStore","NeutralSideOf<SidePossessed>","ProgressionStore","PromptStore","RaidStore",
 			"ScriptStore"])
 		a.structural = true
 		return

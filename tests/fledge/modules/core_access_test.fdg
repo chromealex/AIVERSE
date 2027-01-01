@@ -32,6 +32,12 @@ test "core access script timers and encounters follow hook reach" {
 	else why { assert why=="GameCore system without an access declaration: typo" }
 }
 
+test "sample audit covers neutral economy, possession and loss of production" {
+	assert access.may_write_world(decl.declared("production")?,"NeutralSide")
+	assert access.may_write(decl.declared("death")?,"Production")
+	assert access.may_write_world(decl.declared("commands")?,"NeutralSideOf<SidePossessed>")
+}
+
 test "core access partial component input leaves no incomplete entity row" {
 	let m = _match()?
 	let a = ar.writer()
@@ -86,7 +92,7 @@ test "core access all built-in dependency sets agree with the native table" {
 			for id in group { digest.text(h,id) }
 		}
 	}
-	assert digest.value_of(h)==8846870997570491419
+	assert digest.value_of(h)==1241680675199975431
 }
 
 test "core access declarations stay with installed systems and leave project labels independent" {
