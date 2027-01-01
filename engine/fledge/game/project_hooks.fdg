@@ -17,12 +17,33 @@ use game/twin_tick as vm
 use game_data as data
 
 const STANDARD = "scripts/std/triggers.lua"
+const COMMANDS = "scripts/std/commands.lua"
+const VICTORY = "scripts/std/victory.lua"
+const WAVES = "scripts/std/waves.lua"
+
+fn _standard_file(path:str) -> bool = path==COMMANDS||path==STANDARD||path==VICTORY||path==WAVES
+
+fn _owns(file,name:str) -> bool {
+	if file==COMMANDS { return name=="auto_build"||name=="sell" }
+	if file==STANDARD { return name=="triggers" }
+	if file==VICTORY { return name=="victory" }
+	return file==WAVES&&name=="waves"
+}
+
+fn _slot(name:str) -> int {
+	if name=="auto_build" { return script.ordinal_std_fn(script.StdFn.AutoBuild) }
+	if name=="sell" { return script.ordinal_std_fn(script.StdFn.Sell) }
+	if name=="victory" { return script.ordinal_std_fn(script.StdFn.Victory) }
+	if name=="waves" { return script.ordinal_std_fn(script.StdFn.Waves) }
+	return script.ordinal_std_fn(script.StdFn.Triggers)
+}
+
 struct Callback { kind,name,file:str, period:long, value:num.Num, body:syntax.Node, registered:bool }
 struct Reader { file:str, tokens:[str], lines:[int], at:int }
 
 fn candidate(names:[str]) -> bool {
 	for name in names {
-		if name==STANDARD { continue }
+		if _standard_file(name) { continue }
 		if !starts_with(name,"scripts/")||!ends_with(name,".lua")||starts_with(name,"scripts/std/")||starts_with(name,"scripts/wizard/") { return false }
 		for part in split(name,"/") {
 			if part==""||part==".."||part=="."||contains(part,"\\") { return false }
@@ -405,7 +426,7 @@ fn _require(r:Reader,l:Loader) -> syntax.Node! {
 
 fn _load(path:str,l:Loader) -> syntax.Node! {
 	if has(l.loaded,path) { return l.loaded[path] }
-	if contains(path,"\0")||!candidate([path])||path==STANDARD||starts_with(path,"scripts/view/")||!data.has_name(l.sources,path) { fail("unsupported or missing module") }
+	if contains(path,"\0")||!candidate([path])||_standard_file(path)||starts_with(path,"scripts/view/")||!data.has_name(l.sources,path) { fail("unsupported or missing module") }
 	if has(l.active,path)||l.depth>=32 { fail("cyclic or deep module import") }
 	l.active[path]=true
 	l.depth++
@@ -579,21 +600,32 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 	let r=Reader {file,tokens,lines,at:0}
 	let before=len(out)
 	let scope=Scope {declarations:[],names:{},tables:{},programs:{},scalar:none}
-	var period:long=1
+	let periods:{str:long}={}
 	while tokens[r.at]!="" {
 		let mode=_take(r)?
 		if mode==";" { continue }
-		if standard {
+		if standard&&mode!="local" {
 			if mode=="std" {
-				for word in [".","period",".","triggers","="] { _need(r,word)? }
+				for word in [".","period","."] { _need(r,word)? }
+				let key=_take(r)?
+				if !_owns(file,key) { fail("unexpected standard period") }
+				_need(r,"=")?
 				// ScriptEngine stores a nonnegative Lua integer as uint32_t.
-				let word=_literal(r)?
+				var word=_literal(r)?
+				if has(scope.names,word) {
+					let value=_constant(scope,word)?
+					if value.op!="int" { fail("expected constant period") }
+					word=value.text
+				}
 				if !is_long(word) { fail("invalid period") }
-				period=max(long(0),long(word))&4294967295
+				periods[key]=max(long(0),long(word))&4294967295
 			} else {
-				if mode!="function"||len(out)!=before { fail("expected one trigger override") }
-				for word in ["std",".","triggers"] { _need(r,word)? }
-				push(out,_body(r,"triggers","",period,scope)?)
+				if mode!="function" { fail("expected standard rule override") }
+				_need(r,"std")?
+				_need(r,".")?
+				let name=_take(r)?
+				if !_owns(file,name) { fail("unexpected standard rule override") }
+				push(out,_body(r,"standard",name,1,scope)?)
 			}
 			continue
 		}
@@ -669,7 +701,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 			value=_amount(r,scope)?
 		} else { fail("unsupported registration") }
 		_need(r,",")?
-		let cb=_handler(r,kind,event,period,scope,out)?
+		let cb=_handler(r,kind,event,1,scope,out)?
 		cb.value=value
 		if mode=="on_field_threshold"&&tokens[r.at]=="," {
 			r.at++
@@ -680,8 +712,13 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 		_need(r,")")?
 	}
 	if standard {
-		if len(out)==before { fail("no callbacks") }
-		out[before].period=period
+		var found=false
+		for i in before..len(out) {
+			if out[i].file!=file { continue }
+			out[i].period=get(periods,out[i].name,long(1))
+			found=true
+		}
+		if !found { fail("no callbacks") }
 	}
 	return syntax.project_constant("result","true",0)?
 }
@@ -738,9 +775,17 @@ fn read_with_imports(names:[str],sources:data.Node,imports:[str]) -> Plan! {
 	if !candidate(names) { fail("unsupported script path") }
 	let out:[Callback]=[]
 	let l=Loader {defaults:[],sources,out,imports,active:{},loaded:{},depth:0}
+	// Standard chunks run once in engine order, before the game scripts.
+	for name in [COMMANDS,STANDARD,VICTORY,WAVES] {
+		if contains(names,name) {
+			if !data.has_name(sources,name) { fail("missing standard script") }
+			let ignored=_file(name,data.text_in(sources,name,""),true,l)?
+		}
+	}
 	for name in names {
+		if _standard_file(name) { continue }
 		if !data.has_name(sources,name) { fail("missing script") }
-		let ignored=_file(name,data.text_in(sources,name,""),name==STANDARD,l)?
+		let ignored=_file(name,data.text_in(sources,name,""),false,l)?
 	}
 	if len(out)==0 { fail("no callbacks") }
 	return _resolve(l,contains(names,STANDARD))?
@@ -792,9 +837,12 @@ fn _event(h:vm.Hook,g:game.Game,e:rules.Event,index:int) {
 	}
 }
 
-fn _standard(h:vm.Hook,g:game.Game) {
+fn _missing_standard(g:game.Game,args:[long]) {}
+
+fn _standard(h:vm.Hook,g:game.Game,args:[long]) {
 	let before=h.errors
 	h.project_args=[vm._number(g.tick)]
+	for arg in args { push(h.project_args,vm._number(arg)) }
 	// Native callStd runs outside the user instruction counter.
 	project_log.attach(h,g)
 	vm.invoke(h,g,"tick","",none)
@@ -816,8 +864,8 @@ fn _add(s:rules.Scripts,c:Callback,h:vm.Hook) {
 		project_guards.register(s,name,h)
 		rules.action(s,name,(g,call)=>_action(h,g,name,call))
 		rules.condition(s,name,(g,call)=>_named(h,g,name,call))
-	} else if c.kind=="triggers" {
-		rules.instead(s,script.ordinal_std_fn(script.StdFn.Triggers),c.period,(g,args)=>_standard(h,g))
+	} else if c.kind=="standard" {
+		rules.instead(s,_slot(c.name),c.period,(g,args)=>_standard(h,g,args))
 	} else if c.kind=="every" { rules.every(s,c.value,handle) }
 	else if c.kind=="enter" { rules.on_enter(s,c.name,handle) }
 	else if c.kind=="leave" { rules.on_leave(s,c.name,handle) }
@@ -842,6 +890,16 @@ fn install(s:rules.Scripts,plan:Plan) {
 				else { globals[c.name]=h }
 			}
 		} else why { rules.wrong(s,0,why) }
+	}
+	// A commands.lua override always owns both slots. A missing function
+	// is diagnosed at load and never falls back to the built-in command.
+	if any(plan.callbacks,c=>c.file==COMMANDS) {
+		for name in ["auto_build","sell"] {
+			if !has(s.own,_slot(name)) {
+				rules.wrong(s,0,"standard library: std."+name+" is missing")
+				rules.instead(s,_slot(name),0,_missing_standard)
+			}
+		}
 	}
 	// The native host looks these up after executing all top-level
 	// registrations, in event order, using the last definition of each.
