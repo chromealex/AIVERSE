@@ -1,0 +1,104 @@
+use game/headless_cli as cli
+use game/headless_rules as attached
+use game/num
+use game_data as data
+use match_bytes as bytes
+
+const MAP=@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""drone"",""owner"":1,""pos"":[2,2]},{""type"":""creep"",""owner"":2,""pos"":[9,9]}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""types"":{""drone"":{""health"":{""max"":90}},""creep"":{""health"":{""max"":30}}},""victory"":{""mode"":""survive"",""seconds"":600},""progression"":{""players"":[1],""units"":[{""id"":1,""type"":""drone"",""hero"":true}],""perks"":[{""id"":1,""key"":""rapid_fire"",""maxSelections"":3,""effects"":[{""stat"":""outgoingDamage"",""op"":""multiply"",""value"":1250}]},{""id"":2,""key"":""split_shot""},{""id"":3,""key"":""burn"",""hook"":""on_burning_hits""}],""defaultDeck"":{""player"":1,""techLevel"":0,""slots"":[{""slot"":0,""unit"":1}]},""xp"":{""toNext"":[4,6,8]},""offers"":{""default"":[""anyPerk"",""anyPerk"",""anyPerk""]},""offerRerolls"":1,""pickups"":{""radius"":4,""magnetRadius"":40,""landing"":0.3,""lifetime"":40},""summonPoints"":[{""id"":1,""position"":[8000,0,8000],""radiusMilli"":1600,""singleUse"":false,""cooldownTicks"":200,""action"":""restoreOrRecruit""}]}}"
+const SOURCE=@"state.burning=state.burning or 0
+function on_burning_hits(e)
+ state.burning=state.burning+1
+ game.log(""burn"",e.player,e.args.perk,e.args.level,state.burning)
+end
+function progression_can_offer(player,key)
+ if key==""split_shot"" then
+  for _,p in ipairs(progression.player(player).perks) do if p.key==""rapid_fire"" then return true end end
+  return false
+ end
+ return true
+end
+on(""progression_level"", function(e)
+ local p=progression.player(e.player)
+ game.log(""level"",p.level+p.levels,p.kills)
+end)
+on(""tick"",function(t)
+ if t==1 then
+  assert(progression.active())
+  local slot=progression.players()[1]
+  local p=progression.player(slot)
+  local u=progression.unit(p.hero)
+  game.log(slot,p.level,p.xp_to_next,p.hero,u.player,u.slot,u.bearer)
+  local z=progression.points(slot)[1]
+  game.log(z.id,z.x,z.z,z.radius,z.state,z.progress)
+  progression.spawn_orb(9,8,2,slot)
+  progression.grant_xp(slot,5)
+  progression.open(slot)
+  local o=progression.offer(slot)
+  game.log(o.revision,o.level,o.rerolls,#o.cards)
+  for _,c in ipairs(o.cards) do game.log(c.kind,c.letter,c.slot,c.id,c.perk,c.hook,c.scope) end
+  progression.reroll(1)
+  progression.close(1)
+  progression.open(1)
+  progression.choose(1,1)
+  progression.grant_perk(1,""rapid_fire"")
+  progression.grant_perk(1,3)
+  game.log(""stat"",progression.stat(p.hero,""outgoingDamage"",1000))
+ elseif t==3 then
+  for _,v in ipairs(progression.orbs()) do game.log(v.id,v.x,v.z,v.value,v.owner) end
+  progression.magnet(1)
+  game.log(""clear"",progression.clear_perks(1))
+ end
+end)"
+
+fn _run(rules,source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(rules),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(source)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "project progression offers respect vetoes and invoke the selected hook" {
+	let out=_run(RULES,SOURCE)?
+	let expected=num.FLOAT ? "a13f698bf86d98d4" : "686a9d218bb2e3d9"
+	for line in ["1 0 4 2 1 0 hero","1 8 8 1.6 ready 0","1 1 1 2","perk G -1 1 rapid_fire  player",
+		"perk G -1 3 burn on_burning_hits player","burn 1 burn 1 1","stat 1250","level 1 0"] {
+		if !contains(out,"[script t=1] "+line) { fail(out[..min(len(out),950)]) }
+	}
+	assert contains(out,"[script t=3] 1 9 8 2 1")&&contains(out,"[script t=3] clear 2")
+	if !contains(out,"Checksum: "+expected) { fail(out[len(out)-min(len(out),400)..]) }
+}
+
+test "project defaults are literal, ordered and preserve Lua truth" {
+	let rules=split(RULES,",\"progression\"")[0]+"}"
+	let out=_run(rules,@"state.k=state.k or 0
+		state.k=state.k or 1
+		state.x=state.x or false
+		state.x=state.x or 'ok'
+		on('start',function()
+			assert(not progression.active() and progression.unit(1)==nil)
+			assert(#progression.orbs()==0 and #progression.points()==0 and #progression.players()==0)
+			local progression={active=function() return 'local' end}
+			game.log(progression.active(),state.k,state.x)
+		end)")?
+	assert contains(out,"[script t=0] local 0 ok")
+	for code in ["state.a=state.b or 0","state.a=state.a or game.tick()","state.a=state.a or {}"] {
+		let inputs=data.new_object()
+		data.put(inputs,"scripts/custom.lua",data.text_of(code+" on('start',function() end)"))
+		if let _=attached.factory(["scripts/custom.lua"],none,inputs,"headless") { fail(code) }
+	}
+}
+
+test "invalid progression requests disable only their original Lua handlers" {
+	let out=_run(RULES,@"on(""start"",function() progression.player(257) end)
+on(""start"",function() progression.grant_perk(1,""unknown"") end)
+on(""start"",function() progression.grant_perk(1,17) end)
+on(""start"",function() progression.spawn_orb(1,1,1,256) end)
+on(""start"",function() progression.stat(2,""unknown"") end)")?
+	for why in ["player 257 has no progression","unknown perk 'unknown'","unknown perk 17",
+		"progression.spawn_orb: xp 1.., owner 0..255","stat: unknown stat 'unknown'"] {
+		if !contains(out,why) { fail(out[..min(len(out),700)]) }
+	}
+	assert contains(out,num.FLOAT ? "8d1aef2a905d5b90" : "23e11210e722770b")
+}

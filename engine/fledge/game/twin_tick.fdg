@@ -15,6 +15,7 @@ use game/project_calls
 use game/twin_api as api
 use game/twin_encounters
 use game/twin_raid
+use game/twin_progression
 use game/twin_map as map_queries
 use game/twin_actions as unit_actions
 use game/twin_orders as player_orders
@@ -140,7 +141,12 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 	}
 	let mark = len(names)
 	// Locally shadowed libraries remain ordinary Lua table calls.
-	let library=node.op!="query" ? "" : (starts_with(node.text,"raid.") ? "raid" : (starts_with(node.text,"encounters.") ? "encounters" : ""))
+	var library=""
+	if node.op=="query" {
+		if starts_with(node.text,"raid.") { library="raid" }
+		else if starts_with(node.text,"encounters.") { library="encounters" }
+		else if starts_with(node.text,"progression.") { library="progression" }
+	}
 	if library!=""&&_resolve(names,library)!="" {
 		let owner=syntax.Node {line:node.line,op:"var",text:library,args:[]}
 		let key=syntax.Node {line:node.line,op:"string",text:node.text[len(library)+1..],args:[]}
@@ -1063,6 +1069,7 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
+		if starts_with(name,"progression.") { return twin_progression.call(h,g,name,args)? }
 		if starts_with(name,"raid.") { return [twin_raid.call(h,g,name,args)?] }
 		if starts_with(name,"encounters.") { return [twin_encounters.call(h,g,name,args)?] }
 		if name=="game.after" { return project_calls.after(h,g,args)? }

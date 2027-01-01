@@ -1,4 +1,4 @@
-// Project Lua registers callbacks only. Parse and validate the whole file
+// Project Lua registers callbacks and immutable state defaults. Parse and validate the whole file
 // before installing any handlers, then allocate a fresh VM per match.
 use required_files
 use game/game
@@ -11,6 +11,7 @@ use game/project_events
 use game/project_log
 use game/rule_scripts as rules
 use game/script
+use game/tables as saved
 use game/twin_syntax as syntax
 use game/twin_tick as vm
 use game_data as data
@@ -356,9 +357,12 @@ fn _amount(r:Reader,scope:Scope) -> num.Num! {
 	return vm._amount(vm._fx_call("fx.new",args)?)?
 }
 
+struct Default { key:str, value:saved.Value }
+
 // Script.cpp sbRequire resolves only embedded chunks. A direct entry in
 // the game file list is independent of the require cache.
 struct Loader {
+	defaults:[Default]
 	sources:data.Node
 	out:[Callback]
 	imports:[str]
@@ -554,6 +558,20 @@ fn _locals(r:Reader,scope:Scope,l:Loader) -> ! {
 	}
 }
 
+// A module-level state default runs once before start, never as a
+// per-tick assignment. Admit only the same field on both sides.
+fn _default(r:Reader) -> Default! {
+	_need(r,".")?
+	let key=_take(r)?
+	if !syntax._identifier(key) { fail("expected state field") }
+	for word in ["=","state",".",key,"or"] { _need(r,word)? }
+	let v=syntax._project_scalar(_literal(r)?,r.lines[r.at-1])?
+	if v.op=="int" { return Default {key,value:saved.Whole(long(v.text))} }
+	if v.op=="string" { return Default {key,value:saved.Text(v.text)} }
+	if v.op=="bool" { return Default {key,value:saved.Flag(v.text=="true")} }
+	fail("expected scalar state default")
+}
+
 fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 	let out=l.out
 	let lines:[int]=[]
@@ -577,6 +595,10 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 				for word in ["std",".","triggers"] { _need(r,word)? }
 				push(out,_body(r,"triggers","",period,scope)?)
 			}
+			continue
+		}
+		if mode=="state"&&l.depth==0 {
+			push(l.defaults,_default(r)?)
 			continue
 		}
 		if mode=="require" {
@@ -667,7 +689,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 // Resolve handler imports only after all root chunks have registered.
 // A cached result may come from a later chunk. A first load at runtime
 // cannot install handlers or replace globals once ScriptEngine locks them.
-struct Plan { callbacks:[Callback], modules:{str:syntax.Node} }
+struct Plan { defaults:[Default], callbacks:[Callback], modules:{str:syntax.Node} }
 
 fn _link(n:syntax.Node,l:Loader,modules:{str:syntax.Node},todo:[syntax.Node],tables:{str:bool},parent:str,first:bool) -> ! {
 	if n.op=="project_require" {
@@ -707,7 +729,7 @@ fn _resolve(l:Loader,standard:bool) -> Plan! {
 		if len(tables)>0 { _reads(body,tables,false)? }
 		if standard&&_direct(body) { fail("custom trigger dispatch requires Lua") }
 	}
-	return Plan {callbacks:l.out,modules}
+	return Plan {defaults:l.defaults,callbacks:l.out,modules}
 }
 
 fn read(names:[str],sources:data.Node) -> Plan! = read_with_imports(names,sources,[])?
@@ -715,7 +737,7 @@ fn read(names:[str],sources:data.Node) -> Plan! = read_with_imports(names,source
 fn read_with_imports(names:[str],sources:data.Node,imports:[str]) -> Plan! {
 	if !candidate(names) { fail("unsupported script path") }
 	let out:[Callback]=[]
-	let l=Loader {sources,out,imports,active:{},loaded:{},depth:0}
+	let l=Loader {defaults:[],sources,out,imports,active:{},loaded:{},depth:0}
 	for name in names {
 		if !data.has_name(sources,name) { fail("missing script") }
 		let ignored=_file(name,data.text_in(sources,name,""),name==STANDARD,l)?
@@ -804,6 +826,9 @@ fn _add(s:rules.Scripts,c:Callback,h:vm.Hook) {
 }
 
 fn install(s:rules.Scripts,plan:Plan) {
+	for d in plan.defaults {
+		if !saved.flag(s.state,d.key) { saved.put(s.state,d.key,d.value) }
+	}
 	let globals:{str:vm.Hook}={}
 	let session=project_state.session()
 	session.modules=plan.modules

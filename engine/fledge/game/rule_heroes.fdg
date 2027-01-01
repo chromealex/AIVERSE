@@ -126,7 +126,7 @@ fn spawn_orb(g: game.Game, p: vec.V3, xp: long, owner: int) -> bool {
 }
 
 // How a summon circle looks to a player: `engine/fledge/summons.fdg` has the states, the second one is its progress in thousandths.
-fn circle(g: game.Game, player: int, point: int) -> pairs.Pair[int, int] {
+fn circle(g: game.Game, player: long, point: int) -> pairs.Pair[int, int] {
 	let c = pairs.the(progression.progression_config(g))
 	let w: [long] = summons.words(perks.new_call_rows(), pairs.the(progression.progression_store(g)).summons)
 	let seen = engine_summons.view(summons.rules(c.summon), summons.point(c.points[point]), w, player, g.tick+1)

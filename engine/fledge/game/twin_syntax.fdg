@@ -17,9 +17,13 @@ struct _Reader {
 fn _format(r:_Reader) -> bool = r.tokens[r.at]=="string"&&r.tokens[r.at+1]=="."&&r.tokens[r.at+2]=="format"&&r.tokens[r.at+3]=="("
 
 fn _project_query(r:_Reader,name:str) -> bool {
-	if !r.project||(name!="encounters"&&name!="raid")||_peek(r)!="." { return false }
+	if !r.project||(name!="encounters"&&name!="raid"&&name!="progression")||_peek(r)!="." { return false }
 	let method=r.tokens[r.at+1]
 	if method==""||r.tokens[r.at+2]!="(" { return false }
+	if name=="progression" {
+		return contains(["active","players","player","offer","orbs","points","stat","unit","grant_xp","grant_perk",
+			"clear_perks","choose","reroll","open","close","magnet","spawn_orb"],method)
+	}
 	if name=="raid" {
 		return contains(["active","phase","time_left","players","player","points","point","can_use","receipt",
 			"extract","fail","progress","complete","give","spawn_loot"],method)
