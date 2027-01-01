@@ -41,21 +41,24 @@ fn setup_logged(g: game.Game, id: str, config: data.Node, log: document.AccessLo
 	return {"amount":num.steps(amount), "period":period, "player":player, "resource":long(resource)}
 }
 
+fn grant(g:game.Game, raw:long, resource:int) {
+	// Income.cpp credits stock directly, including tick zero and above capacity.
+	let amount = num.from_steps(raw)
+	if let roster = g.player_roster {
+		for seat in roster.by_slot {
+			let player = pools.get(g.player_info,seat)
+			if player.alive {
+				let economy = sides.of(g,g.player_economy,player.slot)
+				economy.stock[resource] += amount
+			}
+		}
+	}
+}
+
 fn tick(g: game.Game, id: str, fields: {str: long}) {
 	if id=="income" {
 		if g.tick%g.tick_rate!=0 { return }
-		// Income.cpp credits stock directly, including tick zero and above capacity.
-		let amount = num.from_steps(fields["amount"])
-		let resource = int(fields["resource"])
-		if let roster = g.player_roster {
-			for seat in roster.by_slot {
-				let player = pools.get(g.player_info,seat)
-				if player.alive {
-					let economy = sides.of(g,g.player_economy,player.slot)
-					economy.stock[resource] += amount
-				}
-			}
-		}
+		grant(g,fields["amount"],int(fields["resource"]))
 		return
 	}
 	if g.tick==0||g.tick%fields["period"]!=0 { return }
