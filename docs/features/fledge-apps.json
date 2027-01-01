@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/script_projection.fdg",
+    "tests/fledge/modules/script_projection_test.fdg",
+    "docs/agent-handoffs/fledge-apps-script-projection.md",
     "engine/fledge/game/live_patch.fdg",
     "engine/fledge/game/replay.fdg",
     "engine/fledge/game/interpreted_tick.fdg",

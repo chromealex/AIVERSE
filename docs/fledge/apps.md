@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Let project installers register interpreted tick adapters and test user-defined module identifiers, command routing and runtime cost. See [checks](../agent-handoffs/fledge-apps-script-projection.md).
+
 Build standalone headless with `NEMI_FLEDGE_INTERPRETER=ON` to run a local
 `native/pulse.twin.fdg` or `native/income.twin.fdg` in a new match.
 Pass `--fledge-twin pulse` or `--fledge-twin income` with the matching installed
