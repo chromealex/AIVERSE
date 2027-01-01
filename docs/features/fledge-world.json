@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/vehicle_race.fdg",
+    "engine/fledge/game/race_files.fdg",
+    "tests/fledge/modules/race_positions_test.fdg",
+    "tests/fledge/compare/old_sums/race_positions.cpp",
+    "docs/agent-handoffs/fledge-world-race-positions.md",
     "engine/fledge/game/vehicle_damage.fdg",
     "engine/fledge/game/library_vehicles.fdg",
     "tests/fledge/modules/vehicle_damage_test.fdg",
