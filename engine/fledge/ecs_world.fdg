@@ -8,13 +8,23 @@ const PAGE = 256 // components of one page of a snapshot
 // Owner-thread diagnostics. Parallel jobs use previously resolved ranges
 // and private change batches. No lane mutates these vectors.
 struct Audit {
+	on_owner: (fn() -> bool)?
 	components, resources, reads, resource_reads: [int]
 	names: {int: str}
 	structural: bool
 	dropping: [int]
 }
 
-fn audit() -> Audit = Audit { components: [], resources: [], reads: [], resource_reads: [], names: {}, structural: false, dropping: [] }
+fn audit() -> Audit = Audit { on_owner: none, components: [], resources: [], reads: [], resource_reads: [], names: {}, structural: false, dropping: [] }
+
+fn on_owner(a: Audit) -> bool {
+	if let check = a.on_owner { return check() }
+	return true
+}
+
+fn _structural(a: Audit) {
+	if on_owner(a) { a.structural = true }
+}
 
 fn clear_audit(a: Audit) {
 	a.components = []
@@ -32,6 +42,7 @@ fn _append(items: [int], id: int) {
 }
 
 fn note(a: Access, ids: [int]) {
+	if !on_owner(a.owner) { return }
 	_append(ids, a.id)
 	if get(a.owner.names, a.id, "")=="" { a.owner.names[a.id] = a.name }
 }
@@ -88,7 +99,7 @@ fn entities() -> Entities = Entities { audit: none, gens: [], alive: [], free: [
 fn pool[T]() -> Pool[T] = Pool { access: none, slot: [], owner: [], data: [], packed: false, copier: none, paged: false, clean: [], whole: false, still: false, last: [], spare: [], notify: none, made: 0 }
 
 fn create(w: Entities) -> ecs.Entity {
-	if let a = w.audit { a.structural = true }
+	if let a = w.audit { _structural(a) }
 	if len(w.free)>0 {
 		let i = pop(w.free)
 		w.alive[i] = 1
@@ -194,7 +205,7 @@ fn _dirty[T](p: Pool[T], r: int) {
 fn column_touched[T](p: Pool[T], rows: [int]) {
 	if !p.paged&&p.notify==none { return }
 	if p.notify!=none&&len(rows)>0 {
-		if let a = p.access { _append(a.owner.components, a.id) }
+		if let a = p.access { if on_owner(a.owner) { _append(a.owner.components, a.id) } }
 	}
 	for r in rows { _dirty(p, r) }
 }
@@ -210,7 +221,7 @@ fn write_row[T](p: Pool[T], e: ecs.Entity) -> int {
 fn put[T](p: Pool[T], e: ecs.Entity, value: T) -> int {
 	if p.packed { unpack(p) }
 	if let a = p.access {
-		a.owner.structural = true
+		_structural(a.owner)
 		note(a, a.owner.components)
 	}
 	while len(p.slot)<=e.index { push(p.slot, -1) }
@@ -238,7 +249,7 @@ fn put[T](p: Pool[T], e: ecs.Entity, value: T) -> int {
 fn try_put[T](p: Pool[T], e: ecs.Entity, make: fn() -> T!) -> int! {
 	if let value = make() { return put(p, e, value) } else why {
 		if let a = p.access {
-			a.owner.structural = true
+			_structural(a.owner)
 			note(a, a.owner.components)
 		}
 		if let notify = p.notify { notify(e) }
@@ -297,7 +308,7 @@ fn drop_at[T](p: Pool[T], index: int) {
 fn drop[T](p: Pool[T], e: ecs.Entity) {
 	if read_row(p, e)<0 { return }
 	if let a = p.access {
-		a.owner.structural = true
+		_structural(a.owner)
 		note(a, a.owner.components)
 	}
 	drop_at(p, e.index)
@@ -323,7 +334,7 @@ fn member[T](w: World) -> Pool[T] {
 
 fn _leave[T](p: Pool[T], index: int) {
 	if let a = p.access {
-		if p.notify!=none&&index<len(p.slot)&&p.slot[index]>=0 { push(a.owner.dropping, a.id) }
+		if p.notify!=none&&on_owner(a.owner)&&index<len(p.slot)&&p.slot[index]>=0 { push(a.owner.dropping, a.id) }
 	}
 	drop_at(p, index)
 }
@@ -333,18 +344,22 @@ fn destroy(w: World, e: ecs.Entity) {
 	if !alive(w.entities, e) { return }
 	for f in w.leave { f(e.index) }
 	if let a = w.entities.audit {
-		a.structural = true
-		// Native trackedChanges_ is ordered by type ID, even when pools
-		// were first populated in another order.
-		sort(a.dropping)
-		for id in a.dropping { _append(a.components, id) }
-		while len(a.dropping)>0 { pop(a.dropping) }
+		if on_owner(a) { _record_destroy(a) }
 	}
 	gone(w.entities, e)
 }
 
+fn _record_destroy(a: Audit) {
+	a.structural = true
+	// Native trackedChanges_ is ordered by type ID, even when pools
+	// were first populated in another order.
+	sort(a.dropping)
+	for id in a.dropping { _append(a.components, id) }
+	while len(a.dropping)>0 { pop(a.dropping) }
+}
+
 fn destroy_later(w: World, e: ecs.Entity) {
-	if let a = w.entities.audit { a.structural = true }
+	if let a = w.entities.audit { _structural(a) }
 	push(w.entities.later, e)
 }
 
