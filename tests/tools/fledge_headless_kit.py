@@ -1016,6 +1016,28 @@ endif()
             self.kit = self.root / (name + "-ai-kit")
             self.call("create", flags=args, success=False)
 
+    def test_generated_installers(self):
+        project = self.root / "two installers"
+        project.mkdir()
+        (project / "rules.json").write_text("{}")
+        generator = [sys.executable, "-B", REPO / "tools/agent_bridge/native_module.py",
+                     "new", "--fledge", "--project", project, "--id"]
+        for name in ("pulse", "relay"):
+            subprocess.run([*generator, name], check=True, stdout=subprocess.PIPE)
+        args = ["--native-dir", project / "native"]
+        self.kit = self.root / "paired"
+        self.call("create", flags=args)
+        self.call(flags=args)
+        # Regenerate one valid implementation without changing the dispatcher.
+        # The previous kit now contains a stale compiled tick.
+        dispatcher = project / "native/project_native.fdg"
+        before = dispatcher.read_bytes()
+        body = project / "tick.inc"
+        body.write_text("return state+7")
+        subprocess.run([*generator, "relay", "--twin-tick", body], check=True, stdout=subprocess.PIPE)
+        self.assertEqual(dispatcher.read_bytes(), before)
+        self.call(flags=args, success=False)
+
     def test_bound_project(self):
         project = self.root / "example project"
         native = project / "native"

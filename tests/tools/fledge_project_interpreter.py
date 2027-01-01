@@ -287,6 +287,79 @@ test "installer supplies a project tick without an engine module name" {
 '''
 
 
+PAIR = r'''
+use encoding
+use game/headless_cli as cli
+use game/headless_project as projects
+use game/match_run as sim
+use game_data as data
+use headless_options as options
+use map_info
+
+fn _read(name:str) -> [u8]! = encoding.bytes(map_info._read(name)?)
+
+fn _edit(r:sim.Run,id,source:str) -> ! {
+    if sim.apply_data(r,"fledge:"+id,data.bytes_of(source))!=sim.EditResult.Ok {
+        fail(id+": "+r.why)
+    }
+}
+
+fn _counters(r:sim.Run,a,b:long) -> ! {
+    let entries = r.g.core.native.entries
+    assert len(entries)==2&&entries[0].id!=entries[1].id
+    for e in entries {
+        if e.id=="clockwork" {
+            assert e.fields["clockwork"]==a&&!has(e.fields,"metronome")
+            assert e.fields["order.clockwork"]==0
+        } else {
+            assert e.id=="metronome"&&e.fields["metronome"]==b&&!has(e.fields,"clockwork")
+        }
+    }
+}
+
+test "installer supplies two independent clocks through the project dispatcher" {
+    let args = ["--project","project","--seed","5","--fledge-twin-parity","--require-twins","--twin-ticks","41"]
+    let reply = cli.run(args,"","test",_read,(p,b)=>false)
+    if reply.code!=0 { fail(reply.error+" "+reply.out) }
+    let prefix = "FLEDGE TWIN PARITY "
+    assert starts_with(reply.out,prefix)
+    let report = data.parse(reply.out[len(prefix)..])?
+    let ids = map(data.member(report,"twinned").items,item=>item.text)
+    assert len(ids)==2&&contains(ids,"clockwork")&&contains(ids,"metronome")
+    assert data.member(report,"firstDivergence").text=="-1"&&data.member(report,"ticks").text=="41"
+
+    let r = projects.open(options.usual("project"),map_info._read)?.run
+    _counters(r,0,0)?
+    assert sim.step(r)
+    _counters(r,98304,7)?
+    let a = map_info._read("double.fdg")?
+    let b = map_info._read("triple.fdg")?
+    _edit(r,"clockwork",a)?
+    _edit(r,"metronome",b)?
+    // Ticks 1..20 inclusive: one double fixed grant and four triple integer grants.
+    for i in 1..21 { assert sim.step(r) }
+    _counters(r,294912,91)?
+    let fresh = projects.open(options.usual("project"),map_info._read)?.run
+    let issue = sim.read(fresh,sim.write(r))
+    if issue!="" { fail(issue) }
+    assert sim.checksum(fresh)==sim.checksum(r)
+    for world in [r,fresh] {
+        assert sim.data_state(world,"fledge:clockwork")==a
+        assert sim.data_state(world,"fledge:metronome")==b
+        _counters(world,294912,91)?
+        // Both restored callbacks must execute before reverting only the first.
+        for i in 21..41 { assert sim.step(world) }
+        _counters(world,491520,175)?
+        _edit(world,"clockwork","static")?
+        assert sim.data_state(world,"fledge:metronome")==b
+        for i in 41..61 { assert sim.step(world) }
+        _counters(world,589824,259)?
+    }
+    assert sim.checksum(fresh)==sim.checksum(r)
+}
+'''
+
+
 def verify(work, library):
     pulse = ROOT / "tests/fledge/pulse"
     project = work / "project"
@@ -349,10 +422,36 @@ def verify(work, library):
     assert source.count(choice) == source.count(allow) == 1
     changed_buy = source.replace(choice, "word(12)==2").replace(allow, "word(5)!=204")
     (work / "changed_buy.fdg").write_text(changed_buy, encoding="utf-8")
+    run_checks(work, library, installer, CHECK)
+
+    # Reuse the exact single-module project, then promote its installer with a second CLI call.
+    second = [sys.executable, "-B", ROOT / "tools/agent_bridge/native_module.py", "new", "--fledge",
+              "--project", ".", "--id", "metronome", "--twin-tick", body.name,
+              "--param", "period:int=5:1", "--param", "amount:int=7:0"]
+    subprocess.run(second, cwd=project, check=True, stdout=subprocess.PIPE)
+    assert target.read_text(encoding="utf-8") == source
+    assert {m["id"] for m in json.loads(config.read_bytes())["nativeModules"]} == {"clockwork", "metronome"}
+    dispatcher = installer.read_text(encoding="utf-8")
+    for module in ("clockwork", "metronome"):
+        name = f"nemi_install_{module}_module"
+        assert (project / "fledge" / (name + ".fdg")).is_file()
+        assert "use " + name + " " in dispatcher
+    paired = work / "paired"
+    paired.mkdir()
+    stage(project, paired)
+    other = (project / "native/metronome/metronome.twin.fdg").read_text(encoding="utf-8")
+    assert other.count("return state+third") == 1
+    for text, factor, name in ((source, 2, "double"), (other, 3, "triple")):
+        edited = text.replace("return state+third", f"return state+{factor}*third")
+        (paired / f"{name}.fdg").write_text(edited, encoding="utf-8")
+    run_checks(paired, library, installer, PAIR)
+
+
+def run_checks(work, library, installer, checks):
     stage_sources(work, native=installer)
     for item in (ENGINE / "fledge.toml", ENGINE / "fledge.lock", library):
         stage(item, work)
-    (work / "project_tick_test.fdg").write_text(CHECK)
+    (work / "project_tick_test.fdg").write_text(checks, encoding="utf-8")
     env = dict(os.environ, TMPDIR=str(work), CPATH=str(ROOT))
     for key in ("LIBRARY_PATH", "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"):
         env[key] = str(work) + (os.pathsep + env[key] if env.get(key) else "")

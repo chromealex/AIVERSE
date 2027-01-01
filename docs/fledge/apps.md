@@ -960,7 +960,7 @@ output before retiring any entry point.
 
 ## Generating a Fledge counter for a game project
 
-For a project with a single custom counter, save this self-contained tick body as `tick.inc`.
+For the first custom counter, save this self-contained tick body as `tick.inc`.
 
 ```fdg
 if now%second==0 { return state+third }
@@ -983,8 +983,17 @@ The state word starts at zero and is saved under the module ID. The first two pa
 supply `second` and `third` in declaration order. Missing slots are zero. Fixed values
 use Q16, flags use 0 or 1, and types and resources use rules indices. Additional parameters
 are validated and stored. Existing config in rules.json is preserved during regeneration.
-The generator refuses a second installer, hand edits to the compiled installer and native
-build files. Use a custom project installer for additional fields or grants.
+To add another independent counter, repeat the command with a different ID.
+The second invocation moves both compiled installers to
+`fledge/nemi_install_<id>_module.fdg` and makes `native/project_native.fdg`
+dispatch to them. Keep these files together when copying the project. The
+dispatcher imports modules in sorted order. The match installs them in the
+order listed in `nativeModules`, appending new registrations after existing
+ones. Regenerate each module separately with its original parameter list.
+To edit two modules live, pass `--fledge-twin clockwork --fledge-twin metronome`.
+
+The generator refuses hand edits to compiled installers and native build files.
+Use a custom project installer for additional fields or grants.
 
 Use `--twin-script-command buy.inc` to decide named commands whose rules specify
 this module as their `native` handler. Use `--twin-filter allow.inc` to veto built-in

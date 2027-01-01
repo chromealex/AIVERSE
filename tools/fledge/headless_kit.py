@@ -91,6 +91,13 @@ def bindings(native, pulse_v2):
             args.extend(["--" + kind, path])
     if not sources:
         raise KitError("no project installers")
+    if not example:
+        from tools.fledge.build_battle import installer_modules
+        try:
+            for path in installer_modules(native / "project_native.fdg"):
+                sources["fledge/" + path.name] = digest(path)
+        except ValueError as exc:
+            raise KitError("invalid project installer modules") from exc
     if "project_ai.fdg" in sources:
         if example:
             raise KitError("example factories only provide a native installer")

@@ -84,7 +84,80 @@ def exercise(work):
     assert generate(*override) == []
     assert generate() == []
     assert snapshot(project) == first
-    generate(*override, module="other", reject=True)
+    # A second module upgrades the original installer without overwriting
+    # either its schema or edits in its interpreter twin.
+    shared = project / "fledge"
+    shared.mkdir()
+    original = shared / "nemi_install_clockwork_module.fdg"
+    sibling = shared / "nemi_install_amber_module.fdg"
+    original.write_text("// foreign implementation\n")
+    generate(*override, module="amber", reject=True)
+    original.unlink()
+    shared.rmdir()
+    old_project = project
+    project = work / "two modules"
+    shutil.copytree(old_project, project)
+    shared = project / "fledge"
+    original, sibling = shared / original.name, shared / sibling.name
+    config = project / "rules.json"
+    config.write_text('{"nested":{"nativeModules":[{"id":"amber"}]},/* keep */' +
+                      config.read_text(encoding="utf-8")[1:], encoding="utf-8")
+    new_twin = "native/amber/amber.twin.fdg"
+    paths = sorted([INSTALLER, new_twin, "rules.json", "fledge/" + original.name, "fledge/" + sibling.name])
+    assert generate(*override, "--dry-run", module="amber") == paths
+    assert generate(*override, module="amber") == paths
+    assert original.read_bytes() == first[INSTALLER]
+    assert (project / TWIN).read_bytes() == first[TWIN]
+    new_rules = config.read_text(encoding="utf-8")
+    assert "/* keep */" in new_rules
+    doc = json.loads(new_rules.replace("/* keep */", ""))
+    assert [entry["id"] for entry in doc["nativeModules"]] == ["clockwork", "amber"]
+    assert doc["nested"] == {"nativeModules": [{"id": "amber"}]}
+    assert generate() == [] and generate(module="amber") == []
+    validate()
+    sys.path.insert(0, str(ROOT))
+    from tools.fledge.headless_kit import bindings
+    pins, _ = bindings(project / "native", False)
+    for source in (original, sibling):
+        assert pins["project"]["fledge/" + source.name] == hashlib.sha256(source.read_bytes()).hexdigest()
+    auto = ("-m", "tools.fledge.headless_data", project, "--interpreter", "--check", "--installer")
+    # Reject unexpected copies, linked modules and malformed bodies before build.
+    extra = shared / "nemi_install_spare_module.fdg"
+    extra.write_bytes(original.read_bytes())
+    invoke(*auto, status=1)
+    generate(reject=True)
+    extra.unlink()
+    saved = sibling.read_bytes()
+    sibling.unlink()
+    invoke(*auto, status=1)
+    if sys.platform != "win32":
+        sibling.symlink_to(original)
+        invoke(*auto, status=1)
+        generate(reject=True)
+        sibling.unlink()
+    sibling.write_bytes(saved)
+    ai = project / "native/project_ai.fdg"
+    ai.write_text("// companion policy\n", encoding="utf-8")
+    invoke(*auto, "--ai")
+    from tools.fledge.build_battle import stage_sources
+    staged = work / "staged"
+    staged.mkdir()
+    stage_sources(staged, native=project / INSTALLER, ai=ai)
+    for source in (original, sibling):
+        assert (staged / source.name).read_bytes() == source.read_bytes()
+    ai.unlink()
+    before = original.read_bytes()
+    tick.write_text("return state+7\n", encoding="utf-8")
+    generate(*override, module="amber")
+    assert original.read_bytes() == before and b"return state+7" in sibling.read_bytes()
+    generate(*override, module="relay")
+    assert generate() == [] and generate(module="relay") == []
+    validate()
+    sibling.write_bytes(sibling.read_bytes() + b"// local edit\n")
+    invoke(*auto, status=1)
+    generate(*override, module="amber", reject=True)
+    generate(*override, reject=True)
+    project = old_project
 
     tick.write_text(BODY.replace("state+third", "state+2*third"), encoding="utf-8")
     changed = generate(*override, "--dry-run")

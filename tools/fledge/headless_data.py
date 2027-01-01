@@ -7,7 +7,7 @@ import re
 import struct
 import sys
 
-from tools.fledge.build_battle import _registrations, rule_fragments
+from tools.fledge.build_battle import _registrations, installer_modules, rule_fragments
 from tools.pkg.asset_packs import strip_comments
 
 
@@ -192,6 +192,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                 twins.append(path)
             elif path not in (installer, ai) or path.is_symlink() or not path.is_file():
                 raise ValueError("unsupported native inputs")
+    parts = [] if sample else installer_modules(installer)
     if ai.is_file():
         # stage_ai_modules copies the project's sibling decision modules.
         decisions = root / "fledge"
@@ -223,7 +224,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         if not (root / path).is_file():
             raise ValueError("missing input")
         text = strip_comments((root / path).read_text(encoding="utf-8-sig"))
-        doc = json.loads(text, object_pairs_hook=_twin_object if twins else _project_object)
+        doc = json.loads(text, object_pairs_hook=_twin_object if twins or parts else _project_object)
         if not isinstance(doc, dict):
             raise ValueError("expected object")
         if planet and game_map:
@@ -232,7 +233,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             if (not isinstance(world, dict) or not isinstance(world.get("bodies"), list)
                     or not world["bodies"] or not isinstance(doc.get("physis"), dict)):
                 raise ValueError("planet map requires world bodies and PHYSIS")
-        if twins and "nativeModules" in doc:
+        if (twins or parts) and "nativeModules" in doc:
             if not rules:
                 raise ValueError("only rules can declare Fledge twin modules")
         elif sample and "nativeModules" in doc:
@@ -337,11 +338,16 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     layers = [name for doc in docs for name in doc.get("wizardData", [])]
     sequences = {}
     game_map = manifest.get("module", "game") == "game"
-    if twins:
+    if twins or parts:
         if not game_map:
             raise ValueError("Fledge twins require a game module")
         for name in _twin_dependencies(root, twins, docs, installer):
             names[name] = None
+        if parts:
+            registered = {item["id"] for doc in docs for item in doc.get("nativeModules", [])}
+            if any(part.stem.removeprefix("nemi_install_").removesuffix("_module") not in registered
+                   for part in parts):
+                raise ValueError("missing generated Fledge module registration")
     if sample and (not game_map or sum("nativeModules" in doc for doc in docs) not in ((0, 1) if bw else (1,))):
         raise ValueError("missing or ambiguous sample registration")
     # ActorRunner runs game handlers only in matches with a grid. Mirror
@@ -416,6 +422,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             check_catalog(root, names, sequences, view_sources, wizard)
         else:
             check_lab(root, names, sequences)
+    for part in parts:
+        names[part.relative_to(root).as_posix()] = None
     return list(names)
 
 

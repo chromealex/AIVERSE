@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate a Fledge or C++ gameplay module for a LivePatch logic edit (docs/livepatch.md, Stage 34).
 
-Use new --fledge for a single standalone counter with a compiled installer and matching editable tick.
+Use new --fledge for standalone counters with compiled installers and matching editable ticks.
 The first two parameters supply second and third (zero if absent). The state word starts at zero.
 Use --twin-tick with a self-contained function body. Regenerate after accepting an interpreted edit.
 Use --twin-script-command or --twin-filter with a boolean body. Both read now, second, third,
@@ -287,7 +287,7 @@ def add_subdirectory(text, module_id):
     return text + f"add_subdirectory({module_id})\n"
 
 
-def with_command(text, module_id, command, params):
+def register_fledge(text, module_id, params, *, direct=False, command=None):
     # Preserve comments and formatting. Locate the exact top-level array by
     # decoding JSON values, skipping strings and nested objects as a whole.
     def unique(pairs):
@@ -317,18 +317,24 @@ def with_command(text, module_id, command, params):
         raise GenError("duplicate module registration for command")
     target = targets[0] if targets else None
     entry = entries[target] if targets else {}
-    if command is None:
+    if not direct and target is not None:
+        return text
+    if direct and command is None:
         command = entry.get("command")
-    if type(command) is not int or not 32768 <= command <= 65535 or command in (61696, 61697):
+    if direct and (type(command) is not int or not 32768 <= command <= 65535 or command in (61696, 61697)):
         raise GenError("expected --command 32768..65535 excluding 61696 and 61697")
-    if any(i != target and item.get("command") == command for i, item in enumerate(entries)):
+    if direct and any(i != target and item.get("command") == command for i, item in enumerate(entries)):
         raise GenError("command already registered")
     if "command" in entry:
         if type(entry["command"]) is not int or entry["command"] != command:
             raise GenError("existing command differs from --command")
         return text
     if target is None:
-        new = json.dumps({"id": module_id, "command": command, "config": {p["name"]: config_value(p) for p in params}})
+        record = {"id": module_id}
+        if direct:
+            record["command"] = command
+        record["config"] = {p["name"]: config_value(p) for p in params}
+        new = json.dumps(record)
         if "nativeModules" not in rules:
             pos = skip(0) + 1
             comma = "," if rules else ""
@@ -340,7 +346,13 @@ def with_command(text, module_id, command, params):
         if key == "nativeModules":
             pos = skip(pos + 1)
             if target is None:
-                return text[:pos] + new + (", " if entries else "") + text[pos:]
+                # Append in registration order. Preserve existing config and comments.
+                for i in range(len(entries)):
+                    if i:
+                        pos = skip(pos + 1)
+                    _, end = decoder.raw_decode(raw, pos)
+                    pos = skip(end)
+                return text[:pos] + (", " if entries else "") + new + text[pos:]
             for _ in range(target):
                 _, end = decoder.raw_decode(raw, pos)
                 pos = skip(skip(end) + 1)
@@ -385,26 +397,95 @@ def _command_body(saved, replacement):
     return indent(replacement, 4) + "\n"
 
 
-def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules, command, twin_command,
-               twin_script_command, twin_filter):
-    if __package__:
-        from .fledge_module import render_direct, render_installer, render_predicate
-    else:
-        from fledge_module import render_direct, render_installer, render_predicate
+def _signed(source):
+    source = source.rstrip() + "\n"
+    return source + "// Generator SHA256 " + hashlib.sha256(source.encode()).hexdigest() + "\n"
 
-    installer = "native/project_native.fdg"
+
+def _regular(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+        raise GenError("expected an unlinked regular Fledge project file")
+
+
+def _installer(path, header):
+    _regular(path)
+    text = path.read_text(encoding="utf-8")
+    source, sep, _ = text.rpartition("// Generator SHA256 ")
+    if not sep or not source.startswith(header) or text != _signed(source):
+        raise GenError("refusing to overwrite an unrelated or modified project installer")
+    return source[len(header):].partition("\n")[0], text
+
+
+def _layout(project, module_id, renderer):
+    """Validate the entire old layout before reading or replacing editable code."""
     root = project / "native"
-    if root.is_symlink() or (project / "rules.json").is_symlink():
-        raise GenError("linked Fledge project inputs")
+    entry = root / "project_native.fdg"
+    shared = project / "fledge"
+    if (project.is_symlink() or root.is_symlink() or shared.is_symlink()
+            or any(p.exists() and not p.is_dir() for p in (root, shared))):
+        raise GenError("linked or invalid Fledge project directory")
+    _regular(project / "rules.json")
+    old = None
+    ids = []
+    if entry.exists():
+        label, old = _installer(entry, renderer.HEADER)
+        if label.startswith("modules="):
+            ids = label[len("modules="):].split(",")
+            if (len(ids) < 2 or not all(ID.fullmatch(key) for key in ids)
+                    or ids != sorted(set(ids)) or old != _signed(renderer.render_dispatcher(ids))):
+                raise GenError("invalid Fledge module dispatcher")
+        elif ID.fullmatch(label):
+            ids = [label]
+        else:
+            raise GenError("invalid Fledge module installer")
+
+    # Do not adopt unowned files just because their name would fit the new set.
+    modules = {}
+    expected = {renderer.installer_name(key) + ".fdg": key for key in ids} if len(ids) > 1 else {}
+    if shared.exists():
+        for path in shared.iterdir():
+            folded = path.name.lower()
+            if not (folded.startswith("nemi_install_") and folded.endswith(".fdg")):
+                continue
+            if path.name not in expected:
+                raise GenError("conflicting Fledge installer path")
+            key = expected[path.name]
+            label, text = _installer(path, renderer.HEADER)
+            if label != key:
+                raise GenError("mismatched Fledge module installer")
+            modules[key] = text
+    if len(modules) != len(expected):
+        raise GenError("missing Fledge module installer")
+    if len(ids) == 1:
+        modules[ids[0]] = old
+
+    seen = set()
     if root.exists():
         for path in root.iterdir():
             if path.is_symlink():
                 raise GenError("linked Fledge module")
-            if path.name == module_id and path.is_dir():
-                if any(p != project / twin_rel or p.is_symlink() or not p.is_file() for p in path.iterdir()):
+            if path.name in ("project_native.fdg", "project_ai.fdg"):
+                _regular(path)
+            elif path.name in modules and path.is_dir():
+                children = list(path.iterdir())
+                if len(children) != 1 or children[0].name != path.name + ".twin.fdg":
                     raise GenError("unexpected files in Fledge module")
-            elif path.name not in ("project_native.fdg", "project_ai.fdg") or not path.is_file():
+                _regular(children[0])
+                seen.add(path.name)
+            elif path.name == module_id and path.is_dir() and not any(path.iterdir()):
+                continue
+            else:
                 raise GenError("--fledge needs a standalone project without native build files")
+    if seen != set(modules):
+        raise GenError("missing Fledge module twin")
+    return old, modules
+
+
+def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, command, twin_command,
+               twin_script_command, twin_filter, layout, renderer):
+    render_direct, render_predicate = renderer.render_direct, renderer.render_predicate
+    installer = "native/project_native.fdg"
+    old, modules = layout
     # Keep manual script edits in the tick region. Refuse to compile a
     # different program by silently dropping helper functions or commands.
     body = existing_regions(twin).get("TICK")
@@ -423,24 +504,22 @@ def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, 
     if (any(hook is not None and not hook.strip() for hook in (direct, script, filter_body))
             or "\0" in twin or len(twin.encode()) > 262144):
         raise GenError("invalid Fledge command source")
-    if direct is not None:
-        new_rules = with_command(old_rules, module_id, command, params)
-    elif command is not None:
+    if direct is None and command is not None:
         raise GenError("--command requires --twin-command")
-    if any((project / rel).is_file() and (project / rel).stat().st_nlink != 1
-           for rel in (installer, twin_rel, "rules.json")):
-        raise GenError("linked Fledge project file")
-    old = (project / installer).read_text(encoding="utf-8") if (project / installer).exists() else None
-    if old is not None:
-        source, sep, digest = old.rpartition("// Generator SHA256 ")
-        if (not sep or not source.startswith("// Generated by tools/agent_bridge/native_module.py --fledge: "
-                                            + module_id + "\n") or hashlib.sha256(source.encode()).hexdigest() != digest.strip()):
-            raise GenError("refusing to overwrite an unrelated or modified project installer")
-    source = render_installer(module_id, params, body, direct, script, filter_body).rstrip() + "\n"
-    source += "// Generator SHA256 " + hashlib.sha256(source.encode()).hexdigest() + "\n"
-    return [(rel, before, after) for rel, before, after in (
-        (installer, old, source), (twin_rel, old_twin, twin), ("rules.json", old_rules, new_rules))
-        if before != after]
+    new_rules = register_fledge(old_rules, module_id, params, direct=direct is not None, command=command)
+    source = _signed(renderer.render_installer(module_id, params, body, direct, script, filter_body))
+    changes = []
+    if modules and (len(modules) > 1 or module_id not in modules):
+        # On the first split move the complete signed installer, including
+        # its parameter defaults. The editable twin alone cannot recover them.
+        previous = modules if len(modules) > 1 else {}
+        modules = {**modules, module_id: source}
+        for key in sorted(modules):
+            path = "fledge/" + renderer.installer_name(key) + ".fdg"
+            changes.append((path, previous.get(key), modules[key]))
+        source = _signed(renderer.render_dispatcher(modules))
+    changes.extend(((installer, old, source), (twin_rel, old_twin, twin), ("rules.json", old_rules, new_rules)))
+    return [(rel, before, after) for rel, before, after in changes if before != after]
 
 
 def generate(project, module_id, params, title=None, logic=None, twin_tick=None, *, fledge=False, command=None,
@@ -463,6 +542,12 @@ def generate(project, module_id, params, title=None, logic=None, twin_tick=None,
     rules_path = project / "rules.json"
     if not rules_path.is_file():
         raise GenError("project has no rules.json")
+    if fledge:
+        if __package__:
+            from . import fledge_module as renderer
+        else:
+            import fledge_module as renderer
+        layout = _layout(project, module_id, renderer)
     name = camel(module_id)
     twin_rel = f"native/{module_id}/{module_id}.twin.fdg"
     if (project / "native" / f"{module_id}.twin.fdg").exists():
@@ -488,10 +573,10 @@ def generate(project, module_id, params, title=None, logic=None, twin_tick=None,
     if "\0" in twin or len(twin.encode()) > 262144:
         raise GenError("invalid Fledge twin: no NUL bytes and at most 262144 bytes")
     old_rules = rules_path.read_text(encoding="utf-8")
-    new_rules = add_to_rules(old_rules, module_id, {p["name"]: config_value(p) for p in params})
     if fledge:
-        return standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules, command,
-                          twin_command, twin_script_command, twin_filter)
+        return standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, command,
+                          twin_command, twin_script_command, twin_filter, layout, renderer)
+    new_rules = add_to_rules(old_rules, module_id, {p["name"]: config_value(p) for p in params})
     installer = project / "native/project_native.fdg"
     if installer.is_file() and installer.read_text(encoding="utf-8").startswith(
             "// Generated by tools/agent_bridge/native_module.py --fledge: "):
