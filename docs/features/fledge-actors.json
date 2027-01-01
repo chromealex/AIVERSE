@@ -3,6 +3,12 @@
   "id": "fledge-actors",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/region_pending.fdg",
+    "engine/fledge/game/actor_regions.fdg",
+    "engine/fledge/game/actor_region_archive.fdg",
+    "tests/fledge/modules/region_pending_test.fdg",
+    "tests/fledge/compare/old_sums/region_pending.cpp",
+    "docs/agent-handoffs/fledge-actors-region-pending.md",
     "engine/fledge/cell_loads.fdg",
     "docs/agent-handoffs/fledge-actors-cell-worker-test.md",
     "engine/fledge/game/voxel_player.fdg",

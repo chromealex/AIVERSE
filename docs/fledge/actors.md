@@ -1,5 +1,7 @@
 # Fledge: people, actors and the regions they own
 
+Preflight dirty region groups and publish decoded marks and move requests only after validation. See [checks](../agent-handoffs/fledge-actors-region-pending.md).
+
 Give the threaded cell fixture a distinct result type so unrelated fallible ECS integer factories remain local in combined tests. See [checks](../agent-handoffs/fledge-actors-cell-worker-test.md).
 
 Earlier stages of this part are in [world.md](world.md). Times are microseconds with gcc on Linux, the C++ before and now.
