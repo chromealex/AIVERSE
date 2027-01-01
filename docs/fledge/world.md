@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Run [project overrides](../agent-handoffs/fledge-world-project-standard.md) for standard victory, waves, triggers and commands. Compare tick scheduling and command arguments with ScriptEngine.
+
 Reuse stable voxel stream selections, ordered resident chunks and the current growth chunk. Check invalidation, restoration and random draws against existing native fixtures. See [checks](../agent-handoffs/fledge-world-voxel-resident.md).
 
 Run project Lua territory brushes, formation placement, authored routes and screen queries through shared match systems. Compare ordered frontiers, movement cancellation, clamping and validation against native Lua. See [checks](../agent-handoffs/fledge-world-project-spatial.md).
