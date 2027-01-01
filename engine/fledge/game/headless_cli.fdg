@@ -139,17 +139,18 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		err(why) => return Reply { code: 2, out: join(lines, "\n"), error: why }
 	}
 	let limit = headless_clock.limit(a.max_seconds,r.g.tick_rate)
-	let seats = sim.seats(r)
+	let timed = a.tick_times!=""||profiler!=none
+	let saving = a.save_file!=""
+	let seed = unchecked(long(a.seed))
 	let events: {int: int} = {}
 	let times: [str] = []
 	if !a.quiet { push(lines, $"Match: {project.map_path}  seed={a.seed}") }
 	_deliver(lines,stdout)
 	let start = time.monotonic()
 	while sim.result(r)==0&&r.g.tick<limit {
-		restore.before(verification, r)?
-		sim.before_write(r)
-		for p in seats { sim.update_bot(r, p.slot, unchecked(long(a.seed))) }
-		let timed = a.tick_times!=""||profiler!=none
+		if verification.enabled&&!verification.started { restore.before(verification, r)? }
+		// update_bot and step each detach a shared snapshot before writing.
+		for slot in verification.players { sim.update_bot(r, slot, seed) }
 		if let p = profiler { sampling.begin(p) }
 		let before = timed ? time.monotonic() : long(0)
 		if !sim.step(r) { fail(r.g.core.native.script_error=="" ? "cannot step match" : r.g.core.native.script_error) }
@@ -159,10 +160,10 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 			if a.tick_times!="" { push(times, checks.timing(r.g.tick,us)) }
 		}
 		for e in r.g.events { events[e.type_] = get(events, e.type_, 0)+1 }
-		if !restore.after(verification, r, lines) { return Reply { code: 1, out: join(lines, "\n"), error: "" } }
+		if verification.started&&!verification.done&&!restore.after(verification, r, lines) { return Reply { code: 1, out: join(lines, "\n"), error: "" } }
 		sums.observe(rep, r)
-		if headless_clock.report_due(r.g.tick,r.g.tick_rate,a.quiet) { roster.status(lines, r.g) }
-		if headless_clock.save_due(r.g.tick,a.save_at,r.g.tick_rate,a.save_file!="") {
+		if !a.quiet&&headless_clock.report_due(r.g.tick,r.g.tick_rate,false) { roster.status(lines, r.g) }
+		if saving&&headless_clock.save_due(r.g.tick,a.save_at,r.g.tick_rate,true) {
 			_deliver(lines,stdout)
 			push(lines, saves.save(r, a.save_file, write)?)
 		}

@@ -200,7 +200,7 @@ def multiple(exe, project):
     balances(run(exe, project, "--save-at", "1", "--save", "compiled.sav"), 20)
     check_counter(project / "compiled.sav", 20, 1)
     traces = []
-    for case, options in (("forward", forward), ("reverse", reverse)):
+    for case, options in (("forward", forward), ("reverse", reverse), ("shared", reverse + ("--cow-snapshots",))):
         save, replay, log = case + ".sav", case + ".rpl", case + ".log"
         out = run(exe, project, *options, "--save-at", "1", "--save", save, "--record", replay,
                   "--checksum-log", log, "--verify-restore-at", "2", "--verify-restore-ticks", "20")
@@ -214,7 +214,7 @@ def multiple(exe, project):
         assert [int(line.split()[0]) for line in sums] == [20, 40, 60, 80, 80]
         assert sums[-1] == "80 " + checksum
         traces.append((checksum, sums, (project / replay).read_bytes(), (project / save).read_bytes()))
-    assert traces[0] == traces[1], "the order of CLI flags changed the match or recording"
+    assert traces[0] == traces[1] == traces[2], "CLI order or snapshot sharing changed the match or recording"
 
     run(exe, project, *reverse, *generated, "--record", "generated.rpl")
     assert (project / "generated.rpl.map.json").is_file() and (project / "out.json").is_file()
