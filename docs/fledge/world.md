@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Expose traffic services to project Lua through ServiceLedger and direct control. Compare claims, walking requests, vehicle signals, citizen state and empty queries against native Lua. See [checks](../agent-handoffs/fledge-world-project-services.md).
+
 Run project Lua prompt menus and their named command callbacks on the shared prompt store. Compare choices, menu replacement, clipping and failures with native Lua. See [checks](../agent-handoffs/fledge-world-project-prompts.md).
 
 Expose the shared commerce system to Lua projects. Compare banking, properties, private storage, accounts, deals and fines against native Lua. See [checks](../agent-handoffs/fledge-world-project-commerce.md).

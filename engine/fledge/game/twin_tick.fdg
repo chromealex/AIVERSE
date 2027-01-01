@@ -16,6 +16,7 @@ use game/twin_api as api
 use game/twin_encounters
 use game/twin_raid
 use game/twin_units
+use game/twin_services
 use game/twin_prompts
 use game/twin_commerce
 use game/twin_career
@@ -150,6 +151,7 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 		if starts_with(node.text,"raid.") { library="raid" }
 		else if starts_with(node.text,"encounters.") { library="encounters" }
 		else if starts_with(node.text,"driving.") { library="driving" }
+		else if starts_with(node.text,"services.") { library="services" }
 		else if starts_with(node.text,"prompt.") { library="prompt" }
 		else if starts_with(node.text,"commerce.") { library="commerce" }
 		else if starts_with(node.text,"career.") { library="career" }
@@ -1078,6 +1080,7 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
 		if starts_with(name,"driving.") { return [twin_units.driving_query(g,name,args)?] }
+		if starts_with(name,"services.") { return twin_services.call(g,name,args)? }
 		if starts_with(name,"prompt.") { return twin_prompts.call(h,g,name,args)? }
 		if starts_with(name,"commerce.") { return twin_commerce.call(h,g,name,args)? }
 		if starts_with(name,"career.") { return [twin_career.call(h,g,name,args)?] }
