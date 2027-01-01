@@ -1,4 +1,4 @@
-"""Compare the two compiled runners on custom raid, career and commerce scripts."""
+"""Compare the two compiled runners on custom project scripts."""
 import argparse
 import json
 from pathlib import Path
@@ -23,6 +23,8 @@ def fixture(project, module, body="SOURCE"):
     (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
     for path, key in (("a.json", "MAP"), ("rules.json", "RULES"), ("scripts/custom.lua", body)):
         (project / path).write_text(literal(key))
+    if module == "services":
+        (project / "tiles.json").write_text(literal("TILES"))
     return literal("RECEIPT") if module == "raid" else None
 
 
@@ -94,6 +96,9 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         mixed(Path(work) / "mixed", args.templates, runners, args.floating)
         for name, seconds, fixed, floating in (
+            ("services", 1, "9bcd548611db817a", "8d73b9cb4c8aa494"),
+            ("services_free", 1, "484a07295bdc9745", "8ebd67f966b5537b"),
+            ("services_errors", 1, "0d0c7c5f67c52db1", "95767d94903e16e1"),
             ("prompts", 1, "a23f893cee2e8543", "8fae5f7693729054"),
             ("prompts_errors", 1, "1fcbc00c8dc5c4d9", "52f65252542a2904"),
             ("prompts_clip", 1, "fa921c5f90be1190", "e8e2c69e5406995b"),
@@ -118,7 +123,7 @@ def main():
                 renamed(project, args.templates, name)
             elif name.endswith("_errors"):
                 fixture(project, name.removesuffix("_errors"), "BAD")
-            elif name in ("commerce_pack", "prompts_clip", "prompts_meta"):
+            elif name in ("commerce_pack", "prompts_clip", "prompts_meta", "services_free"):
                 module, key = name.split("_")
                 fixture(project, module, key.upper())
             else:
@@ -130,7 +135,7 @@ def main():
             if receipt and "[script t=2] " + receipt not in native:
                 raise ValueError("Missing or changed extraction receipt")
             print(name, expected, flush=True)
-            if args.benchmark and (template or name in ("career", "commerce", "driving", "prompts")):
+            if args.benchmark and (template or name in ("career", "commerce", "driving", "prompts", "services")):
                 subprocess.run([sys.executable, ROOT / "tools/fledge/headless_speed.py", *runners, project,
                                 "--seed", "7", "--seconds", "120", "--repeats", "8"], check=True)
 
