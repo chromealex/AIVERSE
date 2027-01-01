@@ -34,7 +34,6 @@ use game/twin_sandbox as sandbox
 use game/twin_ieee as ieee
 use game/twin_syntax as syntax
 use game/twin_profile as profile
-use game/script_triggers as script_triggers
 use game/triggers as triggers
 use game/twin_base as base
 use game/twin_pairs
@@ -301,11 +300,25 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 	return _prepare(bodies,fields,[],"")?
 }
 
+fn _frame(bodies:{str:syntax.Node},fields:{str:long},id:str,constants:{str:Value},strings:Strings) -> Hook {
+	return Hook {digits:[_number(0),_number(1),_number(2),_number(3),_number(4),
+		_number(5),_number(6),_number(7),_number(8),_number(9)],project_args:[],session:project_state.session(),project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,exhausted:false,strings,available:strings.left,errors:0,last:""}
+}
+
+// A named trigger may synchronously enter the very same Lua function.
+// Its parameters, locals and return values belong to the invocation.
+fn nested_project(h:Hook) -> Hook {
+	let frame=_frame(h.bodies,h.fields,h.module_id,h.constants,Strings {left:h.available})
+	frame.session=h.session
+	frame.project=true
+	frame.profiler=h.profiler
+	return frame
+}
+
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {digits:[_number(0),_number(1),_number(2),_number(3),_number(4),
-		_number(5),_number(6),_number(7),_number(8),_number(9)],project_args:[],session:project_state.session(),project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,exhausted:false,strings,available:strings.left,errors:0,last:""}
+	let hook=_frame(bodies,fields,id,constants,strings)
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
@@ -1101,10 +1114,6 @@ fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 		if name=="game.has_data" { return [project_state.has_data(h,g,args)?] }
 		if name=="game.units"||name=="game.count"||name=="game.nearest" {
 			project_state.before_filter(h,g,_at(args,name=="game.nearest" ? 2 : 0))?
-		}
-		if name=="core.trig_started" {
-			let write:bool?=len(args)==0 ? none : _truth(args[0])
-			return [_bool(script_triggers.started(g,write))]
 		}
 		if starts_with(name,"core.") { return twin_core.call(h,g,name,args)? }
 		if name=="std.triggers" {

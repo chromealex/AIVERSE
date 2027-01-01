@@ -27,7 +27,7 @@ fn _project_query(r:_Reader,name:str) -> bool {
 			"add_buff","set_owner","message_index","add_score","set_tickets","set_region_owner_by_name","regions_owned",
 			"nearest_enemy_structure","cast_player_ability","reset_cooldowns","set_production","hostile","ratio",
 			"auto_build_rules","type_cost","auto_built","can_train","find_auto_spot","pay","refund","place_structure",
-			"sell_rules","unit_type"],method)
+			"sell_rules","unit_type","trig_started","trig_script_condition","trig_script_action"],method)
 	}
 	if name=="driving" { return contains(["car_of","speed","driver","is_vehicle"],method) }
 	if name=="services" {
@@ -478,7 +478,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = project_query||r.project&&(spatial(name)||name=="core.trig_started"||name=="std.triggers"||name=="game.after"||
+	let query = project_query||r.project&&(spatial(name)||name=="std.triggers"||name=="game.after"||
 		name=="game.grid_path"||name=="game.grid_sample_segment")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)

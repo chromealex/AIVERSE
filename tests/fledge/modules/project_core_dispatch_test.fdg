@@ -1,0 +1,57 @@
+use game/headless_cli as cli
+use game/num
+use match_bytes as bytes
+
+const MAP=@"{""size"":[10,10],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""probe"",""owner"":1,""pos"":[1,1]},{""type"":""probe"",""owner"":2,""pos"":[6,6]}]}"
+const RULES=@"{""scripts"":[""scripts/hooks.lua"",""scripts/std/triggers.lua""],""types"":{""probe"":{""health"":{""max"":100}}},""triggers"":[{""id"":""chain"",""event"":""start"",""conditions"":[{""type"":""script"",""fn"":""gate"",""tag"":""pass""}],""actions"":[{""type"":""script"",""fn"":""apply"",""tag"":""outer""},{""type"":""script"",""fn"":""apply"",""tag"":""inner""}]}]}"
+const STD=@"std.period.triggers = 20
+function std.triggers(t)
+  if t==0 then
+    local u=game.units{player=1}[1]
+    if core.trig_script_condition(1,1,257) then
+      game.log(""arity"",select(""#"",core.trig_script_action(1,1,258,u,fx(3),0,fx(6))))
+    end
+    game.log(""done"",core.var(""count""))
+  end
+end"
+const USER=@"function gate(c)
+  game.log(""gate"",c.player,c.args.tag,c.tick,c.x,c.z,tostring(c.unit))
+  return c.args.tag==""pass""
+end
+function apply(c)
+  local tag=c.args.tag
+  core.add_var(""count"",fx(1))
+  game.log(""enter"",tag,c.player,c.trigger,c.x,c.z,tostring(c.unit))
+  if tag==""outer"" then
+    core.trig_script_action(1,2,1,nil,7,0,9)
+  end
+  game.log(""exit"",tag,c.player,c.args.tag)
+end"
+
+fn _run(std_:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/hooks.lua":bytes.letters(USER),
+		"p/scripts/std/triggers.lua":bytes.letters(std_)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "core dispatch preserves nested trigger arguments and Lua result counts" {
+	let out=_run(STD)?
+	let expected=["gate 1 pass 0 0 0 nil","enter outer 2 chain 3 6 2","enter inner 1 chain 7 9 nil",
+		"exit inner 1 inner","exit outer 2 outer","arity 0","done 2"]
+	let rows=split(out,"[script t=0] ")
+	if len(rows)!=len(expected)+1 { fail(out[..min(len(out),700)]) }
+	for i in 0..len(expected) {
+		if !starts_with(rows[i+1],expected[i]+"\n") { fail(rows[i+1]) }
+	}
+	assert contains(out,num.FLOAT ? "259bd27dcb51fdd0" : "491bbd8d9278fb6a")
+}
+
+test "core dispatch checks indices before accessing a trigger row" {
+	for code in ["core.trig_script_condition(1,0,1)","core.trig_script_action(0,1,1)","core.trig_script_action(1,4294967297,1)"] {
+		let out=_run("function std.triggers(t) "+code+" end")?
+		assert contains(out,"invalid trigger index")
+	}
+}

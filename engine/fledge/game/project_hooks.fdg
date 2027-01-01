@@ -808,7 +808,8 @@ fn _invoke(h:vm.Hook,g:game.Game) -> bool {
 
 // ScriptEngine stores a failed global by name and a failed event by its
 // registration index. Both are part of the match checksum and rollback.
-fn _named(h:vm.Hook,g:game.Game,name:str,c:rules.Call) -> bool {
+fn _named(handler:vm.Hook,g:game.Game,name:str,c:rules.Call) -> bool {
+	let h=len(handler.project_args)==0 ? handler : vm.nested_project(handler)
 	let s=rules._of(g)
 	if rules.has_value(s.unknown,name)||rules.allowance(g,s).remaining<0 { return false }
 	let before=h.errors

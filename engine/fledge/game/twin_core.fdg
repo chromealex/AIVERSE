@@ -2,6 +2,8 @@
 // The compiled rule owners own all gameplay changes. Serial VM projection
 // and table construction are exempt from SIMD and GPU-TWIN.
 use game/game
+use game/game_core
+use game/script_triggers as triggers
 use game/game_data as kinds
 use game/components
 use game/num
@@ -170,6 +172,28 @@ fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
 	let second=vm._at(args,1)
 	let b=_int(second)
 	let third=vm._at(args,2)
+	if name=="core.trig_started" {
+		let write:bool?=len(args)==0 ? none : vm._truth(first)
+		return [vm._bool(triggers.started(g,write))]
+	}
+	if name=="core.trig_script_condition"||name=="core.trig_script_action" {
+		let defs=game_core.trigger_set(g).defs
+		if a<1||a>len(defs) { fail("invalid trigger index") }
+		let d=defs[int(a)-1]
+		let condition=name=="core.trig_script_condition"
+		if b<1||b>(condition ? len(d.conditions) : len(d.actions)) { fail("invalid trigger index") }
+		if h.session.trigger_depth>=vm.MAX_CALLS { fail("twin call depth exceeded") }
+		let by=int(_int(third)&255)
+		h.session.trigger_depth++
+		if condition {
+			let yes=triggers.script_condition(g,int(a),int(b),by)
+			h.session.trigger_depth--
+			return [vm._bool(yes)]
+		}
+		triggers.script_action(g,int(a),int(b),by,entities._entity(vm._at(args,3)),_point(args,4))
+		h.session.trigger_depth--
+		return []
+	}
 	if name=="core.defeat" { side.defeat(g,player,b); return [] }
 	if name=="core.var" { return _optional(act.variable(g,_key(first),_write(args,1))) }
 	if name=="core.add_var" { act.add_var(g,_key(first),_fx(second)); return [] }

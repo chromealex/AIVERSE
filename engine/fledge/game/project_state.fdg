@@ -17,6 +17,7 @@ use game/twin_units as units
 struct Session {
 	// Only live during metered calls. Synchronize at reentry instead of
 	// indirecting through a shared counter on every interpreter step.
+	trigger_depth:int
 	running:vm.Hook?
 	meter:project_budget.Budget?
 	active:bool
@@ -27,7 +28,7 @@ struct Session {
 	meta:{int:vm.Value}
 	cache:Cache?
 }
-fn session() -> Session = Session {running:none,meter:none,active:false,records:[],closures:[],modules:{},loaded:{},meta:{},cache:none}
+fn session() -> Session = Session {trigger_depth:0,running:none,meter:none,active:false,records:[],closures:[],modules:{},loaded:{},meta:{},cache:none}
 
 fn prepare_args(h:vm.Hook) {
 	if h.session.active {
