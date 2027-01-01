@@ -97,6 +97,11 @@ FL_STATIC_ASSERT(offsetof(OutcomeRow, alive) == 8);
 FL_STATIC_ASSERT(offsetof(OutcomeRow, units) == 16);
 FL_STATIC_ASSERT(offsetof(OutcomeRow, structures) == 24);
 FL_STATIC_ASSERT(offsetof(OutcomeRow, score) == 32);
+#ifndef FL_TYPE_fl_arr_str
+#define FL_TYPE_fl_arr_str
+typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_fn_int_long_ptr_long__long
 #define FL_TYPE_fl_fn_int_long_ptr_long__long
 typedef struct { int64_t (*fn)(void *ctx, int32_t, int64_t, void *, int64_t); void *ctx; } fl_fn_int_long_ptr_long__long;
@@ -106,11 +111,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_long_ptr_long__long) == FL_ALIGNOF(void *)
 #define FL_TYPE_fl_fn_int_ptr_long__long
 typedef struct { int64_t (*fn)(void *ctx, int32_t, void *, int64_t); void *ctx; } fl_fn_int_ptr_long__long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_ptr_long__long) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_arr_str
-#define FL_TYPE_fl_arr_str
-typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_HeadlessFlags
 #define FL_TYPE_fl_arr_HeadlessFlags
@@ -257,6 +257,8 @@ fl_memory *nemi_game_fdg_memory_new(int64_t bytes); /* bytes: about how much it 
 fl_memory *nemi_game_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
 int32_t nemi_game_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_host_rules(fl_str rules, fl_str map_);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_fn_int_long_ptr_long__long nemi_game_fdg_match(int32_t hooks, int32_t standard, int32_t modules, fl_fn_int_ptr_long__long host);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
