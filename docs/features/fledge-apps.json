@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tools/fledge/progress.py",
+    "tools/fledge/land.sh",
+    "engine/fledge/packed_rows.fdg",
+    "tests/tools/fledge_progress_baseline.py",
+    "docs/agent-handoffs/fledge-apps-release600.md",
     "engine/fledge/scripts/Interpreter.c",
     "engine/fledge/scripts/Interpreter.h",
     "engine/fledge/game/interpreted_twins.fdg",
