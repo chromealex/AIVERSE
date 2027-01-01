@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "libraries/modeling/FledgeMesh.h",
+    "tests/modeling/inspector.cpp",
     "tests/playtest_test.cpp",
     "engine/game/fledge/MatchCallback.h",
     "tests/fledge/modules/headless_playtest_finish_test.fdg",
