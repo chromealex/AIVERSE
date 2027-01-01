@@ -36,6 +36,13 @@ The mixed export median increased 0.017 ms (0.10%). A 15-run sample
 also showed a small increase of 0.011 ms. No demonstrated mixed export
 speedup. Standalone was over twice as fast on all three workloads.
 
+An additional 41 alternating triples against original C++ 257968fad3
+measured 18.030 / 15.906 / 7.591 ms for summary, 18.346 / 16.378 / 7.644
+for export and 17.852 / 15.700 / 7.336 for quiet in the same column order.
+Successful output matched. The original executable returned success for a
+refused export, failing the new failure test. Used 4cff5991f7 for the fixture
+setup and error assertions. Only successful runs were timed against 257968fad3.
+
 Progress remains 31.4% switched and 59.8% written at displayed precision.
 Next address native project selection and parity without breaking registered
 C/C++ modules. Protected content still requires the native host.
