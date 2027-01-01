@@ -2,11 +2,13 @@
 from pathlib import Path
 import argparse
 import hashlib
+import json
 import re
 import struct
 import sys
 
-from tools.fledge.build_battle import _document, _registrations, rule_fragments
+from tools.fledge.build_battle import _registrations, rule_fragments
+from tools.pkg.asset_packs import strip_comments
 
 
 # CMake pins the entire native directory for these copies, including
@@ -21,6 +23,21 @@ EXTERNAL_SAMPLES = BUILTIN_COPIES | {
     "survival_rules", "survivors_rules", "tower_defense_rules", "project_mechanics",
     "ai_waypoints", "ai_director_lab", "ai_gather_lab",
 }
+
+
+# Only these data entries are handlers in wizard_binding.fdg. They never
+# make arbitrary JSON files in scripts/ into simulation inputs.
+WIZARD_DATA = ("scripts/wizard/meta_config.json", "scripts/wizard/tutorial_steps.json")
+WIZARD_LUA = {"scripts/wizard/meta_bonus.lua", "scripts/wizard/tutorial.lua"}
+
+
+def _project_object(pairs):
+    # json.loads normally keeps only the last occurrence, which would let
+    # a duplicate wizardData key bypass the ordered-list check.
+    doc = dict(pairs)
+    if len(doc) != len(pairs) and "wizardData" in doc:
+        raise ValueError("ambiguous wizard registration")
+    return doc
 
 
 def _view_dependencies(root, declared, files, names):
@@ -135,7 +152,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             raise ValueError("non-local input")
         if not (root / path).is_file():
             raise ValueError("missing input")
-        doc = _document(root / path)
+        text = strip_comments((root / path).read_text(encoding="utf-8-sig"))
+        doc = json.loads(text, object_pairs_hook=_project_object)
         if not isinstance(doc, dict):
             raise ValueError("expected object")
         if planet and game_map:
@@ -159,6 +177,14 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                     not isinstance(n, str) or not n.startswith("scripts/") or not n.endswith(".lua") or n not in names
                     for n in entries):
                 raise ValueError("expected bound local Lua entries")
+        if "wizardData" in doc:
+            entries = doc["wizardData"]
+            if not (bound and catalog and (rules or map_entry) and isinstance(entries, list)):
+                raise ValueError("expected a wizardData list in catalog rules or map")
+            for entry in entries:
+                if entry not in WIZARD_DATA or not (root / entry).is_file():
+                    raise ValueError("unknown or missing wizard data")
+                names[entry] = None
         if any(doc.get(key) for key in ("extends", "$scriptSources", "plugins")):
             raise ValueError("requires additional project inputs")
         if "generate" in doc:
@@ -229,6 +255,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     fragments = rule_fragments(Path(first), lambda path: read(path.as_posix(), rules=True))
     docs = [doc for _, doc in fragments]
     base = [name for doc in docs for name in doc.get("scripts") or []]
+    layers = [name for doc in docs for name in doc.get("wizardData", [])]
     sequences = {}
     game_map = manifest.get("module", "game") == "game"
     if sample and (not game_map or sum("nativeModules" in doc for doc in docs) not in ((0, 1) if bw else (1,))):
@@ -239,7 +266,14 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         name = entry.get("file")
         doc = read(name, game_map=game_map, map_entry=catalog or rules_map is not None or index is not None)
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
-        sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
+        scripts_in_order = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
+        # Wizard data follows all scripts. Never deduplicate a repeated layer,
+        # including one split between an included rules fragment and a map.
+        wizard_files = tuple(layers + doc.get("wizardData", []))
+        if wizard_files and (not game_map or wizard_files != tuple(n for n in WIZARD_DATA if n in wizard_files)
+                             or WIZARD_LUA.intersection(scripts_in_order)):
+            raise ValueError("invalid wizard layer order or mixed wizard handlers")
+        sequences[name] = scripts_in_order + wizard_files
     if lab or catalog or view_only or sample:
         # ActorRunner consumes composed rules as-is. GameCore embeds the
         # sources for voxel projects, but a gridless host skips script setup.

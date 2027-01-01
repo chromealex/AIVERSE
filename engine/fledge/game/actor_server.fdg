@@ -98,7 +98,7 @@ fn open_reporting(a:Args,read,world:fn(str)->str!,report:fn(str)) -> Server! {
 	let level = data.parse(p.map_)?
 	let config = actor_rules.read(p.rules)?
 	let shared = setup.grid_content(rules,level)
-	if shared&&len(headless_rules.entries(rules,level))>0 {
+	if shared&&len(headless_rules.entries(rules,level)?)>0 {
 		fail("actor server does not support shared rule scripts")
 	}
 	let wish = setup.Wish {rules:p.rules,map_:p.map_,seed:a.seed,rate:config.rate,

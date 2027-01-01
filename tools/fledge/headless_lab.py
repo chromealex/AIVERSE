@@ -43,8 +43,11 @@ def _lab_pins(text, sequence):
 def _factory(root, names, sequences, wizard):
     # All maps share one interpreter launch. Pass only data to a fixed entry
     # point in the engine package. Never compile or run project files.
+    # Include the bytes of explicitly listed wizard JSON in the offline
+    # digest. Neither the map documents nor adjacent data grant a binding.
+    layers = {name for row in sequences.values() for name in row if name.endswith(".json")}
     sources = {name: (root / name).read_bytes().decode("utf-8")
-               for name in sorted(names) if name.endswith(".lua")}
+               for name in sorted(names) if name.endswith(".lua") or name in layers}
     payload = json.dumps({"sources": sources, "sequences": sorted(set(sequences.values()))},
                          ensure_ascii=False).encode("utf-8")
     # CMake carries the digest of the accepted input in the generated build

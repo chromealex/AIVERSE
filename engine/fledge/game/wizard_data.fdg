@@ -115,7 +115,8 @@ fn parse(source:str) -> data.Node! {
 	if len(source)>1048576 { fail("wizard data: source too large") }
 	let r = _Reader {s:source,i:0,nodes:0}
 	_space(r)
-	if _c(r)=='-'&&r.i+2<len(source)&&source[r.i+1]=='-'&&source[r.i+2]==' ' {
+	// Tutorial output has separate description and translation comments.
+	while _c(r)=='-'&&r.i+2<len(source)&&source[r.i+1]=='-'&&source[r.i+2]==' ' {
 		while _c(r)>=0&&_c(r)!='\n'&&_c(r)!='\r' { r.i++ }
 		_space(r)
 	}

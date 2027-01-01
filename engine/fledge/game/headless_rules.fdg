@@ -143,7 +143,7 @@ fn _standard(names:[str]) -> Binding? {
 	return none
 }
 
-fn entries(rules,map_:data.Node) -> [str] = battle_project.script_files(rules,map_,"scripts")
+fn entries(rules,map_:data.Node) -> [str]! = battle_project.entries(rules,map_)?
 
 // A verified factory is reusable, but each replay or peer has its own state.
 struct Factory { base:Binding?, layers:[wizard.Layer] }
@@ -158,7 +158,10 @@ fn make(f:Factory) -> rule_scripts.Scripts {
 	return s
 }
 
-fn _prefix(names:[str],binding:Binding?) -> int = binding==none ? wizard.prefix(names) : len(names)
+fn _prefix(names:[str],binding:Binding?) -> int {
+	if binding==none||len(names)>0&&wizard.is_data(names[len(names)-1]) { return wizard.prefix(names) }
+	return len(names)
+}
 
 // Script.cpp embedScripts also finds references in comments and strings.
 // Restrict the dynamic reader to the transitive inventory of this map's
@@ -232,10 +235,12 @@ fn _dynamic(initial:[str],sources:data.Node,host:str) -> Binding! {
 }
 
 fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! {
+	wizard.check_order(names)?
 	let n = _prefix(names,binding)
 	let initial = names[..n]
-	var base = select_binding(initial,binding)
+	var base:Binding? = none
 	if n>0 {
+		base = select_binding(initial,binding)
 		if let b=base { _verify(b,initial[..],sources)? }
 		else { base=_dynamic(initial,sources,host)? }
 	}
@@ -246,7 +251,7 @@ fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! 
 
 // A script-free project stays script-free even in a project-specific executable.
 fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
-	let scripts = entries(rules,map_)
+	let scripts = entries(rules,map_)?
 	let n = _prefix(scripts,binding)
 	if n>0&&select_binding(scripts[..n],binding)==none&&(binding!=none||!project_hooks.candidate(scripts[..n])) { fail("headless: the project needs compiled rule scripts") }
 	battle_project._embed(rules, map_, read)?
@@ -254,7 +259,7 @@ fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Sel
 }
 
 fn bind(rules, map_: data.Node, binding: Binding?) -> Selection! {
-	return _bound(rules,entries(rules,map_),binding)
+	return _bound(rules,entries(rules,map_)?,binding)
 }
 
 fn _bound(rules:data.Node,scripts:[str],binding:Binding?) -> Selection! {

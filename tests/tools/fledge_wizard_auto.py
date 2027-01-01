@@ -80,6 +80,72 @@ def exercise(folder, checkout, templates):
     (scripts / "unused.lua").write_text("return {}")
     configure("OFF")
 
+    # Standalone JSON layers use no Lua runtime or config file. A require
+    # marker inside tutorial text must never pull in another source.
+    project = folder / "wizard data"
+    build = folder / "data build"
+    meta = "scripts/wizard/meta_config.json"
+    lesson = "scripts/wizard/tutorial_steps.json"
+    (project / meta).parent.mkdir(parents=True)
+    (project / "game.json").write_text(json.dumps({"maps": [{"file": "a.json"}, {"file": "b.json"}]}))
+    rules = project / "rules.json"
+    first, second = project / "a.json", project / "b.json"
+    rules.write_text(json.dumps({"wizardData": [meta]}))
+    first.write_text("{}")
+    second.write_text(json.dumps({"wizardData": [lesson]}))
+    (project / meta).write_text(json.dumps({"player": 1, "upgrades": [
+        {"id": "start", "resource": "gold", "amount": 50}]}))
+    (project / lesson).write_text(json.dumps({"player": 1, "steps": [
+        {"text": "require('ignored')", "done": {"next": True}}]}))
+
+    def guard_change(path, edited):
+        original, stamp = path.read_bytes(), path.stat()
+        assert edited != original
+        try:
+            path.write_bytes(edited)
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            result = subprocess.run(command, capture_output=True)
+            assert result.returncode and b"Project inputs changed" in result.stderr, result.stderr[:240]
+        finally:
+            path.write_bytes(original)
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+    command = ["cmake", "--build", build, "--target", "nemi_headless_data_check"]
+    for mode in ("deterministic", "float"):
+        configure("ON", mode)
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+        guard_change(project / meta, (project / meta).read_bytes().replace(b"50", b"51"))
+        guard_change(project / lesson, (project / lesson).read_bytes().replace(b"ignored", b"changed"))
+        guard_change(second, b"{}")
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+
+    # Reconfigure with a single tutorial, then with both layers on a map.
+    rules.write_text("{}")
+    configure("ON")
+    second.write_text(json.dumps({"wizardData": [meta, lesson]}))
+    configure("ON")
+    for bad in ([lesson, meta], [meta, meta], ["scripts/wizard/custom.json"], [1], meta):
+        second.write_text(json.dumps({"wizardData": bad}))
+        configure("OFF")
+    second.write_text('{"wizardData":[],"wizardData":["scripts/wizard/tutorial_steps.json"]}')
+    configure("OFF")
+    second.write_text(json.dumps({"scripts": [meta]}))
+    configure("OFF")
+    rules.write_text(json.dumps({"wizardData": [meta]}))
+    second.write_text(json.dumps({"wizardData": [meta, lesson]}))
+    configure("OFF")
+    second.write_text(json.dumps({"wizardData": [lesson]}))
+    tutorial_data = project / lesson
+    original = tutorial_data.read_bytes()
+    for bad in (b"{", b'{"steps":[]}', b'{"steps":[{"done":{"next":true,"count":1.5}}]}'):
+        tutorial_data.write_bytes(bad)
+        configure("OFF")
+    tutorial_data.write_bytes(original)
+    tutorial_data.rename(folder / "outside.json")
+    configure("OFF")
+    tutorial_data.symlink_to(folder / "outside.json")
+    configure("OFF")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:

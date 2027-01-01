@@ -19,6 +19,7 @@ fn check(doc:data.Node) -> ! {
 		// string inside generated data must never authorize extra Lua.
 		for name in names[wizard.prefix(names)..] {
 			used[name] = true
+			if wizard.is_data(name) { continue }
 			for path in required_files.paths(data.text_in(sources,name,"")) { used[path] = true }
 		}
 	}

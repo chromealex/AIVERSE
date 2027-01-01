@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/wizard_data.fdg",
     "tools/fledge/wizard_export.py",
     "engine/fledge/tools/wizard_export.fdg",
     "engine/fledge/game/battle_project.fdg",

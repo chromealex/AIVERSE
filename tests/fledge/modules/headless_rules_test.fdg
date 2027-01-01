@@ -78,7 +78,7 @@ test "map binding merges duplicate rules and map entries once in native order" {
 	assert attached.load(r,m,name=>name,binding)?.script!=none
 	assert attached.bind(r,m,binding)?.script!=none
 	assert data.text_in(data.member(r,"$scriptSources"),"ui","")=="ui"
-	assert join(attached.entries(r,m),",")==a+","+b
+	assert join(attached.entries(r,m)?,",")==a+","+b
 }
 
 test "map binding retains available sources after a missing listed file" {

@@ -42,7 +42,7 @@ fn _shared(rules,map_:data.Node,seed:u64,rate:long,ways:int,read:fn(str)->str!) 
 // Unlike the ordinary game loader it never adds loose files to the JSON.
 // Even a view-only source would change the actor document checksum.
 fn _actor_scripts(rules,map_:data.Node,read:fn(str)->str!) -> headless_rules.Selection! {
-	let names=headless_rules.entries(rules,map_)
+	let names=headless_rules.entries(rules,map_)?
 	if len(names)==0 { return headless_rules.Selection {script:none} }
 	if let binding=headless_binding.compiled() {
 		return headless_rules.load(rules,map_,read,binding)?

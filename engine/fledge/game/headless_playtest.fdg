@@ -84,7 +84,7 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	var scripts: fn() -> rule_scripts.Scripts = rule_scripts.scripts
 	if p.wish.script!=none {
 		let doc = data.parse(p.wish.rules)?
-		let names_ = headless_rules.entries(doc,map_)
+		let names_ = headless_rules.entries(doc,map_)?
 		let f = headless_rules.factory(names_,headless_binding.compiled(),data.member(doc,"$scriptSources"),"headless")?
 		scripts = () => headless_rules.make(f)
 	}

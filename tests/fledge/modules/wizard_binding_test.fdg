@@ -1,3 +1,11 @@
+use game/battle_project
+use game/match_setup as setup
+use game/num
+use game/rule_api as api
+use game/rule_scripts as rules
+use game/tables
+use game/wizard_tutorial as tutorial
+use game/pairs
 use game/headless_rules as attached
 use game/wizard_binding as wizard
 use game_data as data
@@ -23,4 +31,84 @@ test "wizard binding rejects a changed runtime and missing data" {
 	data.put(sources,wizard.BONUS,data.text_of("return {}"))
 	if let _ = wizard.read(wizard.BONUS,sources) { assert false }
 	else why { assert why=="headless: changed rule script: "+wizard.BONUS }
+}
+
+const META = @"{""player"":1,""upgrades"":[{""id"":""start"",""resource"":""gold"",""amount"":50}]}"
+const STEPS = @"{""player"":1,""steps"":[{""text"":""require('ignored')"",""done"":{""next"":true}}]}"
+const BONUS_LIST = @"{""wizardData"":[""scripts/wizard/meta_config.json""]}"
+const TUTORIAL_LIST = @"{""wizardData"":[""scripts/wizard/tutorial_steps.json""]}"
+
+fn _source(log:[str],name:str) -> str! {
+	push(log,name)
+	if name==wizard.META { return META }
+	if name==wizard.STEPS { return STEPS }
+	fail("unexpected source: "+name)
+}
+
+fn _start(s:rules.Scripts) -> ! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{},{}],""initialVars"":{""wiz_up_start"":2},
+		""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},{""type"":""pawn"",""owner"":2,""pos"":[9,9]}]}")
+	w.rules=@"{""resources"":{""gold"":{""kind"":""stock"",""start"":7}},
+		""types"":{""pawn"":{""health"":{""max"":100}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	w.script=s
+	let g=setup.begin(w)?.g
+	rules.tick(g,s)
+	assert api.stock(g,1,0)==num.of(107)&&api.stock(g,2,0)==num.of(7)
+	assert tables.whole(tutorial._state(g),"i")==1
+	let next=s.orders["wiz_tutorial_command"]
+	assert next(g,rules.Order{player:1,id:"wiz_tut_next",args:tables.table(),units:[]})
+	assert api.variable(g,"wiz_tutorial_done")==num.one()
+}
+
+test "wizard binding JSON layers load once and start fresh from embedded sources" {
+	let r=data.parse(BONUS_LIST)?
+	let m=data.parse(TUTORIAL_LIST)?
+	let log:[str]=[]
+	let selected=attached.load(r,m,name=>_source(log,name),none)?
+	assert len(log)==2&&log[0]==wizard.META&&log[1]==wizard.STEPS
+	let sources=data.member(r,"$scriptSources")
+	assert len(sources.names)==2&&data.text_in(sources,wizard.STEPS,"")==STEPS
+	_start(pairs.the(selected.script))?
+	let again=attached.bind(data.parse(data.write(r))?,m,none)?
+	_start(pairs.the(again.script))?
+	for only in [BONUS_LIST,TUTORIAL_LIST] {
+		let layer=attached.load(data.parse(only)?,data.new_object(),name=>_source(log,name),none)?
+		assert layer.script!=none
+	}
+	assert len(log)==4&&log[2]==wizard.META&&log[3]==wizard.STEPS
+}
+
+test "wizard binding places both JSON layers after all ordinary scripts" {
+	let r=data.parse(@"{""scripts"":[""scripts/a.lua""],""wizardData"":[""scripts/wizard/meta_config.json""]}")?
+	let m=data.parse(@"{""scripts"":[""scripts/b.lua""],""wizardData"":[""scripts/wizard/tutorial_steps.json""]}")?
+	let names=attached.entries(r,m)?
+	assert len(names)==4&&names[0]=="scripts/a.lua"&&names[1]=="scripts/b.lua"
+	assert names[2]==wizard.META&&names[3]==wizard.STEPS
+}
+
+fn _reject(r,m:data.Node) -> ! {
+	let log:[str]=[]
+	if let _=attached.load(r,m,name=>_source(log,name),none) { fail("loaded invalid Wizard declaration") }
+	if let _=attached.bind(r,m,none) { fail("bound invalid Wizard declaration") }
+	if let _=battle_project.embed_scripts(r,m,name=>_source(log,name)) { fail("embedded invalid Wizard declaration") }
+	assert len(log)==0
+}
+
+test "wizard binding refuses invalid JSON declarations before file access" {
+	for bad in [@"{""wizardData"":true}",@"{""wizardData"":[""scripts/wizard/meta_config.lua""]}",
+		@"{""wizardData"":[1]}",@"{""wizardData"":[""../meta_config.json""]}",
+		@"{""scripts"":[""scripts/wizard/tutorial_steps.json""]}",
+		@"{""scripts"":[""scripts/wizard/meta_bonus.lua""],""wizardData"":[""scripts/wizard/tutorial_steps.json""]}",
+		@"{""wizardData"":[""scripts/wizard/meta_config.json"",""scripts/wizard/meta_config.json""]}"] {
+		_reject(data.parse(bad)?,data.new_object())?
+	}
+	_reject(data.parse(BONUS_LIST)?,data.parse(BONUS_LIST)?)?
+	_reject(data.parse(TUTORIAL_LIST)?,data.parse(BONUS_LIST)?)?
+}
+
+test "wizard binding rejects missing malformed or fractional JSON data" {
+	if let _=attached.load(data.parse(BONUS_LIST)?,data.new_object(),_unexpected,none) { assert false }
+	for bad in ["{","return {}","{}",@"{""upgrades"":[{""id"":""x"",""resource"":""gold"",""amount"":1.5}]}"] {
+		if let _=attached.load(data.parse(BONUS_LIST)?,data.new_object(),name=>bad,none) { fail("accepted "+bad) }
+	}
 }

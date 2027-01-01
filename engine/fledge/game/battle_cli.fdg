@@ -52,7 +52,7 @@ fn _host(o: battle_options.LoadOptions, read: fn(ProjectFile) -> str!, scripts: 
 	if o.project=="" { return battle_duel_host.host() }
 	let p = battle_project.load(file => read(ProjectFile {project:o.project,name:file}), o.map_file, "", o.rules_patch)?
 	let rules = data.parse(p.rules)?
-	let names = attached.entries(rules, data.parse(p.map_json)?)
+	let names = attached.entries(rules, data.parse(p.map_json)?)?
 	if len(names)==0 { return battle.unit(p, () => none) }
 	let f = attached.factory(names,scripts(o.project),data.member(rules,"$scriptSources"),"battle")?
 	return battle.unit(p, () => attached.make(f))
