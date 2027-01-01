@@ -3,6 +3,7 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/calls.fdg",
     "engine/fledge/game/host_rules.fdg",
     "tests/fledge/modules/host_rules_test.fdg",
     "tests/tools/fledge_direct_rules.py",

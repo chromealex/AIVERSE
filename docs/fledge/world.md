@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Exercise direct C++ action and veto calls, command costs and cooldowns with compiled templates. Avoid repeated handler validation during session restore. See [checks](../agent-handoffs/fledge-world-host-rules.md).
+
 Bind compiled template handlers to native GameCore sessions and persist their state through the existing ECS store. Check native extensions, snapshots, replay and mixed host timing. See [checks](../agent-handoffs/fledge-world-host-rules.md).
 
 Use Fledge declarations for native GameCore scheduling. Check all 45 against the prior table, repair three audited writes and repeat the sample parity suite. See [checks](../agent-handoffs/fledge-world-access-switch.md).
