@@ -15,7 +15,7 @@ def fixture(project, module, body="SOURCE"):
     source = (ROOT / f"tests/fledge/modules/project_{module}_test.fdg").read_text()
 
     def literal(name):
-        match = re.search(r'^const ' + name + r'=@"(.*?)"$', source, re.S | re.M)
+        match = re.search(r'^const ' + name + r'=@"((?:[^"]|"")*)"$', source, re.S | re.M)
         if not match:
             raise ValueError("Missing project fixture " + name)
         return match[1].replace('""', '"')
