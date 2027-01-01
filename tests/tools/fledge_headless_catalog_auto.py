@@ -26,6 +26,27 @@ def exercise(base, compiler, templates):
         if not ok:
             assert b"Project inputs changed" in result.stderr
 
+    for name in ("actor", "voxel"):
+        project = base / name
+        (project / "scripts").mkdir(parents=True)
+        (project / "game.json").write_text(json.dumps({"module": name, "maps": [{"file": "map.json"}]}))
+        (project / "map.json").write_text("{}")
+        (project / "rules.json").write_text('{"scripts":["scripts/custom.lua"]}')
+        script = project / "scripts/custom.lua"
+        script.write_text('on("start",function() game.log("host") end)')
+        configure("ON")
+        configure("ON", "float")
+        verify(True)
+        stamp = script.stat()
+        script.write_text("unsupported_registration()")
+        os.utime(script, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        verify(False)
+        configure("OFF")
+        script.write_text('on("start",function() game.log("host") end)')
+        (project / "native").mkdir()
+        (project / "native/CMakeLists.txt").write_text("# unrelated host")
+        configure("OFF")
+
     name = "mixed"
     project = base / name
     (project / "scripts").mkdir(parents=True)

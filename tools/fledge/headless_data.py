@@ -226,7 +226,12 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
     if lab or catalog or view_only or sample:
-        if not game_map and not (view_only and not sample and manifest.get("module") in ("voxel", "actor")):
+        # ActorRunner consumes composed rules as-is. GameCore embeds the
+        # sources for voxel projects, but a gridless host skips script setup.
+        # Check the whole catalog for both, including maps with grid state.
+        host_catalog = catalog and not lab and not native.exists()
+        if not game_map and not ((view_only or host_catalog) and not sample
+                                 and manifest.get("module") in ("voxel", "actor")):
             raise ValueError("unexpected scripted module")
         # game.json need not list every CLI map. Check any extra map before
         # selecting the built-in registration and again at build time.

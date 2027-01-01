@@ -110,7 +110,11 @@ def shared_inputs(root, programs, floating):
             actual = check(program, project, "--verify-restore-at", "0", "--verify-restore-ticks", "2",
                            "--save", save, "--save-at", "0", seed=7)
             saves.append((root / save).read_bytes())
+            # Neither a fresh start nor restoring an existing save may
+            # start executing a loose actor script after its contents change.
             (project / name).write_text("error('loose file must not run')")
+            if check(program, project, seed=7) != expected:
+                raise AssertionError((field, "changed loose source affected a fresh start"))
             resumed = check(programs[(i + 1) % len(programs)], project, "--load", save, seed=7)
             if actual != expected or resumed != expected or not saves[-1] or saves[-1] != saves[0]:
                 raise AssertionError((field, actual, resumed, expected))

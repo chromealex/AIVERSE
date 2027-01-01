@@ -1,5 +1,7 @@
 """Cross-check voxel_sandbox with native and Fledge headless runners."""
 import argparse
+import json
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -49,6 +51,16 @@ if __name__ == "__main__":
     for key in ("native", "fledge", "game"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--float", action="store_true")
+    parser.add_argument("--scripted", action="store_true", help="exercise validated scripts on a gridless host")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(args.native.resolve(), args.fledge.resolve(), args.game.resolve(), Path(tmp), args.float)
+        game = args.game.resolve()
+        if args.scripted:
+            game = shutil.copytree(game, Path(tmp) / "host")
+            (game / "scripts").mkdir()
+            (game / "scripts/custom.lua").write_text('on("start",function() game.log("host") end)')
+            rules = game / "rules.json"
+            doc = json.loads(rules.read_text(encoding="utf-8"))
+            doc["scripts"] = ["scripts/custom.lua"]
+            rules.write_text(json.dumps(doc), encoding="utf-8")
+        check(args.native.resolve(), args.fledge.resolve(), game, Path(tmp), args.float)
