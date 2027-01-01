@@ -3,6 +3,10 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/ecs_threads.fdg",
+    "tests/fledge/modules/ecs_threads_test.fdg",
+    "tests/fledge/compare/old_sums/ecs_threads.cpp",
+    "docs/agent-handoffs/fledge-core-ecs-threads.md",
     "tests/fledge/modules/ecs_capture_test.fdg",
     "tests/fledge/compare/old_sums/ecs_capture.cpp",
     "docs/agent-handoffs/fledge-core-ecs-capture.md",
