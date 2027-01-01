@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Complete [traffic queries for matches](../agent-handoffs/fledge-world-match-traffic.md). Verify grid and curved roads, signals, vehicle input and walking against the public native API.
+
 Complete [campaign perception](../agent-handoffs/fledge-world-match-senses.md) with typed sampling, search, validation and cleanup. Compare the native query results and guard memories in both numeric modes.
 Run customized Extraction Raid scripts against the shared raid ECS. Check inventory, points, actions and receipt bytes against Lua. See [checks](../agent-handoffs/fledge-world-project-raid.md).
 
