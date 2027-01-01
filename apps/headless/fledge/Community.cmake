@@ -32,9 +32,8 @@ function(nemi_add_community_kit)
             add_test(NAME fledge_community_universal COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_universal.py"
                 $<TARGET_FILE:nemi_community_llm_host> --numeric-mode "${NEMI_NUMERIC_MODE}")
-            # This fixture installs a generic Skirmish pair. A planet
-            # installer must never be treated as that generic runner.
-            nemi_planet_distribution(bound)
+            # This fixture requires a generic Skirmish pair without project installers.
+            nemi_headless_distribution_suffix(bound)
             if(NOT bound)
                 add_test(NAME fledge_community_pair COMMAND "${Python3_EXECUTABLE}" -B
                     "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_pair.py"

@@ -26,8 +26,11 @@ FILES = ("CMakeLists.txt", "platform/cmake", "apps/headless/fledge",
          "tools/release/*.py", "tests/tools/fledge_headless_test.py")
 
 
-def extract(work, kit, planet=None, intel=()):
-    kits = [kit] if planet is None else [kit, planet, *intel]
+BW = Path("games/bunker-wars")
+
+
+def extract(work, kit, planet=None, intel=(), *, bw=None):
+    kits = [kit, *filter(None, (planet, bw)), *intel]
     args = SimpleNamespace(headless_kit=kits, bin=kit.parent.parent, mac_arch="universal",
                            platform="macos" if sys.platform == "darwin" else "linux")
     src = work / "source.tar"
@@ -36,6 +39,10 @@ def extract(work, kit, planet=None, intel=()):
     if planet:
         files.extend([PLANET.as_posix(), "tests/tools/fledge_headless_planet.py",
                       "tests/tools/fledge_headless_processes.py"])
+    if bw:
+        files.extend([(BW / "native").as_posix(), ":(glob)games/bunker-wars/fledge/*.fdg",
+                      "tools/pkg/asset_packs.py", "tests/tools/fledge_headless_bw.py",
+                      "tests/tools/fledge_headless_bw_finish.py"])
     subprocess.run(["git", "archive", "--format=tar", "-o", src, "HEAD", "--", *files],
                    cwd=ROOT, check=True)
     with tarfile.open(src) as archive, zipfile.ZipFile(dest, "w") as out:
@@ -56,9 +63,10 @@ def extract(work, kit, planet=None, intel=()):
     return work / "Nemi"
 
 
-def consume(work, source, name, universal=False):
+def consume(work, source, name, universal=False, *, templates=None):
     planet = name.endswith("-planet")
-    build = work / ("consumer-planet" if planet else "consumer")
+    bw = name.endswith("-bw")
+    build = work / ("consumer-bw" if bw else "consumer-planet" if planet else "consumer")
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("FLEDGE", "NEMI_", "CMAKE_"))
            and k not in ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "PYTHONPATH")}
@@ -78,6 +86,10 @@ def consume(work, source, name, universal=False):
         arch = ["-DCMAKE_OSX_ARCHITECTURES=" + ("arm64;x86_64" if universal else name.split("-")[1])]
     if planet:
         arch.append(f"-DNEMI_CONTENT_DIR:PATH={source / PLANET}")
+    if bw:
+        arch.extend([f"-DNEMI_TEMPLATES_DIR:PATH={templates}",
+                     f"-DNEMI_CONTENT_DIR:PATH={templates / 'shroomwars'}",
+                     f"-DNEMI_NATIVE_DIR:PATH={source / BW / 'native'}"])
     run(cmake, "-S", source, "-B", build, *arch, "-DNEMI_HEADLESS_ONLY=ON",
         "-DNEMI_BUILD_TESTS=OFF", "-DNEMI_FETCH_TEMPLATES=OFF",
         "-DNEMI_FLEDGE_HEADLESS=AUTO", "-DCMAKE_BUILD_TYPE=Release",
@@ -93,20 +105,21 @@ def consume(work, source, name, universal=False):
     if actual != sorted(expected) or "CMAKE_CXX_COMPILER" in package_engine.cmake_cache(build):
         raise SystemExit("Expected only the six distributed C sources")
     run(cmake, "--build", build, "--target", "nemi_headless")
-    if planet:
+    if planet or bw:
         runner = build / "nemi_headless"
-        check = source / "tests/tools/fledge_headless_planet.py"
+        check = source / "tests/tools" / ("fledge_headless_bw_finish.py" if bw else "fledge_headless_planet.py")
+        extra = [templates] if bw else []
         if universal:
             arches = subprocess.check_output(["lipo", "-archs", runner], cwd=work, env=env, text=True)
             if set(arches.split()) != {"arm64", "x86_64"}:
-                raise SystemExit("Expected both macOS slices in the offline planet host")
+                raise SystemExit("Expected both macOS slices in the offline headless host")
             for cpu in ("arm64", "x86_64"):
-                thin = build / ("planet-" + cpu)
+                thin = build / ("slice-" + cpu)
                 run("lipo", "-thin", cpu, runner, "-output", thin)
-                run(sys.executable, "-B", check, thin)
+                run(sys.executable, "-B", check, thin, *extra)
         else:
-            run(sys.executable, "-B", check, runner)
-        binding = source / PLANET / "native/project_native.fdg"
+            run(sys.executable, "-B", check, runner, *extra)
+        binding = source / (BW / "native/project_ai.fdg" if bw else PLANET / "native/project_native.fdg")
         saved = binding.read_bytes()
         stamp = binding.stat()
         binding.write_bytes(saved + b"// changed after configure\n")
@@ -114,10 +127,10 @@ def consume(work, source, name, universal=False):
         guard = [cmake, "--build", build, "--target", "nemi_headless_kit_check"]
         bad = subprocess.run(guard, cwd=work, env=env, capture_output=True)
         if not bad.returncode:
-            raise SystemExit("Modified planet binding passed the configured check")
-        # The factory guard runs before the kit verifier and checks all five files.
+            raise SystemExit("Modified project binding passed the configured check")
+        # The factory guard runs before the kit verifier and checks the entire native directory.
         if b"Sample factory changed since headless selection" not in bad.stderr + bad.stdout:
-            raise SystemExit("Expected the pinned planet factory to reject the modified installer")
+            raise SystemExit("Expected the pinned project factory to reject the modified installer")
         binding.write_bytes(saved)
         os.utime(binding, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         run(*guard)
@@ -139,19 +152,28 @@ def consume(work, source, name, universal=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kit", type=Path, help="host deterministic kit from nemi_headless_distribution")
-    parser.add_argument("--headless-planet", "--planet", type=Path,
-                        help="matching deterministic kit from nemi_planet_distribution")
-    parser.add_argument("--intel-pair", nargs=2, type=Path, metavar=("GENERIC", "PLANET"),
-                        help="also build a universal macOS planet host from these x86_64 kits and the arm64 pair")
+    project = parser.add_mutually_exclusive_group()
+    project.add_argument("--headless-planet", "--planet", type=Path,
+                         help="matching deterministic kit from nemi_planet_distribution")
+    project.add_argument("--headless-bw", type=Path, help="matching deterministic kit from nemi_bw_distribution")
+    parser.add_argument("--templates", type=Path, help="installed templates directory containing shroomwars")
+    parser.add_argument("--intel-pair", nargs=2, type=Path, metavar=("GENERIC", "PROJECT"),
+                        help="also build a universal macOS project host from these x86_64 kits and the arm64 pair")
     args = parser.parse_args()
     kit = args.kit.resolve(strict=True)
     planet = args.headless_planet.resolve(strict=True) if args.headless_planet else None
+    if bool(args.headless_bw) != bool(args.templates):
+        parser.error("--headless-bw and --templates must be supplied together")
+    bw = args.headless_bw.resolve(strict=True) if args.headless_bw else None
+    templates = args.templates.resolve(strict=True) if args.templates else None
     intel = [p.resolve(strict=True) for p in args.intel_pair or ()]
-    if intel and (sys.platform != "darwin" or kit.name != "darwin-arm64-deterministic" or not planet):
-        parser.error("--intel-pair requires a macOS arm64 generic and planet pair")
+    if intel and (sys.platform != "darwin" or kit.name != "darwin-arm64-deterministic" or not (planet or bw)):
+        parser.error("--intel-pair requires a macOS arm64 generic and project pair")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
-        source = extract(work, kit, planet, intel)
+        source = extract(work, kit, planet, intel, bw=bw)
+        if bw:
+            consume(work, source, kit.name + "-bw", universal=bool(intel), templates=templates)
         if planet:
             consume(work, source, kit.name + "-planet", universal=bool(intel))
         consume(work, source, kit.name)

@@ -1,4 +1,4 @@
-"""Write trusted generic headless and paired community or planet kits into an engine ZIP."""
+"""Write trusted generic headless and paired application kits into an engine ZIP."""
 import hashlib
 import json
 from pathlib import Path
@@ -11,24 +11,23 @@ import zipfile
 from headless_sources import replacements
 
 PLANET_NATIVE = "examples/native/world_processes/planet-demo/native"
+BW_NATIVE = "games/bunker-wars/native"
 DEST = "apps/headless/fledge/distribution"
 PLATFORMS = {"macos": "darwin", "linux": "linux", "windows": "win32"}
 
 
 def produce(args, root, cache):
     """Build only the current generic CMake targets. Never glob a producer tree."""
-    planet = getattr(args, "headless_planet", False)
+    paired = [name for name in ("community", "planet", "bw") if getattr(args, "headless_" + name, False)]
     if args.headless_kit or args.no_headless_kits:
-        if planet:
-            raise SystemExit("Use --headless-planet with a generic producer")
-        if args.headless_community:
-            raise SystemExit("Use --headless-community with a generic producer")
+        if paired:
+            raise SystemExit(f"Use --headless-{paired[0]} with a generic producer")
         return args.headless_kit
     build = Path(args.headless_producer or args.bin).absolute()
     config = cache(build)
     slices = config.get("NEMI_HEADLESS_DISTRIBUTION_ARCHES", "")
     if not slices:
-        if args.headless_producer or args.headless_community or planet:
+        if args.headless_producer or paired:
             raise SystemExit("Expected a generic Fledge headless producer")
         return []
     mode = config.get("NEMI_NUMERIC_MODE")
@@ -46,12 +45,9 @@ def produce(args, root, cache):
         raise SystemExit("Headless producer does not belong to this checkout and build")
     targets = ["nemi_headless_distribution"]
     suffixes = [""]
-    if args.headless_community:
-        targets.append("nemi_community_distribution")
-        suffixes.append("-community")
-    if planet:
-        targets.append("nemi_planet_distribution")
-        suffixes.append("-planet")
+    for name in paired:
+        targets.append(f"nemi_{name}_distribution")
+        suffixes.append("-" + name)
     try:
         subprocess.run(["cmake", "--build", build, "--config", "Release", "--target", *targets],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -98,36 +94,89 @@ def _unique(items):
     return result
 
 
-def _planet(archive, root, manifest, excluded):
-    # Only the engine's own pinned factory may be distributed. Never run
-    # project CMake or resolve a source path supplied by a kit.
-    native = Path(root).resolve() / PLANET_NATIVE
-    if native.resolve(strict=True) != native or manifest.get("pulse_v2") is not False:
-        raise ValueError("unexpected project binding")
-    policy = Path(__file__).resolve().parents[2] / "apps/headless/fledge/Default.cmake"
-    subprocess.run(["cmake", f"-DSAMPLE_NATIVE={native}", "-DEXPECT_FACTORY=copy_planet_demo",
-                    "-P", policy], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    # The installer is recorded separately from manifest.inputs. Verify
-    # all five factory files in the release tree as well as the checkout.
-    prefix = PLANET_NATIVE + "/"
+def _factory_files(native, bw):
     names = {path.name for path in native.iterdir()}
-    if {m.name[len(prefix):] for m in archive.getmembers() if m.name.startswith(prefix)} != names:
-        raise ValueError("planet factory inventory mismatch")
+    if bw:
+        controller = native / "bw-ai"
+        if controller.is_symlink() or not controller.is_dir():
+            raise ValueError("invalid controller directory")
+        names.remove("bw-ai")
+        names.update("bw-ai/" + path.name for path in controller.iterdir())
+    return names
+
+
+def _staged(name):
+    # Same non-recursive selection as headless_kit.bindings.
+    return "/" not in name and name.endswith(".fdg") and name != "real.fdg" and not name.endswith("_fdg.fdg")
+
+
+def _same(raw, current, name):
+    if raw != current:
+        lf = current.replace(b"\r\n", b"\n")
+        if name.endswith(".fdg") or raw not in (lf, lf.replace(b"\n", b"\r\n")):
+            raise ValueError("factory changed")
+
+
+def _source(archive, path, key, excluded):
+    member = archive.getmember(key)
+    if path.is_symlink() or not path.is_file() or not member.isfile() or member.name.startswith(excluded):
+        raise ValueError("invalid project source")
+    if key.endswith(".fdg"):
+        if member.size != path.stat().st_size:
+            raise ValueError("project source size mismatch")
+    elif not 0 < member.size <= 65536:
+        raise ValueError("invalid native factory input")
+    raw = archive.extractfile(member).read()
+    _same(raw, path.read_bytes(), key)
+    return raw
+
+
+def _project(archive, root, manifest, excluded):
+    # Never run project CMake or resolve a source path supplied by a kit.
+    project = manifest["project"]
+    if not isinstance(project, dict) or manifest.get("pulse_v2") is not False:
+        raise ValueError("unexpected project binding")
+    bw = "project_ai.fdg" in project
+    relative = BW_NATIVE if bw else PLANET_NATIVE
+    native = Path(root).resolve() / relative
+    if native.resolve(strict=True) != native:
+        raise ValueError("linked native factory")
+    # The BW policy recognizes only the sibling of the engine policy tree.
+    # A separate source checkout must match that same pinned inventory.
+    engine = Path(__file__).resolve().parents[2]
+    canonical = engine / relative
+    policy = engine / "apps/headless/fledge/Default.cmake"
+    subprocess.run(["cmake", f"-DSAMPLE_NATIVE={canonical}", "-DEXPECT_FACTORY=ON",
+                    "-P", policy], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    prefix = relative + "/"
+    names = _factory_files(canonical, bw)
+    archived = {m.name[len(prefix):] for m in archive.getmembers() if m.name.startswith(prefix)
+                and not (bw and m.name == prefix + "bw-ai" and m.isdir())}
+    if archived != names or _factory_files(native, bw) != names:
+        raise ValueError("factory inventory mismatch")
+    pins = {}
     for name in names:
-        path = native / name
-        member = archive.getmember(prefix + name)
-        if (path.is_symlink() or not path.is_file() or not member.isfile()
-                or member.name.startswith(excluded) or not 0 < member.size <= 65536):
-            raise ValueError("invalid planet source")
-        raw = archive.extractfile(member).read()
-        current = path.read_bytes()
-        if name == "project_native.fdg" and manifest["project"] != {name: hashlib.sha256(raw).hexdigest()}:
-            raise ValueError("planet installer mismatch")
-        if raw != current:
-            lf = current.replace(b"\r\n", b"\n")
-            if name.endswith(".fdg") or raw not in (lf, lf.replace(b"\n", b"\r\n")):
-                raise ValueError("planet factory changed")
-    return native
+        raw = _source(archive, native / name, prefix + name, excluded)
+        if canonical != native:
+            _same(raw, (canonical / name).read_bytes(), name)
+        if name in ("project_native.fdg", "project_ai.fdg"):
+            pins[name] = hashlib.sha256(raw).hexdigest()
+    if bw:
+        shared = native.parent / "fledge"
+        if shared.is_symlink() or not shared.is_dir():
+            raise ValueError("invalid shared source directory")
+        prefix = shared.relative_to(Path(root).resolve()).as_posix() + "/"
+        names = {path.name for path in shared.iterdir() if _staged(path.name)}
+        archived = {m.name[len(prefix):] for m in archive.getmembers() if m.name.startswith(prefix)
+                    and _staged(m.name[len(prefix):])}
+        if not names or archived != names:
+            raise ValueError("controller source inventory mismatch")
+        for name in names:
+            raw = _source(archive, shared / name, prefix + name, excluded)
+            pins["fledge/" + name] = hashlib.sha256(raw).hexdigest()
+    if project != pins:
+        raise ValueError("project installer mismatch")
+    return native, "-bw" if bw else "-planet"
 
 
 def include(z, archive, args, root, excluded, version):
@@ -164,9 +213,10 @@ def include(z, archive, args, root, excluded, version):
             if "project" in manifest:
                 if app != "headless":
                     raise ValueError("unexpected project host")
-                verify.extend(["--native-dir", _planet(archive, root, manifest, excluded)])
+                native, suffix = _project(archive, root, manifest, excluded)
+                verify.extend(["--native-dir", native])
                 required.add(dest)
-                dest += "-planet"
+                dest += suffix
             elif app == "community":
                 required.add(dest)
                 dest += "-community"

@@ -710,6 +710,19 @@ function(nemi_planet_distribution suffix)
     endif()
 endfunction()
 
+# Only Shroom Wars with the explicit engine factory can use the BW
+# distribution. A copied bw-ai declaration still needs a catalog-bound kit.
+function(nemi_headless_distribution_suffix result)
+    if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
+       AND NEMI_NATIVE_DIR STREQUAL _native_dir AND NOT NEMI_TEMPLATES_DIR STREQUAL ""
+       AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/shroomwars")
+        set(${result} "-bw" PARENT_SCOPE)
+    else()
+        nemi_planet_distribution(selected)
+        set(${result} "${selected}" PARENT_SCOPE)
+    endif()
+endfunction()
+
 # Source distributions may ship a generic kit with the engine. Trust the
 # same source tree as this CMake file, never the game or a user cache.
 # The separate pin binds the manifest during subsequent incremental builds.
@@ -801,10 +814,11 @@ function(nemi_headless_kit result)
         set(_nemi_kit_verify "${_nemi_kit_verify}" PARENT_SCOPE)
         return()
     endif()
+    set(suffix "")
     set(kit "${NEMI_FLEDGE_HEADLESS_KIT}")
     set(pin "")
     if(NOT kit)
-        nemi_planet_distribution(suffix)
+        nemi_headless_distribution_suffix(suffix)
         nemi_distribution_kit(kit pin "${suffix}")
         if(NOT kit)
             return()
@@ -816,6 +830,9 @@ function(nemi_headless_kit result)
     endif()
     get_filename_component(kit "${kit}" ABSOLUTE)
     nemi_headless_catalog_pin(_kit_catalog_digest "${kit}")
+    if(suffix STREQUAL "-bw" AND _kit_catalog_digest)
+        return()
+    endif()
     set(_kit_candidate ON)
     nemi_headless_default(eligible factory)
     nemi_generic_skirmish(builtin "${factory}" "${installers}")

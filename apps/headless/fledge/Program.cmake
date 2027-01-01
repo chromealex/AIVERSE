@@ -87,7 +87,7 @@ if(_distribution_kind STREQUAL "generic")
     # compiler paths or stale directories from previous builds are needed.
     set(NEMI_HEADLESS_DISTRIBUTION_ARCHES "${_dist_arches}" CACHE INTERNAL "SDK source kit targets")
 endif()
-foreach(_dist_app IN ITEMS headless planet)
+foreach(_dist_app IN ITEMS headless planet bw)
     set(_dist_commands)
     foreach(cpu IN LISTS _dist_arches)
         list(APPEND _dist_commands
