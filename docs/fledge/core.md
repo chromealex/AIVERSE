@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Stage fallible snapshot constructors before publishing retained pages or replacing an ECS world. See [checks](../agent-handoffs/fledge-core-ecs-capture.md).
+
 Preserve packed rows in world save files and unpack for array consumers. See [checks](../agent-handoffs/fledge-core-ecs-packed.md).
 
 Read copied ECS pools directly from retained pages until an array or mutable row is borrowed. See [checks](../agent-handoffs/fledge-core-ecs-packed.md).
