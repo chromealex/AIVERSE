@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Supply the pinned planet-demo Fledge factory alongside generic source kits so offline headless builds can use the existing planet selector. See [checks](../agent-handoffs/fledge-apps-planet-source-kit.md).
+
 Run direct Fledge handlers in shared game projects with replay, save, restoration and scoped AUTO selection while keeping unrelated network hosts guarded. See [checks](../agent-handoffs/fledge-apps-shared-game-rules.md).
 
 Share FPS advancement, streaming waits, save and verification control in Fledge while keeping the registered native simulation and content reader available. See [checks](../agent-handoffs/fledge-apps-actor-clock.md).

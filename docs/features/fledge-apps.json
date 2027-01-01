@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-planet-source-kit.md",
     "docs/agent-handoffs/fledge-apps-shared-game-rules.md",
     "tests/fledge/modules/actor_timeline_test.fdg",
     "docs/agent-handoffs/fledge-apps-actor-clock.md",
