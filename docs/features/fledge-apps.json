@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/resource_goal.fdg",
     "engine/fledge/game/income_typed.fdg",
     "tests/fledge/modules/income_typed_test.fdg",
     "tests/tools/fledge_typed_income.py",
