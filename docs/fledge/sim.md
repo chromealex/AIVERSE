@@ -1,5 +1,7 @@
 # Fledge in the engine: sim
 
+Complete last-standing roster admission, team queries and lobby countdown. Preserve transactional native batch rejection and test scoring against the old match owner. See [checks](../agent-handoffs/fledge-sim-last-match.md).
+
 Complete [in-match perk ownership](../agent-handoffs/fledge-sim-perk-match.md). Compare validated player admission, starting events, selection, progress, stat queries and removal against Perks.h.
 
 Reduce repeated capsule and hull queries within a single motor call. Preserve native contact, cast and push results across masks and scene changes. See [measurements](../agent-handoffs/fledge-sim-rigid-probes.md).

@@ -3,6 +3,11 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/last_table.fdg",
+    "engine/fledge/game/actor_standing.fdg",
+    "tests/fledge/modules/last_match_test.fdg",
+    "tests/fledge/compare/old_sums/last_match.cpp",
+    "docs/agent-handoffs/fledge-sim-last-match.md",
     "engine/fledge/perks.fdg",
     "engine/fledge/game/perks.fdg",
     "engine/fledge/game/progression_setup.fdg",
