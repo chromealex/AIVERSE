@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/headless_files.fdg",
+    "apps/headless/ActorRunner.h",
+    "tests/fledge/modules/headless_files_test.fdg",
+    "tests/tools/fledge_headless_files.py",
+    "docs/agent-handoffs/fledge-apps-match-files.md",
     "engine/fledge/headless_clock.fdg",
     "engine/game/fledge/generated/nemi_game_fdg.c",
     "engine/game/fledge/generated/nemi_game_fdg.h",
