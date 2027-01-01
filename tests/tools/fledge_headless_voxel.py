@@ -3,15 +3,18 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 
-def check(native, fledge, game, root, float_mode=False):
+def check(native, fledge, game, root, float_mode=False, scripted=False):
     def run(program, *options, status=0):
         proc = subprocess.run([program, "--project", game, "--seed", "1", "--max-seconds", "10",
                                *options], cwd=root, text=True, capture_output=True, timeout=300)
         assert proc.returncode == status, (options, proc.returncode, proc.stdout[-512:], proc.stderr[-512:])
+        if scripted and "[script" in proc.stdout:
+            raise AssertionError("Gridless GameCore must skip script setup")
         return proc.stdout + proc.stderr
 
     def summary(text):
@@ -52,6 +55,7 @@ if __name__ == "__main__":
         parser.add_argument(key, type=Path)
     parser.add_argument("--float", action="store_true")
     parser.add_argument("--scripted", action="store_true", help="exercise validated scripts on a gridless host")
+    parser.add_argument("--benchmark", action="store_true", help="compare short startup and sustained simulation")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         game = args.game.resolve()
@@ -63,4 +67,9 @@ if __name__ == "__main__":
             doc = json.loads(rules.read_text(encoding="utf-8"))
             doc["scripts"] = ["scripts/custom.lua"]
             rules.write_text(json.dumps(doc), encoding="utf-8")
-        check(args.native.resolve(), args.fledge.resolve(), game, Path(tmp), args.float)
+        check(args.native.resolve(), args.fledge.resolve(), game, Path(tmp), args.float, args.scripted)
+        if args.benchmark:
+            tool = Path(__file__).resolve().parents[2] / "tools/fledge/headless_speed.py"
+            for seconds in ("3", "30"):
+                subprocess.run([sys.executable, "-B", tool, args.native.resolve(), args.fledge.resolve(), game,
+                                "--seed", "1", "--seconds", seconds, "--repeats", "8"], check=True)
