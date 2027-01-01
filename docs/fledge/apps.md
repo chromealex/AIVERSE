@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select the six existing standalone Fledge rule registrations by name in game rules and maps. Drop Lua inputs from verified copies, preserving native fixtures for comparison. See [checks](../agent-handoffs/fledge-apps-direct-rules.md).
+
 Match the original Wizard percentage division on wounded units and compare both maps to native saves.
 
 Generate Wizard bonus and tutorial data directly with the editor Fledge modules for standalone matches. Preserve the existing editor client format until its match host can register these layers. See [checks](../agent-handoffs/fledge-apps-wizard-direct.md).

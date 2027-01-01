@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/direct_rules.fdg",
+    "tests/tools/fledge_direct_rules.py",
+    "tools/fledge/migrate_rules.py",
+    "docs/agent-handoffs/fledge-apps-direct-rules.md",
     "apps/editor/fledge/wizard_meta.fdg",
     "apps/editor/fledge/wizard_tutorial.fdg",
     "engine/fledge/game/wizard_bonus.fdg",
