@@ -1236,7 +1236,7 @@ fn _bits(flags: [bool]) -> int {
 }
 
 fn vehicles_hash_vehicles(g: game.Game, h: digest.Hasher, decks: bool) {
-	let list = pools.by_index(g.vehicle_drive)
+	let list = vehicles.borrowed_entities(g)
 	digest.narrow(h, len(list))
 	for e in list {
 		let c = pools.get(g.vehicle_drive, e)

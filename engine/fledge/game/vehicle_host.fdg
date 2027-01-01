@@ -144,21 +144,27 @@ fn step_vehicles(g: game.Game, on: Binding, rules: vehicles.DriveRules, tick: lo
 }
 
 fn own_pedals(g: game.Game, on: Binding, e: pools.Entity, d: vehicles.VehicleDrive) -> vehicle_controllers.VehicleInput {
+	return select_pedals(e,d,on.bot_pedals,on.driver_pedals,on.parked)
+}
+
+fn select_pedals(e: pools.Entity, d: vehicles.VehicleDrive,
+		bot, driver: fn(pools.Entity, vehicles.VehicleDrive, vehicle_controllers.VehicleInput) -> bool,
+		parked: fn(pools.Entity, vehicles.VehicleDrive) -> vehicle_controllers.VehicleInput) -> vehicle_controllers.VehicleInput {
 	let in_ = vehicle_controllers.new_vehicle_input()
 	if !(d.driver.index!=4294967295) {
 		// nobody at the wheel: a host bot (traffic), the autopilot, else parked
-		if on.bot_pedals(e, d, in_) {
+		if bot(e, d, in_) {
 			return in_
 		}
 		if d.autopilot {
 			return vehicle_controllers.clone_vehicle_input(d.pilot)
 		}
-		return on.parked(e, d)
+		return parked(e, d)
 	}
-	if on.driver_pedals(e, d, in_) {
+	if driver(e, d, in_) {
 		return in_
 	}
-	return on.parked(e, d)
+	return parked(e, d)
 }
 
 fn pedals(g: game.Game, me: vehicle_race.VehicleRace, on: Binding, tick: long) -> pools.Pool[vehicles.VehicleFrame] {

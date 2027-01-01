@@ -8,12 +8,8 @@ use game/vehicles
 use vehicle as engine_vehicle
 
 fn pose(g: game.Game, o: int, vehicle_: pools.Entity, d: vehicles.VehicleDrive) {
-	g.vehicle_occupant.data[o].vehicle = vehicle_
-	g.vehicle_occupant.data[o].type_ = d.type_
-	g.vehicle_occupant.data[o].position = d.controller.position
-	g.vehicle_occupant.data[o].yaw = d.controller.yaw
-	g.vehicle_occupant.data[o].speed = vehicle_controllers.vehicle_forward_speed(d.controller)
-	g.vehicle_occupant.data[o].deck = d.deck
+	if !g.vehicle_occupant.whole { pools.at(g.vehicle_occupant, o) }
+	g.vehicle_occupant.data[o] = vehicles.occupant(vehicle_, d)
 }
 
 // Each collision pass is consumed before the next sweep. Capture credit

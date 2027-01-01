@@ -197,7 +197,7 @@ fn drive_of(g: game.Game, e: pools.Entity) -> VehicleDrive? {
 
 fn vehicle_of(g: game.Game, driver: pools.Entity) -> pools.Entity {
 	let o = pools.row(g.vehicle_occupant, driver)
-	return o>=0 ? g.vehicle_occupant.data[o].vehicle : pools.nobody()
+	return o>=0 ? pools.look_at(g.vehicle_occupant, o).vehicle : pools.nobody()
 }
 
 fn stick_pedals(r: DriveRules, s: vehicle_drive.DriveScreenStick, car: vehicle_controllers.VehicleState) -> vehicle_controllers.VehicleInput {
@@ -290,16 +290,19 @@ fn set_autopilot(g: game.Game, e: pools.Entity, input: vehicle_controllers.Vehic
 	return true
 }
 
+fn occupant(car: pools.Entity, d: VehicleDrive) -> VehicleOccupant {
+	return VehicleOccupant {
+		vehicle: car, type_: d.type_, position: d.controller.position, yaw: d.controller.yaw,
+		speed: vehicle_controllers.vehicle_forward_speed(d.controller), deck: d.deck
+	}
+}
+
 fn seat_driver(g: game.Game, vehicle_: pools.Entity, d: VehicleDrive, driver: pools.Entity, player: int, door_until: long) {
 	d.driver = driver
 	d.player = player
 	d.door_until = door_until
 	if pools.alive(g.living, driver) {
-		let o = VehicleOccupant {
-			vehicle: vehicle_, type_: d.type_, position: d.controller.position, yaw: d.controller.yaw, speed: vehicle_controllers.vehicle_forward_speed(d.controller), deck: d.deck
-		}
-		let old = pools.row(g.vehicle_occupant, driver)
-		if old>=0 { g.vehicle_occupant.data[old] = o } else { pools.put(g.vehicle_occupant, driver, o) }
+		pools.put(g.vehicle_occupant, driver, occupant(vehicle_, d))
 	}
 }
 

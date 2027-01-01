@@ -556,6 +556,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `engine/vehicles/VehicleSystems.h`: `game/vehicle_host.fdg` owns the shared traversal and race lifecycle. Grid and actor matches supply bindings. [Native checks](../agent-handoffs/fledge-world-vehicle-host.md).
+- `engine/vehicles/Vehicles.cpp`: `game/vehicles.fdg` owns ordered queries, vehicle creation, seats, locks and pilots. `game/vehicle_drive.fdg` uses the common stick solver.
+- `engine/vehicles/VehicleStep.cpp`: `game/vehicle_step.fdg` handles settling, motion, impact attribution and occupant poses in both hosts.
+- `engine/vehicles/VehiclePersistence.cpp`: `game/persistence.fdg` and `game/outside.fdg` cover controller, seat and occupant records, validation and both deck hash layouts.
 - `engine/vehicles/VehicleRace.cpp`: `game/vehicle_race.fdg`, `game/race_files.fdg`, `game/drive_setup.fdg` and `game/persistence.fdg` cover setup, positions, racer views, checksum and bytes. [Native traces](../agent-handoffs/fledge-world-race-positions.md)
 - `engine/vehicles/VehicleRace.h`: `game/vehicle_race.fdg` owns the resource and queries, `game/vehicle_host.fdg` provides start, pedals and after.
 - `engine/mechanics/VehicleData.h`: `rule_cars.fdg` and `game/vehicle_files.fdg` load vehicles, damage zones, tracks, surfaces and map zones. [Native comparisons](../agent-handoffs/fledge-world-match-vehicle-damage.md)
