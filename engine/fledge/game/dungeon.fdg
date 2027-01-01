@@ -448,7 +448,7 @@ fn step_campaign_fight(g: game.Game, fighter: pools.Entity, owner: int) -> pools
 	fight.shot_noise_pending = false
 	fight.previous_position = pos
 	map_grid.query(g, game_core.state(g).hash_, pos, num.of(20), p1 => _step_step_campaign_fight(g, owner, input, p1))
-	let report2 = senses.step_senses_open(senses.SensesConfig { sight: senses.new_sight_config(), hearing: senses.new_hearing_config(), trail: senses.new_trail_config(), suspicion: senses.new_suspicion_config(), alert: senses.new_alert_config(), search: senses.new_search_config(), hiding: senses.new_hiding_config() }, senses.SenseDefinitions { disguises: {}, spots: {} }, fight.senses, tick, input)
+	let report2 = senses.step_senses_open(senses.new_config(), senses.SenseDefinitions { disguises: {}, spots: {} }, fight.senses, tick, input)
 	if report2!=none {
 		for seen in pairs.the(report2).perceived {
 			if seen.target_!=id||seen.level!=senses.Awareness.Alert||!seen.sensed_now {
