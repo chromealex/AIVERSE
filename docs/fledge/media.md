@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Validate [network prefab catalogs and playback](../agent-handoffs/fledge-media-replica-prefab.md) against ReplicaPrefab.h and carry playback through a reliable ECS field.
+
 Check [ECS replica ownership](../agent-handoffs/fledge-media-ecs-replica.md) on the shared server, including generation reuse, transfers, revocations and private payloads. Compare the reliable channel with the original C++ server and cache.
 
 Unify project JSON loading across headless, map hashes and project text readers. Preserve include order, original file bytes, detached inheritance and edited sections on split. See [checks](../agent-handoffs/fledge-media-json-compose.md).
