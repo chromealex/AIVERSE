@@ -403,7 +403,11 @@ fn _page[T](p: Pool[T], from: int) -> Page[T] {
 // The state now, for any number of holders. Each gives it back with `release`.
 fn keep[T](p: Pool[T]) -> Kept[T] = keep_with(p, none)
 
-fn keep_with[T](p: Pool[T], clone: (fn(T) -> T)?) -> Kept[T] {
+fn keep_with[T](p: Pool[T], clone: (fn(T) -> T)?) -> Kept[T] = keep_prepared(p, clone, none)
+
+// The registry supplies checked copies of dirty rows in page order only after
+// every registered constructor has succeeded. Ordinary pools copy in place.
+fn keep_prepared[T](p: Pool[T], clone: (fn(T) -> T)?, prepared: [T]?) -> Kept[T] {
 	paged(p)
 	if p.whole {
 		let k = p.last[0]
@@ -412,6 +416,7 @@ fn keep_with[T](p: Pool[T], clone: (fn(T) -> T)?) -> Kept[T] {
 		return k
 	}
 	let pages: [Page[T]] = []
+	var at = 0
 	for i in 0..len(p.clean) {
 		if p.clean[i]!=0 {
 			let old = p.last[0].pages[i]
@@ -419,7 +424,10 @@ fn keep_with[T](p: Pool[T], clone: (fn(T) -> T)?) -> Kept[T] {
 			push(pages, old)
 		} else {
 			let page = _page(p, i*PAGE)
-			if let f = clone {
+			if let rows = prepared {
+				for k in 0..len(page.rows) { page.rows[k] = rows[at+k] }
+				at += len(page.rows)
+			} else if let f = clone {
 				for k in 0..len(page.rows) { page.rows[k] = f(page.rows[k]) }
 			}
 			push(pages, page)

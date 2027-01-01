@@ -59,9 +59,9 @@ fn _exercise() -> bool! {
 	world.put(p, next, 44)
 	reg.enable_cow(a, true)?
 	world.clear_audit(first)
-	let saved = reg.keep(a)
+	let saved = reg.keep(a)?
 	reg.set_audit(b, second)
-	reg.copy_from(b, a)
+	reg.copy_from(b, a)?
 	let p2 = pairs.the(reg.column(b, ic))
 	let r2 = pairs.the(reg.singleton(b, ir))
 	assert world.read_row(p2, next)==0&&pairs.the(reg.write(r2))==5

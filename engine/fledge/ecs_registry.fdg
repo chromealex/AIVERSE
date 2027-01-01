@@ -17,16 +17,16 @@ fn type_id(t: Types, name: str) -> int {
 // intermediate form is involved.
 struct Saved { restore, release: fn() }
 struct Pending { publish: fn() }
+struct Capture { save: fn() -> Saved, install: fn(Registry) }
 struct Entry {
 	stage: fn(bool) -> Pending!
 	active: fn() -> bool
 	shared: fn() -> int
-	save: fn(bool) -> Saved
+	capture: fn(bool) -> Capture!
 	mode: fn(bool)
 	serial: long
 	expose: fn(bool)
 	detach_storage: fn()
-	install: fn(Registry)
 	bind: fn(world.Audit?)
 }
 struct Column {
@@ -168,10 +168,15 @@ fn shared_pages(r: Registry) -> int {
 
 fn _nothing() { return }
 
-fn _deep[T](p: world.Pool[T], clone: fn(T) -> T) -> Saved {
+fn _deep_rows[T](p: world.Pool[T], clone: fn(T) -> T, prepared: [T]?) -> [T] {
+	if let rows = prepared { return rows }
+	return map(p.data, clone)
+}
+
+fn _deep[T](p: world.Pool[T], clone: fn(T) -> T, prepared: [T]?) -> Saved {
 	let slots = copy(p.slot)
 	let owners = copy(p.owner)
-	let values = map(p.data, clone)
+	let values = _deep_rows(p, clone, prepared)
 	return Saved { restore: () => _fill(p, slots, owners, values, clone), release: _nothing }
 }
 
@@ -182,17 +187,17 @@ fn _fill[T](p: world.Pool[T], slots: [int], owners: [ecs.Entity], values: [T], c
 	p.data = map(values, clone)
 }
 
-fn _rows[T](p: world.Pool[T], cow: bool, clone: (fn(T) -> T)?) -> Saved {
+fn _rows[T](p: world.Pool[T], cow: bool, clone: (fn(T) -> T)?, prepared: [T]?) -> Saved {
 	if !cow {
-		if let f = clone { return _deep(p, f) }
-		return _deep(p, x => x)
+		if let f = clone { return _deep(p, f, prepared) }
+		return _deep(p, x => x, prepared)
 	}
-	let k = world.keep_with(p, clone)
+	let k = world.keep_prepared(p, clone, prepared)
 	return Saved { restore: () => world.restore_with(p, k, clone), release: () => world.release(p, k) }
 }
 
-fn _keep_pool[T](p: world.Pool[T], j: log.Journal, cow: bool, clone: (fn(T) -> T)?) -> Saved {
-	let saved = _rows(p, cow, clone)
+fn _keep_pool[T](p: world.Pool[T], j: log.Journal, cow: bool, clone: (fn(T) -> T)?, prepared: [T]?) -> Saved {
+	let saved = _rows(p, cow, clone, prepared)
 	let active = j.on
 	let overflow = j.overflow
 	let seen = keys(j.seen)
@@ -254,10 +259,10 @@ fn _component[T](r: Registry, id: int, k: Key[world.Pool[T]], clone: (fn(T) -> T
 	r.serial += 1
 	let p: world.Pool[T] = world.member(r.scene)
 	let j = log.journal()
-	let entry = Entry { active: () => len(p.owner)>0, shared: () => _pages(p), save: cow => _keep_pool(p, j, cow, clone),
+	let entry = Entry { active: () => len(p.owner)>0, shared: () => _pages(p), capture: cow => _pool_capture(id, k, p, j, clone, convert, cow),
 		bind: a => _bind_pool(p, a, id, k.name), stage: on => _stage_rows(p, clone, convert),
 		mode: on => _mode(p, on), serial: r.serial, expose: on => _expose(k, p, on),
-		detach_storage: () => _retire(p), install: dst => _copy_pool(dst, id, k, p, j, clone, convert) }
+		detach_storage: () => _retire(p) }
 	r.columns[id] = Column { name: k.name, shared_pool: () => world.shared_pool(p), entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
 		find: e => world.row(p, e), touch: i => world.changes(p, i), prepare: () => world.prepare_parallel_write(p) }
 	entry.mode(r.cow)
@@ -265,14 +270,37 @@ fn _component[T](r: Registry, id: int, k: Key[world.Pool[T]], clone: (fn(T) -> T
 	return p
 }
 
-fn _copy_pool[T](dst: Registry, id: int, k: Key[world.Pool[T]], src: world.Pool[T], j: log.Journal, clone: (fn(T) -> T)?, convert: (fn(T) -> T!)?) {
+fn _pool_capture[T](id: int, k: Key[world.Pool[T]], src: world.Pool[T], j: log.Journal, clone: (fn(T) -> T)?, convert: (fn(T) -> T!)?, cow: bool) -> Capture! {
+	var prepared: [T]? = none
+	if let f = convert {
+		let rows: [T] = []
+		if !cow {
+			for v in src.data { push(rows, f(v)?) }
+		} else if !src.whole {
+			for page in 0..len(src.clean) {
+				if src.clean[page]!=0 { continue }
+				let from = page*world.PAGE
+				for i in from..min(from+world.PAGE, len(src.data)) { push(rows, f(src.data[i])?) }
+			}
+		}
+		prepared = rows
+	}
+	return Capture { save: () => _keep_pool(src, j, cow, clone, prepared),
+		install: dst => _copy_pool(dst, id, k, src, j, clone, convert, prepared) }
+}
+
+fn _copy_pool[T](dst: Registry, id: int, k: Key[world.Pool[T]], src: world.Pool[T], j: log.Journal, clone: (fn(T) -> T)?, convert: (fn(T) -> T!)?, prepared: [T]?) {
 	let p = _component(dst, id, k, clone, convert)
 	if dst.cow {
-		let state = world.keep_with(src, clone)
+		let state = world.keep_prepared(src, clone, prepared)
 		world.adopt(p, state, clone)
 		// New page IDs must be different from every imported page and link.
 		p.made = src.made
 		world.release(src, state)
+	} else if let rows = prepared {
+		p.slot = copy(src.slot)
+		p.owner = copy(src.owner)
+		p.data = rows
 	} else if let f = clone {
 		_fill(p, src.slot, src.owner, src.data, f)
 	} else {
@@ -390,11 +418,16 @@ fn write[T](s: Resource[T]) -> T? {
 	return s.cell[0].value
 }
 
-fn _save_resource[T](s: Resource[T], cow: bool) -> Saved {
+fn _resource_value[T](s: Resource[T], prepared: [T]?) -> T {
+	if let values = prepared { return values[0] }
+	return s.clone(s.cell[0].value)
+}
+
+fn _save_resource[T](s: Resource[T], cow: bool, prepared: [T]?) -> Saved {
 	if len(s.cell)==0 { return Saved { restore: () => _erase(s), release: _nothing } }
 	let box = s.cell[0]
 	if !cow {
-		let value = s.clone(box.value)
+		let value = _resource_value(s, prepared)
 		return Saved { restore: () => _set(s, s.clone(value)), release: _nothing }
 	}
 	box.held += 1
@@ -438,17 +471,26 @@ fn bind_resource_conversion[T](r: Registry, k: Key[Resource[T]], clone: fn(T) ->
 fn _resource[T](r: Registry, id: int, k: Key[Resource[T]], clone: fn(T) -> T, convert: (fn(T) -> T!)?) -> Resource[T] {
 	r.serial += 1
 	let s = Resource { cell: [], clone, access: _access(r.scene.entities.audit, id, k.name) }
-	r.resources[id] = Entry { active: () => len(s.cell)>0, shared: () => len(s.cell)>0&&s.cell[0].held>1 ? 1 : 0, save: cow => _save_resource(s, cow),
+	r.resources[id] = Entry { active: () => len(s.cell)>0, shared: () => len(s.cell)>0&&s.cell[0].held>1 ? 1 : 0, capture: cow => _resource_capture(id, k, s, convert, cow),
 		bind: a => _bind_resource(s, a, id, k.name), stage: on => _stage_resource(s, on, convert),
 		mode: on => _resource_mode(s, on), serial: r.serial, expose: on => _expose(k, s, on),
-		detach_storage: () => _erase(s), install: dst => _copy_resource(dst, id, k, s, convert) }
+		detach_storage: () => _erase(s) }
 	return s
 }
 
-fn _copy_resource[T](dst: Registry, id: int, k: Key[Resource[T]], src: Resource[T], convert: (fn(T) -> T!)?) {
+fn _resource_capture[T](id: int, k: Key[Resource[T]], src: Resource[T], convert: (fn(T) -> T!)?, cow: bool) -> Capture! {
+	var prepared: [T]? = none
+	if !cow&&len(src.cell)>0 {
+		if let f = convert { prepared = [f(src.cell[0].value)?] }
+	}
+	return Capture { save: () => _save_resource(src, cow, prepared),
+		install: dst => _copy_resource(dst, id, k, src, convert, prepared) }
+}
+
+fn _copy_resource[T](dst: Registry, id: int, k: Key[Resource[T]], src: Resource[T], convert: (fn(T) -> T!)?, prepared: [T]?) {
 	let s = _resource(dst, id, k, src.clone, convert)
 	if len(src.cell)==0 { return }
-	if dst.cow { _share(s, src.cell[0]) } else { _set(s, s.clone(src.cell[0].value)) }
+	if dst.cow { _share(s, src.cell[0]) } else { _set(s, _resource_value(src, prepared)) }
 }
 
 fn enable_cow(r: Registry, on: bool) -> ! {
@@ -517,9 +559,18 @@ fn clear(r: Registry) {
 	_load(r.scene.entities, [], [], [], [])
 }
 
+// Fallible capture constructors run before any pages or holders are
+// published. A failed plan can be discarded without a rollback pass.
+fn _capture(r: Registry) -> [Capture]! {
+	let plan: [Capture] = []
+	for id in _ids(keys(r.columns)) { push(plan, r.columns[id].entry.capture(r.cow)?) }
+	for id in _ids(keys(r.resources)) { push(plan, r.resources[id].capture(r.cow)?) }
+	return plan
+}
+
 // Build the new inventory before retiring any entry. Assignment invalidates
 // direct borrows of dst. Resolve handles again with the source keys.
-fn copy_from(dst, src: Registry) {
+fn copy_from(dst, src: Registry) -> ! {
 	dst.assigning = true
 	let same = src.assigning
 	dst.assigning = false
@@ -527,19 +578,18 @@ fn copy_from(dst, src: Registry) {
 	let next = registry(src.types)
 	next.serial = dst.serial
 	next.cow = src.cow
-	for id in _ids(keys(src.columns)) { src.columns[id].entry.install(next) }
-	for id in _ids(keys(src.resources)) { src.resources[id].install(next) }
+	let plan = _capture(src)?
+	for part in plan { part.install(next) }
 	_replace(dst, next.types, next.columns, next.resources, next.scene.leave, next.cow)
 	dst.serial = next.serial
 	let w = src.scene.entities
 	_load(dst.scene.entities, w.gens, w.alive, w.free, w.later)
 }
 
-fn keep(r: Registry) -> Snapshot {
-	let on = r.cow
+fn keep(r: Registry) -> Snapshot! {
+	let plan = _capture(r)?
 	let entries: [Saved] = [_registrations(r), _allocator(r.scene.entities)]
-	for id in _ids(keys(r.columns)) { push(entries, r.columns[id].entry.save(on)) }
-	for id in _ids(keys(r.resources)) { push(entries, r.resources[id].save(on)) }
+	for part in plan { push(entries, part.save()) }
 	return Snapshot { entries, live: true }
 }
 

@@ -16,7 +16,7 @@ fn _copy(cow: bool) -> bool! {
 	world.put(rows, first, [1])
 	reg.set_resource(state, [2])
 	reg.enable_cow(src, cow)?
-	let before = reg.keep(src)
+	let before = reg.keep(src)?
 	let col = reg.bind_component[int](src, late, none)?
 	let extra = reg.bind_resource[int](src, resource, x => x)?
 	let id = reg.type_id(src.types, "Late")
@@ -26,7 +26,7 @@ fn _copy(cow: bool) -> bool! {
 	let second = world.create(src.scene.entities)
 	world.put(rows, second, [5])
 	world.destroy_later(src.scene, first)
-	let after = reg.keep(src)
+	let after = reg.keep(src)?
 	reg.restore(before)?
 	// The snapshot still owns the late values. The detached registry
 	// must give up its own references, including the cached page list.
@@ -37,7 +37,7 @@ fn _copy(cow: bool) -> bool! {
 	let replacement = reg.bind_resource[int](src, resource, x => x)?
 	world.put(next, first, 33)
 	reg.set_resource(replacement, 44)
-	let replaced = reg.keep(src)
+	let replaced = reg.keep(src)?
 	reg.restore(after)?
 	assert !next.paged&&len(next.last)==0&&reg.read(replacement)==none
 	assert pairs.the(reg.column(src, late)).data[0]==3&&pairs.the(reg.read(extra))==4
@@ -48,16 +48,16 @@ fn _copy(cow: bool) -> bool! {
 	let prev_state = reg.resource[int](dst, "Other", x => x)?
 	world.put(prev, old, 9)
 	reg.set_resource(prev_state, 8)
-	let prior = reg.keep(dst)
-	reg.copy_from(dst, src)
-	reg.copy_from(dst, dst)
+	let prior = reg.keep(dst)?
+	reg.copy_from(dst, src)?
+	reg.copy_from(dst, dst)?
 	assert len(dst.columns)==2&&len(reg.active_resources(dst))==2&&!has(dst.types.ids, "Other")
 	assert reg.shared_resources(dst)==(cow ? 2 : 0)&&len(dst.columns[id].journal.seen)==1
 	let wrong = reg.key[world.Pool[int]]("Row")
 	assert reg.column(dst, wrong)==none
 	let target = pairs.the(reg.column(dst, row))
 	let target_state = pairs.the(reg.singleton(dst, singleton))
-	let checkpoint = reg.keep(dst)
+	let checkpoint = reg.keep(dst)?
 	target.data[world.write_row(target, second)][0] = 50
 	pairs.the(reg.write(target_state))[0] = 20
 	world.flush(dst.scene)
@@ -66,7 +66,7 @@ fn _copy(cow: bool) -> bool! {
 	assert recycled.index==first.index&&recycled.gen==1
 	assert world.alive(src.scene.entities, first)&&rows.data[1][0]==5&&pairs.the(reg.read(state))[0]==2
 	assert len(src.scene.entities.later)==1&&world.has(col, first)
-	let modified = reg.keep(dst)
+	let modified = reg.keep(dst)?
 	reg.restore(checkpoint)?
 	assert target.data[1][0]==5&&pairs.the(reg.read(target_state))[0]==2
 	reg.restore(modified)?
@@ -103,16 +103,16 @@ fn _diverge() -> bool! {
 	reg.set_resource(s, [7])
 	for n in 0..600 { world.put(p, world.create(a.scene.entities), n) }
 	reg.enable_cow(a, true)?
-	reg.copy_from(b, a)
+	reg.copy_from(b, a)?
 	assert reg.shared_pages(a)==3&&reg.shared_pages(b)==3
 	assert reg.shared_resources(a)==1&&reg.shared_resources(b)==1
 	let q = pairs.the(reg.column(b, k))
-	let first = reg.keep(b)
+	let first = reg.keep(b)?
 	world.changes(p, 0)
 	p.data[0] = 100
 	world.changes(q, 0)
 	q.data[0] = 200
-	let second = reg.keep(b)
+	let second = reg.keep(b)?
 	reg.restore(first)?
 	assert q.data[0]==0&&p.data[0]==100
 	reg.restore(second)?

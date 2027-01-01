@@ -1,0 +1,114 @@
+// Copy counts and state from tests/fledge/compare/old_sums/ecs_capture.cpp.
+use ecs
+use ecs_world as world
+use ecs_registry as reg
+use game/pairs
+
+fn _construct(v: [int], count, reject: [int]) -> [int]! {
+	count[0] += 1
+	if v[0]==reject[0] { fail("row") }
+	return copy(v)
+}
+
+fn _reject(r, dst: reg.Registry) -> ! {
+	if let _ = reg.keep(r) { fail("unexpected snapshot") } else why { assert why=="row" }
+	if let _ = reg.copy_from(dst, r) { fail("unexpected replacement") } else why { assert why=="row" }
+}
+
+fn _pages() -> bool! {
+	let t = reg.types()
+	let live = reg.registry(t)
+	let dst = reg.registry(t)
+	let sentinel = reg.component[int](dst, "Sentinel", none)?
+	world.put(sentinel, world.create(dst.scene.entities), 41)
+	let first = reg.component[int](live, "Earlier", none)?
+	let key = reg.key[world.Pool[[int]]]("Row")
+	let count = [0]
+	let reject = [-1]
+	let src = reg.bind_component_conversion[[int]](live, key, v => copy(v), v => _construct(v,count,reject))?
+	for i in 0..513 { world.put(src, world.create(live.scene.entities), [i]) }
+	world.put(first, src.owner[0], 3)
+	reg.enable_cow(live, true)?
+	let old = reg.keep(live)?
+	world.changes(first, 0)
+	first.data[0] = 4
+	for i in [0,256] {
+		world.changes(src, i)
+		src.data[i][0] += 1000
+	}
+	let made = src.made
+	let previous = first.made
+	let held = src.last[0].held
+	count[0] = 0
+	reject[0] = 1256
+	_reject(live, dst)?
+	assert count[0]==2*257&&reg.shared_pages(live)==1&&reg.shared_pools(live)==0
+	assert first.made==previous&&!first.whole&&first.clean[0]==0
+	assert src.made==made&&src.last[0].held==held&&!src.whole
+	assert src.clean[0]==0&&src.clean[1]==0&&src.clean[2]==1
+	assert src.data[0][0]==1000&&src.data[256][0]==1256&&sentinel.data[0]==41
+	assert reg.read_pool(dst,key)==none
+	assert src.last[0].pages[0].rows[0][0]==0&&src.last[0].pages[1].rows[0][0]==256
+	assert src.last[0].pages[2].rows[0][0]==512
+	reject[0] = -1
+	count[0] = 0
+	reg.copy_from(dst, live)?
+	assert count[0]==512&&world.data_at(pairs.the(reg.read_pool(dst,key)),256)[0]==1256
+	count[0] = 0
+	let retry = reg.keep(live)?
+	assert count[0]==0&&reg.shared_pages(live)==4 // Row plus Earlier
+	reg.restore(old)?
+	assert src.data[0][0]==0&&src.data[256][0]==256&&first.data[0]==3
+	reg.restore(retry)?
+	assert src.data[0][0]==1000&&src.data[256][0]==1256&&first.data[0]==4
+	reg.release(old)
+	reg.release(retry)
+	reg.clear(dst)
+	reg.clear(live)
+	return true
+}
+test "ECS capture retries dirty pages after a copy constructor fails in the second page" {
+	if let ok = _pages() { assert ok } else why { assert why=="" }
+}
+
+fn _deep() -> bool! {
+	let t = reg.types()
+	let live = reg.registry(t)
+	let dst = reg.registry(t)
+	let key = reg.key[reg.Resource[[int]]]("Item")
+	let count = [0]
+	let reject = [-1]
+	let item = reg.bind_resource_conversion[[int]](live, key, v => copy(v), v => _construct(v,count,reject))?
+	let rows = reg.key[world.Pool[[int]]]("Deep")
+	let p = reg.bind_component_conversion[[int]](live, rows, v => copy(v), v => _construct(v,count,reject))?
+	world.put(p, world.create(live.scene.entities), [12])
+	reg.set_resource(item, [7])
+	let old = reg.keep(live)?
+	reg.copy_from(dst, live)?
+	pairs.the(reg.write(item))[0] = 8
+	p.data[0][0] = 13
+	reject[0] = 8
+	count[0] = 0
+	_reject(live,dst)?
+	assert count[0]==4&&pairs.the(reg.read(item))[0]==8
+	assert pairs.the(reg.read_pool(dst,rows)).data[0][0]==12
+	reject[0] = -1
+	let retry = reg.keep(live)?
+	reg.restore(old)?
+	assert pairs.the(reg.read(item))[0]==7&&p.data[0][0]==12
+	reg.restore(retry)?
+	assert pairs.the(reg.read(item))[0]==8&&p.data[0][0]==13
+	reg.enable_cow(live,true)?
+	reject[0] = 8
+	count[0] = 0
+	reg.copy_from(dst,live)?
+	assert count[0]==1&&reg.shared_resources(live)==1
+	reg.release(old)
+	reg.release(retry)
+	reg.clear(dst)
+	reg.clear(live)
+	return true
+}
+test "ECS capture rolls back deep resource failure and shares COW resources without constructors" {
+	if let ok = _deep() { assert ok } else why { assert why=="" }
+}

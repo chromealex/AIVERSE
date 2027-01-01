@@ -27,8 +27,8 @@ fn _run() -> bool! {
 	let empty = world.create(live.scene.entities)
 	reg.enable_cow(live, true)?
 	count[0] = 0
-	reg.copy_from(frozen, live)
-	reg.copy_from(other, frozen)
+	reg.copy_from(frozen, live)?
+	reg.copy_from(other, frozen)?
 	let p = pairs.the(reg.read_pool(frozen, key))
 	let q = pairs.the(reg.read_pool(other, key))
 	let e = ecs.Entity { index: 256, gen: 0 }
@@ -49,15 +49,15 @@ fn _run() -> bool! {
 	assert reg.shared_pools(live)==0
 	assert reg.column(other, key)!=none&&count[0]==1539
 	let erased = reg.registry(t)
-	reg.copy_from(erased, live)
+	reg.copy_from(erased, live)?
 	world.destroy(erased.scene, e)
 	let rows = pairs.the(reg.read_pool(erased, key))
 	assert count[0]==2052&&len(rows.owner)==512&&rows.owner[256].index==512&&len(src.data)==513
 	let assigned = reg.registry(t)
 	let holder = reg.registry(t)
-	reg.copy_from(assigned, live)
-	reg.copy_from(holder, assigned)
-	reg.copy_from(holder, assigned)
+	reg.copy_from(assigned, live)?
+	reg.copy_from(holder, assigned)?
+	reg.copy_from(holder, assigned)?
 	let owned = pairs.the(reg.read_pool(holder, key))
 	assert count[0]==2052&&owned.packed
 	reg.enable_cow(holder, false)?
@@ -72,9 +72,9 @@ test "ECS packed pools defer mutable row copies through const reads and reassign
 	if let ok = _run() { assert ok } else why { assert why=="" }
 }
 
-fn _convert(v: [int], reject: [bool]) -> [int]! {
+fn _convert(v: [int], reject: [bool], count: [int]) -> [int]! {
 	if reject[0]&&v[0]==256 { fail("copy") }
-	return copy(v)
+	return _copy(count, v)
 }
 
 fn _recover() -> bool! {
@@ -84,19 +84,21 @@ fn _recover() -> bool! {
 	let key = reg.key[world.Pool[[int]]]("Row")
 	let count: [int] = [0]
 	let reject = [false]
-	let src = reg.bind_component_conversion[[int]](live, key, v => _copy(count,v), v => _convert(v,reject))?
+	let staged = [0]
+	let src = reg.bind_component_conversion[[int]](live, key, v => _copy(count,v), v => _convert(v,reject,staged))?
 	for i in 0..257 { world.put(src, world.create(live.scene.entities), [i]) }
 	reg.enable_cow(live, true)?
-	reg.copy_from(other, live)
+	staged[0] = 0
+	reg.copy_from(other, live)?
 	let p = pairs.the(reg.read_pool(other,key))
-	let checkpoint = reg.keep(other)
+	let checkpoint = reg.keep(other)?
 	reg.restore(checkpoint)?
-	assert p.packed&&count[0]==257
+	assert p.packed&&count[0]==0&&staged[0]==257
 	reject[0] = true
 	if let _ = reg.enable_cow(other, false) { return false } else why { assert why=="copy" }
-	assert other.cow&&p.packed&&count[0]==257&&world.data_at(p,256)[0]==256
+	assert other.cow&&p.packed&&count[0]==0&&staged[0]==513&&world.data_at(p,256)[0]==256
 	let q = pairs.the(reg.prepare_write(other,key))
-	assert !q.packed&&count[0]==514&&reg.shared_pages(other)==0
+	assert !q.packed&&count[0]==257&&staged[0]==513&&reg.shared_pages(other)==0
 	q.data[256][0] = 700
 	reg.restore(checkpoint)?
 	assert p.data[256][0]==256&&src.data[256][0]==256
@@ -120,7 +122,7 @@ fn _save() -> bool! {
 	world.destroy(live.scene, first)
 	world.put(src, world.create(live.scene.entities), 0x12345678)
 	reg.enable_cow(live, true)?
-	reg.copy_from(saved, live)
+	reg.copy_from(saved, live)?
 	let p = pairs.the(reg.read_pool(saved, key))
 	let out = archive.writer()
 	saves.pool(out, saved.scene, p, 0, (e, n) => archive.signed(out, n, 4))
@@ -129,7 +131,7 @@ fn _save() -> bool! {
 	for i in 0..len(expected) { assert out.data[i]==expected[i] }
 	let view = saves.column(p)
 	assert !p.packed&&view.data[0]== -2&&view.data[1]==0x12345678
-	reg.copy_from(saved, live)
+	reg.copy_from(saved, live)?
 	let target = pairs.the(reg.read_pool(saved, key))
 	let input = archive.reader(out.data)
 	saves.pool(input, saved.scene, target, 0, (e, n) => archive.signed(input, n, 4))
@@ -157,7 +159,7 @@ fn _isolate() -> bool! {
 	let src = reg.bind_component[[int]](live, key, v => copy(v))?
 	world.put(src, world.create(live.scene.entities), [18])
 	reg.enable_cow(live, true)?
-	reg.copy_from(other, live)
+	reg.copy_from(other, live)?
 	let p = pairs.the(reg.read_pool(other,key))
 	let a = archive.writer()
 	saves.pool(a, other.scene, p, [0], (e, value) => _encode(a, value))

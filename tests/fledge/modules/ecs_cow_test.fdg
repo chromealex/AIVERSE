@@ -40,7 +40,7 @@ fn _fragile() -> bool! {
 	assert reg.shared_pages(r)==0
 	reject[0] = false
 	reg.enable_cow(r, true)?
-	let saved = reg.keep(r)
+	let saved = reg.keep(r)?
 	_insert(p, world.create(w.entities), 2)?
 	while len(p.owner)<256 { world.put(p, world.create(w.entities), len(p.owner)) }
 	_insert(p, world.create(w.entities), 256)?
@@ -68,7 +68,7 @@ fn _resource_failure() -> bool! {
 	reg.set_resource(good, [8])
 	reg.set_resource(s, [7])
 	reg.enable_cow(r, true)?
-	let saved = reg.keep(r)
+	let saved = reg.keep(r)?
 	if let _ = reg.enable_cow(r, false) { return false } else why { assert why=="resource copy" }
 	assert r.cow&&p.paged&&reg.shared_pools(r)==1&&reg.shared_resources(r)==2
 	assert pairs.the(reg.read(s))[0]==7&&pairs.the(reg.read(good))[0]==8
@@ -103,14 +103,14 @@ fn _ownership() -> bool! {
 	world.put(x, b, 20)
 	world.put(h, a, 100)
 	world.put(h, b, 200)
-	reg.copy_from(one, r)
+	reg.copy_from(one, r)?
 	assert reg.shared_pools(r)==2&&reg.shared_pools(one)==2
 	x.data[world.write_row(x, a)] = 30
 	assert reg.shared_pools(r)==1&&reg.shared_pools(one)==1
 	h.data[world.write_row(h, b)] = 300
 	assert reg.shared_pools(r)==0&&reg.shared_pools(one)==0
-	let s1 = reg.keep(r)
-	let s2 = reg.keep(r)
+	let s1 = reg.keep(r)?
+	let s2 = reg.keep(r)?
 	assert reg.shared_pools(r)==2&&x.last[0].whole==3
 	reg.release(s1)
 	assert reg.shared_pools(r)==2&&x.last[0].whole==2
@@ -124,7 +124,7 @@ fn _ownership() -> bool! {
 	assert x.data[0]==30&&h.data[1]==300&&world.alive(r.scene.entities,a)
 	reg.release(s2)
 	reg.enable_cow(r, false)?
-	let legacy = reg.keep(r)
+	let legacy = reg.keep(r)?
 	x.data[world.write_row(x, a)] = 77
 	reg.restore(legacy)?
 	assert x.data[0]==30
@@ -146,7 +146,7 @@ fn _aggregate(paged: bool) -> bool! {
 	world.put(p, a, _timing())
 	p.data[0][0] = 42
 	p.data[0][4] = 99
-	let saved = reg.keep(r)
+	let saved = reg.keep(r)?
 	world.put(p, a, _timing())
 	assert len(p.data)==1&&p.data[0][0]== -1&&p.data[0][4]==7
 	reg.restore(saved)?
@@ -200,7 +200,7 @@ fn _prepare() -> bool! {
 	reg.enable_cow(r, true)?
 	let p = reg.bind_component[int](r, stable, none)?
 	for i in 0..600 { world.put(p, world.create(r.scene.entities), i) }
-	let saved = reg.keep(r)
+	let saved = reg.keep(r)?
 	let pool = pairs.the(reg.prepare_write(r, stable))
 	assert len(pool.data)==600&&reg.shared_pools(r)==0&&reg.shared_pages(r)==0
 	let rows = pool.data
@@ -226,7 +226,7 @@ fn _large() -> bool! {
 		world.put(names, e, $"{i}")
 	}
 	reg.enable_cow(r, true)?
-	let saved = reg.keep(r)
+	let saved = reg.keep(r)?
 	let e10 = ecs.Entity { index: 10, gen: 0 }
 	let e511 = ecs.Entity { index: 511, gen: 0 }
 	let e300 = ecs.Entity { index: 300, gen: 0 }
