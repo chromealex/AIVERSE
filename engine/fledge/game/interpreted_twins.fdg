@@ -1,8 +1,8 @@
 // The script is an interpreter program, compiled once for this comparison.
 // The same ECS system slot runs on the same tick as its compiled peer.
 // GPU-TWIN and SIMD exempt for serial external script calls.
-use game/game
 use game/match_run as sim
+use game/twin_hook
 use game/headless_twins as twins
 use game/interpreted_tick as runtime
 use game/twin_parity as policy
@@ -11,27 +11,7 @@ use headless_options as cli
 use fs
 
 if feature("interpreter") {
-	struct Comparison { script:runtime.Script,id,error:str }
-
-	fn _run(s:Comparison,g:game.Game) {
-		if s.error!="" { return }
-		let run=s.script.run
-		if let _=run(g) {} else why { s.error=why }
-	}
-
-	fn _attach(r:sim.Run,s:Comparison) -> ! {
-		if !get(r.g.core.native.legacy_ticks,s.id,false) { fail("module has no script fields") }
-		for i in 0..len(r.systems) {
-			let base=r.systems[i]
-			if base.name=="native."+s.id {
-				r.systems[i]=sim.System {name:base.name,always:base.always,access:base.access,run:g=>_run(s,g)}
-				return
-			}
-		}
-		fail("missing native tick")
-	}
-
-	fn _compare(a:cli.Args,read:fn(str)->str!,programs:[Comparison]) -> policy.Answer! {
+	fn _compare(a:cli.Args,read:fn(str)->str!,programs:[runtime.Script]) -> policy.Answer! {
 		let manifest=data.parse(read(a.project+"/game.json")?)?
 		let left=twins._baseline(a,manifest,read)?
 		let right=twins._baseline(a,manifest,read)?
@@ -49,14 +29,16 @@ if feature("interpreter") {
 				continue
 			}
 			let source=read(file)?
-			let s=Comparison {script:runtime.prepare(me,id,source,e.fields)?,id,error:""}
+			let s=runtime.prepare(me,id,source,e.fields)?
 			push(programs,s)
-			_attach(right,s)?
+			twin_hook.install_program(right,id,s)?
 			push(data.member(report,"twinned").items,data.text_of(id))
 		}
 		let slots=[map(sim.seats(left),p=>p.slot),map(sim.seats(right),p=>p.slot)]
-		twins.compare_labelled(left,right,a.twin_ticks,report,(r,side)=>twins._bots(r,slots[side]),"compiled","interpreted")?
-		for s in programs { if s.error!="" { fail(s.id+": "+s.error) } }
+		let result=twins.compare_labelled(left,right,a.twin_ticks,report,(r,side)=>twins._bots(r,slots[side]),"compiled","interpreted")
+		if left.g.core.native.script_error!="" { fail(left.g.core.native.script_error) }
+		if me.script_error!="" { fail(me.script_error) }
+		result?
 		if a.twin_ticks>0&&data.member(report,"firstDivergence").text=="-1" {
 			data.put(report,"ok",data.parse("true")?)
 		}
@@ -64,9 +46,9 @@ if feature("interpreter") {
 	}
 
 	fn compare(a:cli.Args,read:fn(str)->str!) -> policy.Answer! {
-		let programs:[Comparison]=[]
+		let programs:[runtime.Script]=[]
 		let result=_compare(a,read,programs)
-		for s in programs { let close=s.script.close; close() }
+		for s in programs { let close=s.close; close() }
 		return result?
 	}
 } else {

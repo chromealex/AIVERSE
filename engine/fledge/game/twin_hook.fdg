@@ -4,6 +4,7 @@ use game/command
 use game/interpreted_tick as runtime
 use game_data as data
 use game/script_commands
+use game/script_order as orders
 use game/game
 use game/income_twin
 use game/lua_tokens
@@ -119,11 +120,19 @@ fn _admitted(g:game.Game,b:Binding,source:str) -> tick.Hook! {
 	return h
 }
 
+fn _supports(g:game.Game,b:Binding,program:runtime.Script) -> ! {
+	if (program.mask&orders.TICK)!=0&&b.base==none { fail("no replaceable native tick") }
+	if (program.mask&orders.SCRIPTED)!=0&&rule_scripts.of(g)==none { fail("missing script host") }
+}
+
 // Keep only the running version and one validated candidate. Restore may
 // validate several edits before installing the last one.
 fn _program(g:game.Game,b:Binding,source:str) -> runtime.Script! {
-	if b.base==none { fail("no replaceable native tick") }
-	if has(b.programs,source) { return b.programs[source] }
+	if has(b.programs,source) {
+		let cached=b.programs[source]
+		_supports(g,b,cached)?
+		return cached
+	}
 	for old in keys(b.programs) {
 		if old!=b.current {
 			let close=b.programs[old].close
@@ -132,6 +141,11 @@ fn _program(g:game.Game,b:Binding,source:str) -> runtime.Script! {
 		}
 	}
 	let program=runtime.prepare(g.core.native,b.id,source,b.fields)?
+	if let _=_supports(g,b,program) {} else why {
+		let close=program.close
+		close()
+		fail(why)
+	}
 	b.programs[source]=program
 	return program
 }
@@ -146,17 +160,21 @@ fn _fold(g:game.Game,b:Binding,source:str) -> str! {
 
 // The command and filter registries remain in module order. Their
 // compiled handlers must be recoverable even after several replacements.
-fn _reset(r:sim.Run,b:Binding) {
+fn _restore_commands(g:game.Game,b:Binding) {
 	let id = b.id
-	let me = r.g.core.native
+	let me = g.core.native
+	if let f = b.base_command { me.commands[id] = f } else { if has(me.commands,id) { remove(me.commands,id) } }
+	if let f = b.base_filter { me.filters[id] = f } else { if has(me.filters,id) { remove(me.filters,id) } }
+	if let s = rule_scripts.of(g) {
+		if let f = b.base_script { s.native_orders[id] = f } else { if has(s.native_orders,id) { remove(s.native_orders,id) } }
+	}
+}
+
+fn _reset(r:sim.Run,b:Binding) {
 	if let base = b.base {
 		for i in 0..len(r.systems) { if r.systems[i].name==base.name { r.systems[i] = base; break } }
 	}
-	if let f = b.base_command { me.commands[id] = f } else { if has(me.commands,id) { remove(me.commands,id) } }
-	if let f = b.base_filter { me.filters[id] = f } else { if has(me.filters,id) { remove(me.filters,id) } }
-	if let s = rule_scripts.of(r.g) {
-		if let f = b.base_script { s.native_orders[id] = f } else { if has(s.native_orders,id) { remove(s.native_orders,id) } }
-	}
+	_restore_commands(r.g,b)
 	b.active = none
 	b.current = "static"
 }
@@ -204,10 +222,7 @@ fn _replace(r:sim.Run,b:Binding,source:str) -> bool {
 	}
 	if feature("interpreter") {
 		if let program=_program(r.g,b,source) {
-			let base=pairs.the(b.base)
-			for i in 0..len(r.systems) {
-				if r.systems[i].name!=base.name { continue }
-				r.systems[i]=sim.System {name:base.name,always:base.always,access:base.access,run:world=>_interpret(program,world,b)}
+			if let _=install_program(r,b.id,program) {
 				b.current=source
 				return true
 			}
@@ -222,9 +237,60 @@ fn _replace(r:sim.Run,b:Binding,source:str) -> bool {
 	return false
 }
 
-fn _interpret(program:runtime.Script,g:game.Game,b:Binding) {
+// Parity and live replacement share dispatch. Only the live owner changes
+// b.current. Comparing a twin must not itself alter the checksum or replay.
+fn install_program(r:sim.Run,id:str,program:runtime.Script) -> ! {
+	let g=r.g
+	let me=g.core.native
+	if !has(me.bindings,id) { fail("module has no script fields") }
+	let b=me.bindings[id]
+	_supports(g,b,program)?
+	if (program.mask&orders.TICK)==0&&!_can_tick(g,b) { fail("invalid state for the compiled module") }
+	_overlay(r,b,program)?
+}
+
+fn _overlay(r:sim.Run,b:Binding,program:runtime.Script) -> ! {
+	let g=r.g
+	let me=g.core.native
+	let id=b.id
+	let mask=program.mask
+	if let base=b.base {
+		var slot= -1
+		for i in 0..len(r.systems) { if r.systems[i].name==base.name { slot=i; break } }
+		if slot<0 { fail("missing native tick") }
+		if (mask&orders.TICK)!=0 {
+			r.systems[slot]=sim.System {name:base.name,always:base.always,access:base.access,run:world=>_interpret(program,world,id)}
+		} else { r.systems[slot]=base }
+	}
+	_restore_commands(g,b)
+	if (mask&orders.DIRECT)!=0 { me.commands[id]=c=>_direct(program,g,id,c) }
+	if (mask&orders.FILTER)!=0 { me.filters[id]=c=>_order(program,g,id,orders.FILTER,"",c) }
+	if (mask&orders.SCRIPTED)!=0 {
+		let s=pairs.the(rule_scripts.of(g))
+		s.native_orders[id]=(def,c)=>_order(program,g,id,orders.SCRIPTED,def.id,c)
+	}
+}
+
+fn _interpret(program:runtime.Script,g:game.Game,id:str) {
+	if g.core.native.script_error!="" { return }
 	let run=program.run
-	if let _=run(g) {} else why { g.core.native.script_error=b.id+": "+why }
+	if let _=run(g) {} else why { g.core.native.script_error=id+": "+why }
+}
+
+fn _order(program:runtime.Script,g:game.Game,id:str,hook:int,definition:str,c:command.Command) -> bool {
+	if g.core.native.script_error=="" {
+		let order=program.order
+		if let accepted=order(g,hook,definition,c) { return accepted } else why {
+			g.core.native.script_error=id+": "+why
+		}
+	}
+	// As in NativeLua, a failed filter allows the order, a failed script
+	// command declines it. The match host still reports the first trap.
+	return hook==orders.FILTER
+}
+
+fn _direct(program:runtime.Script,g:game.Game,id:str,c:command.Command) {
+	_order(program,g,id,orders.DIRECT,"",c)
 }
 
 // Keep the Lua overlay and its underlying linked callbacks separate.
@@ -253,6 +319,10 @@ fn _link(r:sim.Run,b:Binding,v:native_code.Version) {
 	b.base_filter = v.filter_
 	b.base_script = v.scripted
 	if b.current=="static" { _reset(r,b) }
+	else if feature("interpreter")&&has(b.programs,b.current) {
+		// Code reload also changes the compiled fallback of a partial twin.
+		if let _=_overlay(r,b,b.programs[b.current]) {} else why { r.g.core.native.script_error=b.id+": "+why }
+	}
 }
 
 // A legacy module always uses the same moment layout, even before

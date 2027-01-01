@@ -10,6 +10,9 @@ struct NemiScript {
     int64_t seats[254], roster[254], grants[508], resource;
     int32_t count, used;
     unsigned char granted[254];
+    const int64_t *order;
+    const char *order_name;
+    int32_t order_length, accepted;
     int32_t live_slot; // one-based, zero for independently owned scripts
 };
 
@@ -17,6 +20,26 @@ static _Thread_local NemiScript *live[NEMI_SCRIPT_MAX_LIVE];
 static _Thread_local int32_t live_count;
 // No allocation on overflow. Tick rejects this handle before touching its buffers.
 static NemiScript live_limit = {.problem = "live Fledge script limit reached"};
+
+static fledge_value order_word(void *user, const fledge_value *args, int32_t n) {
+    NemiScript *s = user;
+    if (!s->order || n != 1 || args[0].i < 0 || args[0].i >= s->order_length)
+        return fledge_error("invalid order index");
+    return fledge_int(s->order[args[0].i]);
+}
+
+static fledge_value order_name(void *user, const fledge_value *args, int32_t n) {
+    NemiScript *s = user;
+    (void)args; (void)n;
+    return s->order ? fledge_str(s->order_name) : fledge_error("no active order");
+}
+
+static fledge_value order_accept(void *user, const fledge_value *args, int32_t n) {
+    NemiScript *s = user;
+    if (!s->order || n != 1) return fledge_error("no active order");
+    s->accepted = args[0].i != 0;
+    return fledge_none();
+}
 
 static fledge_value live_players(void *user, const fledge_value *args, int32_t n) {
     NemiScript *s = user;
@@ -49,6 +72,9 @@ NemiScript *nemi_script_compile(const char *source, const NemiScriptBinding *bin
     if (!c) return s;
     if (!source || count < 0 || (count && !bindings) || fledge_context_jit(c, 0) ||
         fledge_allow(c, "none", &s->error) ||
+        fledge_context_host(c, "fn order(index:long) -> long", order_word, s) ||
+        fledge_context_host(c, "fn order_name() -> str", order_name, s) ||
+        fledge_context_host(c, "fn order_accept(value:bool)", order_accept, s) ||
         fledge_context_host(c, "fn live_players() -> [long]", live_players, s) ||
         fledge_context_host(c, "fn give(player,resource,amount:long)", give, s)) goto done;
     for (int i = 0; i < count; ++i) {
@@ -82,7 +108,25 @@ const char *nemi_script_error(NemiScript *s) {
     return s->error ? s->error : s->problem ? s->problem : "";
 }
 
-int32_t nemi_script_tick(NemiScript *s, const int64_t *inputs, const int64_t *players,
+int32_t nemi_script_hooks(NemiScript *s) {
+    if (!s || s->error || s->problem) return -1;
+    fledge_value mask = fledge_none();
+    int status = fledge_call(s->program, "hooks", NULL, 0, &mask, &s->error);
+    // The pinned ABI uses status 1 for both absence and bad arguments.
+    // Only the missing-function diagnostic selects the original tick API.
+    if (status == 1 && s->error && strstr(s->error, "FDG0005")) {
+        fledge_free_error(s->error);
+        s->error = NULL;
+        return 1;
+    }
+    if (status || mask.kind != FLEDGE_INT || mask.i < 1 || mask.i > 15) {
+        s->problem = "invalid script hook mask";
+        return -1;
+    }
+    return (int32_t)mask.i;
+}
+
+static int32_t invoke(NemiScript *s, const char *entry, const int64_t *inputs, const int64_t *players,
                          int32_t count, int64_t *output, int32_t capacity) {
     if (!s || s->error || s->problem || !inputs || !output || count < 0 || count > 254 ||
         (count && !players) || capacity < 1 + 2 * count) return -1;
@@ -93,13 +137,41 @@ int32_t nemi_script_tick(NemiScript *s, const int64_t *inputs, const int64_t *pl
     if (count) memcpy(s->seats, players, count * sizeof(int64_t));
     fledge_value args[4], result = fledge_none();
     for (int i = 0; i < 4; ++i) args[i] = fledge_int(inputs[i]);
-    if (fledge_call(s->program, "tick", args, 4, &result, &s->error) || result.kind != FLEDGE_INT) {
-        s->problem = "expected tick with four long inputs and an integer result";
+    if (fledge_call(s->program, entry, args, 4, &result, &s->error) || result.kind != FLEDGE_INT) {
+        s->problem = "expected hook with four long inputs and an integer result";
         return -1;
     }
     output[0] = result.i;
     memcpy(output+1, s->grants, 2 * s->used * sizeof(int64_t));
     return s->used;
+}
+
+int32_t nemi_script_tick(NemiScript *s, const int64_t *inputs, const int64_t *players,
+                         int32_t count, int64_t *output, int32_t capacity) {
+    return invoke(s, "tick", inputs, players, count, output, capacity);
+}
+
+int32_t nemi_script_order(NemiScript *s, int32_t hook, const char *name,
+    const int64_t *words, int32_t length, const int64_t *inputs, const int64_t *players,
+    int32_t count, int64_t *output, int32_t capacity, int64_t *accepted) {
+    if (!s || s->error || s->problem || s->order || !name || !words || length < 12 || !accepted) return -1;
+    const char *entry;
+    switch (hook) {
+        case 2: entry = "command"; break;
+        case 4: entry = "script_command"; break;
+        case 8: entry = "filter_command"; break;
+        default: return -1;
+    }
+    s->order = words;
+    s->order_length = length;
+    s->order_name = name;
+    s->accepted = hook == 8;
+    int32_t result = invoke(s, entry, inputs, players, count, output, capacity);
+    s->order = NULL;
+    s->order_name = NULL;
+    s->order_length = 0;
+    if (result >= 0) *accepted = s->accepted;
+    return result;
 }
 
 void nemi_script_close(NemiScript *s) {

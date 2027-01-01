@@ -25,6 +25,13 @@ NEMI_SCRIPT_API const char *nemi_script_error(NemiScript *);
 // supplied player. Negative return means the entire call was discarded.
 NEMI_SCRIPT_API int32_t nemi_script_tick(NemiScript *, const int64_t *inputs, const int64_t *players,
                                          int32_t count, int64_t *output, int32_t capacity);
+// hooks() is optional for existing tick-only programs. For order callbacks,
+// use a detached packet from script_order.words, valid only during the call.
+// On success output follows the tick layout and accepted receives 0 or 1.
+NEMI_SCRIPT_API int32_t nemi_script_hooks(NemiScript *);
+NEMI_SCRIPT_API int32_t nemi_script_order(NemiScript *, int32_t hook, const char *name,
+    const int64_t *words, int32_t length, const int64_t *inputs, const int64_t *players,
+    int32_t count, int64_t *output, int32_t capacity, int64_t *accepted);
 NEMI_SCRIPT_API void nemi_script_close(NemiScript *);
 #ifdef __cplusplus
 }

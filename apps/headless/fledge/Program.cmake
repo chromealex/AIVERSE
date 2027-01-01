@@ -131,6 +131,10 @@ if(NOT _nemi_headless_kit)
 endif()
 if(NEMI_BUILD_TESTS)
     if(NEMI_FLEDGE_INTERPRETER)
+        add_test(NAME fledge_headless_interpreted_commands COMMAND "${CMAKE_COMMAND}" -E env
+            "FLEDGE=${_compiler}"
+            "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_commands.py"
+            $<TARGET_FILE:nemi_script>)
         set(_interpreter_cases)
         if(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND _pulse_version STREQUAL "1")
             list(APPEND _interpreter_cases $<TARGET_FILE:nemi_headless> --pulse $<TARGET_FILE:nemi_headless>)

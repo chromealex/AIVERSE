@@ -168,13 +168,47 @@ static void lifecycle() {
     nemi_script_close_live();
 }
 
+static void command_boundary() {
+    int64_t in[] = {99, 20, 2, 60}, packet[12] = {42}, out[] = {-1, -2, -3};
+    int64_t accepted = -1, seats[] = {1};
+    for (auto text : {"fn hooks() -> long = 0", "fn hooks() -> long = 16",
+                      "fn hooks(x:long) -> long = x", "fn hooks() -> bool = true"}) {
+        auto wrong = nemi_script_open(text);
+        assert(nemi_script_hooks(wrong) == -1 && *nemi_script_error(wrong));
+        nemi_script_close(wrong);
+    }
+    auto s = nemi_script_open(
+        "fn hooks() -> long = 14\n"
+        "fn command(t,r,id,a:long) -> long { give(1,id,a)\nreturn a+order(0) }\n"
+        "fn script_command(t,r,id,a:long) -> long { order_accept(order_name()==\"buy\")\nreturn a }\n"
+        "fn filter_command(t,r,id,a:long) -> long { return a }");
+    assert(nemi_script_hooks(s) == 14);
+    auto run = [&](int hook, const char* name) {
+        return nemi_script_order(s,hook,name,packet,12,in,seats,1,out,3,&accepted);
+    };
+    assert(run(2, "") == 1 && out[0] == 102 && out[1] == 1 && out[2] == 60);
+    assert(run(4, "buy") == 0 && accepted == 1);
+    assert(run(4, "sell") == 0 && accepted == 0);
+    assert(run(8, "") == 0 && accepted == 1);
+    nemi_script_close(s);
+    s = nemi_script_open(
+        "fn hooks() -> long = 2\n"
+        "fn command(t,r,id,a:long) -> long { give(1,id,a)\norder_accept(true)\nreturn order(12) }");
+    accepted = -1;
+    out[0] = out[1] = out[2] = -1;
+    assert(run(2, "") < 0 && accepted == -1 && out[0] == -1 && out[1] == -1 && out[2] == -1);
+    assert(std::string(nemi_script_error(s)).find("invalid order index") != std::string::npos);
+    nemi_script_close(s);
+}
+
 int main(int argc, char **argv) {
+    command_boundary();
     assert(argc == 3);
     int delta = 9;
     const NemiScriptBinding method{"fn bonus(amount:long) -> long", bonus, &delta};
     const char *code = "fn tick(now,rate,resource,amount:long) -> long { return bonus(amount) }";
     auto custom = nemi_script_compile(code, &method, 1);
-    assert(custom && !*nemi_script_error(custom));
+    assert(custom && !*nemi_script_error(custom) && nemi_script_hooks(custom) == 1);
     int64_t in[] = {0, 7, 98304, 100}, value = -1;
     assert(nemi_script_tick(custom, in, nullptr, 0, &value, 1) == 0 && value == 109);
     auto plain = nemi_script_open(code);

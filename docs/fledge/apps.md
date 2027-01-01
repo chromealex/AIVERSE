@@ -1,6 +1,29 @@
 # Fledge in the engine: apps
 
-Dispatch direct and scripted orders and command filters through the Fledge interpreter. Retain the registered native handler whenever a script omits that hook. See [checks](../agent-handoffs/fledge-apps-interpreted-commands.md).
+A live script can declare `fn hooks() -> long` to replace any combination
+of `tick` (1), `command` (2), `script_command` (4) and `filter_command` (8).
+Without the declaration only `tick` is replaced. The other hooks keep
+the project's compiled handlers. Each hook takes the same four long
+arguments and returns the same state word as the project's tick.
+For example, this Income overlay declines a scripted order when its
+player has no assigned slot. Its compiled tick still runs.
+
+```fledge
+fn hooks() -> long = 4
+fn script_command(now,rate,resource,amount:long) -> long {
+    order_accept(order(1)>0)
+    return amount
+}
+```
+
+Read `order_name()` for the scripted order ID. `order(i)` reads a
+zero-based copy of the command. Words 0 through 6 are type, player,
+parameter, flags, tick, sequence and packed target. Words 7 through 9
+are x, y and z in Q16. Words 10 and 11 count the selected entities and
+arguments. The packed entities follow, then the argument words.
+`order_accept(bool)` sets the decision. Filters allow by default and
+require a declared native filter. Scripted orders decline by default.
+An invalid index stops the match and discards grants from that call. See [checks](../agent-handoffs/fledge-apps-interpreted-commands.md).
 
 Let project installers register interpreted tick adapters and test user-defined module identifiers, command routing and runtime cost. See [checks](../agent-handoffs/fledge-apps-script-projection.md).
 
