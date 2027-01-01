@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Read driving state from mission Lua through the shared vehicle and direct control owners. See [checks](../agent-handoffs/fledge-apps-driving-queries.md).
+
 Track commerce project bindings and verify compiled deals, errors and account privacy against C++. See [checks](../agent-handoffs/fledge-apps-commerce-catalog.md).
 
 Track career hooks in the shared script catalogs. Compare the compiled positive and rejected callback fixtures with original native headless. See [checks](../agent-handoffs/fledge-apps-career-catalog.md).
