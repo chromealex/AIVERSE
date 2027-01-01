@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Package the pinned Bunker Wars AI with the generic Fledge headless kit and select it offline for Shroom Wars. Verify the decision sources and both installers on each architecture. See [checks](../agent-handoffs/fledge-apps-bw-source-kit.md).
+
 Supply the pinned planet-demo Fledge factory alongside generic source kits so offline headless builds can use the existing planet selector. See [checks](../agent-handoffs/fledge-apps-planet-source-kit.md).
 
 Run direct Fledge handlers in shared game projects with replay, save, restoration and scoped AUTO selection while keeping unrelated network hosts guarded. See [checks](../agent-handoffs/fledge-apps-shared-game-rules.md).
