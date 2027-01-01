@@ -1,5 +1,6 @@
 """Compare the two compiled runners on custom Raid and Perk Arena scripts."""
 import argparse
+import json
 from pathlib import Path
 import re
 import shutil
@@ -50,6 +51,35 @@ def events(exe, project, seconds):
     return [s for s in run.stdout.splitlines() if s.startswith(("[script ", "Checksum:"))]
 
 
+def mixed(project, templates, runners, floating):
+    # Both files declare on_start. Final globals differ by registration order.
+    (project / "scripts/lib").mkdir(parents=True)
+    (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
+    (project / "a.json").write_text(json.dumps({
+        "size": [12, 12], "players": [{"team": 1}, {"team": 2}],
+        "entities": [{"type": "drone", "owner": 1, "pos": [2, 2]},
+                     {"type": "drone", "owner": 2, "pos": [9, 9]}]}))
+    for template, script in (("extraction", "raid.lua"), ("perk_arena", "perks.lua"),
+                             ("scripted", "rules.lua"), ("scripted", "abilities.lua"),
+                             ("scripted", "lib/util.lua")):
+        data = (templates / template / "scripts" / script).read_bytes()
+        if template != "scripted":
+            data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        (project / "scripts" / script).write_bytes(data)
+    for order, fixed, real in (
+        (["raid", "rules", "abilities", "perks"], "7f47f937f4297ca7", "bcd2027f5a6e88e7"),
+        (["rules", "abilities", "perks", "raid"], "bd2942a8be87d4d2", "93ad824f29f664d2"),
+    ):
+        (project / "rules.json").write_text(json.dumps({
+            "types": {"drone": {"health": {"max": 90}}},
+            "scripts": [f"scripts/{name}.lua" for name in order]}))
+        native, fledge = [events(exe, project, 3) for exe in runners]
+        expected = real if floating else fixed
+        if native != fledge or "Checksum: " + expected not in native:
+            raise ValueError("Mixed on_start registration changed for " + order[0])
+        print("mixed", order[0], expected, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("native", type=Path)
@@ -62,6 +92,7 @@ def main():
     if runners[0].samefile(runners[1]):
         parser.error("two different runners required")
     with tempfile.TemporaryDirectory() as work:
+        mixed(Path(work) / "mixed", args.templates, runners, args.floating)
         for name, seconds, fixed, floating in (
             ("progression", 1, "686a9d218bb2e3d9", "a13f698bf86d98d4"),
             ("perk_arena", 30, "747c3dd6e67ad453", "90b2621b41184a0a"),

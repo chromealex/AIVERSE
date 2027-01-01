@@ -72,7 +72,16 @@ def exercise(base, compiler, templates):
         target.parent.mkdir(exist_ok=True)
         shutil.copyfile(templates / "scripted/scripts" / file, target)
     combined.write_text('{"scripts":["scripts/raid.lua","scripts/rules.lua","scripts/abilities.lua","scripts/perks.lua"]}')
+    # The static catalog cannot compose two on_start handlers. The project
+    # VM now supports all four scripts and keeps the last named handler.
+    configure("ON")
+    verify(True)
+    perks = project / "scripts/perks.lua"
+    original_perks = perks.read_bytes()
+    perks.write_bytes(original_perks + b"\nunsupported_registration()\n")
+    verify(False)
     configure("OFF")
+    perks.write_bytes(original_perks)
     (project / "maps/boss_arena.json").write_text('{"scripts":["scripts/raid.lua"]}')
     combined.write_text('{"scripts":["scripts/perks.lua","scripts/rules.lua","scripts/abilities.lua","scripts/boss.lua"]}')
     configure("ON", "float")
