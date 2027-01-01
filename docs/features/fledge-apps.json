@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_planet.py",
+    "docs/agent-handoffs/fledge-apps-planet-bench.md",
     "libraries/modeling/FledgeMesh.h",
     "tests/modeling/inspector.cpp",
     "tests/playtest_test.cpp",
