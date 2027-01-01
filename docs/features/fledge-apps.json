@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/rule_grid.fdg",
+    "engine/fledge/game/twin_grid.fdg",
+    "tests/fledge/modules/project_grid_test.fdg",
+    "docs/agent-handoffs/fledge-apps-grid-queries.md",
     "docs/agent-handoffs/fledge-apps-host-catalog.md",
     "docs/agent-handoffs/fledge-apps-services-catalog.md",
     "docs/agent-handoffs/fledge-apps-prompt-catalog.md",
