@@ -13,6 +13,15 @@ from tools.fledge.build_battle import _document, _registrations, rule_fragments
 # project_native.fdg. The generic runner supplies both registrations.
 BUILTIN_COPIES = {"library_demo", "strategy_demo"}
 
+# Generic registrations available without any files under project/native.
+# Keep separate from BUILTIN_COPIES, which ship project_native.fdg as well.
+EXTERNAL_SAMPLES = BUILTIN_COPIES | {
+    "income", "world_processes", "encounter", "fogtour", "courtyard", "selection_range",
+    "action_rpg_rules", "city_builder_rules", "colony_rules", "idle_rules", "moba_rules",
+    "survival_rules", "survivors_rules", "tower_defense_rules", "project_mechanics",
+    "ai_waypoints", "ai_director_lab", "ai_gather_lab",
+}
+
 
 def _view_dependencies(root, declared, files, names):
     # Match Script.cpp requiredFiles and battle_project._required. The
@@ -82,7 +91,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     if external_sample:
         # CMake pins the separate registry and checks it on every build.
         # A local tree could supply additional installers or Lua twins.
-        if native.exists() or planet or sample not in BUILTIN_COPIES | {"income", "world_processes"}:
+        if native.exists() or planet or sample not in EXTERNAL_SAMPLES:
             raise ValueError("unexpected external factory")
     elif sample:
         # CMake verifies the complete factory against its source pins on

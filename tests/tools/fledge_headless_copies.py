@@ -159,6 +159,7 @@ local step <const> = 0x2
     verify("factory")
     print("Income copies and fallback OK", flush=True)
 
+    exercise_detached(d, source, runners)
     for i, project in enumerate(PROJECTS):
         copy = d / f"game {i}"
         shutil.copytree(ROOT / project, copy)
@@ -190,6 +191,48 @@ local step <const> = 0x2
     (native / "CommunityStory.h").symlink_to(copy / "original.h")
     configure("OFF", copy)
     configure("OFF", d / "game 1", False, f"-DNEMI_NATIVE_DIR={d / 'game 2/native'}")
+
+
+def exercise_detached(work, source, runners):
+    build = work / "separate-config"
+    fixture = Path(__file__).with_name("fledge_headless_targets")
+
+    def select(folder, registry, mode, expected):
+        subprocess.run(["cmake", "-S", fixture, "-B", build, "-DEXPECT=TRACK",
+                        f"-DNEMI_CONTENT_DIR={folder}", f"-DNEMI_NATIVE_DIR:PATH={registry}",
+                        f"-DNEMI_FLEDGE_SOURCE={source}", f"-DNEMI_NUMERIC_MODE={mode}",
+                        "-DNEMI_FLEDGE_HEADLESS=AUTO", "-DNEMI_NATIVE_HOT_RELOAD=OFF"],
+                       stdout=subprocess.DEVNULL, check=True, timeout=90)
+        actual = (build / "selection.txt").read_text()
+        assert actual == expected, (folder.name, mode, actual, expected)
+
+    for i, name in enumerate(PROJECTS):
+        folder = work / f"separate game {i}"
+        shutil.copytree(ROOT / name, folder, ignore=shutil.ignore_patterns("native"))
+        registry = ROOT / name / "native"
+        for mode in ("deterministic", "float"):
+            select(folder, registry, mode, "ON")
+        subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_factory_check",
+                        "nemi_headless_data_check"], check=True, stdout=subprocess.DEVNULL, timeout=90)
+        if runners:
+            saves = work / f"detached-saves{i}"
+            saves.mkdir()
+            check(runners, folder.name, "", None, saves, root=work)
+        select(folder, ROOT / PROJECTS[i - 1] / "native", "float", "OFF")
+
+    copied = work / "separate gather"
+    shutil.copytree(registry, copied)
+    select(folder, copied, "deterministic", "ON")
+    header = copied / "CommunityStory.h"
+    st = header.stat()
+    header.write_bytes(header.read_bytes() + b" ")
+    os.utime(header, ns=(st.st_atime_ns, st.st_mtime_ns))
+    stale = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_factory_check"],
+                           capture_output=True, timeout=90)
+    assert stale.returncode and b"Sample factory changed" in stale.stderr
+    select(folder, copied, "deterministic", "OFF")
+    (folder / "native").mkdir()
+    select(folder, registry, "deterministic", "OFF")
 
 
 if __name__ == "__main__":

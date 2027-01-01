@@ -544,7 +544,9 @@ function(nemi_headless_default result)
        AND NOT EXISTS "${NEMI_CONTENT_DIR}/native" AND NOT IS_SYMLINK "${NEMI_CONTENT_DIR}/native"
        AND EXISTS "${_native_dir}/CMakeLists.txt")
         nemi_headless_sample_factory(candidate "${_native_dir}" AS_COPY)
-        if(candidate MATCHES "^copy_(income|library_demo|strategy_demo|world_processes)$")
+        # The data checker admits only generic registrations. A typed
+        # installer, a controller or an edited twin needs its own binding.
+        if(candidate MATCHES "^copy_[a-z0-9_]+$" AND NOT candidate MATCHES "^copy_(typed_income|income_.+|planet_demo|bw_ai)$")
             set(sample "${candidate}")
             set(detached ON)
         endif()
