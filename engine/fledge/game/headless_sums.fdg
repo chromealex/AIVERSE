@@ -6,7 +6,6 @@ use game/match_run
 use game/replay
 use headless_clock
 use match_bytes
-use relaunch
 use replay_checks as checks
 
 fn begin(r: match_run.Run, build: str) -> replay.Replay {
@@ -39,7 +38,7 @@ fn log(rep: replay.Replay) -> str =
 	checks.log(rep.tick_rate,last(rep),len(rep.sums),i=>mark(rep.sums[i]))
 
 // The line sent to stdout even in quiet mode. The host appends the newline.
-fn summary(rep: replay.Replay) -> str = "Checksum: "+relaunch.hex16(rep.last_sum)
+fn summary(rep: replay.Replay) -> str = checks.summary(rep.last_sum)
 
 // Leave the file untouched when --checksum-log was omitted. The original CLI
 // ignores stream errors here and reports failures only for --record.

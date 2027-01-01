@@ -9,7 +9,7 @@
 #include <thread>
 // Included after Args; keeps the RTS runner's behavior and checksums unchanged.
 static int playFps(const Args& args) {
-    auto data=actor::readProject([&](const std::string& file,std::string& text){std::ifstream f(args.project+"/"+file);if(!f)return false;text.assign(std::istreambuf_iterator<char>(f),{});return true;});
+    auto data=actor::readProject([&](const std::string& file,std::string& text){return readBytes(args.project+"/"+file,text);});
     if(!args.map.empty())data.map=Json::parseFile((fs::path(args.project)/args.map).string());
     auto require = [](fl_str reason) {
         if (reason.len) throw std::runtime_error(std::string(reason.ptr, size_t(reason.len)));
@@ -29,8 +29,11 @@ static int playFps(const Args& args) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     };
-    auto read=[](const std::string& path){std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("cannot read FPS save");return std::string(std::istreambuf_iterator<char>(f),{});};
-    if(!args.loadFile.empty()){std::string error;if(!sim.deserialize(read(args.loadFile),&error))throw std::runtime_error(error);}
+    if (!args.loadFile.empty()) {
+        std::string bytes, error;
+        if (!readBytes(args.loadFile, bytes)) throw std::runtime_error("cannot read FPS save");
+        if (!sim.deserialize(bytes, &error)) throw std::runtime_error(error);
+    }
     const auto start = std::chrono::steady_clock::now();
     const auto schedule = nemi_game_fdg_actor_plan(sim.tick(), cfg.tickRate, args.maxSeconds,
         args.verifyRestore, args.restoreAt, !args.saveFile.empty(), args.saveAt);
@@ -51,11 +54,8 @@ static int playFps(const Args& args) {
             for(uint32_t i=0;i<args.restoreTicks;++i){step(sim);step(check);if(sim.checksum()!=check.checksum())throw std::runtime_error("FPS continuation mismatch");}
             sim.loadState(snapshot);
         }
-        if (at.save) {
-            std::ofstream out(args.saveFile, std::ios::binary);
-            out << sim.serialize();
-            if (!out) throw std::runtime_error("cannot write FPS save");
-        }
+        if (at.save && !writeBytes(args.saveFile, sim.serialize()))
+            throw std::runtime_error("cannot write FPS save");
     }
     auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();
     const auto text = nemi_game_fdg_actor_result(sim.result(), sim.tick(), ms, sim.checksum());

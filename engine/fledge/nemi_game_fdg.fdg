@@ -22,7 +22,6 @@ use game/headless_bench
 use game/offline_reports as offline
 use game/headless_softlock as locks
 use encoding
-use fs
 use game/lua_tokens
 use game/script_event_names
 use game/match_transfer as transfer
@@ -50,7 +49,7 @@ use game/units
 use game/vec
 use game/vision
 use game/world
-use headless_bot_file as sidecar
+use headless_files as files
 use headless_options as cli
 use game/twin_parity
 use playtest_output as output
@@ -240,8 +239,22 @@ fn _run_at(g: game.Game, i: int) {
 	bots:fn(bool)->long,sample:fn(bool)->checks.ReplayMark,commands:fn()->bool,errors:fn()->bool,emit:fn(str)->bool) -> bool =
 	proof.verify(at,initial,expected,load,bots,sample,commands,errors,emit)
 
-@export(nemi_game_fdg_checkpoint_log) fn checkpoint_log(rate:long, last:checks.ReplayMark, count:int,
-	get_mark:fn(int)->checks.ReplayMark) -> str = checks.log(rate,last,count,get_mark)
+// Native extensions supply the archive and checkpoint samples. Preserve the
+// order of diagnostic output even when opening the replay destination fails.
+@export(nemi_game_fdg_finish_match) fn finish_match(timing,log,record,archive:str,times:[checks.ReplayMark],
+	rate:long,last:checks.ReplayMark,count:int,get_mark:fn(int)->checks.ReplayMark,emit:fn(str)->bool) -> int {
+	if timing!="" {
+		let rows = map(times,m=>checks.timing(m.tick,m.value))
+		files.write(timing,join(rows,""))
+	}
+	if log!="" { files.write(log,checks.log(rate,last,count,get_mark)) }
+	if !emit(checks.summary(last.value)) { return 2 }
+	if record!="" {
+		if !files.write(record,archive) { return 2 }
+		if !emit(checks.saved(record)) { return 2 }
+	}
+	return 0
+}
 
 @export(nemi_game_fdg_play_recording) fn play_recording(start:long, last:checks.ReplayMark, commands:long, count:int,
 	get_mark:fn(int)->checks.ReplayMark, advance:fn(long)->checks.ReplayMark, code:[long]) -> str {
@@ -280,7 +293,8 @@ fn _run_at(g: game.Game, i: int) {
 	if let run = data.parse(json) {
 		let answer = output.observed(run,id,path,project,map_file,relative,dir,saved,seed,seconds)
 		code[0] = answer.code
-		return [data.indented(run,2),answer.out]
+		if !files.write(path,data.indented(run,2)) { return ["cannot write "+path] }
+		return ["",answer.out]
 	} else why { return [why] }
 }
 
@@ -295,11 +309,15 @@ fn _run_at(g: game.Game, i: int) {
 	return reply.out
 }
 
-@export(nemi_game_fdg_bot_save) fn bot_save(slots:[long],states:[str]) -> str =
-	sidecar.archive(slots,states)
+@export(nemi_game_fdg_read_file) fn read_file(path:str) -> str! = files.read(path)?
+@export(nemi_game_fdg_write_file) fn write_file(path,bytes:str) -> bool = files.write(path,bytes)
 
-@export(nemi_game_fdg_bot_load) fn bot_load(text:str,slots:[long],apply:fn(int,str)->bool) -> str! =
-	sidecar.restore(text,slots,apply)
+@export(nemi_game_fdg_save_match) fn save_match(path,bytes:str,seconds:long,checksum:u64,
+	slots:[long],state:fn(int)->str) -> str! = files.save(path,bytes,seconds,checksum,slots,state)?
+
+@export(nemi_game_fdg_load_match) fn load_match(path:str,quiet:bool,slots:[long],restore:fn(str)->str,
+	seconds:fn()->long,apply:fn(int,str)->bool,emit:fn(str)->bool) -> bool! =
+	files.load(path,quiet,slots,restore,seconds,apply,emit)?
 
 @export(nemi_game_fdg_generate_request) fn generate_request(preset,symmetry,params,name:str,players,slots:int) -> str! =
 	data.write(gen.request(preset,symmetry,params,name,players,slots)?)
@@ -324,14 +342,11 @@ fn _run_at(g: game.Game, i: int) {
 
 // These commands need no project, Simulation, native scripts or match state.
 fn _read_report(file:str) -> [u8]! {
-	let info = fs.info(file)?
-	if !info.is_file { fail("expected a file") }
-	return encoding.bytes(fs.read(file,0,info.size)?)
+	return encoding.bytes(files.read(file)?)
 }
 
 fn _write_report(file:str,bytes:[u8]) -> bool {
-	if let _ = fs.write(file,str(bytes)) { return true }
-	return false
+	return files.write(file,str(bytes))
 }
 
 @export(nemi_game_fdg_offline_report) fn offline_report(first,second,dir:str,code:[long]) -> [str] {

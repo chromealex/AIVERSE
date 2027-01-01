@@ -39,7 +39,7 @@ fn recording(r: match_run.Run, build, module, rules, map_file: str, read: fn(str
 fn save(rep: replay.Replay, r: match_run.Run, path: str, write: fn(str, [u8]) -> bool) -> Reply {
 	sums.finish(rep, r)
 	if !write(path, replay.encode(rep)) { return Reply { code: 2, out: "", error: "" } }
-	return Reply { code: 0, out: "Replay saved: "+path, error: "" }
+	return Reply { code: 0, out: checks.saved(path), error: "" }
 }
 
 fn _bad(why: str) -> Reply = Reply { code: 2, out: "", error: "replay: "+why }

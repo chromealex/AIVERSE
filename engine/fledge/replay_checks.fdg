@@ -5,6 +5,10 @@ use relaunch
 struct ReplayMark { tick, value: long }
 struct Verdict { code: int, line: str }
 
+fn summary(value:long) -> str = "Checksum: "+relaunch.hex16(value)
+fn saved(path:str) -> str = "Replay saved: "+path
+fn timing(tick,us:long) -> str = $"{tick} {us}\n"
+
 fn _line(m: ReplayMark) -> str = str(m.tick)+" "+relaunch.hex16(m.value)+"\n"
 
 fn log(rate: long, last: ReplayMark, count: int, get_mark: fn(int) -> ReplayMark) -> str {

@@ -6,7 +6,7 @@ use game/computer_player_host as host
 use game/match_run
 use game_data as data
 use match_bytes
-use relaunch
+use headless_files as files
 
 fn _bot(r: match_run.Run, player: int) -> bot.ComputerPlayer = bot.ComputerPlayer {
 	player, seed: r.seed, cfg: bot.new_ai_config()
@@ -27,11 +27,7 @@ fn save(r: match_run.Run, path: str, write: fn(str, [u8]) -> bool) -> str! {
 	let bytes = match_run.write(r)
 	if len(bytes)==0 { fail("Save failed: cannot serialize match") }
 	let ai = _sidecar(r)?
-	if !write(path, bytes) { fail("Save failed: cannot write "+path) }
-	if !write(path+".ai", match_bytes.letters(ai)) { fail("Save failed: cannot write "+path+".ai") }
-	let seconds = r.g.tick/r.g.tick_rate
-	let sum = relaunch.hex16(match_run.checksum(r))
-	return $"Saved {path}: t={seconds}s, {len(bytes)} bytes, checksum {sum}"
+	return files.write_pair(path,bytes,match_bytes.letters(ai),len(bytes),r.g.tick/r.g.tick_rate,match_run.checksum(r),write)?
 }
 
 fn _restore(r: match_run.Run, st: data.Node) -> ! {
@@ -54,8 +50,7 @@ fn load_report(r: match_run.Run, path: str, read: fn(str) -> [u8]!) -> Load {
 		report.failure = "Load failed: "+why
 		return report
 	}
-	let seconds = r.g.tick/r.g.tick_rate
-	report.note = $"Loaded {path}: t={seconds}s"
+	report.note = files.loaded(path,r.g.tick/r.g.tick_rate)
 	if let bytes = read(path+".ai") {
 		if let st = data.parse(str(bytes)) {
 			if let _ = _restore(r,st) {} else problem { report.failure = problem }

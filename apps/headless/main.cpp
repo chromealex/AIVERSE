@@ -14,7 +14,6 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -219,10 +218,19 @@ static bool verifyRestore(Simulation& sim, const std::vector<game::ComputerPlaye
 }
 
 // ---------------------------------------------------------------- agent playtest (docs/playtest.md)
-static bool writeBytes(const fs::path& p, const std::vector<uint8_t>& bytes) {
-    std::ofstream f(p, std::ios::binary);
-    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
-    return bool(f);
+static fl_str rawText(const std::string& s) { return {s.data(), int64_t(s.size())}; }
+static std::string copyText(fl_str s) { return s.len ? std::string(s.ptr, size_t(s.len)) : std::string{}; }
+static bool readBytes(const std::string& path, std::string& out) {
+    fl_str data{};
+    if (nemi_game_fdg_read_file(rawText(path), &data)) return false;
+    out = copyText(data);
+    return true;
+}
+static bool writeBytes(const std::string& path, const std::string& bytes) {
+    return nemi_game_fdg_write_file(rawText(path), rawText(bytes));
+}
+static bool writeBytes(const fs::path& path, const std::vector<uint8_t>& bytes) {
+    return nemi_game_fdg_write_file(rawText(path.string()), {reinterpret_cast<const char*>(bytes.data()), int64_t(bytes.size())});
 }
 
 static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, const std::string& module, const std::string& rulesPath,
@@ -250,12 +258,12 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
         // progress for the driver (tools/playtest/playtest.py): the last tick before a hard crash, and a partial replay
         std::printf("Playtest-tick: %u\n", s.tick());
         std::fflush(stdout);
-        if (s.tick() % (s.tickRate() * 30) == 0) rep.save(partial.string());
+        if (s.tick() % (s.tickRate() * 30) == 0) writeBytes(partial.string(), rep.encode());
     };
     auto res = game::runPlaytestMatch(sim, a.seed, o, "frames/" + id + "-");
     for (auto& f : res.frames) writeBytes(dir / "frames" / (id + "-" + f.label + ".png"), f.png);
     const fs::path replay = dir / "replays" / (id + ".rpl");
-    if (res.replay.save(replay.string())) res.run.set("replay", Json::string("replays/" + id + ".rpl"));
+    if (writeBytes(replay.string(), res.replay.encode())) res.run.set("replay", Json::string("replays/" + id + ".rpl"));
     std::error_code ec;
     fs::remove(partial, ec);
     const auto path = dir / "runs" / (id + ".json");
@@ -265,8 +273,7 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
         fl_cstr(fs::relative(mapPath, a.project, ec).generic_string().c_str()), fl_cstr(a.playtest.c_str()),
         fl_cstr(replay.generic_string().c_str()), a.seed, a.maxSeconds, {&code, 1});
     if (result.len != 2) throw std::runtime_error(std::string(result.ptr[0].ptr, size_t(result.ptr[0].len)));
-    std::ofstream(path).write(result.ptr[0].ptr, result.ptr[0].len);
-    std::puts(std::string(result.ptr[1].ptr, size_t(result.ptr[1].len)).c_str());
+    std::puts(copyText(result.ptr[1]).c_str());
     return int(code);
 }
 
@@ -314,7 +321,7 @@ static int play(const Args& a, const std::string& module, const std::string& rul
                 a.players, int(m["players"].size()), &request)) throw std::runtime_error(nemi_game_fdg_error());
         m.set("generate", Json::parse(std::string(request.ptr, size_t(request.len))));
         mapPath = (a.record.empty() ? (fs::temp_directory_path() / ("nemi_gen_" + a.generate + "_" + std::to_string(a.seed) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json")).string() : a.record + ".map.json");
-        std::ofstream(mapPath) << m.dump();
+        if (!writeBytes(mapPath, m.dump())) throw std::runtime_error("cannot write " + mapPath);
     }
     Json mapJson = loadMap(mapPath, a.project);
     const auto setupT0 = std::chrono::steady_clock::now();
@@ -340,7 +347,7 @@ static int play(const Args& a, const std::string& module, const std::string& rul
                 throw std::runtime_error(nemi_game_fdg_error());
             std::printf("%.*s\n", int(summary.len), summary.ptr);
         }
-        if (!a.genOut.empty()) { std::ofstream(a.genOut) << gm.dump(); if (!a.quiet) std::printf("Generated map written: %s\n", a.genOut.c_str()); }
+        if (!a.genOut.empty()) { if (!writeBytes(a.genOut, gm.dump())) throw std::runtime_error("cannot write " + a.genOut); if (!a.quiet) std::printf("Generated map written: %s\n", a.genOut.c_str()); }
     }
     if (!a.softlock.empty()) return runSoftlock(sim, a, mapJson);
     if (a.maxSeconds == 0) return 0;   // --max-seconds 0: set up (and generate) only
@@ -365,25 +372,23 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     if (!a.loadFile.empty() || !a.saveFile.empty())
         for (const auto& bot : bots) slots.push_back(bot.player());
     const fl_arr_long seats{slots.data(), int64_t(slots.size())};
+    const auto emit = [](fl_str line) { std::printf("%.*s\n", int(line.len), line.ptr); return true; };
     if (!a.loadFile.empty()) {
-        std::ifstream f(a.loadFile, std::ios::binary);
-        std::string bytes((std::istreambuf_iterator<char>(f)), {}), err;
-        if (!sim.deserialize(bytes, &err)) { std::printf("Load failed: %s\n", err.c_str()); return 2; }
-        if (!a.quiet) std::printf("Loaded %s: t=%us\n", a.loadFile.c_str(), sim.tick() / sim.tickRate());
-        // the bots' own state (waves, routes, timers), saved next to the simulation (agent-ai-terrain)
-        if (std::ifstream af(a.loadFile + ".ai", std::ios::binary); af) {
-            const std::string text((std::istreambuf_iterator<char>(af)), {});
-            struct Host { Simulation& sim; const std::vector<game::ComputerPlayer>& bots; } host{sim, bots};
-            auto apply = [](void* ctx, int32_t i, fl_str raw) noexcept {
-                auto& h = *static_cast<Host*>(ctx);
-                try { return h.bots[size_t(i)].loadState(h.sim, std::string(raw.ptr, size_t(raw.len))); }
-                catch (...) { return false; } // no exception may cross a Fledge callback
-            };
-            fl_str failure{};
-            if (nemi_game_fdg_bot_load({text.data(), int64_t(text.size())}, seats, {apply, &host}, &failure))
-                throw std::runtime_error(nemi_game_fdg_error());
-            if (failure.len) { std::puts(failure.ptr); return 2; }
-        }
+        std::exception_ptr error;
+        std::string why;
+        bool loaded = false;
+        const auto status = nemi_game_fdg_load_match(rawText(a.loadFile), a.quiet, seats,
+            MatchCallback{error, [&](fl_str bytes) {
+                return sim.deserialize(copyText(bytes), &why) ? fl_cstr("") : rawText(why);
+            }},
+            MatchCallback{error, [&] { return int64_t(sim.tick() / sim.tickRate()); }},
+            MatchCallback{error, [&](int32_t i, fl_str bytes) {
+                try { return bots.at(size_t(i)).loadState(sim, copyText(bytes)); }
+                catch (...) { return false; } // rejected sidecar, as for a failed loadState
+            }}, MatchCallback{error, emit}, &loaded);
+        if (error) std::rethrow_exception(error);
+        if (status) throw std::runtime_error(nemi_game_fdg_error());
+        if (!loaded) return 2;
     }
     std::map<uint16_t, int> ev;
     SimSnapshot restoreSnapshot;
@@ -391,7 +396,7 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     std::vector<int64_t> restoreChecks;
     std::string restoreBytes;
     uint64_t restoreHash=0;
-    std::vector<std::pair<uint32_t, int64_t>> stepTimes;   // --tick-times
+    std::vector<ReplayMark> stepTimes;   // --tick-times
     std::chrono::steady_clock::time_point t0;
     const auto begin = [&] {
         t0 = std::chrono::steady_clock::now();
@@ -413,7 +418,7 @@ static int play(const Args& a, const std::string& module, const std::string& rul
             sim.step();
             const int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - s0).count();
             game::luaProfileTickEnd(sim.tick(), us);
-            if (!a.tickTimes.empty()) stepTimes.emplace_back(sim.tick(), us);
+            if (!a.tickTimes.empty()) stepTimes.push_back({sim.tick(), us});
         } else sim.step();
         for (auto& e : sim.events()) ev[e.type]++;
         // A streaming stall keeps the tick unchanged and the match running.
@@ -425,18 +430,18 @@ static int play(const Args& a, const std::string& module, const std::string& rul
                                       restoreHash, restoreChecks, cfg, rulesJson, mapJson);
     };
     const auto writeSave = [&] {
-        std::string bytes = sim.serialize();
-        std::ofstream(a.saveFile, std::ios::binary) << bytes;
-        std::vector<std::string> states;
-        for (const auto& bot : bots) states.push_back(bot.saveState(sim));
-        std::vector<fl_str> raw;
-        for (const auto& state : states) raw.push_back({state.data(), int64_t(state.size())});
-        const auto ai = nemi_game_fdg_bot_save(seats, {raw.data(), int64_t(raw.size())});
-        if (const char* why = nemi_game_fdg_error()) throw std::runtime_error(why);
-        if (!ai.ptr || ai.len < 0) throw std::runtime_error("invalid Fledge bot save result");
-        std::ofstream(a.saveFile + ".ai", std::ios::binary).write(ai.ptr, ai.len);
-        std::printf("Saved %s: t=%us, %zu bytes, checksum %016llx\n", a.saveFile.c_str(), a.saveAt, bytes.size(), (unsigned long long)sim.checksum());
-        return true;
+        std::exception_ptr failure;
+        const auto bytes = sim.serialize();
+        std::string state; // keep the returned view alive until the next bot
+        fl_str line{};
+        const auto status = nemi_game_fdg_save_match(rawText(a.saveFile), rawText(bytes), a.saveAt,
+            sim.checksum(), seats, MatchCallback{failure, [&](int32_t i) {
+                state = bots.at(size_t(i)).saveState(sim);
+                return rawText(state);
+            }}, &line);
+        if (failure) std::rethrow_exception(failure);
+        if (status) throw std::runtime_error(nemi_game_fdg_error());
+        return emit(line);
     };
     std::exception_ptr error;
     int64_t code = -1;
@@ -467,20 +472,12 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     printMatchReport(sim, reportArgs.add(a.dump));
     if (a.profile) printProfile(sim);
     game::luaProfileWrite();
-    if (!a.tickTimes.empty()) {
-        std::ofstream f(a.tickTimes);
-        for (auto& [t, us] : stepTimes) f << t << ' ' << us << '\n';
-    }
-    if (!a.checksumLog.empty()) {
-        const auto text = nemi_game_fdg_checkpoint_log(sim.tickRate(), replayMark(&rep, -1), int32_t(rep.checksums.size()), {replayMark, &rep});
-        std::ofstream(a.checksumLog).write(text.ptr, text.len);
-    }
-    std::printf("Checksum: %016llx\n", (unsigned long long)rep.finalChecksum);
-    if (!a.record.empty()) {
-        if (!rep.save(a.record)) return 2;
-        std::printf("Replay saved: %s\n", a.record.c_str());
-    }
-    return 0;
+    const int status = nemi_game_fdg_finish_match(rawText(a.tickTimes), rawText(a.checksumLog), rawText(a.record),
+        rawText(a.record.empty() ? std::string{} : rep.encode()), {stepTimes.data(), int64_t(stepTimes.size())},
+        sim.tickRate(), replayMark(&rep, -1), int32_t(rep.checksums.size()), {replayMark, &rep}, MatchCallback{error, emit});
+    if (error) std::rethrow_exception(error);
+    if (const char* why = nemi_game_fdg_error()) throw std::runtime_error(why);
+    return status;
 }
 
 static std::unique_ptr<Simulation> replaySimulation(const Replay& rep) {
@@ -502,7 +499,7 @@ static int desyncReport(const Args& a, const Replay& rep) {
         std::fprintf(stderr, "desync report: %s\n", err.c_str()); return 2;
     }
     r.label = fs::path(a.replay).filename().string();
-    if (!r.save(a.desyncReport)) { std::fprintf(stderr, "desync report: cannot write %s\n", a.desyncReport.c_str()); return 2; }
+    if (!writeBytes(a.desyncReport, r.encode())) { std::fprintf(stderr, "desync report: cannot write %s\n", a.desyncReport.c_str()); return 2; }
     std::printf("Desync report: tick %u, checksum %016llx, %zu sections -> %s\n", r.tick, static_cast<unsigned long long>(r.checksum),
                 r.sections.entries.size(), a.desyncReport.c_str());
     return 0;
@@ -511,7 +508,9 @@ static int desyncReport(const Args& a, const Replay& rep) {
 static int replay(const Args& a) {
     Replay rep;
     std::string err;
-    if (!rep.load(a.replay, &err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
+    std::string bytes;
+    if (!readBytes(a.replay, bytes)) { std::fprintf(stderr, "replay: cannot open %s\n", a.replay.c_str()); return 2; }
+    if (!rep.decode(bytes, &err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
     if (hashGameData(rep.rulesPath, rep.mapPath) != rep.dataHash) { std::fprintf(stderr, "replay: data files changed\n"); return 2; }
     if (!rep.playableHere(&err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
     if (!a.desyncReport.empty()) return desyncReport(a, rep);
@@ -535,7 +534,6 @@ static int replay(const Args& a) {
 
 // LivePatch Stage 39: every project module with a Lua twin (native/**/<id>.twin.lua) against its C++, same seed and
 // bots on both sides; prints "LUA TWIN PARITY {json}" and exits 0 only when the state hash stayed equal every tick.
-static std::string copyText(fl_str s) { return std::string(s.ptr, size_t(s.len)); }
 
 static int luaTwinParity(const Args& a, const std::string& module, const std::string& rulesPath, std::string mapPath) {
     const Json mapJson = loadMap(mapPath, a.project);

@@ -5,6 +5,7 @@ use game/headless_script_log as script_log
 use game/vision
 use headless_report
 use headless_clock
+use replay_checks as checks
 use places
 use game/headless_generate as generate
 use game/headless_project as projects
@@ -141,7 +142,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		if timed {
 			let us = (time.monotonic()-before)/1000
 			if let p = profiler { sampling.finish(p,r.g.tick,us) }
-			if a.tick_times!="" { push(times, $"{r.g.tick} {us}\n") }
+			if a.tick_times!="" { push(times, checks.timing(r.g.tick,us)) }
 		}
 		for e in r.g.events { events[e.type_] = get(events, e.type_, 0)+1 }
 		if !restore.after(verification, r, lines) { return Reply { code: 1, out: join(lines, "\n"), error: "" } }

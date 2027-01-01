@@ -1,0 +1,114 @@
+use fs
+use headless_files as files
+
+fn _bytes() -> str {
+	let bytes_:[u8]=[0,255,128,13,10,26,0]
+	return str(bytes_)
+}
+
+fn _state(seen:[str],i:int,missing:int) -> str {
+	push(seen,"save"+str(i))
+	if i==missing { return "" }
+	return i==0 ? _bytes() : "B"
+}
+
+fn _save(path,raw:str,seen:[str],missing:int) -> str! =
+	files.save(path,raw,7,0xfedcba9876543210,[long(9),long(2)],i=>_state(seen,i,missing))
+
+fn _restore(seen:[str],raw:str) -> str {
+	push(seen,"restore")
+	if raw=="" { return "empty archive" }
+	return raw==_bytes() ? "" : "bad archive"
+}
+
+fn _apply(seen:[str],i:int,raw:str) -> bool {
+	push(seen,"apply"+str(i))
+	return raw==(i==0 ? _bytes() : "B")
+}
+
+fn _emit(seen:[str],line:str) -> bool {
+	push(seen,line)
+	return true
+}
+
+fn _load(path:str,quiet:bool,seen:[str]) -> bool! =
+	files.load(path,quiet,[long(9),long(2)],raw=>_restore(seen,raw),()=>long(7),
+		(i,raw)=>_apply(seen,i,raw),line=>_emit(seen,line))
+
+test "headless files round trip binary match and ordered opaque seats" {
+	let root=fs.temp_dir()?
+	let path=root+"/match file.sav"
+	let seen:[str]=[]
+	assert _save(path,_bytes(),seen,-1)?=="Saved "+path+": t=7s, 7 bytes, checksum fedcba9876543210"
+	assert fs.info(path)?.size==7&&fs.read(path,0,7)?==_bytes()
+	assert files.read(path)?==_bytes()
+	assert files.read(path+".ai")?==@"{""9"": ""00ff800d0a1a00"", ""2"": ""42""}"
+	assert _load(path,false,seen)?
+	assert join(seen,"|")=="save0|save1|restore|Loaded "+path+": t=7s|apply0|apply1"
+	fs.write(path+".ai",@"{""2"":""42"",""9"":""00FF800D0A1A00""}")?
+	let quiet:[str]=[]
+	assert _load(path,true,quiet)?
+	assert join(quiet,"|")=="restore|apply0|apply1"
+	fs.remove(root)?
+}
+
+test "headless files missing and broken match never announce Loaded" {
+	let root=fs.temp_dir()?
+	let path=root+"/match.sav"
+	fs.write(path+".ai","{")?
+	if let _=files.read(path) { assert false }
+	for item in ["missing","","broken"] {
+		if item!="missing" { assert files.write(path,item) }
+		let seen:[str]=[]
+		assert !_load(path,false,seen)?
+		let why=item=="broken" ? "bad archive" : "empty archive"
+		assert join(seen,"|")=="restore|Load failed: "+why
+	}
+	fs.remove(root)?
+}
+
+test "headless files announce Loaded before optional sidecar errors" {
+	let root=fs.temp_dir()?
+	let path=root+"/file.sav"
+	fs.write(path,_bytes())?
+	let prefix="restore|Loaded "+path+": t=7s"
+	let first:[str]=[]
+	assert _load(path,false,first)?&&join(first,"|")==prefix
+	for bad in ["","{"] {
+		fs.write(path+".ai",bad)?
+		let seen:[str]=[]
+		if let _=_load(path,false,seen) { assert false }
+		else why { assert starts_with(why,"JSON error") }
+		assert join(seen,"|")==prefix
+	}
+	fs.write(path+".ai",@"{""2"":""ff"",""9"":""ZZ""}")?
+	let invalid:[str]=[]
+	assert !_load(path,false,invalid)?
+	assert join(invalid,"|")==prefix+"|Load failed: bot 9 encoding"
+	fs.write(path+".ai",@"{""9"":""00ff800d0a1a00"",""2"":""00""}")?
+	let refused:[str]=[]
+	assert !_load(path,false,refused)?
+	assert join(refused,"|")==prefix+"|apply0|apply1|Load failed: bot 2 state"
+	fs.remove(root)?
+}
+
+test "headless files refuse empty archives and identify the failed write" {
+	let root=fs.temp_dir()?
+	let path=root+"/file.sav"
+	let seen:[str]=[]
+	if let _=_save(path,"",seen,-1) { assert false }
+	else why { assert why=="Save failed: cannot serialize match" }
+	assert len(seen)==0&&!fs.exists(path)
+	fs.write(path,"prior")?
+	if let _=_save(path,_bytes(),seen,1) { assert false }
+	else why { assert why=="Save failed: bot 2 state" }
+	assert join(seen,"|")=="save0|save1"&&files.read(path)?=="prior"&&!fs.exists(path+".ai")
+	let missing=root+"/missing/file.sav"
+	assert !files.write(missing,"x")
+	if let _=_save(missing,_bytes(),seen,-1) { assert false }
+	else why { assert why=="Save failed: cannot write "+missing }
+	fs.make_dir(path+".ai")?
+	if let _=_save(path,_bytes(),seen,-1) { assert false }
+	else why { assert why=="Save failed: cannot write "+path+".ai" }
+	fs.remove(root)?
+}
