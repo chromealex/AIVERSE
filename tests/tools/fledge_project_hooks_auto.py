@@ -56,6 +56,16 @@ def exercise(work, checkout):
     verify(False)
     direct.write_bytes(original)
 
+    # The standard files are dispatched before the user callback even
+    # when commands.lua is listed last. Reject an unknown slot at configure.
+    from fledge_standard_overrides import prepare, PERIODS
+    game = prepare(work / "standard", "standard", PERIODS)
+    configure("ON")
+    verify(True)
+    commands = game / "scripts/std/commands.lua"
+    commands.write_text(commands.read_text().replace("std.sell", "std.unknown"))
+    configure("OFF")
+
     game = work / "multi"
     maps = game / "maps"
     maps.mkdir(parents=True)
