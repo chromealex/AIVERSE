@@ -1,5 +1,7 @@
 # Fledge: people, actors and the regions they own
 
+Park typed region payloads at the tick barrier, update them in stable order and restore or retire whole groups through the ECS. See [checks](../agent-handoffs/fledge-actors-region-dormancy.md).
+
 Share the bounded RegionColdStore archive with actor saves and validate versioned payloads before replacing sleepers. See [checks](../agent-handoffs/fledge-actors-region-cold.md).
 
 Preflight dirty region groups and publish decoded marks and move requests only after validation. See [checks](../agent-handoffs/fledge-actors-region-pending.md).

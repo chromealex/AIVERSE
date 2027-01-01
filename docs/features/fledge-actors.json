@@ -3,6 +3,10 @@
   "id": "fledge-actors",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/region_dormancy.fdg",
+    "tests/fledge/modules/region_dormancy_test.fdg",
+    "tests/fledge/compare/old_sums/region_dormancy.cpp",
+    "docs/agent-handoffs/fledge-actors-region-dormancy.md",
     "engine/fledge/region_cold.fdg",
     "tests/fledge/modules/region_cold_test.fdg",
     "tests/fledge/compare/old_sums/region_cold.cpp",
