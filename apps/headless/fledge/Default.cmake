@@ -1,6 +1,18 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Runtime.cmake")
 set(NEMI_FLEDGE_HEADLESS_KIT "" CACHE PATH "Trusted headless source kit created by tools/fledge/headless_kit.py")
 
+# Income twins and project scripts share the same VM and rule readers.
+function(nemi_headless_script_dependencies engine)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${engine}/rule_perks.fdg" "${engine}/game/rule_heroes.fdg"
+        "${engine}/game/rule_fields.fdg" "${engine}/game/lua_tokens.fdg"
+        "${engine}/game/twin_map.fdg" "${engine}/game/twin_tick.fdg"
+        "${engine}/game/twin_format.fdg" "${engine}/game/twin_fields.fdg"
+        "${engine}/game/twin_encounters.fdg" "${engine}/game/twin_raid.fdg"
+        "${engine}/game/twin_progression.fdg" "${engine}/game/twin_syntax.fdg"
+        "${engine}/game/twin_sandbox.fdg")
+endfunction()
+
 # Read a small regular factory input. An empty result fails admission.
 function(nemi_headless_factory_input result path)
     set(${result} "" PARENT_SCOPE)
@@ -245,9 +257,8 @@ function(nemi_headless_sample_factory result directory)
             return()
         endif()
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-            "${twin}" "${engine}/tools/income_catalog.fdg" "${engine}/game/lua_tokens.fdg"
-            "${engine}/game/twin_syntax.fdg" "${engine}/game/twin_tick.fdg" "${engine}/game/twin_format.fdg"
-            "${engine}/game/twin_fields.fdg" "${engine}/game/twin_encounters.fdg" "${engine}/game/twin_raid.fdg" "${engine}/game/rule_fields.fdg")
+            "${twin}" "${engine}/tools/income_catalog.fdg")
+        nemi_headless_script_dependencies("${engine}")
         set(features)
         if(NEMI_NUMERIC_MODE STREQUAL "float")
             list(APPEND features --feature float)
@@ -553,19 +564,11 @@ function(nemi_headless_default result)
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_log.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_tables.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_state.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_map.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_tick.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_format.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_fields.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_encounters.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_raid.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/rule_fields.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_syntax.fdg"
-                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_sandbox.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_binding.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_data.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_bonus.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_tutorial.fdg")
+                nemi_headless_script_dependencies("${PROJECT_SOURCE_DIR}/engine/fledge")
             endif()
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                 "${PROJECT_SOURCE_DIR}/tools/fledge/headless_lab.py"

@@ -1,4 +1,4 @@
-"""Compare the two compiled runners on custom raid scripts, including receipts."""
+"""Compare the two compiled runners on custom Raid and Perk Arena scripts."""
 import argparse
 from pathlib import Path
 import re
@@ -10,31 +10,38 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def fixture(project):
-    source = (ROOT / "tests/fledge/modules/project_raid_test.fdg").read_text()
+def fixture(project, module):
+    source = (ROOT / f"tests/fledge/modules/project_{module}_test.fdg").read_text()
 
     def literal(name):
         match = re.search(r'^const ' + name + r'=@"(.*?)"$', source, re.S | re.M)
         if not match:
-            raise ValueError("Missing raid fixture " + name)
+            raise ValueError("Missing project fixture " + name)
         return match[1].replace('""', '"')
 
     (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
     for path, key in (("a.json", "MAP"), ("rules.json", "RULES"), ("scripts/custom.lua", "SOURCE")):
         (project / path).write_text(literal(key))
-    return literal("RECEIPT")
+    return literal("RECEIPT") if module == "raid" else None
 
 
-def extraction(project, templates):
-    original = templates / "extraction"
+def renamed(project, templates, name):
+    original = templates / name
     (project / "maps").mkdir()
-    for path in ("game.json", "maps/salvage.json", "maps/crossfire.json"):
+    if name == "perk_arena":
+        script = "scripts/perks.lua"
+        maps = ["maps/arena.json"]
+        shutil.copytree(original / "scripts/view", project / "scripts/view")
+    else:
+        script = "scripts/raid.lua"
+        maps = ["maps/salvage.json", "maps/crossfire.json"]
+    for path in ["game.json", *maps]:
         shutil.copyfile(original / path, project / path)
     rules = (original / "rules.json").read_bytes()
-    if rules.count(b"scripts/raid.lua") != 1:
-        raise ValueError("Extraction script registration changed")
-    (project / "rules.json").write_bytes(rules.replace(b"scripts/raid.lua", b"scripts/custom.lua"))
-    shutil.copyfile(original / "scripts/raid.lua", project / "scripts/custom.lua")
+    if rules.count(script.encode()) != 1:
+        raise ValueError(name + " script registration changed")
+    (project / "rules.json").write_bytes(rules.replace(script.encode(), b"scripts/custom.lua"))
+    shutil.copyfile(original / script, project / "scripts/custom.lua")
 
 
 def events(exe, project, seconds):
@@ -56,12 +63,19 @@ def main():
         parser.error("two different runners required")
     with tempfile.TemporaryDirectory() as work:
         for name, seconds, fixed, floating in (
-            ("receipt", 1, "fa23882110f1aa29", "a30870a843dde806"),
+            ("progression", 1, "686a9d218bb2e3d9", "a13f698bf86d98d4"),
+            ("perk_arena", 30, "747c3dd6e67ad453", "90b2621b41184a0a"),
+            ("raid", 1, "fa23882110f1aa29", "a30870a843dde806"),
             ("extraction", 3, "9793219cbb34baf5", "da3702b890115779"),
         ):
             project = Path(work) / name
             (project / "scripts").mkdir(parents=True)
-            receipt = fixture(project) if name == "receipt" else extraction(project, args.templates)
+            template = name in ("extraction", "perk_arena")
+            receipt = None
+            if template:
+                renamed(project, args.templates, name)
+            else:
+                receipt = fixture(project, name)
             native, fledge = [events(exe, project, seconds) for exe in runners]
             expected = floating if args.floating else fixed
             if native != fledge or "Checksum: " + expected not in native:
@@ -69,7 +83,7 @@ def main():
             if receipt and "[script t=2] " + receipt not in native:
                 raise ValueError("Missing or changed extraction receipt")
             print(name, expected, flush=True)
-            if args.benchmark and name == "extraction":
+            if args.benchmark and template:
                 subprocess.run([sys.executable, ROOT / "tools/fledge/headless_speed.py", *runners, project,
                                 "--seed", "7", "--seconds", "120", "--repeats", "8"], check=True)
 
