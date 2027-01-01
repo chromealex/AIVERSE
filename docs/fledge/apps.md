@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Run the exact static createTypedIncomeModule project on the typed Fledge owner, with v1 archive parity and no Lua twin or code replacement. See [checks](../agent-handoffs/fledge-apps-typed-income.md).
+
 Keep the independent Gather host on Fledge when the desktop client owns a native module loader. Check both source and trusted kit selection against the native Gather recordings. See [checks](../agent-handoffs/fledge-apps-gather-loader.md).
 
 Register unchanged Lab handlers in project order after complete source verification and restore all minute counters. See [checks](../agent-handoffs/fledge-apps-lab-callbacks.md).
