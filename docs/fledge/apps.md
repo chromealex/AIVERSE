@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Generate interpreted Fledge twins for native projects and resolve both project layouts for live and parity runs. Preserve C++ logic and explicit script edits. See [checks](../agent-handoffs/fledge-apps-generated-twins.md).
+
 A live script can declare `fn hooks() -> long` to replace any combination
 of `tick` (1), `command` (2), `script_command` (4) and `filter_command` (8).
 Without the declaration only `tick` is replaced. The other hooks keep
