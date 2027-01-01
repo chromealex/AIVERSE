@@ -869,6 +869,10 @@ void requiredFiles(std::string& text, std::vector<std::string>& todo) {
 } // namespace
 
 bool embedScripts(Json& rules, const Json& map, const ScriptReader& read, std::string* err) {
+    if (rules.has("fledgeRules") || map.has("fledgeRules")) {
+        if (err) *err = "fledgeRules requires standalone Fledge headless. Use the original project for this host.";
+        return false;
+    }
     if (rules.has("wizardData") || map.has("wizardData")) {
         if (err) *err = "wizardData requires standalone Fledge headless. Use the original Wizard project for this host.";
         return false;

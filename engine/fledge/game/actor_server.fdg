@@ -10,6 +10,7 @@ use game/actor_land
 use game/actor_wire as wire
 use game/headless_actor as arena
 use game/headless_rules
+use game/direct_rules
 use game/match_run as run
 use game/match_setup as setup
 use game_data as data
@@ -96,6 +97,7 @@ fn open_reporting(a:Args,read,world:fn(str)->str!,report:fn(str)) -> Server! {
 	let p = actor_project.read_project(read,0)?
 	let rules = data.parse(p.rules)?
 	let level = data.parse(p.map_)?
+	if direct_rules.requested(rules,level) { fail("actor: fledgeRules are not supported") }
 	let config = actor_rules.read(p.rules)?
 	let shared = setup.grid_content(rules,level)
 	if shared&&len(headless_rules.entries(rules,level)?)>0 {

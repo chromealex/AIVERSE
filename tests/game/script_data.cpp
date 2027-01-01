@@ -442,6 +442,13 @@ void scriptSourceQueries() {
     };
     std::string error;
     for (bool inRules : {true, false}) {
+        Json direct = rules, level = map;
+        (inRules ? direct : level).set("fledgeRules", Json::parse(R"(["lab"])"));
+        std::string diagnostic;
+        NEMI_TEST_CHECK(!game::embedScripts(direct, level, read, &diagnostic));
+        NEMI_TEST_CHECK(diagnostic.find("fledgeRules requires standalone Fledge headless") != std::string::npos);
+        NEMI_TEST_CHECK(files.empty() && !direct.has("$scriptSources"));
+
         Json input = rules, scene = map;
         if (inRules) input.set("wizardData", Json::parse(R"(["scripts/wizard/meta_config.json"])"));
         else scene.set("wizardData", Json::parse(R"(["scripts/wizard/tutorial_steps.json"])"));

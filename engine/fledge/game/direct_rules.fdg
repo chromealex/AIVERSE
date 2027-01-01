@@ -1,0 +1,80 @@
+// Compiled simulation callbacks selected by the document. These names are
+// reserved internal entries, never content paths or Lua source hashes.
+use game_data as data
+use game/lab_rules
+use game/lab_bench
+use game/rule_scripts
+use game/template_rules as standard
+use game/wizard_binding as wizard
+
+fn tagged(name:str) -> bool = starts_with(name,"fledge:")
+
+fn requested(rules,m:data.Node) -> bool = data.has_name(rules,"fledgeRules")||data.has_name(m,"fledgeRules")
+
+// Validate both project documents and the flattened sequences received by
+// the offline checker. The latter must not be able to mix in a Lua handler.
+struct Registration { install:fn(rule_scripts.Scripts) }
+
+fn _lookup(name:str) -> Registration! {
+	return match name {
+		"fledge:lab" => Registration {install:lab_rules.register}
+		"fledge:bench" => Registration {install:lab_bench.register}
+		"fledge:boss_arena" => Registration {install:standard.boss_arena}
+		"fledge:extraction" => Registration {install:standard.extraction}
+		"fledge:perk_arena" => Registration {install:standard.perk_arena}
+		"fledge:scripted" => Registration {install:standard.scripted}
+		_ => fail("headless: unknown fledgeRules entry: "+name)
+	}
+}
+
+fn resolve(names:[str]) -> [Registration]! {
+	let group:[Registration] = []
+	if !any(names,name=>tagged(name)) { return group }
+	let seen:[str] = []
+	for name in names {
+		if wizard.is_data(name) { continue }
+		if !tagged(name) { fail("headless: cannot mix fledgeRules and scripts") }
+		if contains(seen,name) { fail("headless: duplicate fledgeRules entry: "+name) }
+		push(seen,name)
+		push(group,_lookup(name)?)
+	}
+	if len(group)>1&&(contains(seen,"fledge:lab")||contains(seen,"fledge:bench")) {
+		fail("headless: lab and bench require standalone registration")
+	}
+	if contains(seen,"fledge:extraction")&&contains(seen,"fledge:scripted") {
+		fail("headless: extraction and scripted both register on_start")
+	}
+	return group
+}
+
+fn install(group:[Registration],s:rule_scripts.Scripts) {
+	for r in group {
+		let register = r.install
+		register(s)
+	}
+}
+
+fn append(names:[str],rules,m:data.Node) -> ! {
+	if any(names,name=>tagged(name)) { fail("headless: use fledgeRules for direct registrations") }
+	if !requested(rules,m) { return }
+	for doc in [rules,m] {
+		var found = false
+		for i in 0..len(doc.names) {
+			let key = doc.names[i]
+			if key!="scripts"&&key!="fledgeRules" { continue }
+			let list = doc.items[i]
+			if key=="scripts" {
+				if list.kind!=data.LIST||len(list.items)>0 { fail("headless: cannot mix fledgeRules and scripts") }
+				continue
+			}
+			if found { fail("headless: duplicate fledgeRules") }
+			found = true
+			if list.kind!=data.LIST||len(list.items)==0 { fail("headless: fledgeRules must be a nonempty list") }
+			for item in list.items {
+				if item.kind!=data.TEXT { fail("headless: fledgeRules must contain strings") }
+				push(names,"fledge:"+item.text)
+			}
+		}
+	}
+	let _ = resolve(names)?
+}

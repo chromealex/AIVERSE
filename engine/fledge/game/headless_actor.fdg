@@ -9,6 +9,7 @@ use game/actor_rules
 use game/actor_run
 use game/chance
 use game/headless_rules
+use game/direct_rules
 use game/rule_scripts
 use game/map_made
 use game/match_new
@@ -42,6 +43,7 @@ fn _shared(rules,map_:data.Node,seed:u64,rate:long,ways:int,read:fn(str)->str!) 
 // Unlike the ordinary game loader it never adds loose files to the JSON.
 // Even a view-only source would change the actor document checksum.
 fn _actor_scripts(rules,map_:data.Node,read:fn(str)->str!) -> headless_rules.Selection! {
+	if direct_rules.requested(rules,map_) { fail("actor: fledgeRules are not supported") }
 	let names=headless_rules.entries(rules,map_)?
 	if len(names)==0 { return headless_rules.Selection {script:none} }
 	if let binding=headless_binding.compiled() {
@@ -123,6 +125,7 @@ fn _prepare(p:actor_project.Project,seed:u64,ways:int,read:fn(str)->str!) -> Mat
 	let map_ = data.parse(p.map_)?
 	let rate = actor_rules.read(p.rules)?.rate
 	let rules = data.parse(p.rules)?
+	if direct_rules.requested(rules,map_) { fail("actor: fledgeRules are not supported") }
 	let space = setup.world_space(map_)
 	if space&&setup.grid_content(rules,map_) { return _new_shared(rules,map_,seed,rate,ways,read)? }
 	let wish = setup.Wish {

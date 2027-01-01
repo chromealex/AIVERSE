@@ -162,3 +162,91 @@ test "standard rule layers preserve independent callbacks and refuse conflicting
 		assert has(binding.hashes,"scripts/lib/util.lua")
 	} else { assert false }
 }
+
+fn _track(reads:[str], name:str) -> str! {
+	push(reads,name)
+	fail("unexpected read of "+name)
+}
+
+fn _direct(names:[str]) -> data.Node! {
+	let doc=data.new_object()
+	let list=data.new_list()
+	for n in names { push(list.items,data.text_of(n)) }
+	data.put(doc,"fledgeRules",list)
+	return doc
+}
+
+fn _check_direct(s:rule_scripts.Scripts,name:str) {
+	if name=="lab" { assert rule_scripts.has_function(s,"rewind_player")&&rule_scripts.has_function(s,"place_bounty") }
+	else if name=="bench" { assert len(s.handlers)==2&&len(s.actions)==0 }
+	else if name=="boss_arena" { assert len(s.handlers)==9 }
+	else if name=="extraction" { assert rule_scripts.has_function(s,"on_robot_freed") }
+	else if name=="perk_arena" { assert rule_scripts.has_function(s,"on_burning_hits") }
+	else { assert name=="scripted"&&rule_scripts.has_function(s,"chain_heal") }
+}
+
+test "direct Fledge rules start from either document without reading script files" {
+	let reads:[str]=[]
+	for name in ["lab","bench","boss_arena","extraction","perk_arena","scripted"] {
+		for on_map in [false,true] {
+			let doc=_direct([name])?
+			let r=on_map ? data.new_object() : doc
+			let m=on_map ? doc : data.new_object()
+			let a=attached.load(r,m,path=>_track(reads,path),none)?
+			if let s=a.script {
+				_check_direct(s,name)
+				tables.set_whole(s.state,"previous",7)
+			} else { fail("missing "+name) }
+			if let s=attached.bind(r,m,none)?.script {
+				_check_direct(s,name)
+				assert !tables.holds(s.state,"previous")
+			} else { fail("missing rebound "+name) }
+		}
+	}
+	assert len(reads)==0
+}
+
+test "direct Fledge rules compose compatible rules and map entries" {
+	let reads:[str]=[]
+	for family in ["extraction","scripted"] {
+		let r=_direct(["boss_arena",family])?
+		let m=_direct(["perk_arena"])?
+		if let s=attached.load(r,m,path=>_track(reads,path),none)?.script {
+			assert len(s.handlers)==(family=="extraction" ? 12 : 14)
+			_check_direct(s,family)
+			_check_direct(s,"perk_arena")
+		} else { assert false }
+	}
+	assert len(reads)==0
+}
+
+fn _reject_direct(r,m:data.Node,b:attached.Binding?) -> ! {
+	let reads:[str]=[]
+	if let _=attached.load(r,m,path=>_track(reads,path),b) { fail("accepted "+data.write(r)+" "+data.write(m)) }
+	if let _=attached.bind(r,m,b) { fail("rebound invalid registration") }
+	assert len(reads)==0
+}
+
+test "direct Fledge rules reject malformed aliases conflicts and repeated registrations" {
+	let empty=data.new_object()
+	for text in ["null","1","true","{}","[]","\"lab\"","[0]","[\"\"]","[\"unknown\"]","[\"fledge:lab\"]","[\"lab\",false]"] {
+		_reject_direct(data.parse("{\"fledgeRules\":"+text+"}")?,empty,none)?
+	}
+	let scripts=data.parse(@"{""scripts"":[""scripts/raid.lua""]}")?
+	let direct=_direct(["extraction"])?
+	_reject_direct(scripts,direct,none)?
+	_reject_direct(direct,scripts,none)?
+	_reject_direct(data.parse(@"{""scripts"":[""fledge:lab""]}")?,empty,none)?
+	let b=attached.Binding {alternatives:[],names:["scripts/raid.lua"],hashes:{},register:_register}
+	_reject_direct(empty,direct,b)?
+	for name in ["lab","bench","boss_arena","extraction","perk_arena","scripted"] {
+		_reject_direct(_direct([name,name])?,empty,none)?
+		_reject_direct(_direct([name])?,_direct([name])?,none)?
+		for exclusive in ["lab","bench"] {
+			_reject_direct(_direct([exclusive,name])?,empty,none)?
+			_reject_direct(_direct([name])?,_direct([exclusive])?,none)?
+		}
+	}
+	_reject_direct(_direct(["scripted","extraction"])?,empty,none)?
+	_reject_direct(_direct(["extraction"])?,_direct(["scripted"])?,none)?
+}

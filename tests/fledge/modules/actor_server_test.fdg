@@ -21,6 +21,15 @@ test "actor server strict options and unsigned limits" {
 	}
 }
 
+test "actor server refuses game registrations even without grid content" {
+	let a = server.parse(["--ticks","1"])?
+	for target in ["map.json","rules.json"] {
+		if let _ = server.open(a,name=>name==target ? "{\"fledgeRules\":[\"lab\"],"+_read(name)?[1..] : _read(name)?) {
+			assert false
+		} else why { assert why=="actor: fledgeRules are not supported" }
+	}
+}
+
 test "actor server catches up at most eight ticks and stops at ceiling" {
 	let s = server.open(server.parse(["--ticks","10"])?,_read)?
 	server.update(s,1000,1,1000,[],[])?

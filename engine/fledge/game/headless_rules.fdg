@@ -2,6 +2,7 @@
 // ordered entry points and the source bytes of the required Lua libraries.
 use digests
 use game/battle_project
+use game/direct_rules
 use game/lab_rules
 use game/lua_tokens
 use game/lab_bench
@@ -239,7 +240,11 @@ fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! 
 	let n = _prefix(names,binding)
 	let initial = names[..n]
 	var base:Binding? = none
-	if n>0 {
+	let group = direct_rules.resolve(names)?
+	if len(group)>0 {
+		if binding!=none { fail(host+": cannot combine fledgeRules with a compiled binding") }
+		base = Binding {alternatives:[],names:initial,hashes:{},register:s=>direct_rules.install(group,s)}
+	} else if n>0 {
 		base = select_binding(initial,binding)
 		if let b=base { _verify(b,initial[..],sources)? }
 		else { base=_dynamic(initial,sources,host)? }
@@ -253,7 +258,9 @@ fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! 
 fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
 	let scripts = entries(rules,map_)?
 	let n = _prefix(scripts,binding)
-	if n>0&&select_binding(scripts[..n],binding)==none&&(binding!=none||!project_hooks.candidate(scripts[..n])) { fail("headless: the project needs compiled rule scripts") }
+	if n>0&&direct_rules.tagged(scripts[0]) {
+		if binding!=none { fail("headless: cannot combine fledgeRules with a compiled binding") }
+	} else if n>0&&select_binding(scripts[..n],binding)==none&&(binding!=none||!project_hooks.candidate(scripts[..n])) { fail("headless: the project needs compiled rule scripts") }
 	battle_project._embed(rules, map_, read)?
 	return _bound(rules,scripts,binding)
 }

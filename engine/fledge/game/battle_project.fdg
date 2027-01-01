@@ -5,6 +5,7 @@ use game/battle_bot
 use game/battle_map
 use game/command
 use game/direct_control
+use game/direct_rules
 use game/game_core
 use game/match_run
 use game/match_setup
@@ -46,13 +47,17 @@ fn script_files(rules,map_:data.Node,key:str) -> [str] {
 
 fn entries(rules,map_:data.Node) -> [str]! {
 	let names = script_files(rules,map_,"scripts")
+	if direct_rules.requested(rules,map_)&&match_setup.world_space(map_) { fail("actor: fledgeRules are not supported") }
+	direct_rules.append(names,rules,map_)?
 	wizard.append_data(names,rules,map_)?
 	return names
 }
 
 fn embed_scripts(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
-	let todo = entries(rules,map_)?
+	let names = entries(rules,map_)?
+	let todo = filter(names,file=>!direct_rules.tagged(file))
 	for file in script_files(rules,map_,"viewScripts") {
+		if direct_rules.tagged(file) { fail("headless: invalid view script path") }
 		if ends_with(file,".json") { fail("use wizardData for JSON") }
 		push(todo,file)
 	}
@@ -81,7 +86,7 @@ fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
 }
 
 fn _has_scripts(x: data.Node) -> bool {
-	if len(data.member(x,"wizardData").items)>0 { return true }
+	if data.has_name(x,"fledgeRules")||len(data.member(x,"wizardData").items)>0 { return true }
 	let files = data.member(x, "scripts")
 	return files.kind==data.LIST&&any(files.items, f => f.kind==data.TEXT)
 }

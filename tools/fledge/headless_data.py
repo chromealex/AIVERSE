@@ -31,12 +31,25 @@ WIZARD_DATA = ("scripts/wizard/meta_config.json", "scripts/wizard/tutorial_steps
 WIZARD_LUA = {"scripts/wizard/meta_bonus.lua", "scripts/wizard/tutorial.lua"}
 
 
+# These registrations are compiled into the standalone game. As in
+# direct_rules.fdg, validate the combination after composing rules and map.
+DIRECT_RULES = {"lab", "bench", "boss_arena", "extraction", "perk_arena", "scripted"}
+
+
+def _direct_names(ids):
+    chosen = set(ids)
+    if (len(chosen) != len(ids) or (len(ids) > 1 and chosen & {"lab", "bench"})
+            or {"extraction", "scripted"} <= chosen):
+        raise ValueError("conflicting Fledge rules")
+    return tuple("fledge:" + name for name in ids)
+
+
 def _project_object(pairs):
     # json.loads normally keeps only the last occurrence, which would let
-    # a duplicate wizardData key bypass the ordered-list check.
+    # a duplicate registration key bypass the ordered-list check.
     doc = dict(pairs)
-    if len(doc) != len(pairs) and "wizardData" in doc:
-        raise ValueError("ambiguous wizard registration")
+    if len(doc) != len(pairs) and ("wizardData" in doc or "fledgeRules" in doc):
+        raise ValueError("ambiguous rule registration")
     return doc
 
 
@@ -142,7 +155,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             if source.is_file() and source.suffix == ".lua":
                 names[name] = None
 
-    def read(name, *, rules=False, map_entry=False, game_map=False):
+    def read(name, *, rules=False, map_entry=False, game_map=False, listed=False):
         # Output is a CMake list of project-relative dependencies. Never
         # interpolate user-provided CMake syntax or follow external inputs.
         if not isinstance(name, str) or not re.fullmatch(r"[\w./ -]+\.json", name):
@@ -177,6 +190,11 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                     not isinstance(n, str) or not n.startswith("scripts/") or not n.endswith(".lua") or n not in names
                     for n in entries):
                 raise ValueError("expected bound local Lua entries")
+        if "fledgeRules" in doc:
+            ids = doc["fledgeRules"]
+            if (not (rules or listed) or (bound and not catalog) or not isinstance(ids, list)
+                    or not ids or any(not isinstance(n, str) or n not in DIRECT_RULES for n in ids)):
+                raise ValueError("expected built-in Fledge rules")
         if "wizardData" in doc:
             entries = doc["wizardData"]
             if not (bound and catalog and (rules or map_entry) and isinstance(entries, list)):
@@ -255,18 +273,27 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     fragments = rule_fragments(Path(first), lambda path: read(path.as_posix(), rules=True))
     docs = [doc for _, doc in fragments]
     base = [name for doc in docs for name in doc.get("scripts") or []]
+    direct = [name for doc in docs for name in doc.get("fledgeRules", [])]
     layers = [name for doc in docs for name in doc.get("wizardData", [])]
     sequences = {}
     game_map = manifest.get("module", "game") == "game"
     if sample and (not game_map or sum("nativeModules" in doc for doc in docs) not in ((0, 1) if bw else (1,))):
         raise ValueError("missing or ambiguous sample registration")
+    has_direct = False
     for entry in maps:
         if not isinstance(entry, dict):
             raise ValueError("expected a map entry")
         name = entry.get("file")
-        doc = read(name, game_map=game_map, map_entry=catalog or rules_map is not None or index is not None)
+        doc = read(name, game_map=game_map, listed=True, map_entry=catalog or rules_map is not None or index is not None)
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         scripts_in_order = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
+        ids = direct + doc.get("fledgeRules", [])
+        if ids:
+            has_direct = True
+            if (not game_map or all(isinstance(doc.get(k), list) for k in ("spawns", "colliders"))
+                    or any(part.get("scripts", []) != [] for part in (*docs, doc))):
+                raise ValueError("Fledge rules require a game without simulation scripts")
+            scripts_in_order = _direct_names(ids)
         # Wizard data follows all scripts. Never deduplicate a repeated layer,
         # including one split between an included rules fragment and a map.
         wizard_files = tuple(layers + doc.get("wizardData", []))
@@ -274,7 +301,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                              or WIZARD_LUA.intersection(scripts_in_order)):
             raise ValueError("invalid wizard layer order or mixed wizard handlers")
         sequences[name] = scripts_in_order + wizard_files
-    if lab or catalog or view_only or sample:
+    if lab or catalog or view_only or sample or has_direct:
         # ActorRunner consumes composed rules as-is. GameCore embeds the
         # sources for voxel projects, but a gridless host skips script setup.
         # Check the whole catalog for both, including maps with grid state.

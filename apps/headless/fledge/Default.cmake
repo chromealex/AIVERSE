@@ -616,6 +616,7 @@ function(nemi_headless_default result)
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_log.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_tables.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_state.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/direct_rules.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_binding.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_data.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_bonus.fdg"
