@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Reduce per-call allocation for scalar arguments and serialized project state without changing order or budgets. See [checks](../agent-handoffs/fledge-apps-project-values.md).
+
 Verify compiled territory, formations and routes with and without optional content. See [checks](../agent-handoffs/fledge-apps-spatial-catalog.md).
 
 Use rule_grid for project script paths and fixed or float mask sampling with native diagnostics. See [checks](../agent-handoffs/fledge-apps-grid-queries.md).
