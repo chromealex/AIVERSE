@@ -721,6 +721,8 @@ fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	let name = node.text
 	if op=="factory_call" { return _factory_call(scope,node)? }
 	if op=="file_function" { return Value {kind:FUNCTION,n:long(name),text:"",items:none} }
+	// Project file constants keep the original Real bits in both modes.
+	if op=="project_real" { return _fx(num.of_bits(unchecked(u64(long(name))))) }
 	if op=="int" { return _number(long(name)) }
 	if op=="bool" { return _bool(name=="true") }
 	if op=="nil" { return _nil() }

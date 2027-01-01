@@ -65,7 +65,7 @@ fn _direct(n:syntax.Node) -> bool {
 
 // A file node captures declarations in order, before the VM binds event
 // arguments. Each registration sees exactly the prefix loaded so far.
-struct Scope { declarations:[syntax.Node], names,tables,programs:{str:bool} }
+struct Scope { declarations:[syntax.Node], names,tables,programs:{str:bool}, scalar:vm.Initializers? }
 
 // Modules can publish functions and scalar fields. Neither a reference
 // to the module itself nor a mutable nested table may escape to a script.
@@ -304,21 +304,36 @@ fn _signed(r:Reader,scope:Scope) -> long! {
 	if minus { r.at++ }
 	var word=_take(r)?
 	if has(scope.names,word) {
-		var i=len(scope.declarations)
-		while i>0 {
-			i--
-			let f=scope.declarations[i]
-			if f.text!=word { continue }
-			if f.op!="constant"||f.args[0].args[0].op!="int" { fail("expected constant integer") }
-			word=f.args[0].args[0].text
-			break
-		}
+		let value=_constant(scope,word)?
+		if value.op!="int" { fail("expected constant integer") }
+		word=value.text
 	}
 	if !is_long(word)||long(word)< -2147483647||long(word)>2147483647 { fail("invalid period") }
 	return minus ? -long(word) : long(word)
 }
 
+fn _constant(scope:Scope,name:str) -> syntax.Node! {
+	var i=len(scope.declarations)
+	while i>0 {
+		i--
+		let decl=scope.declarations[i]
+		if decl.text!=name { continue }
+		if decl.op!="constant" { break }
+		return decl.args[0].args[0]
+	}
+	fail("expected an earlier scalar constant")
+}
+
 fn _amount(r:Reader,scope:Scope) -> num.Num! {
+	let offset=r.tokens[r.at]=="-" ? 1 : 0
+	if has(scope.names,r.tokens[r.at+offset]) {
+		let value=_constant(scope,r.tokens[r.at+offset])?
+		if value.op=="project_real" {
+			r.at+=offset+1
+			let amount=num.of_bits(unchecked(u64(long(value.text))))
+			return offset==1 ? num.zero()-amount : amount
+		}
+	}
 	if r.tokens[r.at]!="fx" { return num.of(_signed(r,scope)?) }
 	r.at++
 	_need(r,"(")?
@@ -426,6 +441,46 @@ fn _setting(r:Reader,scope:Scope,name:str,line:int) -> syntax.Node! {
 	return result
 }
 
+// Validate the full expression, including dead branches. Fold only
+// earlier scalar bindings and pure arithmetic. No world, RNG or user
+// function can run when a project is inspected by the catalog.
+fn _closed(n:syntax.Node,scope:Scope) -> syntax.Node! {
+	if n.op=="var" { return _copy(_constant(scope,n.text)?) }
+	if n.op=="int"&&!is_long(n.text) { fail("integer out of range") }
+	if contains(["int","bool","nil","string"],n.op) { return n }
+	if !(syntax._power(n.op)>0&&n.op!=".."||contains(["single","neg","not","invert"],n.op)||
+		(n.op=="call"||n.op=="method")&&starts_with(n.text,"fx.")) { fail("expected pure project arithmetic") }
+	for i in 0..len(n.args) { n.args[i]=_closed(n.args[i],scope)? }
+	return n
+}
+
+fn _expression(r:Reader,scope:Scope,name:str,line:int) -> syntax.Node! {
+	// Preserve the literal fast path, including the minimum signed integer.
+	let at=r.at+(r.tokens[r.at]=="-" ? 1 : 0)
+	let token=r.tokens[at]
+	if token!=""&&(syntax._digit(token[0])||syntax._quoted(token)||contains(["true","false","nil"],token))&&
+		syntax._power(r.tokens[at+1])==0 {
+		return syntax.project_constant(name,_literal(r)?,line)?
+	}
+	let parsed=syntax.project_value(r.tokens,r.lines,r.at)?
+	r.at=parsed.next
+	let expr=_closed(parsed.body,scope)?
+	if scope.scalar==none {
+		scope.scalar=vm.Initializers {hook:vm.prepare_all({},{})?,shadowed:{},aliases:{},file:[],parameters:{}}
+	}
+	let result=syntax.project_constant(name,"nil",line)?
+	if let initial=scope.scalar {
+		let value=vm._initial_scalar(expr,initial)?
+		let literal=result.args[0].args[0]
+		if value.kind==vm.FIXED { literal.op="project_real"; literal.text=str(value.n) }
+		else if value.kind==vm.INTEGER { literal.op="int"; literal.text=str(value.n) }
+		else if value.kind==vm.BOOLEAN { literal.op="bool"; literal.text=value.n==0 ? "false" : "true" }
+		else if value.kind==vm.STRING { literal.op="string"; literal.text=value.text }
+		else if value.kind!=vm.NIL { fail("expected a scalar result") }
+	}
+	return result
+}
+
 // Bind file locals in source order. Simultaneous scalar declarations
 // cannot read siblings. Keep records separate so field captures always
 // see the preceding frame. Module imports use the shared require cache.
@@ -472,6 +527,10 @@ fn _locals(r:Reader,scope:Scope,l:Loader) -> ! {
 			scope.names[name]=value.op=="import"&&!has(scope.tables,name)
 			push(scope.declarations,syntax.Node {line,op:value.op,text:name,args:value.args})
 			if i+1<len(names)&&r.tokens[r.at]!="," { fail("expected another initializer after require") }
+		} else if len(names)==1 {
+			let constant=_expression(r,scope,name,line)?
+			scope.names[name]=false
+			push(scope.declarations,constant)
 		} else {
 			let literal=next ? (_literal(r)?) : "nil"
 			let value=syntax.project_constant(name,literal,line)?
@@ -492,7 +551,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 	let tokens=lua_tokens.located(source,true,lines)?
 	let r=Reader {file,tokens,lines,at:0}
 	let before=len(out)
-	let scope=Scope {declarations:[],names:{},tables:{},programs:{}}
+	let scope=Scope {declarations:[],names:{},tables:{},programs:{},scalar:none}
 	var period:long=1
 	while tokens[r.at]!="" {
 		let mode=_take(r)?
