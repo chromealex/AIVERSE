@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-commerce-catalog.md",
     "docs/agent-handoffs/fledge-apps-career-catalog.md",
     "tests/tools/fledge_headless_actor_content.py",
     "tests/fledge/modules/headless_actor_test.fdg",

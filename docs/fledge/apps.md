@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Track commerce project bindings and verify compiled deals, errors and account privacy against C++. See [checks](../agent-handoffs/fledge-apps-commerce-catalog.md).
+
 Track career hooks in the shared script catalogs. Compare the compiled positive and rejected callback fixtures with original native headless. See [checks](../agent-handoffs/fledge-apps-career-catalog.md).
 
 Match ActorRunner document ownership on shared actor and grid maps. Check view-only actor projects, missing embedded callbacks, save exchange and restore against the original executable. See [checks](../agent-handoffs/fledge-apps-actor-view.md).
