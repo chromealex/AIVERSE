@@ -56,6 +56,27 @@ def exercise(base, source, kit, runtime):
                 "-DNEMI_FLEDGE_INTERPRETER=" + ("ON" if enabled else "OFF")])
         return build
 
+    slices = []
+    if sys.platform == "darwin":
+        slices = invoke(["lipo", "-archs", source / "target/release/libfledge.a"]).decode().split()
+
+    def automatic(*, offline=False, plain=False, expected=True, cpu=None):
+        # Never pass the interpreter option. Reuse this cache across games.
+        build = base / ("auto-kit" if offline else "auto")
+        game = base / "plain" if plain else project
+        arch = []
+        if slices:
+            target = json.loads((kit / "manifest.json").read_bytes())["arch"] if offline else slices[0]
+            arch = [f"-DCMAKE_OSX_ARCHITECTURES={cpu or target}"]
+        invoke(["cmake", "-S", FIXTURE, "-B", build, *arch, "-DNEMI_FLEDGE_HEADLESS=AUTO",
+                "-DEXPECT=" + ("ON" if expected else "OFF"), "-DEXPECT_SCRIPT=" + ("OFF" if plain else "ON"),
+                f"-DNEMI_CONTENT_DIR:PATH={game}", f"-DNEMI_FLEDGE_SOURCE:PATH={'' if offline else source}",
+                f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit if offline else ''}",
+                f"-DNEMI_FLEDGE_INTERPRETER_RUNTIME:PATH={runtime if offline else ''}",
+                "-DNEMI_NUMERIC_MODE=" + (json.loads((kit / "manifest.json").read_bytes())["mode"]
+                                         if offline else "deterministic")])
+        return build
+
     def guard(build, ok=True):
         output = invoke(["cmake", "--build", build, "--target", "nemi_headless_data_check"], ok)
         if not ok:
@@ -81,6 +102,20 @@ def exercise(base, source, kit, runtime):
     verify_inputs("--check", "--installer", "--ai")
     ai.rename(base / ai.name)
 
+    plain = base / "plain"
+    plain.mkdir()
+    for name in ("game.json", "map.json"):
+        shutil.copyfile(project / name, plain / name)
+    ordinary = dict(config)
+    del ordinary["nativeModules"]
+    (plain / "rules.json").write_text(json.dumps(ordinary), encoding="utf-8")
+    automatic(plain=True)
+    guard(automatic())
+    automatic(plain=True)
+    guard(automatic())
+    if len(slices) == 1:
+        automatic(cpu="arm64" if slices[0] == "x86_64" else "x86_64", expected=False)
+        guard(automatic())
     original = rules.read_bytes()
     for mode in ("deterministic", "float"):
         select(False, enabled=False, mode=mode)
@@ -102,6 +137,7 @@ def exercise(base, source, kit, runtime):
 
     if kit:
         mode = json.loads((kit / "manifest.json").read_bytes())["mode"]
+        guard(automatic(offline=True))
         select(False, offline=True, mode=mode, enabled=False)
         build = select(True, offline=True, mode=mode)
         guard(build)
@@ -126,6 +162,7 @@ def exercise(base, source, kit, runtime):
                               "income/extra.fdg", "module.cpp", "CMakeLists.txt")):
         path = native / leaf
         path.write_bytes(raw)
+        automatic(expected=False)
         select(False)
         path.rename(base / f"extra-{i}")
     for i, path in enumerate((pulse, income, income.parent, installer)):
@@ -166,12 +203,14 @@ def exercise(base, source, kit, runtime):
     rules.write_text(json.dumps(config), encoding="utf-8")
     select(False, enabled=False)
     guard(select(True))
+    guard(automatic())
     verify_inputs("--check")
     verify_inputs("--check", "--installer", ok=False)
     income.rename(native / income.name)
     select(False)  # Empty nested directory left next to the flat script.
     income.parent.rename(base / "empty")
     guard(select(True))
+    guard(automatic())
     (native / income.name).rename(base / income.name)
     select(False)
 

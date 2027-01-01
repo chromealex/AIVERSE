@@ -119,13 +119,25 @@ contains the Fledge source and does not embed native code.
 
 ### External projects with interpreted ticks
 
-With `NEMI_FLEDGE_HEADLESS=AUTO` and `NEMI_FLEDGE_INTERPRETER=ON`, a game
-can keep a Fledge installer at `native/project_native.fdg` and its scripts
+With `NEMI_FLEDGE_HEADLESS=AUTO`, a game can keep a Fledge installer
+at `native/project_native.fdg` and its scripts
 at `native/<id>.twin.fdg` or `native/<id>/<id>.twin.fdg`. Use one layout
 per ID. Each script must belong to a module in the composed rules.
 A project whose only module is the built-in `income` can ship just
 `native/income.twin.fdg` with no installer. Leave `NEMI_NATIVE_DIR` unset
 for this layout. A custom installer must register its script projection.
+
+For a single native macOS or Linux target with the pinned runtime,
+AUTO enables the interpreter when it finds these scripts in a standalone
+project. This also applies to an explicit matching kit and runtime. An
+explicit `NEMI_FLEDGE_INTERPRETER=OFF` or `ON` keeps its previous meaning.
+Use `cmake -U NEMI_FLEDGE_INTERPRETER` on an older build tree to clear
+a cached override. Reusing the build for a game without scripts clears
+an automatic choice. Trusted C/C++ bindings still require explicit opt-in.
+
+Before a live edit or parity comparison, the module may decline the new
+script based on a private copy of its state. This check also applies to a
+cached program. Refusal preserves the previous handlers and state.
 
 The build checks file names, sources and registrations. A file on disk
 does not activate the script. Use `--fledge-twin <id>` to opt in at launch.
@@ -956,8 +968,8 @@ python3 tools/agent_bridge/native_module.py new --fledge --project "$GAME" --id 
     --param period:int=20:1 --param amount:fixed=1.5:0 --twin-tick tick.inc
 ```
 
-Build with `NEMI_CONTENT_DIR` pointing to the project, `NEMI_FLEDGE_HEADLESS=AUTO` and
-`NEMI_FLEDGE_INTERPRETER=ON`. The normal match uses the compiled tick in
+Build with `NEMI_CONTENT_DIR` pointing to the project and `NEMI_FLEDGE_HEADLESS=AUTO`
+on a supported interpreter target. The normal match uses the compiled tick in
 `native/project_native.fdg`. Preview changes to `native/clockwork/clockwork.twin.fdg`
 with `--fledge-twin clockwork`. Compare both implementations with
 `--fledge-twin-parity --require-twins`. To compile an accepted edit, repeat the generator

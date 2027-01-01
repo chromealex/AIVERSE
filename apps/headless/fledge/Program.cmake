@@ -1,4 +1,5 @@
-option(NEMI_FLEDGE_INTERPRETER "Embed the pinned Fledge interpreter in standalone headless" OFF)
+# An unset interpreter option is project-dependent. Never cache its default
+# when the same build directory may next select a different project.
 # STRING preserves a relative -D value for rejection instead of making it absolute.
 set(NEMI_FLEDGE_SCRIPT_BINDINGS "" CACHE STRING "Absolute path to one trusted C or C++ script bindings source")
 if(NOT "${NEMI_FLEDGE_SCRIPT_BINDINGS}" STREQUAL "")

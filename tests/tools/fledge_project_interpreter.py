@@ -17,6 +17,14 @@ use game/command
 use game/headless_cli as cli
 use game/headless_project as projects
 use game/match_run as sim
+use game/native_fields as wire
+use game/twin_hook
+use game/match_setup as setup
+use game/project_modules as mods
+use game/native_registry as reg
+use game/rule_scripts as script
+use game/native
+use project_native
 use game_data as data
 use headless_options as options
 use map_info
@@ -47,6 +55,102 @@ fn _issue(r:sim.Run,kind,player:int,args:[long],expected:long) -> ! {
     let fields = r.g.core.native.entries[0].fields
     assert fields["order.clockwork"]==expected
     assert fields["clockwork"]==(1+c.tick/20)*98304
+}
+
+// Native.cpp folds a candidate against a copy of the current NativeState.
+// Even a successful adoptState check must not migrate the live store.
+fn _probe(x:wire.Projection,seen:[long],permit:[bool]) -> bool {
+    push(seen,x.fields["order.clockwork"])
+    x.fields["order.clockwork"] = -1
+    x.fields["cfg.amount"] = 0
+    x.fields["temporary"] = 9
+    x.arrays["history"][0] = -1
+    x.arrays["temporary"] = [9]
+    return permit[0]
+}
+
+fn _unchanged(r:sim.Run,expected:long) -> ! {
+    let me = r.g.core.native
+    let fields = me.entries[0].fields
+    let arrays = me.legacy["clockwork"]
+    assert fields["order.clockwork"]==expected&&fields["cfg.amount"]==98304
+    assert !has(fields,"temporary")&&!has(arrays,"temporary")
+    assert arrays["history"][0]==17&&arrays["history"][1]==23
+}
+
+fn _initial(x:reg.Context,permit:bool) -> native.Entry! {
+    let e = project_native.install(x.r,x.s,x.id,x.config,x.map_,x.placed,x.command)?
+    x.r.g.core.native.adopters[x.id] = state=>_decide(state,permit)
+    return e
+}
+
+fn _decide(state:wire.Projection,permit:bool) -> bool {
+    state.fields["order.clockwork"] = -100
+    return permit
+}
+
+test "installer supplies a state check for initial mod logic" {
+    let rules = data.parse(map_info._read("project/rules.json")?)?
+    let source = map_info._read("changed_order.fdg")?
+    data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source))
+    for permit in [false,true] {
+        let w = setup._small(map_info._read("project/map.json")?)
+        w.rules = data.write(rules)
+        w.delay = 0
+        let log = script.scripts()
+        w.script = log
+        let d = reg.Definition {id:"clockwork",version:1,create:x=>_initial(x,permit)?}
+        let r = setup.begin_with(w,(r,s,doc,level,placed)=>mods.attach_registered(r,s,doc,level,placed,[d]))?.run
+        assert sim.data_state(r,"fledge:clockwork")== (permit ? source : "static")
+        assert any(log.said,line=>contains(line.text,"the twin refuses the module's state"))==!permit
+        _issue(r,40000,1,[3],permit ? 110 : 10)?
+    }
+}
+
+test "installer supplies detached adoption even for cached live programs" {
+    let r = projects.open(options.usual("project"),map_info._read)?.run
+    let me = r.g.core.native
+    let target = "fledge:clockwork"
+    let active = map_info._read("changed_order.fdg")?
+    let candidate = map_info._read("changed.fdg")?
+    _install(r,active)?
+    _issue(r,40000,1,[3],110)?
+    me.legacy["clockwork"]["history"] = [17,23]
+    let seen:[long] = []
+    let permit = [false]
+    me.adopters["clockwork"] = x=>_probe(x,seen,permit)
+    let before = sim.checksum(r)
+    let recorded = len(r.executed)
+    for i in 0..2 {
+        assert sim.apply_data(r,target,data.bytes_of(candidate))==sim.EditResult.Refused
+        assert r.why=="the module refuses the current state"
+        assert has(me.bindings["clockwork"].programs,candidate)
+        assert len(seen)==i+1&&seen[i]==110
+        assert sim.data_state(r,target)==active&&len(r.executed)==recorded
+        _unchanged(r,110)?
+        assert sim.checksum(r)==before
+    }
+    // The parity runner installs a prepared program without a live-data fold.
+    if let _ = twin_hook.install_program(r,"clockwork",me.bindings["clockwork"].programs[candidate]) {
+        assert false
+    } else why { assert why=="the module refuses the current state" }
+    assert len(seen)==3&&seen[2]==110
+    _unchanged(r,110)?
+    // A rejected replacement must leave the previous +100 callback installed.
+    _issue(r,40000,1,[3],220)?
+    permit[0] = true
+    _install(r,candidate)?
+    assert len(seen)>3&&seen[3]==220
+    assert sim.data_state(r,target)==candidate
+    _unchanged(r,220)?
+    _issue(r,40000,1,[3],230)?
+    for i in 3..21 { assert sim.step(r) }
+    assert me.entries[0].fields["clockwork"]==294912
+    permit[0] = false
+    let probes = len(seen)
+    _install(r,"static")?
+    assert len(seen)==probes&&sim.data_state(r,target)=="static"
+    _unchanged(r,230)?
 }
 
 test "installer supplies a direct command independent of the tick counter" {
@@ -84,8 +188,8 @@ test "installer supplies a direct command independent of the tick counter" {
 }
 
 test "installer supplies a project tick without an engine module name" {
-    let setup = projects.open(options.usual("project"),map_info._read)?
-    let run = setup.run
+    let prepared = projects.open(options.usual("project"),map_info._read)?
+    let run = prepared.run
     let entries = run.g.core.native.entries
     assert len(entries)==1&&entries[0].id=="clockwork"
     let fields = entries[0].fields
