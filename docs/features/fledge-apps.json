@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/interpreted_tick.fdg",
+    "tests/tools/fledge_interpreted_live.py",
+    "tests/fledge/modules/native_target_test.fdg",
+    "docs/agent-handoffs/fledge-apps-live-interpreter.md",
     "docs/agent-handoffs/fledge-apps-income-interpreter-auto.md",
     "tests/tools/fledge_income_interpreter_auto.py",
     "tools/fledge/progress.py",

@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Run live interpreted systems in ordinary matches with a single replay owner, saved source and context-local extension bindings. See [checks](../agent-handoffs/fledge-apps-live-interpreter.md).
+
 Select standalone for the verified Income interpreter example and reject an explicit interpreter request when only the legacy host is available. See [checks](../agent-handoffs/fledge-apps-income-interpreter-auto.md).
 
 Integrate the port into 6.0.0, preserve release startup behavior and measure against the last unported release revision. See [checks](../agent-handoffs/fledge-apps-release600.md).
