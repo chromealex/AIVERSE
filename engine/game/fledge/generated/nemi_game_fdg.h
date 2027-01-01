@@ -205,6 +205,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__int) == FL_ALIGNOF(void *));
 typedef struct { OutcomeRow *ptr; int64_t len; } fl_arr_OutcomeRow;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_OutcomeRow) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_u64
+#define FL_TYPE_fl_arr_u64
+typedef struct { uint64_t *ptr; int64_t len; } fl_arr_u64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u64) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int_arr_u64__str
+#define FL_TYPE_fl_fn_int_arr_u64__str
+typedef struct { fl_str (*fn)(void *ctx, int32_t, fl_arr_u64); void *ctx; } fl_fn_int_arr_u64__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_arr_u64__str) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_game_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_GAME_FDG_ABI_VERSION 1u
@@ -270,6 +280,8 @@ fl_arr_str nemi_game_fdg_event_names(void);
 bool nemi_game_fdg_outcome_write(int32_t result, int64_t tick, fl_arr_OutcomeRow rows, fl_arr_u8 a3);
 int32_t nemi_game_fdg_fx_text(int64_t raw, fl_arr_u8 a1);
 bool nemi_game_fdg_parse_base(fl_arr_u8 text, int32_t base, fl_arr_long a2);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_desync_report(fl_str path, fl_str replay_path, fl_str build, ReplayMark mark, uint64_t data_hash, uint64_t seed, int32_t detail, int32_t count, fl_arr_u8 state, fl_fn_int_arr_u64__str entry, fl_arr_long code);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_arr_str nemi_game_fdg_offline_report(fl_str first, fl_str second, fl_str dir, fl_arr_long code);
 
