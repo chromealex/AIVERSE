@@ -16,6 +16,7 @@ use game/twin_api as api
 use game/twin_encounters
 use game/twin_raid
 use game/twin_grid
+use game/twin_core
 use game/twin_units
 use game/twin_spatial
 use game/twin_services
@@ -1105,6 +1106,7 @@ fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 			let write:bool?=len(args)==0 ? none : _truth(args[0])
 			return [_bool(script_triggers.started(g,write))]
 		}
+		if starts_with(name,"core.") { return twin_core.call(h,g,name,args)? }
 		if name=="std.triggers" {
 			triggers.run_at(g,_lookup_index(name,_at(args,0))?)
 			return []

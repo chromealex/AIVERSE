@@ -1,0 +1,237 @@
+// ScriptStd.cpp bindings shared by project handlers and standard overrides.
+// The compiled rule owners own all gameplay changes. Serial VM projection
+// and table construction are exempt from SIMD and GPU-TWIN.
+use game/game
+use game/game_data as kinds
+use game/components
+use game/num
+use game/pools
+use game/vec
+use game/script_actions as act
+use game/script_build as build
+use game/script_players as side
+use game/script_std as stdlib
+use game/twin_actions as entities
+use game/twin_tick as vm
+use game/twin_units as units
+
+// intArg accepts only Lua integers. In particular false, fx and numeric
+// strings become zero. Narrow only at the original call boundary.
+fn _int(v:vm.Value) -> long = v.kind==vm.INTEGER ? v.n : 0
+fn _fx(v:vm.Value) -> num.Num {
+	if v.kind==vm.FIXED { return num.of_bits(unchecked(u64(v.n))) }
+	if num.FLOAT { return num.of(_int(v)) }
+	return num.from_steps(unchecked(_int(v)*65536))
+}
+fn _write(a:[vm.Value],i:int) -> num.Num? = i<len(a) ? _fx(a[i]) : none
+fn _key(v:vm.Value) -> str? {
+	if v.kind==vm.STRING { return v.text }
+	if v.kind==vm.INTEGER { return str(v.n) }
+	return none
+}
+fn _point(a:[vm.Value],i:int) -> vec.V3 =
+	vec.V3 {x:_fx(vm._at(a,i)),y:_fx(vm._at(a,i+1)),z:_fx(vm._at(a,i+2))}
+fn _coords(v:vec.V3?) -> [vm.Value] {
+	if let p=v { return [vm._fx(p.x),vm._fx(p.y),vm._fx(p.z)] }
+	return []
+}
+fn _optional(value:num.Num?) -> [vm.Value] {
+	if let v=value { return [vm._fx(v)] }
+	return []
+}
+
+fn constant(name:str) -> int! {
+	if name=="core.PRES_ANY" { return stdlib.PRES_ANY }
+	if name=="core.PRES_BUILT" { return stdlib.PRES_BUILT }
+	if name=="core.PRES_UNIT" { return stdlib.PRES_UNIT }
+	if name=="core.PRES_KEY" { return stdlib.PRES_KEY }
+	if name=="core.PRES_STRUCTURE" { return stdlib.PRES_STRUCTURE }
+	if name=="core.PRES_DEPLOYER" { return stdlib.PRES_DEPLOYER }
+	if name=="core.EV_WAVE" { return stdlib.EV_WAVE }
+	if name=="core.EV_TRAIN_DONE" { return stdlib.EV_TRAIN_DONE }
+	if name=="core.EV_PLAYER_DEFEATED" { return stdlib.EV_PLAYER_DEFEATED }
+	if name=="core.EV_MESSAGE" { return stdlib.EV_MESSAGE }
+	if name=="core.EV_PLAYER_ABILITY" { return stdlib.EV_PLAYER_ABILITY }
+	if name=="core.EV_DIED" { return stdlib.EV_DIED }
+	if name=="core.EV_BUILD_DONE" { return stdlib.EV_BUILD_DONE }
+	if name=="core.EV_RESEARCHED" { return stdlib.EV_RESEARCHED }
+	if name=="core.EV_CAPTURED" { return stdlib.EV_CAPTURED }
+	if name=="core.EV_REGION_CLAIMED" { return stdlib.EV_REGION_CLAIMED }
+	if name=="core.EV_ABILITY" { return stdlib.EV_ABILITY }
+	if name=="core.EV_LEVEL_UP" { return stdlib.EV_LEVEL_UP }
+	if name=="core.UNIT_SILENT" { return stdlib.UNIT_SILENT }
+	if name=="core.EV_NOT_ENOUGH" { return stdlib.EV_NOT_ENOUGH }
+	if name=="core.EV_TRIGGER_FIRED" { return stdlib.EV_TRIGGER_FIRED }
+	if name=="core.EV_SOLD" { return stdlib.EV_SOLD }
+	if name=="core.HOSTILE_NEUTRAL" { return stdlib.HOSTILE_NEUTRAL }
+	if name=="core.STAT_MAX_HP" { return kinds.ordinal_stat(stdlib.STAT_MAX_HP) }
+	if name=="core.ORDER_MOVE" { return components.ordinal_order_type(stdlib.ORDER_MOVE) }
+	if name=="core.ORDER_ATTACK_MOVE" { return components.ordinal_order_type(stdlib.ORDER_ATTACK_MOVE) }
+	if name=="core.ORDER_ATTACK" { return components.ordinal_order_type(stdlib.ORDER_ATTACK) }
+	fail("unknown core constant")
+}
+
+fn _cost(h:vm.Hook,rows:[kinds.Amount]) -> vm.Value! {
+	vm._slots(h,3*len(rows))?
+	let out=vm._record(h,{})
+	let values=h.records[int(out.n)].sequence
+	for i in 0..len(rows) {
+		let row=vm._record(h,{})
+		let pair=h.records[int(row.n)].sequence
+		pair[1]=vm._number(rows[i].res)
+		pair[2]=vm._fx(rows[i].value_)
+		values[long(i)+1]=row
+	}
+	return out
+}
+
+fn _read(h:vm.Hook,v:vm.Value) -> [kinds.Amount]! {
+	let cost:[kinds.Amount]=[]
+	if v.kind!=vm.LIST&&v.kind!=vm.RECORD { return cost }
+	let n=vm._length(h,v)?
+	if n>h.budget { vm._exhausted(h)? }
+	vm._slots(h,int(n))?
+	for i in 0..int(n) {
+		let item=vm._index(h,v,vm._number(long(i)+1))?
+		let res=int(_int(vm._index(h,item,vm._number(1))?)&65535)
+		let amount=_fx(vm._index(h,item,vm._number(2))?)
+		push(cost,kinds.Amount {res,value_:amount})
+	}
+	return cost
+}
+
+fn _auto(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let r=build.auto_build_rules(g)
+	vm._slots(h,3+len(r.pool))?
+	let pool=vm._record(h,{})
+	let values=h.records[int(pool.n)].sequence
+	for i in 0..len(r.pool) { values[long(i)+1]=vm._number(r.pool[i]) }
+	let fields={"pool":pool,"growth":vm._fx(r.growth)}
+	if let cost=r.cost { fields["cost"]=_cost(h,cost)? }
+	return vm._record(h,fields)
+}
+
+fn _sell(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let r=build.sell_rules(g)
+	vm._slots(h,2+3*len(r.types))?
+	let types=vm._record(h,{})
+	let values=h.records[int(types.n)].sequence
+	for i in 0..len(r.types) {
+		let t=r.types[i]
+		values[long(i)+1]=vm._record(h,{"sellable":vm._bool(t.sellable),"max_hp":vm._fx(t.max_hp)})
+	}
+	return vm._record(h,{"types":types,"refund":vm._fx(r.refund)})
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	if len(name)>5&&name[5]>=65&&name[5]<=90 { return [vm._number(constant(name)?)] }
+	let first=vm._at(args,0)
+	let a=_int(first)
+	let player=int(a&255)
+	if name=="core.players" {
+		let all_=side.players(g)
+		vm._slots(h,4*len(all_))?
+		let out=vm._record(h,{})
+		let values=h.records[int(out.n)].sequence
+		for i in 0..len(all_) {
+			let p=all_[i]
+			values[long(i)+1]=vm._record(h,{"slot":vm._number(p.slot),"team":vm._number(p.team),"alive":vm._bool(p.alive)})
+		}
+		return [out]
+	}
+	if name=="core.alive" { return [vm._bool(side.alive(g,player))] }
+	if name=="core.team_of" { return [vm._number(side.team_of(g,player))] }
+	if name=="core.is_wave_player" { return [vm._bool(side.is_wave_player(g,player))] }
+	if name=="core.wave_players" {
+		let all_=side.wave_players(g)
+		vm._slots(h,len(all_))?
+		let out=vm._record(h,{})
+		let values=h.records[int(out.n)].sequence
+		for i in 0..len(all_) { values[long(i)+1]=vm._number(all_[i]) }
+		return [out]
+	}
+	if name=="core.presence" { return [vm._number(side.presence(g,player))] }
+	if name=="core.victory_rules" {
+		vm._slots(h,7)?
+		let v=side.victory_rules(g)
+		return [vm._record(h,{"mode":vm._text(v.mode),"key_loses":vm._bool(v.key_loses),"share":vm._fx(v.share),
+			"limit_ticks":vm._number(v.limit_ticks),"any_key_type":vm._bool(v.any_key_type),
+			"territory_enabled":vm._bool(v.territory_enabled),"team_elimination":vm._bool(v.team_elimination)})]
+	}
+	if name=="core.tickets"||name=="core.score" {
+		let amount=name=="core.tickets" ? side.tickets(g,a) : side.score(g,a)
+		if let v=amount { return [vm._fx(v)] }
+		return [vm._nil()]
+	}
+	if name=="core.territory" { return [vm._number(side.territory(g,player))] }
+	if name=="core.territory_total" { return [vm._number(side.territory_total(g))] }
+	if name=="core.winner" { return [vm._number(side.winner(g))] }
+	if name=="core.set_winner" { side.set_winner(g,unchecked(int(a))); return [] }
+	let second=vm._at(args,1)
+	let b=_int(second)
+	let third=vm._at(args,2)
+	if name=="core.defeat" { side.defeat(g,player,b); return [] }
+	if name=="core.var" { return _optional(act.variable(g,_key(first),_write(args,1))) }
+	if name=="core.add_var" { act.add_var(g,_key(first),_fx(second)); return [] }
+	if name=="core.player_slots" { return [vm._number(act.player_slots(g))] }
+	if name=="core.stock" { return [vm._fx(act.stock(g,a,b,_write(args,2)))] }
+	if name=="core.add_resource" { act.add_resource(g,player,int(b&65535),_fx(third)); return [] }
+	if name=="core.researched" { return [vm._bool(act.researched(g,a,b))] }
+	if name=="core.research" { act.research(g,a,b); return [] }
+	if name=="core.set_type_disabled" { act.set_type_disabled(g,a,b,vm._truth(third)); return [] }
+	let e=entities._entity(first)
+	if name=="core.hp" { return _optional(act.hp(g,e,_write(args,1))) }
+	if name=="core.add_unit_flags" { act.add_unit_flags(g,e,int(b&255)); return [] }
+	if name=="core.stat"||name=="core.add_buff" {
+		let stat=int(b&255)
+		if stat>=kinds.ordinal_stat(kinds.Stat.Count) { fail("invalid stat") }
+		if name=="core.stat" {
+			if !pools.has(g.unit,e)||!pools.has(g.owner,e) { return [] }
+			return [vm._fx(act.stat(g,e,kinds.stat_of(stat)))]
+		}
+		act.add_buff(g,e,kinds.stat_of(stat),_fx(third),_fx(vm._at(args,3)),_int(vm._at(args,4)))
+		return []
+	}
+	if name=="core.deal_damage" {
+		act.deal_damage(g,e,_fx(second),int(_int(third)&65535),entities._entity(vm._at(args,3)),int(_int(vm._at(args,4))&255))
+		return []
+	}
+	if name=="core.set_owner" { act.set_owner(g,e,int(b&255)); return [] }
+	if name=="core.message_index" { return [vm._number(act.message_index(g,_key(first)))] }
+	if name=="core.add_score" { act.add_score(g,a,_fx(second)); return [] }
+	if name=="core.set_tickets" { act.set_tickets(g,a,_fx(second)); return [] }
+	if name=="core.set_region_owner_by_name" { act.set_region_owner_by_name(g,_key(first),int(b&255)); return [] }
+	if name=="core.regions_owned" { return [vm._number(act.regions_owned(g,a))] }
+	if name=="core.nearest_enemy_structure" { return _coords(act.nearest_enemy_structure(g,player,_point(args,1))) }
+	if name=="core.cast_player_ability" {
+		act.cast_player_ability(g,player,unchecked(int(b)),_point(args,2),entities._entity(vm._at(args,5)),vm._truth(vm._at(args,6)))
+		return []
+	}
+	if name=="core.reset_cooldowns" { act.reset_cooldowns(g,a); return [] }
+	if name=="core.set_production" { act.set_production(g,e,_fx(second)); return [] }
+	if name=="core.hostile" { return [vm._bool(act.hostile(g,player,int(b&255)))] }
+	if name=="core.ratio" {
+		if b==0 { fail("bad argument #2 to 'ratio' (non-zero integer expected)") }
+		return [vm._fx(build.ratio(a,b)?)]
+	}
+	if name=="core.auto_build_rules" { return [_auto(h,g)?] }
+	if name=="core.type_cost" {
+		if let rows=build.type_cost(g,a) { return [_cost(h,rows)?] }
+		return []
+	}
+	if name=="core.auto_built" { return [vm._number(build.auto_built(g,a,len(args)>1 ? b : none))] }
+	if name=="core.can_train" { return [vm._bool(build.can_train(g,a,b))] }
+	if name=="core.find_auto_spot" { return _coords(build.find_auto_spot(g,a,b)) }
+	if name=="core.pay" { return [vm._bool(build.pay(g,a,_read(h,second)?))] }
+	if name=="core.refund" { build.refund(g,a,_read(h,second)?,_fx(third)); return [] }
+	if name=="core.place_structure" {
+		let placed=build.place_structure(g,a,b,_point(args,2),vm._truth(vm._at(args,5)))
+		return [units._handle(placed)]
+	}
+	if name=="core.sell_rules" { return [_sell(h,g)?] }
+	if name=="core.unit_type" {
+		if let t=build.unit_type(g,e) { return [vm._number(t)] }
+		return []
+	}
+	fail("unknown standard rule primitive")
+}

@@ -17,9 +17,18 @@ struct _Reader {
 fn _format(r:_Reader) -> bool = r.tokens[r.at]=="string"&&r.tokens[r.at+1]=="."&&r.tokens[r.at+2]=="format"&&r.tokens[r.at+3]=="("
 
 fn _project_query(r:_Reader,name:str) -> bool {
-	if !r.project||(name!="encounters"&&name!="raid"&&name!="progression"&&name!="career"&&name!="commerce"&&name!="driving"&&name!="prompt"&&name!="services")||_peek(r)!="." { return false }
+	if !r.project||(name!="core"&&name!="encounters"&&name!="raid"&&name!="progression"&&name!="career"&&name!="commerce"&&name!="driving"&&name!="prompt"&&name!="services")||_peek(r)!="." { return false }
 	let method=r.tokens[r.at+1]
 	if method==""||r.tokens[r.at+2]!="(" { return false }
+	if name=="core" {
+		return contains(["players","alive","defeat","team_of","is_wave_player","wave_players","presence","victory_rules",
+			"tickets","score","territory","territory_total","winner","set_winner","var","add_var","player_slots",
+			"stock","add_resource","researched","research","set_type_disabled","hp","add_unit_flags","stat","deal_damage",
+			"add_buff","set_owner","message_index","add_score","set_tickets","set_region_owner_by_name","regions_owned",
+			"nearest_enemy_structure","cast_player_ability","reset_cooldowns","set_production","hostile","ratio",
+			"auto_build_rules","type_cost","auto_built","can_train","find_auto_spot","pay","refund","place_structure",
+			"sell_rules","unit_type"],method)
+	}
 	if name=="driving" { return contains(["car_of","speed","driver","is_vehicle"],method) }
 	if name=="services" {
 		return contains(["custody","held_by","stand_in","custody_car","carry","carried","totals","crossing","passenger",
@@ -41,6 +50,15 @@ fn _project_query(r:_Reader,name:str) -> bool {
 	}
 	return contains(["active","boss","bosses","mob","telegraphs","waves_allowed","cast"],method)
 }
+
+fn core_constant(name:str) -> bool = starts_with(name,"core.")&&contains([
+		"core.PRES_ANY","core.PRES_BUILT","core.PRES_UNIT","core.PRES_KEY",
+		"core.PRES_STRUCTURE","core.PRES_DEPLOYER","core.EV_WAVE","core.EV_TRAIN_DONE",
+		"core.EV_PLAYER_DEFEATED","core.EV_MESSAGE","core.EV_PLAYER_ABILITY","core.EV_DIED",
+		"core.EV_BUILD_DONE","core.EV_RESEARCHED","core.EV_CAPTURED","core.EV_REGION_CLAIMED",
+		"core.EV_ABILITY","core.EV_LEVEL_UP","core.UNIT_SILENT","core.EV_NOT_ENOUGH",
+		"core.EV_TRIGGER_FIRED","core.EV_SOLD","core.HOSTILE_NEUTRAL","core.STAT_MAX_HP",
+		"core.ORDER_MOVE","core.ORDER_ATTACK_MOVE","core.ORDER_ATTACK"],name)
 
 fn _project_table(r:_Reader,name:str) -> bool = r.project&&(name=="std"||name=="core")
 fn _parameter(r: _Reader, name: str) -> bool = name==r.state||name==r.command||name==r.definition
@@ -447,6 +465,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		return Node {line:0,op:"query",text:name,args:[_primary(r,depth+1)?]}
 	}
 	if !_take(r,"(") {
+		if r.project&&core_constant(name) { return Node {line:0,op:"query",text:name,args:[]} }
 		if r.extended&&name=="fx.ONE_RAW" { return Node {line:0,op:"int",text:"65536",args:[]} }
 		if r.extended&&name=="math.maxinteger" { return Node {line:0,op:"int",text:"9223372036854775807",args:[]} }
 		if r.extended&&name=="math.mininteger" { return Node {line:0,op:"int",text:"-9223372036854775808",args:[]} }

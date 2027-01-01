@@ -1,0 +1,91 @@
+use game/headless_cli as cli
+use game/num
+use game/twin_tick as vm
+use match_bytes as bytes
+
+const MAP=@"{""size"":[18,18],""players"":[{""team"":2},{""team"":1}],""entities"":[{""type"":""hall"",""pos"":[8,8],""owner"":1},{""type"":""hall"",""pos"":[14,14],""owner"":2},{""type"":""scout"",""owner"":1,""pos"":[3,6]}]}"
+const RULES=@"{""scripts"":[""scripts/game.lua"",""scripts/std/victory.lua""],""resources"":{""gold"":{""kind"":""stock"",""start"":10}},
+""types"":{""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500},""cost"":{""gold"":8}},""scout"":{""health"":{""max"":40},""move"":{""speed"":3}}},
+""techs"":{""boots"":{""effects"":[{""type"":""scout"",""stat"":""speed"",""add"":1}]}},
+""autoBuild"":{""pool"":[""hall""],""cost"":{""gold"":6},""growth"":0.25},""buildRadius"":6,""sellRefund"":0.75}"
+const VICTORY=@"local unit=core.PRES_UNIT
+function std.victory(t)
+  if t==0 then
+    local v=core.victory_rules()
+    game.log('victory',v.mode,tostring(v.key_loses),v.share,v.limit_ticks,tostring(v.any_key_type),tostring(v.territory_enabled),tostring(v.team_elimination))
+    for i,p in ipairs(core.players()) do game.log(i,p.slot,p.team,tostring(p.alive),core.presence(p.slot),unit) end
+    game.log('wave',#core.wave_players(),tostring(core.is_wave_player(2)),core.territory(1),core.territory_total())
+  elseif t==3 then
+    core.defeat(2,34)
+    game.log('lose',tostring(core.alive(2)),core.team_of(257),core.winner())
+    core.set_winner(2)
+  end
+end"
+const USER=@"function on_start()
+  local s=game.units{type='scout'}[1]
+  assert(core.var(false)==nil and core.var(7,3)==fx(3))
+  core.add_var('7',core.ratio(3,2))
+  core.add_score(2,5)
+  core.set_tickets(1,13)
+  game.log('team',core.var('7'),core.tickets(1),core.score(2),core.score(-1),core.player_slots(),tostring(core.hostile(1,2)))
+  local a=core.auto_build_rules()
+  local typ=a.pool[1]
+  local c=core.type_cost(typ)
+  local sell=core.sell_rules()
+  game.log('rules',typ,a.cost[1][2],a.growth,c[1][2],sell.refund,sell.types[typ+1].max_hp)
+  assert(core.pay(1,c))
+  core.refund(1,c,sell.refund)
+  core.add_resource(1,0,1)
+  game.log('gold',core.stock(1,0),core.stock(1,0,4),core.auto_built(1,7),core.auto_built(1))
+  assert(not core.researched(1,0))
+  core.research(1,0)
+  core.set_type_disabled(1,typ,true)
+  game.log('tech',tostring(core.researched(1,0)),tostring(core.can_train(1,typ)),core.unit_type(s))
+  core.hp(s,38)
+  core.deal_damage(s,3,0,nil,2)
+  game.log('unit',core.hp(s),core.stat(s,core.STAT_MAX_HP),core.message_index('hello'),core.message_index('hello'))
+  core.set_production(s,2)
+  core.set_owner(s,2)
+  core.reset_cooldowns(1)
+  game.log('map',core.regions_owned(1),core.nearest_enemy_structure(1,3,0,6))
+end"
+
+const BAD=@"on('start',function() core.ratio(1,0) end)
+on('start',function() game.log('bad',select('#',core.hp(-1)),select('#',core.var(false)),select('#',core.score(-1)),select('#',core.type_cost(-1))) end)
+on('start',function() game.log('keys',core.var('x',7),core.var('x',nil),core.stock(1,0,'4'),core.ratio('9',2)) end)"
+
+fn _run(source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/game.lua":bytes.letters(source),
+		"p/scripts/std/victory.lua":bytes.letters(VICTORY)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "core project matches Lua zero results, one nil, numeric coercion and ratio errors" {
+	let out=_run(BAD)?
+	for text in ["scripts/game.lua:1: bad argument #2 to 'ratio' (non-zero integer expected) [start handler scripts/game.lua:1 disabled]",
+			"bad 0 0 1 0","keys 7 0 0 0",num.FLOAT ? "8de404c15a6640a3" : "f1ae8cae720288f0"] {
+		if !contains(out,text) { fail(out[..min(len(out),700)]) }
+	}
+}
+
+test "core project victory and low-level actions use the same match and ScriptStd tables" {
+	let out=_run(USER)?
+	let expected=["0] victory noStructures true 0.9 12000 false false false","0] 1 1 2 true 23 4","0] 2 2 1 true 19 4",
+		"0] wave 0 false 0 324","0] team 4.5 13 5 nil 3 true","0] rules 0 6 0.25 8 0.75 500",
+		"0] gold 9 4 7 7","0] tech true false 1","0] unit 35 40 0 0","0] map 0 14 0 14","3] lose false 2 -1"]
+	let rows=split(out,"[script t=")
+	if len(rows)!=len(expected)+1 { fail(out[..min(len(out),700)]) }
+	for i in 0..len(expected) {
+		if !starts_with(rows[i+1],expected[i]+"\n") { fail(rows[i+1]) }
+	}
+	if !contains(out,num.FLOAT ? "dbe1b4843f3324c7" : "8891d9c3d06e6ba6") { fail(out) }
+}
+
+test "core project functions cannot be called by a native twin" {
+	for code in ["core.defeat(1)","core.set_winner(2)","core.hp(1,2)"] {
+		if let _=vm.prepare_module("function tick(s) "+code+" end","test",{}) { fail(code) }
+	}
+}

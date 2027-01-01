@@ -14,6 +14,7 @@ use game/script
 use game/tables as saved
 use game/twin_syntax as syntax
 use game/twin_tick as vm
+use game/twin_core
 use game_data as data
 
 const STANDARD = "scripts/std/triggers.lua"
@@ -479,6 +480,9 @@ fn _setting(r:Reader,scope:Scope,name:str,line:int) -> syntax.Node! {
 // earlier scalar bindings and pure arithmetic. No world, RNG or user
 // function can run when a project is inspected by the catalog.
 fn _closed(n:syntax.Node,scope:Scope) -> syntax.Node! {
+	if n.op=="query"&&syntax.core_constant(n.text) {
+		return syntax.Node {line:n.line,op:"int",text:str(twin_core.constant(n.text)?),args:[]}
+	}
 	if n.op=="var" { return _copy(_constant(scope,n.text)?) }
 	if n.op=="int"&&!is_long(n.text) { fail("integer out of range") }
 	if contains(["int","bool","nil","string"],n.op) { return n }
