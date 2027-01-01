@@ -54,6 +54,46 @@ def exercise_installer_copies(work, source):
         path.write_bytes(body)
         os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
 
+    # The desktop registry can live outside the content directory. A
+    # separate native tree in the project would also affect twin lookup.
+    for example, module in (("income", "income"), ("strategy", "strategy_demo"),
+                            ("libraries", "library_demo"), ("world_processes", "world_processes")):
+        project = work / ("Detached " + example)
+        project.mkdir()
+        (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
+        (project / "a.json").write_text('{"size":[8,8],"players":[{"team":1}]}')
+        rules = project / "rules.json"
+        rules.write_text(json.dumps({"nativeModules": [{"id": module}]}))
+        native = ROOT / "examples/native" / example
+        configure("ON", "deterministic", True)
+        check("factory")
+        check("data")
+        original = rules.read_bytes()
+        replace_preserving_stamp(rules, original.replace(module.encode(), b"unknown"))
+        check("data", b"Project inputs changed")
+        configure("OFF", "deterministic", True)
+        replace_preserving_stamp(rules, original)
+        configure("ON", "float", True)
+        (project / "native").mkdir()
+        # Generators with glob verification can reconfigure first. In
+        # that case the native target replaces the standalone data check.
+        changed = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_data_check"],
+                                 capture_output=True, timeout=90)
+        assert changed.returncode and (b"Project inputs changed" in changed.stderr
+                                       or (build / "selection.txt").read_text() == "OFF")
+        configure("OFF", "float", True)
+        (project / "native").rmdir()
+        configure("OFF")
+    native = work / "separate module"
+    shutil.copytree(ROOT / "examples/native/income", native)
+    project = work / "Detached income"
+    configure("ON", "float", True)
+    check("data")
+    cpp = native / "Income.cpp"
+    replace_preserving_stamp(cpp, cpp.read_bytes() + b" ")
+    check("factory", b"Sample factory changed")
+    configure("OFF", "float", True)
+
     for example, module, cpp in (("libraries", "library_demo", "LibraryDemo.cpp"),
                                  ("strategy", "strategy_demo", "Strategy.cpp"),
                                  ("world_processes", "world_processes", "WorldProcessesModule.cpp")):

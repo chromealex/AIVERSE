@@ -194,10 +194,15 @@ function(nemi_headless_sample_factory result directory)
     endforeach()
     string(SHA256 actual "${inputs}")
     if(expected)
-        if(actual STREQUAL expected)
-            set(${result} ON PARENT_SCOPE)
+        if(NOT actual STREQUAL expected)
+            return()
         endif()
-        return()
+        # A detached registry needs the verified module ID for the data
+        # check as well as a matching fingerprint.
+        if(ARGC LESS 3 OR NOT ARGV2 STREQUAL "AS_COPY")
+            set(${result} ON PARENT_SCOPE)
+            return()
+        endif()
     endif()
     # The complete native directory includes the project installer. For
     # these two exact copies only, use the matching built-in registration.
@@ -347,7 +352,11 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
             message(FATAL_ERROR "Pulse factory changed since headless selection")
         endif()
     elseif(DEFINED SAMPLE_NATIVE)
-        nemi_headless_sample_factory(valid "${SAMPLE_NATIVE}")
+        if(EXPECT_FACTORY MATCHES "^copy_")
+            nemi_headless_sample_factory(valid "${SAMPLE_NATIVE}" AS_COPY)
+        else()
+            nemi_headless_sample_factory(valid "${SAMPLE_NATIVE}")
+        endif()
         if(NOT DEFINED EXPECT_FACTORY)
             set(EXPECT_FACTORY ON)
         endif()
@@ -525,11 +534,26 @@ function(nemi_headless_default result)
             endif()
         endif()
     endif()
+    # Directory.cmake permits an explicit registry outside the project.
+    # Treat a pinned registration like a copied module, never as authority
+    # to skip validation of unrelated game data. Twin lookup stays local.
+    set(detached OFF)
+    if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND IS_ABSOLUTE "${NEMI_NATIVE_DIR}"
+       AND NEMI_NATIVE_DIR STREQUAL _native_dir AND NOT _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND NOT NEMI_FLEDGE_RULES AND NOT NEMI_FLEDGE_RULES_MAP
+       AND NOT EXISTS "${NEMI_CONTENT_DIR}/native" AND NOT IS_SYMLINK "${NEMI_CONTENT_DIR}/native"
+       AND EXISTS "${_native_dir}/CMakeLists.txt")
+        nemi_headless_sample_factory(candidate "${_native_dir}" AS_COPY)
+        if(candidate MATCHES "^copy_(income|library_demo|strategy_demo|world_processes)$")
+            set(sample "${candidate}")
+            set(detached ON)
+        endif()
+    endif()
     # A user project can supply its own Fledge installer if all its simulation
     # documents are self-contained. Track every map, not only the first.
     if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND Python3_EXECUTABLE
        AND (NEMI_FLEDGE_SOURCE OR _kit_candidate) AND (NOT NEMI_FLEDGE_RULES_MAP OR NEMI_FLEDGE_RULES)
-       AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND (detached OR _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
        AND (NOT NEMI_NATIVE_DIR OR sample MATCHES "^copy_" OR (NEMI_NATIVE_DIR STREQUAL _native_dir
             AND NOT EXISTS "${_native_dir}/CMakeLists.txt"
             AND (EXISTS "${_native_dir}/project_native.fdg" OR EXISTS "${_native_dir}/project_ai.fdg")))
@@ -594,6 +618,10 @@ function(nemi_headless_default result)
         elseif(NOT NEMI_FLEDGE_RULES AND sample MATCHES "^copy_(.+)$")
             # Bind all rule fragments to this one registered module.
             list(APPEND binding "--sample=${CMAKE_MATCH_1}")
+            if(detached)
+                file(GLOB local_registry CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/native")
+                list(APPEND binding --external-sample)
+            endif()
         endif()
         if(binding OR (NOT NEMI_FLEDGE_RULES AND NOT extensions))
             execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" ${binding}

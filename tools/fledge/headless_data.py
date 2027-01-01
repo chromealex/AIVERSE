@@ -40,7 +40,8 @@ def _view_dependencies(root, declared, files, names):
         raise ValueError("unreferenced or missing views")
 
 
-def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False, wizard=None, sample=None):
+def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False, wizard=None,
+           sample=None, external_sample=False):
     if view_only and (bound or root.resolve(strict=True) != root):
         raise ValueError("unexpected view project")
     root = root.resolve(strict=True)
@@ -78,7 +79,12 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     planet = sample == "planet_demo"
     if planet:
         sample = "world_processes"
-    if sample:
+    if external_sample:
+        # CMake pins the separate registry and checks it on every build.
+        # A local tree could supply additional installers or Lua twins.
+        if native.exists() or planet or sample not in BUILTIN_COPIES | {"income", "world_processes"}:
+            raise ValueError("unexpected external factory")
+    elif sample:
         # CMake verifies the complete factory against its source pins on
         # configure and every build. The data must request that exact owner.
         if (not (native / "CMakeLists.txt").is_file() or ai.exists() or ai.is_symlink()
@@ -273,6 +279,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
     parser.add_argument("--sample")
+    parser.add_argument("--external-sample", action="store_true")
     parser.add_argument("--rules-map")
     parser.add_argument("--index", type=Path)
     parser.add_argument("--index-hash")
@@ -300,9 +307,9 @@ if __name__ == "__main__":
             wizard = argparse.Namespace(check=True, wizard_digest=args.kit_catalog_digest)
         names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index,
                        view_only=args.view_only, lab=args.lab, catalog=args.catalog,
-                       wizard=wizard, sample=args.sample)
+                       wizard=wizard, sample=args.sample, external_sample=args.external_sample)
         if args.check:
-            builtin = args.sample in BUILTIN_COPIES
+            builtin = args.sample in BUILTIN_COPIES and not args.external_sample
             if builtin and args.installer:
                 raise ValueError("unexpected project override for a built-in installer")
             for name, enabled in (("project_native.fdg", args.installer or builtin), ("project_ai.fdg", args.ai)):
