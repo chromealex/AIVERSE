@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_actor_content.py",
+    "tests/fledge/modules/headless_actor_test.fdg",
+    "docs/agent-handoffs/fledge-apps-actor-view.md",
     "docs/agent-handoffs/fledge-apps-ordered-hooks.md",
     "docs/agent-handoffs/fledge-apps-perk-catalog.md",
     "docs/agent-handoffs/fledge-apps-pulse-reload.md",

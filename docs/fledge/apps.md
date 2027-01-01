@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Match ActorRunner document ownership on shared actor and grid maps. Check view-only actor projects, missing embedded callbacks, save exchange and restore against the original executable. See [checks](../agent-handoffs/fledge-apps-actor-view.md).
+
 Check compiler dispatch for conflicting named start handlers using both native load orders and a rejected unsupported registration. See [checks](../agent-handoffs/fledge-apps-ordered-hooks.md).
 
 Track shared Lua project dependencies for both catalogs. Compare compiled custom Perk Arena and nested veto logs with native runs. See [checks](../agent-handoffs/fledge-apps-perk-catalog.md).
