@@ -97,10 +97,12 @@ def consume(work, source, name, universal=False):
         runner = build / "nemi_headless"
         check = source / "tests/tools/fledge_headless_planet.py"
         if universal:
-            run("lipo", runner, "-verify_arch", "arm64", "x86_64")
+            arches = subprocess.check_output(["lipo", "-archs", runner], cwd=work, env=env, text=True)
+            if set(arches.split()) != {"arm64", "x86_64"}:
+                raise SystemExit("Expected both macOS slices in the offline planet host")
             for cpu in ("arm64", "x86_64"):
                 thin = build / ("planet-" + cpu)
-                run("lipo", runner, "-thin", cpu, "-output", thin)
+                run("lipo", "-thin", cpu, runner, "-output", thin)
                 run(sys.executable, "-B", check, thin)
         else:
             run(sys.executable, "-B", check, runner)
