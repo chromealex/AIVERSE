@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/Fidelity.cpp",
+    "tests/tests_fidelity.inc",
+    "docs/agent-handoffs/fledge-world-placement-calls.md",
     "tests/fledge/modules/shared_triggerlab_test.fdg",
     "docs/agent-handoffs/fledge-world-actor-grid-columns.md",
     "docs/agent-handoffs/fledge-world-lab-state-loan.md",
