@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/restore_checks.fdg",
+    "tests/fledge/modules/restore_checks_test.fdg",
+    "tests/tools/fledge_restore_checks.py",
+    "docs/agent-handoffs/fledge-apps-restore-checks.md",
     "docs/agent-handoffs/fledge-apps-external-examples.md",
     "docs/agent-handoffs/fledge-apps-grid-calls.md",
     "engine/fledge/game/twin_core.fdg",
