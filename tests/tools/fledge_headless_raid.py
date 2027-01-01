@@ -1,4 +1,4 @@
-"""Compare the two compiled runners on custom Raid and Perk Arena scripts."""
+"""Compare the two compiled runners on custom Raid, Perk Arena and Career scripts."""
 import argparse
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def fixture(project, module):
+def fixture(project, module, body="SOURCE"):
     source = (ROOT / f"tests/fledge/modules/project_{module}_test.fdg").read_text()
 
     def literal(name):
@@ -21,7 +21,7 @@ def fixture(project, module):
         return match[1].replace('""', '"')
 
     (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
-    for path, key in (("a.json", "MAP"), ("rules.json", "RULES"), ("scripts/custom.lua", "SOURCE")):
+    for path, key in (("a.json", "MAP"), ("rules.json", "RULES"), ("scripts/custom.lua", body)):
         (project / path).write_text(literal(key))
     return literal("RECEIPT") if module == "raid" else None
 
@@ -94,6 +94,8 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         mixed(Path(work) / "mixed", args.templates, runners, args.floating)
         for name, seconds, fixed, floating in (
+            ("career", 1, "ba25cd90cf02009f", "7f6ea74f989cfd1b"),
+            ("career_errors", 1, "de7de69572f7b232", "ec02fd55b9e7bccd"),
             ("progression", 1, "686a9d218bb2e3d9", "a13f698bf86d98d4"),
             ("perk_arena", 30, "747c3dd6e67ad453", "90b2621b41184a0a"),
             ("raid", 1, "fa23882110f1aa29", "a30870a843dde806"),
@@ -105,6 +107,8 @@ def main():
             receipt = None
             if template:
                 renamed(project, args.templates, name)
+            elif name == "career_errors":
+                fixture(project, "career", "BAD")
             else:
                 receipt = fixture(project, name)
             native, fledge = [events(exe, project, seconds) for exe in runners]
@@ -114,7 +118,7 @@ def main():
             if receipt and "[script t=2] " + receipt not in native:
                 raise ValueError("Missing or changed extraction receipt")
             print(name, expected, flush=True)
-            if args.benchmark and template:
+            if args.benchmark and (template or name == "career"):
                 subprocess.run([sys.executable, ROOT / "tools/fledge/headless_speed.py", *runners, project,
                                 "--seed", "7", "--seconds", "120", "--repeats", "8"], check=True)
 
