@@ -274,6 +274,11 @@ fn rule_lookup(name:str) -> bool = name=="twin.type_name"||name=="twin.resource_
 
 fn builtin(name:str) -> bool = iterator(name)||numeric(name)||table_call(name)||field_call(name)||rule_lookup(name)||name=="setmetatable"||name=="getmetatable"||name=="math.random"
 
+fn spatial(name:str) -> bool =
+	name=="game.order_target"||name=="game.territory_at"||name=="game.territory_count"||name=="game.frontier"||
+	name=="game.paint_territory"||name=="game.set_position"||name=="game.screen"||name=="game.on_screen"||
+	name=="game.set_screen"||name=="game.can_send"||name=="game.route_length"
+
 fn traffic(name:str) -> bool = contains(["game.traffic_light","game.traffic_kind","game.traffic_gang","game.traffic_clock",
 	"game.traffic_citizen","game.traffic_incidents","game.traffic_report"],name)
 
@@ -454,7 +459,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = project_query||r.project&&(name=="core.trig_started"||name=="std.triggers"||name=="game.after"||
+	let query = project_query||r.project&&(spatial(name)||name=="core.trig_started"||name=="std.triggers"||name=="game.after"||
 		name=="game.grid_path"||name=="game.grid_sample_segment")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
