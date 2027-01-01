@@ -8,6 +8,8 @@ import struct
 import subprocess
 import tempfile
 
+from fledge_legacy_lab import materialize
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "engine/game/Script.cpp"
 BASE = "e00e9b4c43"
@@ -19,11 +21,11 @@ def scanner(source):
 
 
 def samples():
-    scripts = ROOT / "tests/checksums/games/lua_lab/scripts"
-    files = sorted(scripts.rglob("*.lua"))
-    assert files
-    files.append(ROOT / "tests/livepatch/twins/income.twin.lua")
-    real = [path.read_bytes() for path in files]
+    with tempfile.TemporaryDirectory() as temp:
+        scripts = materialize(Path(temp) / "legacy_lab") / "scripts"
+        real = [path.read_bytes() for path in sorted(scripts.rglob("*.lua"))]
+    assert real
+    real.append((ROOT / "tests/livepatch/twins/income.twin.lua").read_bytes())
     rng = random.Random(818)
     pieces = [b".25", b"0x7P-9", b"2.", b"44..2", b"7e+3", b"0xdead", b"0X.8",
               b"0xfee.1", b"1E", b"9P", b"--[==[1.2\n", b"]==]", b"[[", b"]]",

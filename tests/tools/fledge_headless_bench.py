@@ -19,9 +19,9 @@ CASES = {
 }
 
 
-def run(runner, root, name, label, expected):
+def run(runner, root, name, label, expected, project=LAB):
     def invoke(*args):
-        p = subprocess.run([runner, "--project", LAB / "bench", "--map", f"maps/{name}.json",
+        p = subprocess.run([runner, "--project", project / "bench", "--map", f"maps/{name}.json",
                             "--quiet", "--seed", "1", "--max-seconds", "2", *args],
                            cwd=root, text=True, capture_output=True, timeout=180)
         assert p.returncode == 0, (name, p.stderr[-250:])
@@ -43,9 +43,12 @@ if __name__ == "__main__":
     parser.add_argument("--float", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
+        if args.native:
+            from fledge_legacy_lab import materialize
+            legacy = materialize(Path(temp) / "legacy_lab")
         for name, checksum in CASES.items():
             expected = None if args.float else checksum
             result = run(args.runner.resolve(), Path(temp), name, "fdg", expected)
             if args.native:
-                assert result == run(args.native.resolve(), Path(temp), name, "native", expected), name
+                assert result == run(args.native.resolve(), Path(temp), name, "native", expected, legacy), name
             print(name, "OK", flush=True)

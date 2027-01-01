@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 
+from fledge_legacy_lab import legacy_bytes
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tools.fledge.build_battle import ENGINE, stage_sources
@@ -113,7 +115,7 @@ def main():
         "wizard/tutorial_steps.lua": 'return {player=1,mode="hard",skippable=true,dim=true,always={"stop"},'
                                      'steps={{id="hello",text="tut.hello",done={next=true}}}}\n',
         "raid.lua": (args.templates / "extraction/scripts/raid.lua").read_text(encoding="utf-8"),
-        "bench.lua": (ROOT / "tests/checksums/games/lua_lab/bench/scripts/bench.lua").read_text(encoding="utf-8"),
+        "bench.lua": legacy_bytes("bench/scripts/bench.lua").decode("utf-8").replace("\r\n", "\n"),
     }
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)

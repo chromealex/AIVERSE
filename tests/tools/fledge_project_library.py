@@ -1,7 +1,8 @@
 """Cross-check table exports and unchanged Lua Lab libraries in two headless runners."""
 import fledge_project_hooks as hooks
 
-LAB = hooks.PROJECT.parent / "lua_lab/scripts/lib"
+from fledge_legacy_lab import legacy_bytes
+
 PAIR = """local function add(a, b) return a + b end
 local function split(n) return n // 10, n % 10 end
 return {key=add, split=split, offset=7}
@@ -63,7 +64,7 @@ def project(folder, name, source):
         (lib / "pair.lua").write_bytes(PAIR.encode())
     else:
         module = "grid.lua" if name == "scripts/cells.lua" else "util.lua"
-        (lib / module).write_bytes((LAB / module).read_bytes())
+        (lib / module).write_bytes(legacy_bytes("scripts/lib/" + module))
     return game
 
 

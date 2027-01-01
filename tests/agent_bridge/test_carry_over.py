@@ -246,9 +246,14 @@ class CarryOverTests(unittest.TestCase):
 
     def test_lua_policy_repository_projects(self):
         repo=pathlib.Path(__file__).resolve().parents[2]
-        lab=lua_policy.audit(repo/"tests"/"checksums"/"games"/"lua_lab")
-        self.assertEqual([f["rule"] for f in lab],["exempt-project"])
-        self.assertEqual(lua_policy.main([str(repo/"tests"/"checksums"/"games"/"lua_lab")]),0)
+        lab=repo/"tests"/"checksums"/"games"/"lua_lab"
+        for project,registration in [(lab,"lab"),(lab/"bench","bench")]:
+            self.assertEqual(lua_policy.audit(project),[])
+            self.assertEqual(lua_policy.main([str(project)]),0)
+            rules=json.loads((project/"rules.json").read_text(encoding="utf-8"))
+            self.assertEqual(rules["fledgeRules"],[registration])
+            self.assertNotIn("scripts",rules)
+            self.assertFalse(list(project.rglob("*.lua")))
         # gameplay ported to C++ native modules (2026-12-05): no simulation Lua left
         ported=[repo/"examples"/"genres"/"rts"/g for g in ("idle","city-builder","tower-defense","colony","survival",
                                                            "survivors","moba","action-rpg")]

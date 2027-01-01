@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gameplay-Lua policy audit (CPU only, read-only).
 
-Owner rule: gameplay logic ships as C++ (project native/ modules); Lua is
+Owner rule: gameplay logic uses Fledge or native extensions; Lua is
 allowed only for UI logic. The simulation loads rules/map "scripts" (Lua
 simulation scripts) - always a violation. "viewScripts" are presentation Lua
 (notifications, particles, sound), reported as warnings for review. Lua files
@@ -13,31 +13,12 @@ Debug-only Lua duplicate of a C++ module, checked against it by the parity test 
 devices that cannot load code. It is allowed (reported as a "twin" note) as long as no rules/map "scripts" list
 loads it; C++ stays the source of truth.
 
-Exempt projects (EXEMPT below) are reported as "exempt" notes and never fail: they are fixtures that test the
-Lua API that remains for UI logic and LivePatch previews, not shipped gameplay.
-
 Usage: lua_policy.py <project-dir> [--json]  (exit 1 on violations)
 """
 import argparse
 import json
 import sys
 from pathlib import Path, PurePosixPath
-
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-# Repository-relative project folders allowed to keep simulation Lua, with the reason (docs/lua-coverage.md).
-EXEMPT = {
-    "tests/checksums/games/lua_lab": "checksum fixture of the Lua API kept for UI logic and LivePatch previews "
-                                     "(tests lua_lab_prototypes and tests/checksums); not shipped gameplay",
-}
-
-
-def exemption(project):
-    try:
-        rel = Path(project).resolve().relative_to(REPO_ROOT).as_posix()
-    except ValueError:
-        return None
-    return EXEMPT.get(rel)
 
 
 def safe_relative(path):
@@ -65,9 +46,6 @@ def _script_lists(doc):
 
 def audit(project):
     root = Path(project)
-    reason = exemption(root)
-    if reason is not None:
-        return [{"level": "exempt", "file": ".", "rule": "exempt-project", "detail": reason}]
     findings = []
     referenced = set()
     sources = [root / "rules.json"] + sorted((root / "maps").glob("*.json")) if (root / "maps").is_dir() \
@@ -86,7 +64,7 @@ def audit(project):
         for script in sim:
             referenced.add(script)
             findings.append({"level": "error", "file": rel, "script": script, "rule": "gameplay-lua",
-                             "detail": "simulation Lua; port to a C++ native module under native/"})
+                             "detail": "simulation Lua; port to Fledge"})
         for script in view:
             referenced.add(script)
             if not is_ui_lua(script) and not script.endswith(".fdg"):

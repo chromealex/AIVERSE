@@ -1,7 +1,6 @@
-// Minimal rules for the Lua bench: one structure per player keeps the match alive, dummies are idle neutral units.
 {
   "victory": "noStructures",
-  "scripts": ["scripts/bench.lua"],
+  "fledgeRules": ["bench"],
   "scriptBudget": 200000000,
   "supplyCap": 10,
   "resources": {"gold": {"name": "Gold", "kind": "stock", "start": 0}},

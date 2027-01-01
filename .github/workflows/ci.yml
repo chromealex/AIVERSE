@@ -132,7 +132,17 @@ jobs:
         # g++ takes 3 to 3.6 GB for each of the big files. After a change to a header that only they include, the cache gives everything else at once,
         # four of them compile side by side, and the runner runs out of its 16 GB and shuts down.
         run: cmake --build build/linux-release --parallel ${{ matrix.cc == 'gcc' && 3 || 4 }}
+      - name: Fetch the historical Lab comparison fixture
+        if: matrix.cc == 'clang'
+        uses: actions/checkout@v4
+        with:
+          ref: 10adc1132bb7fd48940dd259a9b0462e97386a11
+          path: build/.temp/lab-reference
+          sparse-checkout: tests/checksums/games/lua_lab
+          persist-credentials: false
       - name: Tests (all CTest cases, Xvfb for tests that open a window)
+        env:
+          NEMI_LEGACY_LAB: ${{ github.workspace }}/build/.temp/lab-reference/tests/checksums/games/lua_lab
         shell: bash
         run: |
           # Hosted arm64 lavapipe crashes in ray-query dispatch on Mesa 25.2 and 26.0 (#262).
@@ -359,7 +369,16 @@ jobs:
             cmake --build "$dir" --config Release -- -quiet
           fi
           { echo "MAC_BUILD=$dir"; echo "MAC_BIN=$bin"; } >> "$GITHUB_ENV"
+      - name: Fetch the historical Lab comparison fixture
+        uses: actions/checkout@v4
+        with:
+          ref: 10adc1132bb7fd48940dd259a9b0462e97386a11
+          path: build/.temp/lab-reference
+          sparse-checkout: tests/checksums/games/lua_lab
+          persist-credentials: false
       - name: Tests (all CTest cases)
+        env:
+          NEMI_LEGACY_LAB: ${{ github.workspace }}/build/.temp/lab-reference/tests/checksums/games/lua_lab
         run: ctest --test-dir "$MAC_BUILD" -C Release --output-on-failure --no-tests=error -j3 -LE "$CTEST_GPU_LABELS"
       - name: Bot matches
         run: .github/scripts/headless-checksums.sh "$MAC_BIN/nemi_headless" checksums-macos-arm64.txt

@@ -15,10 +15,11 @@ use headless_options as cli
 use process
 
 fn _read(path:str) -> str! = fs.read(path,0,fs.info(path)?.size)?
+fn _legacy() -> str = "legacy_lab"
 fn _root() -> str = (process.env("CPATH")??"../..")+"/tests/checksums/games/lua_lab"
 
 test "headless lab supports the checksum fixture and an independent replay" {
-	let a = cli.parse(["--seed","1"],_root())?
+	let a = cli.parse(["--seed","1"],_legacy())?
 	let prepared = projects.prepare(a,_read)?
 	if let s = prepared.wish.script { assert rule_scripts.has_function(s,"chain_heal") } else { assert false }
 	let p = projects.open(a,_read)?
@@ -36,7 +37,7 @@ test "headless lab supports the checksum fixture and an independent replay" {
 }
 
 test "headless lab checks both checkout formats and rejects changes" {
-	let a = cli.parse([],_root())?
+	let a = cli.parse([],_legacy())?
 	for eol in ["\n","\r\n"] {
 		let read:fn(str)->str! = name=>join(split(join(split(_read(name)?,"\r\n"),"\n"),"\n"),eol)
 		assert projects.prepare(a,read)?.wish.script!=none
@@ -50,7 +51,7 @@ test "headless lab checks both checkout formats and rejects changes" {
 fn _no_asset(name:str) -> str! { fail("unexpected read: "+name) }
 
 test "restore builds fresh lab scripts from the original embedded sources" {
-	let a = cli.parse(["--seed","1"],_root())?
+	let a = cli.parse(["--seed","1"],_legacy())?
 	let prepared = projects.prepare(a,_read)?
 	let current = projects.open_prepared(a,prepared,_read)?.run
 	let initial = run.checksum(current)
@@ -73,10 +74,10 @@ test "permuted Lab handlers require every original chunk and preserve timer orde
 	names[4] = "scripts/bounty.lua"
 	names[5] = "scripts/rewind.lua"
 	let sources = data.new_object()
-	for name in names { data.put(sources,name,data.text_of(_read(_root()+"/"+name)?)) }
+	for name in names { data.put(sources,name,data.text_of(_read(_legacy()+"/"+name)?)) }
 	assert attached._lab_order(names,sources)==none
 	for name in ["scripts/lib/grid.lua","scripts/lib/util.lua"] {
-		data.put(sources,name,data.text_of(_read(_root()+"/"+name)?))
+		data.put(sources,name,data.text_of(_read(_legacy()+"/"+name)?))
 	}
 	let binding = attached._lab_order(names,sources)
 	assert binding!=none
@@ -85,7 +86,7 @@ test "permuted Lab handlers require every original chunk and preserve timer orde
 	assert attached._lab_order(duplicate,sources)==none
 	data.put(sources,"scripts/lib/grid.lua",data.text_of("return {}"))
 	assert attached._lab_order(names,sources)==none
-	let a = cli.parse(["--seed","1"],_root())?
+	let a = cli.parse(["--seed","1"],_legacy())?
 	let prepared = projects.prepare(a,_read)?
 	let s = attached.make(attached.Factory {base:binding,layers:[]})
 	prepared.wish.script = s
@@ -104,4 +105,31 @@ test "permuted Lab handlers require every original chunk and preserve timer orde
 	lab_rules.report_rewind(m.g,e)
 	assert ends_with(s.said[len(s.said)-2].text," paid=5 expired=7 tracked=1")
 	assert s.said[len(s.said)-1].text=="rewind: used=2 restored=8 respawned=3"
+}
+
+fn _direct_read(path:str) -> str! {
+	if ends_with(path,".lua") { fail("unexpected Lua read: "+path) }
+	return _read(path)?
+}
+
+test "stock Lab and Bench run their compiled registrations without Lua sources" {
+	for id in ["lab","bench"] {
+		let sub = id=="bench" ? "/bench" : ""
+		let args = id=="bench" ? ["--seed","1","--map","maps/n100_data.json"] : ["--seed","1"]
+		let direct = cli.parse(args,_root()+sub)?
+		let prepared = projects.prepare(direct,_direct_read)?
+		let doc = data.parse(prepared.wish.rules)?
+		assert !data.has_name(doc,"scripts")
+		// The separate presentation script may still be embedded.
+		assert !any(data.member(doc,"$scriptSources").names,path=>ends_with(path,".lua"))
+		let names = attached.entries(doc,data.parse(prepared.wish.map_)?)?
+		assert len(names)==1&&names[0]=="fledge:"+id
+		let current = projects.open_prepared(direct,prepared,_direct_read)?.run
+		let original = projects.open(cli.parse(args,_legacy()+sub)?,_read)?.run
+		for _ in 0..2 {
+			assert run.step(current)
+			assert run.step(original)
+			assert run.checksum(current)==run.checksum(original)
+		}
+	}
 }

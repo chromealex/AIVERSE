@@ -45,11 +45,40 @@ def split_entries(game, mapped=False):
         path.write_text(text.replace("{", '{"scripts":' + json.dumps(entries[4:]) + ",", 1))
 
 
-def check(fledge, native, root, builtin=False, composed=False, mapped=False):
+def direct_entries(game, composed, mapped):
+    rules = game / "rules.json"
+    original = json.loads(rules.read_text())
+    ids = original.pop("fledgeRules")
+    assert ids == ["lab"] and not original.get("scripts")
+    if mapped:
+        target = game / "maps/valley.json"
+        level = json.loads(target.read_text())
+        level["fledgeRules"] = ids
+        target.write_text(json.dumps(level))
+    elif composed:
+        parts = game / "parts"
+        parts.mkdir()
+        original["include"] = ["parts/base.json"]
+        (parts / "base.json").write_text(json.dumps({"include": "more.json"}))
+        target = parts / "more.json"
+        target.write_text(json.dumps({"fledgeRules": ids}))
+    else:
+        return rules
+    rules.write_text(json.dumps(original))
+    return target
+
+
+def check(fledge, native, root, builtin=False, composed=False, mapped=False, legacy=False):
     game = root / "lab project"
-    shutil.copytree(LAB, game)
-    if composed or mapped:
-        split_entries(game, mapped)
+    historical = legacy or native is not None or not builtin
+    if historical:
+        from fledge_legacy_lab import materialize
+        materialize(game)
+        if composed or mapped:
+            split_entries(game, mapped)
+    else:
+        shutil.copytree(LAB, game)
+        target = direct_entries(game, composed, mapped)
 
     def invoke(program, *options, status=0, seconds=10, quiet=True):
         proc = subprocess.run([program, "--project", game.name, *(["--quiet"] if quiet else []), "--seed", "1",
@@ -75,18 +104,26 @@ def check(fledge, native, root, builtin=False, composed=False, mapped=False):
         resumed = invoke(program, "--load", source + ".sav")
         assert "Checksum: d26e09df573458e6" in resumed, resumed
 
-    # Changing an imported library must invalidate the binding even when the
-    # list of scripts is unchanged. Alter only the temporary copy.
-    library = game / "scripts/lib/grid.lua"
-    original = library.read_bytes()
-    library.write_bytes(original + b"\n-- changed library\n")
-    assert "changed rule script: scripts/lib/grid.lua" in invoke(fledge, status=2)
-    library.write_bytes(original)
-    rules = game / ("parts/base.json" if composed or mapped else "rules.json")
-    first, second = b"scripts/abilities.lua", b"scripts/fire.lua"
-    text = rules.read_bytes()
-    assert first in text and second in text
-    rules.write_bytes(text.replace(first, b"@first@").replace(second, first).replace(b"@first@", second))
+    if not historical:
+        original = json.loads(target.read_text())
+        for extra in ({"fledgeRules": ["lab", "lab"]}, {"fledgeRules": ["lab", "bench"]},
+                      {"scripts": ["scripts/fire.lua"]}):
+            target.write_text(json.dumps({**original, **extra}))
+            assert invoke(fledge, status=2)
+        target.write_text(json.dumps(original))
+    else:
+        # Changing an imported library must invalidate the binding even when the
+        # list of scripts is unchanged. Alter only the temporary copy.
+        library = game / "scripts/lib/grid.lua"
+        original = library.read_bytes()
+        library.write_bytes(original + b"\n-- changed library\n")
+        assert "changed rule script: scripts/lib/grid.lua" in invoke(fledge, status=2)
+        library.write_bytes(original)
+        rules = game / ("parts/base.json" if composed or mapped else "rules.json")
+        first, second = b"scripts/abilities.lua", b"scripts/fire.lua"
+        text = rules.read_bytes()
+        assert first in text and second in text
+        rules.write_bytes(text.replace(first, b"@first@").replace(second, first).replace(b"@first@", second))
     if not builtin:
         assert "rule script list changed" in invoke(fledge, status=2)
     else:
@@ -119,6 +156,9 @@ def check(fledge, native, root, builtin=False, composed=False, mapped=False):
             resumed = invoke(program, "--load", source + ".sav", seconds=61)
             assert "Checksum: 2290a2b443187496" in resumed, resumed
 
+        if not historical:
+            print("direct lab registration OK, 1220 ticks, 2290a2b443187496")
+            return
         if not composed and not mapped:
             a, b = b"scripts/rewind.lua", b"scripts/bounty.lua"
             rules.write_bytes(rules.read_bytes().replace(a, b"@last@").replace(b, a).replace(b"@last@", b))
@@ -142,9 +182,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fledge", type=Path)
     parser.add_argument("native", type=Path, nargs="?")
+    parser.add_argument("--legacy", action="store_true", help="exercise the historical Lua source and stale-handler checks")
     parser.add_argument("--builtin", action="store_true")
     parser.add_argument("--composed", action="store_true")
     parser.add_argument("--mapped", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp), args.builtin, args.composed, args.mapped)
+        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp), args.builtin, args.composed, args.mapped, args.legacy)

@@ -287,7 +287,7 @@ if(NEMI_BUILD_TESTS)
             add_test(NAME fledge_headless_mapped_lab COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless> --builtin --mapped)
         elseif(NEMI_FLEDGE_RULES STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/rules/lab_rules.fdg"
-           AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab")
+           AND EXISTS "${NEMI_CONTENT_DIR}/scripts/fire.lua")
             if(_nemi_headless_kit)
                 add_test(NAME fledge_headless_binding_kit COMMAND "${Python3_EXECUTABLE}" -B
                     "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"

@@ -7,6 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from fledge_legacy_lab import materialize
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tools.fledge.build_battle import ENGINE, stage, stage_rules
@@ -40,14 +42,13 @@ test "compiled headless lua_lab" {
 
 def main():
     compiler = os.environ.get("FLEDGE", "fledge")
-    project = ROOT / "tests/checksums/games/lua_lab"
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
+        project = materialize(folder / "lab")
         for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
             if source.name != "headless_binding.fdg":
                 stage(source, folder)
         stage_rules(folder, ROOT / "tests/fledge/rules/lab_rules.fdg", project)
-        shutil.copytree(project, folder / "lab")
         for name in ("fledge.toml", "fledge.lock"):
             shutil.copyfile(ENGINE / name, folder / name)
         (folder / "bound_test.fdg").write_text(CHECK, encoding="utf-8")

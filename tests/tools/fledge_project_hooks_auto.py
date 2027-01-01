@@ -102,11 +102,12 @@ def exercise(work, checkout):
     entries.append({"file": "maps/modules.json"})
     # Load original library files via the generic project path, with no
     # matching pinned Lua Lab sequence.
-    from fledge_project_library import LAB, SCRIPTS as libraries
+    from fledge_project_library import SCRIPTS as libraries
+    from fledge_legacy_lab import legacy_bytes
     for module, script in (("grid", "cells"), ("util", "health")):
         name = f"scripts/{script}.lua"
         (game / name).write_bytes(libraries[name].encode())
-        (lib / f"{module}.lua").write_bytes((LAB / f"{module}.lua").read_bytes())
+        (lib / f"{module}.lua").write_bytes(legacy_bytes(f"scripts/lib/{module}.lua"))
         entry = f"maps/{script}.json"
         (game / entry).write_text(json.dumps({"scripts": [name]}))
         entries.append({"file": entry})

@@ -1,4 +1,5 @@
 """Automatic fixed and float lab selection and stale-input rejection."""
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -6,34 +7,55 @@ import sys
 import tempfile
 
 from fledge_headless_binding import LAB
+from fledge_legacy_lab import materialize
+
+sys.path.insert(0, str(LAB.parents[3]))
+from tools.fledge.build_battle import _document
 
 
 def test_auto(base, compiler):
     repo = LAB.parents[3]
     build = base / "selection"
-    for project, mode, expected in (
-            (LAB, "deterministic", "ON"), (LAB, "float", "ON"),
-            (LAB / "bench", "deterministic", "ON"), (LAB / "bench", "float", "ON")):
+
+    def select(project, mode, expected="ON"):
         subprocess.run(["cmake", "-S", repo / "tests/tools/fledge_headless_targets",
                         "-B", build, f"-DNEMI_CONTENT_DIR={project}", "-DEXPECT=TRACK",
                         f"-DNEMI_FLEDGE_SOURCE={compiler}", f"-DNEMI_NUMERIC_MODE={mode}"],
                        check=True, stdout=subprocess.DEVNULL)
         assert (build / "selection.txt").read_text() == expected, (project.name, mode)
-    root = base / "copy"
-    shutil.copytree(LAB, root)
 
-    for copy in (root, root / "bench"):
-        subprocess.run(["cmake", "-S", repo / "tests/tools/fledge_headless_targets",
-                        "-B", build, f"-DNEMI_CONTENT_DIR={copy}", "-DEXPECT=TRACK",
-                        f"-DNEMI_FLEDGE_SOURCE={compiler}"], check=True, stdout=subprocess.DEVNULL)
-        assert (build / "selection.txt").read_text() == "ON", copy.name
-
-    def verify(expected):
-        p = subprocess.run([sys.executable, "-B", "-m", "tools.fledge.headless_data", root,
-                            "--bound", "--lab", "--check"], cwd=repo, capture_output=True)
+    def check(project, expected, *flags):
+        p = subprocess.run([sys.executable, "-B", "-m", "tools.fledge.headless_data", project,
+                            *flags, "--check"], cwd=repo, capture_output=True)
         assert p.returncode == expected, p.stderr
         if expected:
             assert b"Project inputs changed" in p.stderr
+
+    direct = base / "direct"
+    shutil.copytree(LAB, direct)
+    root = materialize(base / "legacy_lab")
+    for suffix, name in (("", "lab"), ("bench", "bench")):
+        project = direct / suffix
+        rules = project / "rules.json"
+        original = rules.read_bytes()
+        doc = _document(rules)
+        assert doc["fledgeRules"] == [name] and not doc.get("scripts")
+        assert not list(project.rglob("*.lua"))
+        flags = ["--view-only"] if (project / "scripts").is_dir() else []
+        check(project, 0, *flags)
+        for mode in ("deterministic", "float"):
+            select(LAB / suffix, mode)
+            select(root / suffix, mode)
+            select(project, mode)
+            # Changing just the registration must invalidate this build.
+            rules.write_text(json.dumps({**doc, "fledgeRules": [name, name]}), encoding="utf-8")
+            check(project, 1, *flags)
+            select(project, mode, "OFF")
+            rules.write_bytes(original)
+            select(project, mode)
+
+    def verify(expected):
+        check(root, expected, "--bound", "--lab")
 
     verify(0)
     for name in ("scripts/fire.lua", "scripts/lib/grid.lua", "rules.json"):
@@ -67,5 +89,5 @@ def test_auto(base, compiler):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
-        test_auto(Path(temp), sys.argv[1])
+        test_auto(Path(temp).resolve(), sys.argv[1])
     print("lua_lab AUTO selection and stale inputs OK")

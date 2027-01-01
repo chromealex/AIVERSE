@@ -7,7 +7,6 @@ use game/rule_scripts as rules
 use game/twin_tick as vm
 use game/twin_syntax as syntax
 use fs
-use process
 use match_bytes as bytes
 
 const MAP=@"{""size"":[10,10],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""tree"",""pos"":[4.5,4.5],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
@@ -24,7 +23,7 @@ on(""tick"",function(t) if t==1 then field.set(""fuel"",4,4,0) end end)
 on(""tick"",function(t) if t==3 then game.log(""trees"",state.fire_stats.trees) end end)"
 
 fn _run(probe:str,seconds:str) -> cli.Reply! {
-	let path=(process.env("CPATH")??"../..")+"/tests/checksums/games/lua_lab/scripts/fire.lua"
+	let path="legacy_lab/scripts/fire.lua"
 	let files={
 		"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
 		"p/rules.json":bytes.letters(RULES),

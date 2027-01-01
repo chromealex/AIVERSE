@@ -3946,8 +3946,8 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_tests PRIVATE nemi_game nemi_i18n nemi_pack_writer nemi_models)
     if(APPLE)
         # The recording renderer has no window. Discard unused platform
-        # entry points such as FlatDraw::newFrame() in Debug as in Release.
-        target_link_options(nemi_tests PRIVATE "$<$<CONFIG:Debug>:LINKER:-dead_strip>")
+        # entry points such as FlatDraw::newFrame() in every configuration.
+        target_link_options(nemi_tests PRIVATE "LINKER:-dead_strip")
     endif()
     target_link_libraries(nemi_tests PRIVATE nemi_postfx_data)   # postfx agent
     # This recording-RHI target compiles Renderer3D directly rather than

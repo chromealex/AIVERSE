@@ -23,9 +23,9 @@ def snapshot(folder):
     return {f.relative_to(folder): f.read_bytes() for f in folder.rglob("*") if f.is_file()}
 
 
-def prepare(folder):
-    copied = folder / "lab source"
-    shutil.copytree(LAB, copied)
+def historical(folder):
+    from fledge_legacy_lab import materialize
+    copied = materialize(folder / "lab source")
     for name in ("scripts/fire.lua", "bench/scripts/bench.lua"):
         handler = copied / name
         original = handler.read_bytes()
@@ -44,11 +44,30 @@ def prepare(folder):
     migrate(copied, direct)
     assert snapshot(copied) == before
     assert not list(direct.rglob("*.lua")), "nested Lua source survived migration"
+    for old, current in ((direct, LAB), (direct / "bench", LAB / "bench")):
+        assert _document(old / "rules.json") == _document(current / "rules.json")
+        a, b = _document(old / "game.json"), _document(current / "game.json")
+        if current == LAB / "bench":
+            assert a.pop("name") == "Lua bench" and b.pop("name") == "Fledge bench"
+        assert a == b
+        def maps(project):
+            return {f.name: _document(f) for f in (project / "maps").glob("*.json")}
+        assert maps(old) == maps(current)
+    view = Path("scripts/view/lab.fdg")
+    assert (direct / view).read_bytes() == before[view]
+    assert (LAB / view).read_text() == (direct / view).read_text()
+    return copied
+
+
+def prepare(folder):
+    # Exercise the actual stock game; use a scratch copy only for destructive guard checks.
+    assert not list(LAB.rglob("*.lua")), "nested Lua source survived migration"
+    assert (LAB / "scripts/view/lab.fdg").is_file()
+    direct = folder / "guard"
+    shutil.copytree(LAB, direct)
     for path, name in ((direct, "lab"), (direct / "bench", "bench")):
         doc = _document(path / "rules.json")
         assert doc["fledgeRules"] == [name] and not doc.get("scripts")
-    view = Path("scripts/view/lab.fdg")
-    assert (direct / view).read_bytes() == before[view]
     # The catalog checker also guards CLI maps absent from the manifest.
     for path in (direct / "maps/valley.json", direct / "bench/maps/n100_order.json"):
         old = path.read_bytes()
@@ -81,7 +100,7 @@ def compare(folder, runner, native, source, direct, scene, *, long_lab=False):
 
     def invoke(label, *options):
         exe, root = cases[label]
-        args = [exe, "--project", root.relative_to(folder), "--map", scene, "--seed", "1",
+        args = [exe, "--project", root, "--map", scene, "--seed", "1",
                 "--workers", "1", "--max-seconds", str(seconds), *options]
         start = time.perf_counter_ns()
         result = subprocess.run(args, cwd=folder, capture_output=True, text=True, timeout=180)
@@ -102,7 +121,7 @@ def compare(folder, runner, native, source, direct, scene, *, long_lab=False):
         assert rows[0] == "# tickRate 20"
         assert [int(r.split()[0]) for r in rows[1:]] == list(range(20, ticks + 1, 20)) + [ticks]
         assert rows[-1] == rows[-2] and re.fullmatch(str(ticks) + r" [0-9a-f]{16}", rows[-1])
-        if scene == "maps/valley.json" and source.name == "lab source":
+        if scene == "maps/valley.json" and direct == LAB:
             assert rows[-1] == ("1300 3a0786557a6b55c0" if long_lab else "200 d26e09df573458e6")
         logs[label] = rows
         checksum = "Checksum: " + rows[-1].split()[1]
@@ -152,6 +171,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", type=Path)
     parser.add_argument("--compare", type=Path, metavar="NATIVE")
+    parser.add_argument("--legacy", action="store_true", help="also check historical migration without a comparison runner")
     parser.add_argument("--templates", type=Path, help="installed stock templates directory")
     parser.add_argument("--mixed", action="store_true",
                         help="compare Lab, bench and the four stock templates on the native GameCore host")
@@ -171,7 +191,8 @@ if __name__ == "__main__":
         runner = args.runner.resolve()
         native = args.compare.resolve() if args.compare else None
         prepare(folder)
-        source, direct = folder / "lab source", folder / "direct lab"
+        source = historical(folder) if native or args.legacy else LAB
+        direct = LAB
         if not args.bench_only:
             compare(folder, runner, native, source, direct, "maps/valley.json")
         if args.lab_only:

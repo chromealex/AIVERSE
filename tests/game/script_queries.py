@@ -4,6 +4,11 @@ from pathlib import Path
 import re
 from statistics import median
 import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+LAB = ROOT / "tests/checksums/games/lua_lab"
 
 
 def audit():
@@ -28,8 +33,8 @@ def audit():
     print(f"{bound} bindQ registrations without direct GameCore access")
 
 
-def run(exe):
-    result = subprocess.run([exe, "--project", "tests/checksums/games/lua_lab",
+def run(exe, project):
+    result = subprocess.run([exe, "--project", project,
                              "--seed", "1", "--max-seconds", "120", "--quiet"],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if result.returncode:
@@ -38,14 +43,14 @@ def run(exe):
             int(re.search(r"sim=(\d+) ms", result.stdout)[1]))
 
 
-def benchmark(before, after):
+def benchmark(before, after, legacy):
     readings = [[], []]
-    expected, _ = run(before)
-    if len(expected) != 1 or run(after)[0] != expected:
+    expected, _ = run(before, legacy)
+    if len(expected) != 1 or run(after, LAB)[0] != expected:
         raise ValueError("warm-up mismatch")
     for pair in range(7):
         for side in (pair % 2, 1 - pair % 2):
-            checksum, ms = run((before, after)[side])
+            checksum, ms = run((before, after)[side], (legacy, LAB)[side])
             if checksum != expected:
                 raise ValueError("checksum mismatch in paired benchmark")
             readings[side].append(ms)
@@ -60,4 +65,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     audit()
     if args.benchmark:
-        benchmark(*args.benchmark)
+        sys.path.insert(0, str(ROOT / "tests/tools"))
+        from fledge_legacy_lab import materialize
+        with tempfile.TemporaryDirectory() as work:
+            benchmark(*args.benchmark, materialize(Path(work) / "legacy_lab"))

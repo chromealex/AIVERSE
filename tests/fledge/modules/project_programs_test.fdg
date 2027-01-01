@@ -8,7 +8,6 @@ use game/rule_scripts as rules
 use game_data as data
 use fs
 use match_bytes as bytes
-use process
 
 const MAP=@"{""size"":[28,16],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""townhall"",""pos"":[2,2],""owner"":1},{""type"":""archer"",""pos"":[20,5],""owner"":1},{""type"":""footman"",""pos"":[17,6],""owner"":1},{""type"":""catapult"",""pos"":[20,7],""owner"":1},{""type"":""pawn"",""pos"":[21,7],""owner"":2}]}"
 const RULES=@"{""victory"":{""mode"":""survive"",""seconds"":600},""scripts"":[""scripts/programs.lua""],""types"":{""townhall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}},""pawn"":{""health"":{""max"":41}},""archer"":{""health"":{""max"":40}},""catapult"":{""health"":{""max"":42}},""footman"":{""health"":{""max"":43}}}}"
@@ -16,7 +15,7 @@ const RULES=@"{""victory"":{""mode"":""survive"",""seconds"":600},""scripts"":["
 fn _expected() -> str = "programs: focus_weakest=120 retreat=60"
 
 test "project programs uses the original grid helper and ordered rule rows" {
-	let base=(process.env("CPATH")??"../..")+"/tests/checksums/games/lua_lab/"
+	let base="legacy_lab/"
 	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
 		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP)}
 	for name in ["scripts/programs.lua","scripts/lib/grid.lua"] {

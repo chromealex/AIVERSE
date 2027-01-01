@@ -73,8 +73,8 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
         return
 
     if lab:
-        project = work / "lab project"
-        shutil.copytree(ROOT / "tests/checksums/games/lua_lab", project)
+        from fledge_legacy_lab import materialize
+        project = materialize(work / "legacy_lab")
         rules = work / "rules.fdg"
         shutil.copyfile(ROOT / "tests/fledge/rules/lab_rules.fdg", rules)
         configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}", f"-DNEMI_CONTENT_DIR={project}",
@@ -114,6 +114,12 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
     # Exercise the explicit kit even in a source distribution which also
     # supplies a generic kit. A configured checkout disables discovery.
     configure("ON", f"-DNEMI_FLEDGE_SOURCE:PATH={work / 'missing checkout'}")
+    # The generic kit understands direct registrations without a compiler
+    # or the Git history used by the separate legacy binding test.
+    lab_root = ROOT / "tests/checksums/games/lua_lab"
+    for project in (lab_root, lab_root / "bench"):
+        configure("ON", f"-DNEMI_CONTENT_DIR={project}")
+    configure("ON", "-DNEMI_CONTENT_DIR=templates/skirmish")
     for name in ("strategy", "libraries"):
         configure("ON", f"-DNEMI_NATIVE_DIR={ROOT / 'examples/native' / name}")
         configure("OFF", "-DNEMI_CONTENT_DIR=other/skirmish")

@@ -90,6 +90,14 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *(ROOT / "engine/fledge").glob("*.c"), *tests.glob("*.fdg"), *tests.glob("*.c"), *tests.glob("*.txt")]:
             shutil.copy(path, folder)
+        if {"headless_lab", "project_attrition", "project_programs", "twin_fields"}.intersection(names):
+            # Only these historical tests need the pre-migration project.
+            sys.path.insert(0, str(ROOT / "tests/tools"))
+            try:
+                from fledge_legacy_lab import materialize
+            finally:
+                sys.path.pop(0)
+            materialize(Path(folder) / "legacy_lab")
         if "actor_authority_stress" in names:
             # Keep the native stress workload and Fledge on identical data.
             for name in ("rules", "map"):
