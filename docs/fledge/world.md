@@ -1,6 +1,6 @@
 # Fledge in the engine: world
 
-Run standard Fledge systems and external native commands without starting a simulation Lua VM. Preserve script overrides, diagnostics and archive behavior and compare Release timings. See [checks](../agent-handoffs/fledge-world-standard-no-vm.md).
+Run standard Fledge systems and external native commands without starting a simulation Lua VM. Preserve explicitly exported module libraries, script overrides, diagnostics and archive behavior and compare Release timings. See [checks](../agent-handoffs/fledge-world-standard-no-vm.md).
 
 Share [World Processes installation](../agent-handoffs/fledge-world-process-installers.md) across the default host and custom map installers. Compare native missing-owner checks, area placement, system order and opt-in flags.
 

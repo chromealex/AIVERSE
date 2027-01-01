@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/Native.cpp",
+    "engine/game/Native.h",
     "engine/game/ScriptEngine.cpp",
     "engine/game/Script.h",
     "tests/game/native_system.cpp",
