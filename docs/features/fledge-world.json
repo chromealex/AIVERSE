@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/vehicle_damage.fdg",
+    "engine/fledge/game/library_vehicles.fdg",
+    "tests/fledge/modules/vehicle_damage_test.fdg",
+    "tests/fledge/compare/old_sums/vehicle_damage.cpp",
+    "docs/agent-handoffs/fledge-world-match-vehicle-damage.md",
     "tests/fledge/streets.cpp",
     "tests/fledge/modules/vehicle_controller_test.fdg",
     "tests/fledge/compare/old_sums/vehicle_controller.cpp",
