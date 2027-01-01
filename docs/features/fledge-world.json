@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/streets.cpp",
+    "tests/fledge/modules/vehicle_controller_test.fdg",
+    "tests/fledge/compare/old_sums/vehicle_controller.cpp",
+    "tests/fledge/compare/vehicle_rides.py",
+    "docs/agent-handoffs/fledge-world-match-vehicles.md",
     "engine/fledge/game/traffic_setup.fdg",
     "tests/fledge/modules/traffic_match_test.fdg",
     "tests/fledge/compare/old_sums/traffic_match.cpp",
