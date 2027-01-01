@@ -454,7 +454,8 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = project_query||r.project&&(name=="core.trig_started"||name=="std.triggers"||name=="game.after")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
+	let query = project_query||r.project&&(name=="core.trig_started"||name=="std.triggers"||name=="game.after"||
+		name=="game.grid_path"||name=="game.grid_sample_segment")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
 	if r.extended&&(query||rule_lookup(name)||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {

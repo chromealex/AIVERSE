@@ -1,0 +1,63 @@
+use game/headless_cli as cli
+use game/num
+use match_bytes as bytes
+
+// Adapted from tests/tests_world.cpp script_grid_path and script_grid_sample_segment.
+const MAP=@"{""size"":[4,4],""players"":[{},{}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""victory"":{""mode"":""survive"",""seconds"":600},""types"":{""probe"":{""hp"":1}}}"
+const SOURCE=@"function on_start()
+  local mask={[0]=false,[1]=true,[2]=true,[3]=true}
+  local path=game.grid_path(2,2,mask,0,3)
+  assert(#path==2 and path[1]==1 and path[2]==3)
+  assert(game.grid_path(2,2,mask,0,4294967299)==nil)
+  assert(#game.grid_path(2,2,{},0,0)==0)
+  assert(game.grid_path(2,2,{[1]=true,[2]=true},1,2)==nil)
+  local labels={[0]=7,[1]=0,[2]=0,[3]=0}
+  assert(game.grid_path(4,1,labels,0,3)==nil)
+  assert(game.grid_path(4,1,labels,0,3,7)==nil)
+  assert(not game.grid_sample_segment(2,2,labels,0,0,1,1,0))
+  labels[0]=0
+  assert(game.grid_sample_segment(2,2,labels,fx(1,2),fx(1,2),fx(3,2),fx(3,2),0))
+  assert(not game.grid_sample_segment(2,2,labels,0,0,1,1,0,fx(1,2)))
+  assert(not game.grid_sample_segment(2,2,labels,-1,0,1,1,0))
+  assert(not game.grid_sample_segment(2,2,labels,1,1,2,1,0))
+  state.cells=labels
+  game.log('grid',path[1],path[2])
+end
+on('tick',function(t)
+  if t<=20 then
+    state.cells[2]=t%2
+    state.path=game.grid_path(4,1,state.cells,0,3,0)
+    assert((state.path~=nil)==(t%2==0))
+    assert(game.grid_sample_segment(4,1,state.cells,0,0,3,0,0)==(t%2==0))
+  end
+end)"
+const BAD=@"on('start',function() game.grid_path(4096,4096,{},0,1) end)
+on('start',function() game.grid_path(4,4,false,0,1) end)
+on('start',function() game.grid_path(4,4,{},0,1,'x') end)
+on('start',function() game.grid_sample_segment(4,4,{},0,0,1,1,nil,-1) end)
+on('start',function() game.grid_sample_segment(4,4,{},0,0,1,1,nil,0,17) end)
+on('start',function() game.grid_sample_segment(4096,64,{},0,0,fx(409599,100),63,nil,0,16) end)"
+
+fn _run(source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(source)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "project grid paths and margin samples observe current mask values" {
+	let out=_run(SOURCE)?
+	if !contains(out,"[script t=0] grid 1 3")||contains(out,"[script error") { fail(out[..min(len(out),700)]) }
+	assert contains(out,num.FLOAT ? "a2e43864dbf222d3" : "1e8477096b9a5c13")
+}
+
+test "project grid limits fail only the offending handlers" {
+	let out=_run(BAD)?
+	for message in ["1: grid_path: dimensions","2: grid_path: cells","3: label: integer expected",
+		"4: grid_sample_segment: margin","5: grid_sample_segment: margin","6: grid_sample_segment: sample limit"] {
+		if !contains(out,"scripts/custom.lua:"+message) { fail(out[..min(len(out),1100)]) }
+	}
+	assert contains(out,num.FLOAT ? "71ae45a013f54f0e" : "e8cd5f80bf6bb04e")
+}

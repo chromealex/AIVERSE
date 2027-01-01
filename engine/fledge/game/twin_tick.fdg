@@ -15,6 +15,7 @@ use game/project_calls
 use game/twin_api as api
 use game/twin_encounters
 use game/twin_raid
+use game/twin_grid
 use game/twin_units
 use game/twin_services
 use game/twin_prompts
@@ -1087,6 +1088,7 @@ fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 		if starts_with(name,"progression.") { return twin_progression.call(h,g,name,args)? }
 		if starts_with(name,"raid.") { return [twin_raid.call(h,g,name,args)?] }
 		if starts_with(name,"encounters.") { return [twin_encounters.call(h,g,name,args)?] }
+		if name=="game.grid_path"||name=="game.grid_sample_segment" { return [twin_grid.call(h,name,args)?] }
 		if name=="game.after" { return project_calls.after(h,g,args)? }
 		if name=="game.data" { return [project_state.data(h,g,_at(args,0))?] }
 		if name=="game.has_data" { return [project_state.has_data(h,g,args)?] }

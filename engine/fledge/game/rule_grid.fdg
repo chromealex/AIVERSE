@@ -50,13 +50,18 @@ fn path(w, h, start, goal: int, open: fn(int) -> bool) -> [int]? {
 
 // Whether a line keeps to open cells, looked at `density` times in a cell (1 to 16), with four more looks at `margin` around. No swept circle.
 fn line_open(w, h: int, x, z, to_x, to_z, margin: num.Num, density: int, open: fn(int) -> bool) -> bool {
+	return checked_line(w,h,x,z,to_x,to_z,margin,density,open)??false
+}
+
+// ScriptGrid reports an excessive sample count separately from a blocked line.
+fn checked_line(w,h:int,x,z,to_x,to_z,margin:num.Num,density:int,open:fn(int)->bool) -> bool? {
 	if !_sound(w, h)||density<1||density>16||margin<num.zero()||margin>num.of(4096) { return false }
 	let own: fn(num.Num, num.Num) -> bool = (px, pz) => _inside(w, h, px, pz)&&open(int(num.floored(pz))*w+int(num.floored(px)))
 	if !_inside(w, h, x, z)||!_inside(w, h, to_x, to_z) { return false }
 	let dx = to_x-x
 	let dz = to_z-z
 	let steps = num.floored(num.times(num.root(dx*dx+dz*dz), density))+1
-	if steps>65536 { return false }
+	if steps>65536 { return none }
 	for i in 1..int(steps)+1 {
 		let part = num.of(i)/num.of(steps)
 		let px = x+dx*part
