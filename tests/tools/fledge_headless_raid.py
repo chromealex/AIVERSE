@@ -94,6 +94,10 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         mixed(Path(work) / "mixed", args.templates, runners, args.floating)
         for name, seconds, fixed, floating in (
+            ("prompts", 1, "a23f893cee2e8543", "8fae5f7693729054"),
+            ("prompts_errors", 1, "1fcbc00c8dc5c4d9", "52f65252542a2904"),
+            ("prompts_clip", 1, "fa921c5f90be1190", "e8e2c69e5406995b"),
+            ("prompts_meta", 1, "5c910171f83084d1", "3cb7f5b90e0ad10e"),
             ("driving", 1, "e252906016583ea5", "27b413e9b433756e"),
             ("driving_errors", 1, "897c7b4fdec8fe50", "a0308347ff7b0e2f"),
             ("commerce", 1, "f8a7b78f2a7aa392", "f9fcb6469b78dbd8"),
@@ -114,8 +118,9 @@ def main():
                 renamed(project, args.templates, name)
             elif name.endswith("_errors"):
                 fixture(project, name.removesuffix("_errors"), "BAD")
-            elif name == "commerce_pack":
-                fixture(project, "commerce", "PACK")
+            elif name in ("commerce_pack", "prompts_clip", "prompts_meta"):
+                module, key = name.split("_")
+                fixture(project, module, key.upper())
             else:
                 receipt = fixture(project, name)
             native, fledge = [events(exe, project, seconds) for exe in runners]
@@ -125,7 +130,7 @@ def main():
             if receipt and "[script t=2] " + receipt not in native:
                 raise ValueError("Missing or changed extraction receipt")
             print(name, expected, flush=True)
-            if args.benchmark and (template or name in ("career", "commerce", "driving")):
+            if args.benchmark and (template or name in ("career", "commerce", "driving", "prompts")):
                 subprocess.run([sys.executable, ROOT / "tools/fledge/headless_speed.py", *runners, project,
                                 "--seed", "7", "--seconds", "120", "--repeats", "8"], check=True)
 
