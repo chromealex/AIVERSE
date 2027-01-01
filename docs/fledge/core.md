@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Support incremental checksum sections, typed primitives and repeated finalization. See [checks](../agent-handoffs/fledge-core-hash-incremental.md).
+
 Filter worker diagnostics and serialize ECS captures on shared storage. See [checks](../agent-handoffs/fledge-core-ecs-threads.md).
 
 Stage fallible snapshot constructors before publishing retained pages or replacing an ECS world. See [checks](../agent-handoffs/fledge-core-ecs-capture.md).

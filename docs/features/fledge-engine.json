@@ -3,6 +3,10 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/hash_sections.fdg",
+    "tests/fledge/modules/hash_incremental_test.fdg",
+    "tests/fledge/compare/old_sums/hash_incremental.cpp",
+    "docs/agent-handoffs/fledge-core-hash-incremental.md",
     "engine/fledge/ecs_threads.fdg",
     "tests/fledge/modules/ecs_threads_test.fdg",
     "tests/fledge/compare/old_sums/ecs_threads.cpp",
