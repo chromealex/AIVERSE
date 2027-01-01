@@ -448,6 +448,8 @@ finds the classes of the frameworks while the program runs, so one C file serves
 
 ## Ready, waits for its callers
 
+- `engine/net/replica/EcsReplica.h`: `ecs_replica.fdg` (live bindings, incarnation checks, private leases and revocation cache)
+
 - `engine/data/JsonCompose.h`: `json_compose.fdg` (reader, ordered source bytes and split documents)
 - `engine/data/JsonCompose.cpp`: `json_compose.fdg`, `game_data.fdg` (read queue, composition, inheritance and origin-aware splitting)
 

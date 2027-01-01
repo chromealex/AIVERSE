@@ -1,0 +1,194 @@
+// Port of tests/replica/replica_ecs_tests.cpp over the same two live peers.
+// The private records below come from compare/old_sums/ecs_replica.cpp.
+use ecs_replica as replica
+use ecs_world as world
+use match_bytes as bytes
+use net_conn as net
+use replica_authority as server
+use replica_guest as client
+use replica_guest_test as scene
+use replica_schema as schema
+use time
+
+fn _take(cache:replica.Cache,received:[[u8]],channel:int,msg:[u8]) {
+	assert channel==121&&replica.receive(cache,msg)
+	push(received,msg[..])
+}
+
+fn _packet(lease,value:int) -> [u8] {
+	let msg:[u8]=[1,0,0,0,lease,0,0,0,0,0,0,0,0]
+	if value<0 { return msg }
+	msg[12]=1
+	for n in [1,0,0,0,value] { push(msg,n) }
+	return msg
+}
+
+test "ECS replica private channel follows incarnation, transfer and visibility" {
+	let w=scene._world()?
+	let a=scene._add(w,0)
+	let b=scene._add(w,0)
+	scene._run(w,15)
+	assert client.ready(a)&&client.ready(b)
+	let live=world.world()
+	let link=replica.bridge(w.s,live,121)
+	let first=replica.cache()
+	let second=replica.cache()
+	let left:[[u8]]=[]
+	let right:[[u8]]=[]
+	a.message=(channel,msg)=>_take(first,left,channel,msg)
+	b.message=(channel,msg)=>_take(second,right,channel,msg)
+	let e=world.create(live.entities)
+	let id=replica.bind(link,e,0)
+	assert id==1&&replica.bind(link,e,0)==0&&replica.server_tick(link)==15
+	assert !replica.publish_owner(link,e,[99])&&!replica.set_owner(link,e,3)
+	assert replica.set_interest(link,e,60.0,1.0,0)&&!replica.set_interest(link,e,60.0,1.0,1)
+	assert replica.set_owner(link,e,1)
+	let changes=[server.Update {field:1,value:schema.text([87])}]
+	assert replica.publish(link,e,changes)&&replica.publish_owner(link,e,[6,9])
+	scene._run(w,15)
+	assert bytes.same(client.latest(a,id,1).text,[87])&&bytes.same(client.latest(b,id,1).text,[87])
+	assert len(left)==1&&len(right)==0&&bytes.same(left[0],[1,0,0,0,2,0,0,0,0,0,0,0,1,2,0,0,0,6,9])
+	let old=replica.lease(link,e)
+	assert old==2&&replica.accepts(link,e,1,old)&&!replica.accepts(link,e,2,old)
+	assert replica.set_owner(link,e,2)&&!replica.accepts(link,e,2,old)
+	assert replica.publish_owner(link,e,[42])
+	scene._run(w,10)
+	assert len(left)==2&&bytes.same(left[1],_packet(2,-1))&&bytes.same(right[0],_packet(3,42))
+	assert !replica.receive(first,left[0])&&replica.state(first,id)==none
+	server.set_visible_to(w.s,id,2,false)
+	assert !replica.publish_owner(link,e,[43])&&!replica.accepts(link,e,2,3)
+	scene._run(w,10)
+	assert bytes.same(right[1],_packet(3,-1))&&replica.state(second,id)==none
+	server.reset_visibility(w.s,id,2)
+	assert !replica.accepts(link,e,2,3)&&replica.publish_owner(link,e,[44])
+	scene._run(w,10)
+	assert bytes.same(right[2],_packet(4,44))
+	let token=replica.lease(link,e)
+	var accepted=0
+	let start=time.monotonic()
+	for i in 0..100000 {
+		if replica.accepts(link,e,2,token+u64(i&1)) { accepted++ }
+	}
+	let elapsed=time.monotonic()-start
+	assert accepted==50000&&elapsed>=0
+	world.destroy(live,e)
+	let next=world.create(live.entities)
+	assert next.index==e.index&&replica.object(link,e)==0&&replica.object(link,next)==0
+	assert !replica.publish(link,e,changes)&&!replica.publish_owner(link,e,[47])
+	replica.prune(link)
+	scene._run(w,10)
+	assert !server.exists(w.s,id)&&len(right)==4&&bytes.same(right[3],_packet(4,-1))
+	assert replica.state(second,id)==none
+	server.close(w.s)
+}
+
+test "ECS replica external destroy never unbinds a newer incarnation" {
+	let w=scene._world()?
+	let live=world.world()
+	let link=replica.bridge(w.s,live,42)
+	let e=world.create(live.entities)
+	let next=world.create(live.entities)
+	let id=server.create(w.s,0)
+	assert replica.attach(link,e,id)&&!replica.attach(link,next,id)
+	server.destroy(w.s,id)
+	let fresh=server.create(w.s,1)
+	assert fresh==id&&replica.object(link,e)==0
+	assert replica.unbind(link,e)&&!replica.unbind(link,e)&&server.exists(w.s,fresh)
+	assert replica.attach(link,next,fresh)&&replica.object(link,next)==id
+	server.close(w.s)
+}
+
+test "ECS replica rejects malformed owner frames without losing the last lease" {
+	let c=replica.cache()
+	let msg=_packet(7,44)
+	assert replica.receive(c,msg)
+	for i in 0..len(msg) { assert !replica.receive(c,msg[..i]) }
+	for k in [0,4,12,13] {
+		let broken=msg[..]
+		broken[k]=k==12 ? 2 : 0
+		assert !replica.receive(c,broken)
+	}
+	msg[17]=0
+	push(msg,1)
+	assert !replica.receive(c,msg)&&!replica.receive(c,_packet(6,-1))
+	if let saved=replica.state(c,1) { assert saved.lease==7&&bytes.same(saved.payload,[44]) }
+	else { assert false }
+	assert replica.receive(c,_packet(7,55))
+	assert replica.receive(c,_packet(7,-1))&&!replica.receive(c,_packet(7,66))
+	replica.clear(c)
+	assert replica.receive(c,_packet(1,2))
+	let max_:[u8]=[255,255,255,255,255,255,255,255,255,255,255,255,1,0,16,0,0]
+	for _ in 0..4096 { push(max_,9) }
+	assert replica.receive(c,max_)
+	max_[13]=1
+	push(max_,9)
+	assert !replica.receive(c,max_)
+	if let saved=replica.state(c,4294967295) { assert len(saved.payload)==4096&&saved.lease==18446744073709551615 }
+	else { assert false }
+}
+
+test "ECS replica reconnect needs a new explicit assignment and private grant" {
+	let w=scene._world()?
+	let a=scene._add(w,0)
+	scene._run(w,12)
+	let live=world.world()
+	let link=replica.bridge(w.s,live,121)
+	let e=world.create(live.entities)
+	let id=replica.bind(link,e,0)
+	let cache=replica.cache()
+	let seen:[[u8]]=[]
+	a.message=(channel,msg)=>_take(cache,seen,channel,msg)
+	assert replica.set_owner(link,e,1)&&replica.publish_owner(link,e,[1])
+	scene._run(w,10)
+	assert replica.state(cache,id)!=none
+	let earlier=replica.lease(link,e)
+	server.set_visible_to(w.s,id,1,true)
+	server.kick(w.s,1)
+	replica.clear(cache)
+	// LoopWorld::add waits for an explicit viewer on a new connection.
+	let pair=net.pair(net.usual_pair())
+	assert server.attach(w.s,pair[0],1000)==1
+	let next=client.client(w.defs,pair[1],client.defaults())
+	push(w.guests,next)
+	next.message=(channel,msg)=>_take(cache,seen,channel,msg)
+	scene._run(w,12)
+	assert client.slot(next)==1&&!client.exists(next,id)&&replica.state(cache,id)==none
+	assert !replica.accepts(link,e,1,earlier)&&!replica.publish_owner(link,e,[45])
+	assert replica.set_owner(link,e,1)&&replica.publish_owner(link,e,[46])
+	scene._run(w,10)
+	if let latest=replica.state(cache,id) {
+		assert latest.lease!=earlier&&bytes.same(latest.payload,[46])&&replica.accepts(link,e,1,latest.lease)
+	} else { assert false }
+	server.close(w.s)
+}
+
+test "ECS replica prune frees object ids by packed entity order" {
+	let w=scene._world()?
+	let live=world.world()
+	let link=replica.bridge(w.s,live,42)
+	let a=world.create(live.entities)
+	let b=world.create(live.entities)
+	let c=world.create(live.entities)
+	let last=replica.bind(link,c,0)
+	let middle=replica.bind(link,b,0)
+	let first=replica.bind(link,a,0)
+	assert last==1&&middle==2&&first==3
+	world.destroy(live,c)
+	world.destroy(live,a)
+	replica.prune(link)
+	assert server.create(w.s,0)==first&&server.create(w.s,0)==last
+	assert replica.object(link,b)==middle&&replica.set_owner(link,b,0)
+	assert !replica.accepts(link,b,0,replica.lease(link,b))
+	server.close(w.s)
+}
+
+test "ECS replica empty grant is distinct from a revocation" {
+	let c=replica.cache()
+	let packet:[u8]=[1,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0]
+	assert replica.receive(c,packet)
+	if let empty=replica.state(c,1) { assert len(empty.payload)==0 } else { assert false }
+	packet[12]=0
+	assert !replica.receive(c,packet)&&replica.state(c,1)!=none
+	assert replica.receive(c,packet[..13])&&replica.state(c,1)==none
+	assert !replica.receive(c,packet[..13])
+}
