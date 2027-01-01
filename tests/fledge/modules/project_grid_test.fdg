@@ -98,3 +98,23 @@ end)")?
 	if !contains(out,"[script t=15] mask 0 0 0")||contains(out,"[script error") { fail(out[..min(len(out),700)]) }
 	assert contains(out,num.FLOAT ? "8f80a8511242f89c" : "b9d49177376bcfe0")
 }
+
+test "grid scalar comparisons preserve operand order and tail results" {
+	let out=_run(@"function on_start()
+  state.order=0
+  local function arg(n)
+    state.order=state.order*10+n
+    return n,99
+  end
+  assert(arg(1)~=arg(2))
+  assert(arg(3)+arg(4)==7)
+  assert(arg(5)-arg(6)==-1)
+  assert(arg(7)%arg(8)<=arg(9))
+  local cells={[0]=true,[1]=true}
+  local function check(a,b) assert(a==true and b==nil) end
+  check(game.grid_sample_segment(2,1,cells,0,0,1,0))
+  game.log('order',state.order)
+end")?
+	if !contains(out,"[script t=0] order 123456789")||contains(out,"[script error") { fail(out[..min(len(out),700)]) }
+	assert contains(out,num.FLOAT ? "4485ec5a3fde1978" : "29a3fa72c99f2f94")
+}

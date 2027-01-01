@@ -1539,6 +1539,20 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="string" { return _text(name) }
 	if op=="nil" { return _nil() }
 	if op=="project_state" { return project_state.state(h,g)? }
+	// Frequent binary expressions have two eager operands. Keep the
+	// same left-to-right evaluation, instruction charges and error lines.
+	if op=="=="||op=="~="||op=="%"||op=="<="||op=="+"||op=="-" {
+		let lhs=_expr(h,g,node.args[0])?
+		return _op(op,lhs,_expr(h,g,node.args[1])?)?
+	}
+	if op=="query" {
+		let args=_values(h,g,node.args,0)?
+		// In scalar context no result array escapes to a Lua caller.
+		if h.project&&(name=="game.grid_path"||name=="game.grid_sample_segment") {
+			return twin_grid.call(h,name,args)?
+		}
+		return _at(_query(h,g,name,args)?,0)
+	}
 	if op=="project_require" {
 		if !h.project||!has(h.session.modules,name) { fail("missing project module "+name) }
 		return _module(h,g,h.session.modules[name])?
@@ -1596,7 +1610,6 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="project_arg" {
 		return _at(h.project_args,name=="" ? 0 : int(name))
 	}
-	if op=="query" { return _at(_query(h,g,name,_values(h,g,node.args,0)?)?,0) }
 	if op=="list" {
 		let values = _values(h,g,node.args,0)?
 		// Nested tables (e.g. control points) retain their identities. The
