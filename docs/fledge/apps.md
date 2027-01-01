@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Compare compiled traffic service queries and released overrides against C++ on a tiled town map. See [checks](../agent-handoffs/fledge-apps-services-catalog.md).
+
 Verify compiled prompt selection, callback failures and conversion with both numeric modes. See [checks](../agent-handoffs/fledge-apps-prompt-catalog.md).
 
 Read driving state from mission Lua through the shared vehicle and direct control owners. See [checks](../agent-handoffs/fledge-apps-driving-queries.md).
