@@ -27,7 +27,7 @@ enum class MatchCall : int {
     CastPlayerAbilityFree, OrderUnits, ProgressionGrantXp, ProgressionGrantPerk, ProgressionChoose, ProgressionReroll,
     ProgressionOpen, RaidExtract, VictoryRules, WaveRules, AutoBuild, SellStructure, SpawnOnCell, MoveTo, Steer,
     OrbRange, PickupGoal, Reachable, EscapeBudget, EscapeAllowed, AimCandidates, GridBenchmark, GroupBenchmark, HeadlessReport, TriggerRules,
-    ScriptAction, ScriptVeto,
+    ScriptAction, ScriptVeto, ScriptOrder,
 };
 struct MatchArgs {
     std::vector<int64_t> w;

@@ -1,4 +1,4 @@
-// Compiled event, action and veto handlers for a match owned by GameCore.
+// Compiled event, action, order and veto handlers for a match owned by GameCore.
 // The host retains the command definitions, cooldowns and serialized store.
 use game_data as data
 use game/crossing
@@ -7,6 +7,7 @@ use game/game
 use game/outside
 use game/pairs
 use game/rule_scripts as rules
+use game/script_commands as cmds
 use game/tables
 
 const STANDALONE = "fledgeRules requires standalone Fledge headless"
@@ -14,7 +15,7 @@ const STANDALONE = "fledgeRules requires standalone Fledge headless"
 fn _scripts(names:[str]) -> rules.Scripts! {
 	if len(names)==0 { fail("missing fledgeRules") }
 	for name in names {
-		if name!="fledge:boss_arena"&&name!="fledge:perk_arena"&&name!="fledge:extraction" {
+		if name!="fledge:boss_arena"&&name!="fledge:perk_arena"&&name!="fledge:extraction"&&name!="fledge:scripted" {
 			fail(STANDALONE+": "+name)
 		}
 	}
@@ -31,6 +32,7 @@ fn _plan(doc,m:data.Node) -> [str]! {
 	let rows = ["",join(names,"|"),tables.as_bytes(s.state),str(len(s.handlers))]
 	for name in keys(s.actions) { push(rows,name) }
 	for name in keys(s.vetoes) { push(rows,name) }
+	for name in keys(s.orders) { push(rows,name) }
 	return rows
 }
 
@@ -78,4 +80,31 @@ fn save(g:game.Game,out:[long]) {
 		crossing.give_str(out,item.text)
 	}
 	pairs.clear(s.said)
+}
+
+// ScriptEngine::runCommand owns validation, payment and cooldowns. Only
+// dispatch the validated command and return the handler's decision.
+fn order(g:game.Game,row:crossing.Row) -> long {
+	let name = crossing.take_str(row)
+	if let s = rules.of(g) {
+		s.state_dirty = true
+		if !has(s.orders,name) { return -1 }
+		let id = crossing.take_str(row)
+		let player = int(crossing.next(row))
+		let o = rules.new_order(player,id,crossing.take_list_entity(row))
+		// Native ScriptArgDef::Kind, in declaration order.
+		let kinds = [cmds.ArgKind.Int,cmds.ArgKind.Enum,cmds.ArgKind.Bool,cmds.ArgKind.Point,cmds.ArgKind.Unit,cmds.ArgKind.Entity]
+		for _ in 0..int(crossing.next(row)) {
+			let key = crossing.take_str(row)
+			let k = int(crossing.next(row))
+			if k<0||k>=len(kinds) { return 0 }
+			let values = crossing.take_list_str(row)
+			let v = crossing.next(row)
+			let z = kinds[k]==cmds.ArgKind.Point ? crossing.next(row) : long(0)
+			rules.order_arg(o,key,kinds[k],values,v,z)
+		}
+		let takes = s.orders[name]
+		return takes(g,o) ? 1 : 0
+	}
+	return -1
 }

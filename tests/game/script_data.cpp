@@ -516,6 +516,9 @@ void directRegistrations() {
     reject(direct, scripts);
     reject(scripts, direct);
     reject(direct, direct);
+    const char* scripted = R"({"fledgeRules":["scripted"]})";
+    reject(direct, scripted);
+    reject(scripted, direct);
     reject(R"({"fledgeRules":["perk_arena","perk_arena"]})", "{}");
     reject(R"({"fledgeRules":"boss_arena"})", "{}");
     reject(R"({"fledgeRules":[]})", "{}");
@@ -606,6 +609,103 @@ void directRegistrations() {
     }
 }
 
+// Exercise the same wire commands through the original Lua sandbox and
+// the mixed host. Both must validate selection and pay only in the host.
+void scriptedCommands(bool compiled) {
+    auto rules = Json::parse(R"({
+        "victory":{"mode":"survive","seconds":600},
+        "types":{"footman":{"health":{"max":40},"move":{"speed":1}}},
+        "resources":{"gold":{"kind":"stock","start":50}},
+        "commands":{
+            "rally_cry":{"targets":["footman"],"cost":{"gold":7},"cooldown":30},
+            "muster":{"targets":["footman"],"cost":{"gold":3},"cooldown":5,
+                      "args":[{"name":"where","type":"point"}]}}})");
+    const auto map = Json::parse(R"({"size":[12,12],"players":[{"team":1},{"team":2}],
+        "entities":[{"type":"footman","owner":1,"pos":[1,1]},{"type":"footman","owner":2,"pos":[9,9]}]})");
+    if (compiled) rules.set("fledgeRules", Json::parse(R"(["scripted"])"));
+    else rules.set("scripts", Json::parse(R"(["scripts/orders.lua"])"));
+    std::string error;
+    NEMI_TEST_CHECK(game::embedScripts(rules, map, [](const std::string& path, std::string& text) {
+        text = R"lua(
+            function on_command(player, id, args)
+                assert(player == 1 and #args.units == 1)
+                if id == "rally_cry" then
+                    game.buff(args.units[1], "damage", fx("0.25"), 1, 10)
+                elseif id == "muster" then
+                    game.order(args.units, "move", args.where.x, args.where.z)
+                end
+            end
+        )lua";
+        return path == "scripts/orders.lua";
+    }, &error));
+    auto make = [&] {
+        auto sim = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
+        sim->setup(rules, map);
+        auto* scripts = game::hostOf(*sim).scripts();
+        NEMI_TEST_CHECK(scripts && scripts->hasSimulationVm() == !compiled && scripts->hasFunction("on_command"));
+        NEMI_TEST_CHECK(scripts->hasFunction("chain_heal") == compiled);
+        return sim;
+    };
+    auto live = make();
+    auto* scripts = game::hostOf(*live).scripts();
+    const int rally = scripts->findCommand("rally_cry"), muster = scripts->findCommand("muster");
+    NEMI_TEST_CHECK(rally >= 0 && muster >= 0 && rally != muster);
+    Entity own = kNullEntity, other = kNullEntity;
+    live->world().each<game::Unit, Owner>([&](Entity e, game::Unit&, Owner& owner) {
+        (owner.player == 1 ? own : other) = e;
+    });
+    NEMI_TEST_CHECK(own.valid() && other.valid());
+    const int64_t x = 4 * 65536 + 16384, z = 7 * 65536 + 32768;
+    auto send = [&](Simulation& sim, uint32_t seq, int which, std::vector<Entity> units, std::vector<int64_t> args) {
+        Command c;
+        c.tick = sim.tick(); c.seq = seq; c.type = game::kCmdScript; c.player = 1; c.param = which;
+        c.units = std::move(units);
+        c.args = std::move(args);
+        sim.inject(c);
+    };
+    send(*live, 1, rally, {other}, {});
+    send(*live, 2, muster, {own}, {x});
+    live->step();
+    NEMI_TEST_CHECK(game::sideEconomy(live->world(), 1).stock.at(0) == Real::fromInt(50));
+    NEMI_TEST_CHECK(scripts->commandCooldown(*live, 1, rally) == Real{});
+    send(*live, 3, rally, {other, own, own}, {});
+    send(*live, 4, rally, {own}, {});
+    send(*live, 5, muster, {other, own, own}, {x, z});
+    live->step();
+    auto check = [&](Simulation& sim) {
+        auto* host = game::hostOf(sim).scripts();
+        const World& w = sim.world();
+        NEMI_TEST_CHECK(!host->errorCount() && host->hasSimulationVm() == !compiled);
+        NEMI_TEST_CHECK(game::sideEconomy(w, 1).stock.at(0) == Real::fromInt(40));
+        const auto* buffs = w.tryGetConst<game::Buffs>(own);
+        NEMI_TEST_CHECK(buffs && buffs->list.size() == 1 && buffs->list[0].stat == game::Stat::Damage);
+        NEMI_TEST_CHECK(buffs->list[0].add == Real::fromRatio(1, 4) && buffs->list[0].until == 1 + 10 * sim.tickRate());
+        const auto* enemyBuffs = w.tryGetConst<game::Buffs>(other);
+        NEMI_TEST_CHECK(!enemyBuffs || enemyBuffs->list.empty());
+        const auto* orders = w.tryGetConst<game::Orders>(own);
+        NEMI_TEST_CHECK(orders && orders->queue.size() == 1 && orders->queue[0].type == game::OrderType::Move);
+        NEMI_TEST_CHECK(orders->queue[0].point.x == Real::fromRatio(17, 4));
+        NEMI_TEST_CHECK(orders->queue[0].point.z == Real::fromRatio(15, 2));
+        const auto* enemyOrders = w.tryGetConst<game::Orders>(other);
+        NEMI_TEST_CHECK(!enemyOrders || enemyOrders->queue.empty());
+        const auto* row = w.tryGetConst<game::ScriptCooldowns>(sim.playerEntity(1));
+        NEMI_TEST_CHECK(row && row->ready.at(rally) == 1 + 30 * sim.tickRate());
+        NEMI_TEST_CHECK(row->ready.at(muster) == 1 + 5 * sim.tickRate());
+    };
+    check(*live);
+    const auto saved = live->serialize();
+    auto disk = make();
+    NEMI_TEST_CHECK(!saved.empty() && disk->deserialize(saved, &error));
+    check(*disk);
+    for (auto* sim : {live.get(), disk.get()}) {
+        send(*sim, 6, rally, {own}, {});
+        send(*sim, 7, muster, {own}, {z, x});
+        sim->step();
+        check(*sim);
+    }
+    NEMI_TEST_CHECK(live->checksum() == disk->checksum() && live->serialize() == disk->serialize());
+}
+
 void scriptSourceQueries() {
     Json rules = Json::parse(R"({"scripts":["scripts/root.lua","scripts/root.lua"]})");
     const auto map = Json::parse(R"({"viewScripts":["scripts/view.lua"]})");
@@ -622,7 +722,7 @@ void scriptSourceQueries() {
     };
     std::string error;
     for (bool inRules : {true, false}) {
-        for (const char* id : {"lab", "bench", "scripted"}) {
+        for (const char* id : {"lab", "bench"}) {
             Json direct = Json::object(), level = Json::object();
             (inRules ? direct : level).set("fledgeRules", Json::parse(std::string("[\"") + id + "\"]"));
             std::string diagnostic;
@@ -659,6 +759,8 @@ void scriptSourceQueries() {
 int main() {
     simulationVmAdmission();
     directRegistrations();
+    scriptedCommands(false);
+    scriptedCommands(true);
     scriptSourceQueries();
     queryBindings();
     auto paused = match(false);

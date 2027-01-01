@@ -1146,6 +1146,28 @@ void ScriptEngine::runCommand(Simulation& sim, const Command& in) {
         payScriptCommand(sim, d, c);
         return;
     }
+    const auto missing = [&] {
+        if (im.noCmdHandlerLogged) return;
+        im.noCmdHandlerLogged = true;
+        im.logLine(true, "script command '" + d.id + "': no function " + d.fn);
+    };
+    if (!fledgeRules().empty()) {
+        MatchArgs input;
+        input.text(d.fn).text(d.id).add(int64_t(c.player)).add(int64_t(c.units.size()));
+        for (Entity unit : c.units) input.add(unit);
+        input.add(int64_t(d.args.size()));
+        size_t slot = 0;
+        for (const auto& arg : d.args) {
+            input.text(arg.name).add(int64_t(arg.kind)).add(int64_t(arg.values.size()));
+            for (const auto& value : arg.values) input.text(value);
+            for (int i = 0; i < arg.slots(); ++i) input.add(c.args[slot++]);
+        }
+        const auto result = callMatch(sim, MatchCall::ScriptOrder, input);
+        sim.settle(); // Publish the handler's changes before the host pays or resumes its outer loan.
+        if (result == 1) payScriptCommand(sim, d, c);
+        else if (result == -1) missing();
+        return;
+    }
     lua_State* L = im.vm.L;
     if (L) {
         im.enter(sim);
@@ -1156,7 +1178,7 @@ void ScriptEngine::runCommand(Simulation& sim, const Command& in) {
     }
     if (!L || !lua_isfunction(L, -1)) {
         if (L) lua_pop(L, 1);
-        if (!im.noCmdHandlerLogged) { im.noCmdHandlerLogged = true; im.logLine(true, "script command '" + d.id + "': no function " + d.fn); }
+        missing();
         return;
     }
     lua_pushinteger(L, c.player);

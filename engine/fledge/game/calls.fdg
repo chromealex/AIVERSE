@@ -16,6 +16,7 @@ use game/grid_fields
 use encoding
 use game/headless_roster as roster
 use game/headless_bench
+use game/host_rules
 use headless_options
 use game/num
 use game/pairs
@@ -201,6 +202,7 @@ fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		if let s = rule_scripts.of(g) { return _long(rule_scripts.may(g, s, name, player, arg)) }
 		return 1
 	}
+	if what==35 { return host_rules.order(g,r) }
 	if what==31 {
 		let lines: [str] = []
 		if _yes(r) { roster.status(lines, g) }

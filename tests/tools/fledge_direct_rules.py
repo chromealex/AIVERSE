@@ -69,6 +69,9 @@ def prepare(folder):
 
 def compare(folder, runner, native, source, direct, scene):
     title = source.name + "/" + scene
+    # Cross the first 30 s war chest and restore just before it fires.
+    seconds, save_at = (35, 29) if source.name == "scripted" else (10, 5)
+    ticks = seconds * 20
     cases = {"fledge": (runner, direct)}
     if native:
         cases["native"] = (native, source)
@@ -76,7 +79,7 @@ def compare(folder, runner, native, source, direct, scene):
     def invoke(label, *options):
         exe, root = cases[label]
         args = [exe, "--project", root.relative_to(folder), "--map", scene, "--seed", "1",
-                "--workers", "1", "--max-seconds", "10", *options]
+                "--workers", "1", "--max-seconds", str(seconds), *options]
         start = time.perf_counter_ns()
         result = subprocess.run(args, cwd=folder, capture_output=True, text=True, timeout=180)
         ms = (time.perf_counter_ns() - start) / 1e6
@@ -86,16 +89,16 @@ def compare(folder, runner, native, source, direct, scene):
     logs = {}
     for label in cases:
         out, _ = invoke(label, "--checksum-log", label + ".log", "--record", label + ".rpl",
-                        "--save", label + ".sav", "--save-at", "5",
-                        "--verify-restore-at", "5", "--verify-restore-ticks", "20")
+                        "--save", label + ".sav", "--save-at", str(save_at),
+                        "--verify-restore-at", str(save_at), "--verify-restore-ticks", "40")
         for method in ("snapshot", "serialized", "fresh serialized"):
-            assert f"Restore OK ({method}): 20 per-tick checks, from tick 100" in out, out
+            assert f"Restore OK ({method}): 40 per-tick checks, from tick {save_at * 20}" in out, out
         assert (folder / (label + ".sav")).stat().st_size > 0
         assert (folder / (label + ".rpl")).stat().st_size > 0
         rows = (folder / (label + ".log")).read_text().splitlines()
         assert rows[0] == "# tickRate 20"
-        assert [int(r.split()[0]) for r in rows[1:]] == list(range(20, 201, 20)) + [200]
-        assert rows[-1] == rows[-2] and re.fullmatch(r"200 [0-9a-f]{16}", rows[-1])
+        assert [int(r.split()[0]) for r in rows[1:]] == list(range(20, ticks + 1, 20)) + [ticks]
+        assert rows[-1] == rows[-2] and re.fullmatch(str(ticks) + r" [0-9a-f]{16}", rows[-1])
         if scene == "maps/valley.json" and source.name == "lab source":
             assert rows[-1] == "200 d26e09df573458e6"
         logs[label] = rows
@@ -103,7 +106,7 @@ def compare(folder, runner, native, source, direct, scene):
         assert checksum in out and checksum in invoke(label, "--load", label + ".sav")[0]
         # Data hashes include the project sources. Replay each recording with its own inputs.
         replay, _ = invoke(label, "--replay", label + ".rpl")
-        assert re.search(r"Replay OK: 200 ticks, \d+ commands, 10 checkpoints", replay), replay
+        assert re.search(rf"Replay OK: {ticks} ticks, \d+ commands, {seconds} checkpoints", replay), replay
     if native:
         assert logs["native"] == logs["fledge"], (scene, logs)
     print(title, logs["fledge"][-1], "restore, load and replay passed", flush=True)
@@ -117,11 +120,11 @@ def compare(folder, runner, native, source, direct, scene):
             out, ms = invoke(label, "--quiet", "--tick-times", path.name)
             assert checksum in out, (scene, label, i, out)
             samples = [tuple(map(int, row.split())) for row in path.read_text().splitlines()]
-            assert [tick for tick, us in samples] == list(range(1, 201))
+            assert [tick for tick, us in samples] == list(range(1, ticks + 1))
             times[label].append((ms, sum(us for tick, us in samples) / 1000))
     for label, rows in times.items():
         wall, steps = map(statistics.median, zip(*rows))
-        print(f"{title} {label} 11 pairs median wall {wall:.3f} ms, 200 steps {steps:.3f} ms", flush=True)
+        print(f"{title} {label} 11 pairs median wall {wall:.3f} ms, {ticks} steps {steps:.3f} ms", flush=True)
 
 
 def all_bench_maps(folder, source, direct, native, runner):
@@ -148,7 +151,7 @@ if __name__ == "__main__":
     parser.add_argument("--compare", type=Path, metavar="NATIVE")
     parser.add_argument("--templates", type=Path, help="installed stock templates directory")
     parser.add_argument("--mixed", action="store_true",
-                        help="compare only the three registrations supported by the native GameCore host")
+                        help="compare only the four registrations supported by the native GameCore host")
     args = parser.parse_args()
     if args.mixed and not (args.templates and args.compare):
         parser.error("--mixed requires --templates TEMPLATES and --compare NATIVE")
@@ -164,8 +167,7 @@ if __name__ == "__main__":
             if native:
                 all_bench_maps(folder, source / "bench", direct / "bench", native, runner)
         if args.templates:
-            names = ("boss_arena", "perk_arena", "extraction")
-            for name in names if args.mixed else (*names, "scripted"):
+            for name in ("boss_arena", "perk_arena", "extraction", "scripted"):
                 case = folder / (name + " comparison")
                 case.mkdir()
                 source, direct = case / name, case / (name + " direct")

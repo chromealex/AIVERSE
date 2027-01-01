@@ -815,21 +815,29 @@ fn valid(g: game.Game, d: script_commands.ScriptCommandDef, c: command.Command) 
 	return !d.need_units||len(keep)>0
 }
 
+fn new_order(player:int, id:str, units:[pools.Entity]) -> Order =
+	Order { player, id, units, args: tables.table() }
+
+// Both hosts have already validated the argument slots and enum indices.
+fn order_arg(o:Order, name:str, kind:script_commands.ArgKind, values:[str], v,z:long) {
+	if kind==script_commands.ArgKind.Enum {
+		tables.set_text(o.args, name, values[int(v)])
+	} else if kind==script_commands.ArgKind.Bool {
+		tables.set_flag(o.args, name, v!=0)
+	} else if kind==script_commands.ArgKind.Point {
+		tables.put(o.args, name, tables.point(num.from_steps(v), num.from_steps(z)))
+	} else {
+		tables.set_whole(o.args, name, v)
+	}
+}
+
 fn order_of(d: script_commands.ScriptCommandDef, c: command.Command) -> Order {
-	let o = Order { player: c.player, id: d.id, units: c.units, args: tables.table() }
+	let o = new_order(c.player, d.id, c.units)
 	var k = 0
 	for a in d.args_ {
-		let v = c.args_[k]
-		if a.kind==script_commands.ArgKind.Enum {
-			tables.set_text(o.args, a.name, a.values[int(v)])
-		} else if a.kind==script_commands.ArgKind.Bool {
-			tables.set_flag(o.args, a.name, v!=0)
-		} else if a.kind==script_commands.ArgKind.Point {
-			tables.put(o.args, a.name, tables.point(num.from_steps(v), num.from_steps(c.args_[k+1])))
-		} else {
-			tables.set_whole(o.args, a.name, v)
-		}
-		k += script_commands.slots(a)
+		let width = script_commands.slots(a)
+		order_arg(o, a.name, a.kind, a.values, c.args_[k], width==2 ? c.args_[k+1] : 0)
+		k += width
 	}
 	return o
 }

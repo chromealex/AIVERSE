@@ -3,6 +3,8 @@ use game/host_rules as host
 use game/crossing as wire
 use game/match_setup as setup
 use game/pairs
+use game/pools
+use game/num
 use game/script
 use game/rule_scripts as rules
 use game/tables
@@ -15,7 +17,7 @@ test "mixed host selects event handlers from both documents and rejects incompat
 	assert contains(both,"on_burning_hits")&&contains(both,"progression_can_offer")
 	assert host.plan(boss,boss)[0]!=""
 	assert host.plan(perk,@"{""scripts"":[""legacy.lua""]}")[0]!=""
-	for name in ["lab","bench","scripted","missing"] {
+	for name in ["lab","bench","missing"] {
 		assert host.plan("{\"fledgeRules\":[\""+name+"\"]}","{}")[0]!=""
 	}
 }
@@ -60,4 +62,52 @@ test "mixed host retains the native callback and saves event state and log entri
 	let second = pairs.the(rules.of(g))
 	rules.tick(g,second)
 	assert second.started&&second.disabled[1]==1&&tables.whole(second.state,"freed")==7
+}
+
+test "scripted host runs start and decodes the native order payload in Q16" {
+	let doc = @"{""fledgeRules"":[""scripted""]}"
+	let raid = @"{""fledgeRules"":[""extraction""]}"
+	assert host.plan(doc,raid)[0]!=""&&host.plan(raid,doc)[0]!=""
+	let plan = host.plan("{}",doc)
+	assert plan[0]==""&&plan[3]=="4"
+	assert contains(plan,"chain_heal")&&contains(plan,"on_command")
+	let match_ = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[1,1]}]}"))?
+	let g = match_.g
+	let scout = match_.placed[0]
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,plan[2])
+	push(words,0)
+	wire.give_list_int(words,[0,0,0,0])
+	assert host.attach(g,wire.Row {w:words,at:0})
+	let s = pairs.the(rules.of(g))
+	rules.tick(g,s)
+	assert s.started&&has(s.state.by_name,"trained")&&has(s.state.by_name,"without_hall")
+	let missing:[long] = []
+	wire.give_str(missing,"not_registered")
+	assert host.order(g,wire.Row {w:missing,at:0})== -1
+	for id in ["rally_cry","muster"] {
+		let payload:[long] = []
+		wire.give_str(payload,"on_command")
+		wire.give_str(payload,id)
+		push(payload,1)
+		wire.give_list_entity(payload,[scout])
+		if id=="muster" {
+			push(payload,1)
+			wire.give_str(payload,"where")
+			push(payload,3) // ScriptArgDef::Point
+			wire.give_list_str(payload,[])
+			push(payload,278528) // 4.25
+			push(payload,491520) // 7.5
+		} else { push(payload,0) }
+		let row = wire.Row {w:payload,at:0}
+		assert host.order(g,row)==1&&row.at==len(payload)
+	}
+	let buffs = pools.get(g.buffs,scout).list
+	assert len(buffs)==1&&buffs[0].add==num.ratio(1,4)&&buffs[0].until==200
+	let orders = pools.get(g.orders,scout).queue
+	assert len(orders)==1&&orders[0].point.x==num.ratio(17,4)&&orders[0].point.z==num.ratio(15,2)
+	assert len(s.ready)==0&&s.errors==0
 }
