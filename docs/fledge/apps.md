@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Route the sixteen shipped demo, RTS and AI factories through standalone Fledge when the build supplies their registration separately from the project. Verify both the factory and its rule declaration on rebuild. See [checks](../agent-handoffs/fledge-apps-external-examples.md).
+
 Reduce scratch allocation and repeated cell lookups in project grid queries while preserving script aliasing, masks and argument order. See [checks](../agent-handoffs/fledge-apps-grid-calls.md).
 
 Dispatch named trigger conditions and actions from standard project Lua, sharing script state and preserving nested callback arguments. See [checks](../agent-handoffs/fledge-apps-core-dispatch.md).
