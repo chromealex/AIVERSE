@@ -493,7 +493,7 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - `tools/wizard/kit/scripts/wizard/meta_bonus.lua`: `game/wizard_bonus.fdg` for games built with the wizard.
 - `tools/wizard/kit/scripts/wizard/tutorial.lua`: `game/wizard_tutorial.fdg` with typed step data and command checks.
 
-- `engine/game/ScriptStd.cpp`: 88 typed operations for compiled rules in game/script_players, script_waves, script_triggers, script_actions and script_build. Dynamic Lua callers still use the old registration.
+- `engine/game/ScriptStd.cpp`: 88 typed operations for compiled rules in game/script_players, script_waves, script_triggers, script_actions and script_build. The standalone project VM also dispatches all 88 names and 27 constants through game/twin_core. Unsupported Lua programs and native clients still use the old registration.
 
 - `engine/game/UnitVitals.h`: rule_api checks the unit type before HP and energy writes.
 - `engine/game/Helpers.h`: game/helpers, game_data.weapon_target_matches, num.one and num.times.

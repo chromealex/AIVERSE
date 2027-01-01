@@ -15,6 +15,10 @@ use game/script_players as side
 use game/script_std as stdlib
 use game/twin_actions as entities
 use game/twin_tick as vm
+use game/twin_syntax as syntax
+use game/twin_core_defs
+use game/twin_core_events
+use game/twin_core_waves
 use game/twin_units as units
 
 // intArg accepts only Lua integers. In particular false, fx and numeric
@@ -257,5 +261,9 @@ fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
 		if let t=build.unit_type(g,e) { return [vm._number(t)] }
 		return []
 	}
+	let method=name[5..]
+	if syntax.core_defs(method) { return twin_core_defs.call(h,g,name,args)? }
+	if syntax.core_events(method) { return twin_core_events.call(h,g,name,args)? }
+	if syntax.core_waves(method) { return twin_core_waves.call(h,g,name,args)? }
 	fail("unknown standard rule primitive")
 }

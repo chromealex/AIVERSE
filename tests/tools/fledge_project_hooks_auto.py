@@ -66,6 +66,19 @@ def exercise(work, checkout):
     commands.write_text(commands.read_text().replace("std.sell", "std.unknown"))
     configure("OFF")
 
+    # Every old ScriptStd primitive must be eligible in project code,
+    # including calls parsed inside a branch that does not run.
+    from fledge_project_core_dispatch import fixture, surface
+    game = fixture(work / "core", "dispatch")
+    configure("ON")
+    verify(True)
+    surface(game)
+    configure("ON", "float")
+    verify(True)
+    api = game / "scripts/hooks.lua"
+    api.write_text(api.read_text().replace("core.wave_route()", "core.unknown_route()"))
+    configure("OFF", "float")
+
     game = work / "multi"
     maps = game / "maps"
     maps.mkdir(parents=True)

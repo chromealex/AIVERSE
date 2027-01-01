@@ -16,6 +16,16 @@ struct _Reader {
 
 fn _format(r:_Reader) -> bool = r.tokens[r.at]=="string"&&r.tokens[r.at+1]=="."&&r.tokens[r.at+2]=="format"&&r.tokens[r.at+3]=="("
 
+// ScriptStd.cpp exposes these names only to project callbacks. Keep the
+// parser and the runtime routing on the same lists.
+fn core_waves(method:str) -> bool = contains(["rng_unit","rng_below","emit","spawn","spawn_on_cell","free_spot",
+	"order","has_orders","pos","owner","waves","wave_done","lane_wave_sources","wave_clock_ticks","next_wave_tick",
+	"wave_objective","wave_flow","wave_has_route","wave_route","is_unit"],method)
+fn core_defs(method:str) -> bool = contains(["trigger_defs","trigger_areas","type_flags","trig_init",
+	"trig_enabled","trig_fired","trig_edge"],method)
+fn core_events(method:str) -> bool = contains(["trig_events","trig_players","trig_player_matches","trig_count",
+	"trig_targets","trig_owner_targets","trig_area_update","alive_entity","trig_campaign"],method)
+
 fn _project_query(r:_Reader,name:str) -> bool {
 	if !r.project||(name!="core"&&name!="encounters"&&name!="raid"&&name!="progression"&&name!="career"&&name!="commerce"&&name!="driving"&&name!="prompt"&&name!="services")||_peek(r)!="." { return false }
 	let method=r.tokens[r.at+1]
@@ -27,7 +37,8 @@ fn _project_query(r:_Reader,name:str) -> bool {
 			"add_buff","set_owner","message_index","add_score","set_tickets","set_region_owner_by_name","regions_owned",
 			"nearest_enemy_structure","cast_player_ability","reset_cooldowns","set_production","hostile","ratio",
 			"auto_build_rules","type_cost","auto_built","can_train","find_auto_spot","pay","refund","place_structure",
-			"sell_rules","unit_type","trig_started","trig_script_condition","trig_script_action"],method)
+			"sell_rules","unit_type","trig_started","trig_script_condition","trig_script_action"],method)||
+			core_waves(method)||core_defs(method)||core_events(method)
 	}
 	if name=="driving" { return contains(["car_of","speed","driver","is_vehicle"],method) }
 	if name=="services" {
