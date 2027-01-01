@@ -42,7 +42,8 @@ fn copy_project(h:vm.Hook,v:tables.Value,depth:int,rows:{int:vm.Value}?) -> vm.V
 	match v {
 		Nothing => return vm._nil()
 		Flag(b) => return vm._bool(b)
-		Whole(n) => return vm._number(n)
+		// Values, unlike table slots, have no identity for Lua integers.
+		Whole(n) => return n>=0&&n<len(h.digits) ? h.digits[int(n)] : vm._number(n)
 		Number(x) => return vm._fx(x)
 		Text(s) => return vm._text(s)
 		Group(t) => {

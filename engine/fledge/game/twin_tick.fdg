@@ -1140,7 +1140,10 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 	if len(nodes)-start>=3 {
 		let tail=nodes[len(nodes)-1]
 		if tail.op!="rest"&&tail.op!="apply"&&tail.op!="query"&&!(tail.op=="call"&&tail.text=="game.give") {
-			let fixed=map(range(start,len(nodes)),i=>h.digits[0])
+			// A slice makes a fresh array without allocating an index range.
+			// Fill every slot before returning it, including on nested calls.
+			let count=len(nodes)-start
+			let fixed=count<=len(h.digits) ? h.digits[..count] : map(range(start,len(nodes)),i=>h.digits[0])
 			for i in start..len(nodes) {
 				let n=nodes[i]
 				if n.op=="int" {

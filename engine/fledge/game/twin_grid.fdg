@@ -20,17 +20,22 @@ fn _mask(h:vm.Hook,cells,label:vm.Value) -> fn(int)->bool {
 		return c=>false
 	}
 	let seq=h.records[int(cells.n)].sequence
-	return c=>_open(seq,c,marked,label.n)
+	// Missing cells are closed even for label zero. Read each key once.
+	let missing=vm._nil()
+	if marked {
+		let n=label.n
+		return c=>_marked(get(seq,long(c),missing),n)
+	}
+	return c=>_open(get(seq,long(c),missing))
 }
 
-fn _open(seq:{long:vm.Value},c:int,marked:bool,label:long) -> bool {
-	if !has(seq,long(c)) { return false }
-	let value=seq[long(c)]
-	return marked ? value.kind==vm.INTEGER&&value.n==label : value.kind==vm.BOOLEAN&&value.n!=0
+fn _marked(value:vm.Value,label:long) -> bool = value.kind==vm.INTEGER&&value.n==label
+fn _open(value:vm.Value) -> bool {
+	return value.kind==vm.BOOLEAN&&value.n!=0
 }
 
 fn _label(v:vm.Value) -> vm.Value! {
-	if v.kind==vm.NIL { return v }
+	if v.kind==vm.NIL||v.kind==vm.INTEGER { return v }
 	return vm._number(vm._lookup_index("label",v)?)
 }
 
@@ -54,10 +59,10 @@ fn call(h:vm.Hook,name:str,a:[vm.Value]) -> vm.Value! {
 	let z=vm._coord(a,4,"z")?
 	let tx=vm._coord(a,5,"target x")?
 	let tz=vm._coord(a,6,"target z")?
-	let margin=vm._at(a,8).kind==vm.NIL ? num.zero() : vm._coord(a,8,"margin")?
+	let margin=len(a)<=8||a[8].kind==vm.NIL ? num.zero() : vm._coord(a,8,"margin")?
 	_validate("grid_sample_segment",w,height,cells)?
 	let label=_label(vm._at(a,7))?
-	let density=vm._at(a,9).kind==vm.NIL ? long(8) : vm._lookup_index("samples per cell",a[9])?
+	let density=len(a)<=9||a[9].kind==vm.NIL ? long(8) : vm._lookup_index("samples per cell",a[9])?
 	if margin<num.zero()||margin>num.of(4096)||density<1||density>16 {
 		fail("grid_sample_segment: margin must be 0..4096, density 1..16")
 	}

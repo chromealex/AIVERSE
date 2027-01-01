@@ -78,3 +78,23 @@ on('tick',function(t)
 end)")?
 	if !contains(out,"[script t=15] aliases 15") { fail(out[..min(len(out),700)]) }
 }
+
+test "grid nested scalar arguments keep digit slots distinct from saved masks" {
+	let out=_run(@"function on_start()
+  state.mask={[0]=0,[2]=0,[3]=0}
+end
+on('tick',function(t)
+  local function middle(a,b,c) assert(a==9 and b==8 and c==7) return 1 end
+  local m=state.mask
+  assert(not game.grid_sample_segment(4,1,m,0,0,3,0,0))
+  assert(game.grid_path(4,1,m,0,3,0)==nil)
+  m[1]=0
+  assert(game.grid_sample_segment(4,middle(9,8,7),m,0,0,3,0,0,nil,8))
+  local path=game.grid_path(4,1,m,0,3,0)
+  assert(#path==3 and path[3]==3 and m[0]==0 and m[3]==0)
+  m[1]=nil
+  if t==15 then game.log('mask',m[0],m[2],m[3]) end
+end)")?
+	if !contains(out,"[script t=15] mask 0 0 0")||contains(out,"[script error") { fail(out[..min(len(out),700)]) }
+	assert contains(out,num.FLOAT ? "8f80a8511242f89c" : "b9d49177376bcfe0")
+}
