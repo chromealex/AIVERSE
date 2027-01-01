@@ -5,6 +5,12 @@
   "changed_paths": [
     "engine/fledge/game/region_resources.fdg",
     "docs/agent-handoffs/fledge-actors-region-snapshots.md",
+    "engine/fledge/region_ledger.fdg",
+    "engine/fledge/region_book.fdg",
+    "engine/fledge/region_mutations.fdg",
+    "tests/fledge/modules/region_mutations_test.fdg",
+    "tests/fledge/compare/old_sums/region_mutations.cpp",
+    "docs/agent-handoffs/fledge-actors-region-mutations.md",
     "engine/fledge/game/region_activation.fdg",
     "engine/fledge/game/region_lifecycle.fdg",
     "tests/fledge/modules/region_lifecycle_test.fdg",
