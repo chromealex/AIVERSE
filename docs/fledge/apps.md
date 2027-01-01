@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Keep verified Fledge project installers on standalone headless when the desktop client builds its native hot loader. Reject any new native registry during the build. See [checks](../agent-handoffs/fledge-apps-reload-projects.md).
+
 Support multiple independent generated headless modules with separate saved counters, interpreter edits and one project dispatcher. See [checks](../agent-handoffs/fledge-apps-project-installers.md).
 
 Generate matching compiled and interpreted named command and filter predicates for standalone headless projects. Check costs, persistence and existing direct command behavior. See [checks](../agent-handoffs/fledge-apps-order-predicates.md).
