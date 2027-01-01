@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-actor-direct.md",
     "tests/fledge/modules/headless_generation_guard_test.fdg",
     "engine/fledge/game/headless_generate.fdg",
     "docs/agent-handoffs/fledge-apps-generation-host.md",

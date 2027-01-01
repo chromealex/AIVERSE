@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Allow direct Fledge handlers on shared grid and actor matches with native save parity while keeping pure actor arenas and unsupported servers guarded. See [checks](../agent-handoffs/fledge-apps-actor-direct.md).
+
 Share map request staging and export reporting across the native and standalone headless runners while retaining native module setup. See [checks](../agent-handoffs/fledge-apps-generation-host.md).
 
 Switch Lab and bench to direct Fledge registrations, remove their gameplay Lua and compare with historical projects in test-only temporary directories. See [checks](../agent-handoffs/fledge-apps-lab-projects.md).
