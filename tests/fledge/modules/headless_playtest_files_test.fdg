@@ -1,3 +1,4 @@
+use game/headless_project as projects
 use game/headless_cli as runner
 use game/headless_generate as generate
 use game/offline_reports as observed
@@ -20,7 +21,7 @@ test "playtest files preserve the project relative generation template" {
 	let files:{str:str} = {}
 	files["work/demo/game.json"] = "{}"
 	files[project+"/"+template] = "{}"
-	generate.stage(a,key=>_read(files,key),(key,b)=>_write(files,key,b))?
+	projects.stage(a,key=>_read(files,key),(key,b)=>_write(files,key,b))?
 	let request = data.member(data.parse(files["work/logs/game.rpl.map.json"])?,"generate")
 	assert data.text_in(request,"template","")=="maps/base.json"
 }

@@ -44,6 +44,12 @@ fn _deliver(lines:[str], stdout:(fn(str))?) {
 	}
 }
 
+fn _generated(lines:[str],stdout:(fn(str))?,line:str) -> bool {
+	push(lines,line)
+	_deliver(lines,stdout)
+	return true
+}
+
 fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?, profiler:sampling.Profile?, stdout:(fn(str))?) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
 	let actor = options.needs_project(a)&&data.text_in(headless_json.parse_file(a.project+"/game.json",read)?, "module", "game")=="actor"
@@ -69,7 +75,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		} else _ { return Reply { code: 2, out: "", error: "replay: cannot open "+a.replay } }
 	}
 	let part = options.play_mode(a)
-	if mode=="play" { generate.stage(a, read, write)? }
+	if mode=="play" { projects.stage(a, read, write)? }
 	if mode=="playtest-report"||mode=="play"&&(part=="playtest"||part=="softlock") {
 		let reply = observed.run(a, build, read, write)?
 		return Reply { code: reply.code, out: reply.out, error: reply.error }
@@ -87,9 +93,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		push(lines, $"Setup: {cost} ms")
 	}
 	_deliver(lines,stdout)
-	let generated = generate.report(a, project.generated, write)?
-	if generated!="" { push(lines, generated) }
-	_deliver(lines,stdout)
+	let _ = generate.report_to(project.generated,a.gen_out,a.quiet,false,write,line=>_generated(lines,stdout,line))?
 	if part=="setup" { return Reply { code: 0, out: join(lines, "\n"), error: "" } }
 	if starts_with(part, "bench-") {
 		let reply = benches.run(r, a, histogram)

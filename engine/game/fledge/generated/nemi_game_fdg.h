@@ -306,9 +306,8 @@ bool nemi_game_fdg_write_file(fl_str path, fl_str bytes);
 int32_t nemi_game_fdg_save_match(fl_str path, fl_str bytes, int64_t seconds, uint64_t checksum, fl_arr_long slots, fl_fn_int__str state, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 int32_t nemi_game_fdg_load_match(fl_str path, bool quiet, fl_arr_long slots, fl_fn_str__str restore, fl_fn_void__long seconds, fl_fn_int_str__bool apply, fl_fn_str__bool emit, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
-int32_t nemi_game_fdg_generate_request(fl_str preset, fl_str symmetry, fl_str params, fl_str name, int32_t players, int32_t slots, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
-/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
-int32_t nemi_game_fdg_generate_summary(fl_str info, fl_str dimensions, bool planet, int64_t count, uint64_t digest, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+int32_t nemi_game_fdg_generate_stage(fl_str project, fl_str source, fl_str record, fl_str preset, fl_str symmetry, fl_str params, int32_t players, uint64_t seed, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+int32_t nemi_game_fdg_generate_report(fl_str compact, fl_str genOut, bool quiet, fl_fn_str__bool emit, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_float_literal(fl_str text);
 bool nemi_game_fdg_blob_has_key(fl_arr_u8 blob, fl_arr_u8 key);

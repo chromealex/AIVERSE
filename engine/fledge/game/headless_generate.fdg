@@ -1,13 +1,11 @@
 // apps/headless/main.cpp: keep the request for replay and optionally export
 // the generated map. The game generator is invoked only by match_setup.
 use fs
-use game/headless_project as projects
 use game_data as data
 use game/headless_json
 use game/headless_paths as paths
 use hashes
 use headless_options as cli
-use process
 use generation_cli as gen
 use time
 
@@ -29,7 +27,7 @@ fn _save(write: fn(str, [u8]) -> bool, path: str, m: data.Node) -> ! {
 fn _absolute(path:str) -> str {
 	let normal = paths.generic(path,target.os=="windows")
 	let rooted = starts_with(normal,"/")||target.os=="windows"&&len(normal)>2&&normal[1]==':'&&normal[2]=='/'
-	let resolved = fs.real(normal)??(rooted ? normal : fs.join(process.cwd(),normal))
+	let resolved = fs.real(normal)??(rooted ? normal : fs.join(fs.real(".")??".",normal))
 	return data.clean(paths.generic(resolved,target.os=="windows"))
 }
 
@@ -49,10 +47,8 @@ fn relative(project,path:str) -> str {
 	return len(names)==0 ? "." : join(names,"/")
 }
 
-// A recording refers to this request, not the output of --gen-out.
-fn stage(a: cli.Args, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> ! {
+fn stage_from(a: cli.Args, source: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> ! {
 	if a.generate=="" { return }
-	let source = projects.source(a, file => str(read(file)?))?
 	let name = relative(a.project,source)
 	let request = _from_map(a, headless_json.parse_file(source,read)?, name)?
 	var path = a.record+".map.json"
@@ -64,20 +60,34 @@ fn stage(a: cli.Args, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> !
 	a.generated_path = path
 }
 
-fn report(a: cli.Args, generated: str, write: fn(str, [u8]) -> bool) -> str! {
-	if generated==""||a.quiet&&a.gen_out=="" { return "" }
+// A native compact dump is exactly what gen::mapHash hashed. For a
+// standalone caller normalize whitespace while retaining numeric tokens.
+fn report_to(generated, path: str, quiet, compact: bool, write: fn(str, [u8]) -> bool, emit: fn(str) -> bool) -> bool! {
+	if generated==""||quiet&&path=="" { return true }
 	let m = data.parse(generated)?
-	let lines: [str] = []
-	if !a.quiet {
+	if !quiet {
 		let world = data.member(m,"world")
 		let planet = world.kind==data.OBJECT
 		let dimensions = planet ? data.member(world,"bodies") : data.member(m,"size")
-		push(lines,gen.summary(data.member(m,"generated"),dimensions,planet,
-			long(len(data.member(m,"entities").items)),hashes.fnv64(data.write(m))))
+		let summary = gen.summary(data.member(m,"generated"),dimensions,planet,
+			long(len(data.member(m,"entities").items)),hashes.fnv64(compact ? generated : data.write(m)))
+		// Native stdout receives the summary even if --gen-out fails.
+		if !emit(summary) { return false }
 	}
-	if a.gen_out!="" {
-		_save(write, a.gen_out, m)?
-		if !a.quiet { push(lines, "Generated map written: "+a.gen_out) }
+	if path!="" {
+		_save(write, path, m)?
+		if !quiet&&!emit("Generated map written: "+path) { return false }
 	}
+	return true
+}
+
+fn _collect(lines:[str],line:str) -> bool {
+	push(lines,line)
+	return true
+}
+
+fn report(a: cli.Args, generated: str, write: fn(str, [u8]) -> bool) -> str! {
+	let lines: [str] = []
+	let _ = report_to(generated,a.gen_out,a.quiet,false,write,line=>_collect(lines,line))?
 	return join(lines, "\n")
 }

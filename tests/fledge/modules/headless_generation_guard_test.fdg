@@ -1,5 +1,5 @@
 use game/headless_cli as cli
-use game/headless_generate as generation
+use game/headless_project as projects
 use game_data as data
 use headless_options as options
 
@@ -49,7 +49,7 @@ test "headless generation guard keeps both GameCore module names and the omitted
 	for manifest in ["{}",@"{""module"":""game""}",@"{""module"":""voxel""}"] {
 		let files={"rep.map.json":"old-map"}
 		let a=options.parse(_args(["--map","map.json"]),"p")?
-		generation.stage(a,path=>data.bytes_of(path=="p/game.json" ? manifest : "{}"),(path,b)=>_write(files,path,b))?
+		projects.stage(a,path=>data.bytes_of(path=="p/game.json" ? manifest : "{}"),(path,b)=>_write(files,path,b))?
 		assert a.generated_path=="rep.map.json"&&contains(files[a.generated_path],"isles")
 	}
 }

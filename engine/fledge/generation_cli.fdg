@@ -1,5 +1,5 @@
 // The same request and summary for native and standalone map generators.
-// Keep terrain and entity arrays out of the ABI. Each host hashes its original compact map.
+// Both runners hash the compact map before formatting the optional export.
 use game_data as data
 use relaunch
 

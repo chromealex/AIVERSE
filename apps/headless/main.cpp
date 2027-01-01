@@ -29,7 +29,6 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/Tiles.h"
 #include "engine/game/Script.h"
-#include "engine/game/gen/MapGen.h"
 #include "engine/game/PlaytestHost.h"
 #include "engine/game/fledge/MatchCrossing.h"
 
@@ -284,16 +283,11 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     Simulation sim(cfg, makeModule(module));
     sim.setWorkers(std::make_shared<WorkerPool>(a.workers < 0 ? WorkerPool::recommendedWorkers(kSimulationWorkers) : size_t(a.workers)));
     if (!a.generate.empty()) {
-        // the map with a "generate" block is written next to the replay (or the scratch output) so that
-        // --replay regenerates exactly the same terrain from the recorded seed
-        Json m = Json::parseFile(mapPath);
-        fl_str request{};
-        if (nemi_game_fdg_generate_request(fl_cstr(a.generate.c_str()), fl_cstr(a.symmetry.c_str()),
-                fl_cstr(a.genParams.c_str()), fl_cstr(fs::relative(mapPath, a.project).generic_string().c_str()),
-                a.players, int(m["players"].size()), &request)) throw std::runtime_error(nemi_game_fdg_error());
-        m.set("generate", Json::parse(std::string(request.ptr, size_t(request.len))));
-        mapPath = (a.record.empty() ? (fs::temp_directory_path() / ("nemi_gen_" + a.generate + "_" + std::to_string(a.seed) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json")).string() : a.record + ".map.json");
-        if (!writeBytes(mapPath, m.dump())) throw std::runtime_error("cannot write " + mapPath);
+        fl_str staged{};
+        if (nemi_game_fdg_generate_stage(rawText(a.project), rawText(mapPath), rawText(a.record),
+                rawText(a.generate), rawText(a.symmetry), rawText(a.genParams), a.players, a.seed, &staged))
+            throw std::runtime_error(nemi_game_fdg_error());
+        mapPath = copyText(staged);
     }
     Json mapJson = loadMap(mapPath, a.project);
     const auto setupT0 = std::chrono::steady_clock::now();
@@ -308,18 +302,15 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     attachScriptLog(sim, a.quiet);
     if (!a.quiet && (a.benchPaths > 0 || mapJson["world"].isObject()))   // planets / benchmarks: setup cost incl. the HPA* graphs
         std::printf("Setup: %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - setupT0).count());
-    if (auto* rm = sim.module().getIf<game::GameCore>(); rm && rm->generatedMap()) {
-        const Json& gm = *rm->generatedMap();
-        if (!a.quiet) {
-            const bool planet = gm["world"].isObject();
-            fl_str summary{};
-            if (nemi_game_fdg_generate_summary(fl_cstr(gm["generated"].dump(-1).c_str()),
-                    fl_cstr((planet ? gm["world"]["bodies"] : gm["size"]).dump(-1).c_str()),
-                    planet, int64_t(gm["entities"].size()), gen::mapHash(gm), &summary))
-                throw std::runtime_error(nemi_game_fdg_error());
-            std::printf("%.*s\n", int(summary.len), summary.ptr);
-        }
-        if (!a.genOut.empty()) { if (!writeBytes(a.genOut, gm.dump())) throw std::runtime_error("cannot write " + a.genOut); if (!a.quiet) std::printf("Generated map written: %s\n", a.genOut.c_str()); }
+    const auto emit = [](fl_str line) { std::printf("%.*s\n", int(line.len), line.ptr); return true; };
+    if (auto* rm = sim.module().getIf<game::GameCore>(); (!a.quiet || !a.genOut.empty()) && rm && rm->generatedMap()) {
+        std::exception_ptr error;
+        bool reported = false;
+        const auto status = nemi_game_fdg_generate_report(rawText(rm->generatedMap()->dump(-1)),
+            rawText(a.genOut), a.quiet, MatchCallback{error, emit}, &reported);
+        if (error) std::rethrow_exception(error);
+        if (status) throw std::runtime_error(nemi_game_fdg_error());
+        if (!reported) return 2;
     }
     if (!a.softlock.empty()) return runSoftlock(sim, a, mapJson);
     if (a.maxSeconds == 0) return 0;   // --max-seconds 0: set up (and generate) only
@@ -348,7 +339,6 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     if (!a.loadFile.empty() || !a.saveFile.empty())
         for (const auto& bot : bots) slots.push_back(bot.player());
     const fl_arr_long seats{slots.data(), int64_t(slots.size())};
-    const auto emit = [](fl_str line) { std::printf("%.*s\n", int(line.len), line.ptr); return true; };
     if (!a.loadFile.empty()) {
         std::exception_ptr error;
         std::string why;

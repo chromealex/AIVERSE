@@ -9,6 +9,7 @@ use game/match_setup
 use game/replay
 use game_data as data
 use game/headless_json
+use game/headless_generate
 use game/headless_paths as paths
 use headless_binding
 use headless_options as cli
@@ -44,6 +45,13 @@ fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u
 	return match_setup.Wish {
 		rules: data.write(rules), map_: data.write(m), seed, rate, delay, record: true, role, script, ways, host: none
 	}
+}
+
+// A recording refers to this request, not the output of --gen-out.
+fn stage(a: cli.Args, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> ! {
+	if a.generate=="" { return }
+	let path = source(a, file => str(read(file)?))?
+	headless_generate.stage_from(a, path, read, write)?
 }
 
 fn source(a: cli.Args, read: fn(str) -> str!) -> str! {

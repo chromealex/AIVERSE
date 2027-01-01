@@ -34,7 +34,7 @@ use game/pairs
 use game/outcome as match_report
 use game/tables
 use required_files
-use generation_cli as gen
+use game/headless_generate as gen
 use replay_checks as checks
 use restore_checks as proof
 use headless_clock
@@ -390,11 +390,20 @@ fn _group_sample(n:int,tick,rate:long,mean,histogram:bool,words:[long],emit:fn(s
 	seconds:fn()->long,apply:fn(int,str)->bool,emit:fn(str)->bool) -> bool! =
 	files.load(path,quiet,slots,restore,seconds,apply,emit)?
 
-@export(nemi_game_fdg_generate_request) fn generate_request(preset,symmetry,params,name:str,players,slots:int) -> str! =
-	data.write(gen.request(preset,symmetry,params,name,players,slots)?)
+@export(nemi_game_fdg_generate_stage) fn generate_stage(project,source,record,preset,symmetry,params:str,players:int,seed:u64) -> str! {
+	let a = cli.usual(project)
+	a.record = record
+	a.generate = preset
+	a.symmetry = symmetry
+	a.gen_params = params
+	a.players = players
+	a.seed = seed
+	gen.stage_from(a,source,_read_report,_write_report)?
+	return a.generated_path
+}
 
-@export(nemi_game_fdg_generate_summary) fn generate_summary(info,dimensions:str,planet:bool,count:long,digest:u64) -> str! =
-	gen.summary(data.parse(info)?,data.parse(dimensions)?,planet,count,digest)
+@export(nemi_game_fdg_generate_report) fn generate_report(compact,genOut:str,quiet:bool,emit:fn(str)->bool) -> bool! =
+	gen.report_to(compact,genOut,quiet,true,_write_report,emit)?
 
 // Native Lua shares source admission, dependency paths and serialized key
 // probes with standalone matches. Pass lengths for arbitrary byte strings.
