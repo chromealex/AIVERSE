@@ -164,7 +164,6 @@ The [v8 headless installer](../agent-handoffs/fledge-apps-library-demo.md) uses 
 - `apps/battle/UnitBattle.h`: `game/battle_project.fdg` exposes the project, map overrides, patch and bot periods. Scripts use compiled rule bindings.
 - `apps/battle/BattleLoad.h`: `battle_options.fdg`, `game/battle_load.fdg` and `game/battle_duel_host.fdg` expose the host, settings, metrics and reports for fixed lockstep.
 
-- `tests/livepatch/twins/income.twin.lua`: `game/income_twin.fdg` for the authored callback and `game/twin_hook.fdg` for live selection.
 - `examples/native/income/Income.cpp`: `game/resource_goal.fdg`, `game/native_system.fdg` and `game/project_modules.fdg` for the static and live settings.
 - `examples/native/mechanics520/native/Workshop.cpp`: `game/workshop_module.fdg` in the project registry.
 - `examples/native/mechanics520/WorkshopIntent.h`: `game/example_intents.fdg` selects among offered script commands.
@@ -1120,6 +1119,10 @@ and a scoped `break` in both numeric and `ipairs` loops.
 See [integer loop checks](../agent-handoffs/fledge-clients-twin-ranges.md).
 
 ### Check the income twin and planet demo independently
+
+Income ships `examples/native/income/income.twin.fdg`. The legacy sample
+is now a comparison fixture under `tests/livepatch/twins/` and is excluded
+from production progress. See [AUTO checks](../agent-handoffs/fledge-apps-income-fdg-auto.md).
 
 [Source and runner checks](../agent-handoffs/fledge-clients-income-twin-cap.md)
 cover the income twin's storage limit and the boundary of the planet installer's
