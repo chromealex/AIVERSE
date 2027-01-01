@@ -53,3 +53,34 @@ No Ready change. The standalone host owns its schemas exclusively.
 Arbitrary native installer callbacks and pre-existing host pools still
 require separate verification before retiring the generic C++ header.
 No broad build or renderer acceptance in this step.
+
+## Combined JIT regression after integration
+
+Fix 6be602b5bc, tested against 47d94bf403. The original isolated example
+passed. The combined fixed JIT run failed at process_examples_test.fdg
+line 29 with an invalid IMPRINT cell link, 537/538. Staging indices into
+the completed plan instead of duplicating rows still gave 537/538.
+Removing the nested lookup cache and consulting forms.target_of on each
+nonempty text member brought the full set to 538/538 in fixed twice and
+538/538 in float. There is no change to fixtures, assertions or IMPRINT
+checks. The underlying JIT issue has not been isolated in the compiler.
+
+Match WorldProcessesExtendedLinks.h referenceTarget and apply, which
+resolve each document key and pass ref("cell") into imprint::Deposit.
+Using the native process_hydration.cpp host, a temporary probe kept the
+four IMPRINT rows from examples/native/world_processes/authoring-examples.json
+in order. After hydrateMap the deposit on placed[3] had cell equal to
+placed[0] (trace_source to trace_a), verified in both x86_64 numeric modes.
+
+To reproduce the combined check, stage engine/fledge with
+tools.fledge.build_battle.stage_sources, fledge.toml and fledge.lock.
+Include tests/fledge/modules helpers and sorted *_test.fdg with stems
+starting process_, ecs_replica_ or replica_. Write a use line per stem
+in cases.fdg (50 imports). Set CPATH to the repository root and TMPDIR
+to the staging folder, run fledge fetch --locked then fledge test cases.fdg
+and fledge test --feature float cases.fdg.
+
+The previous timing used a cache no longer present. The same 65-receiver
+JIT comparison against 55507d4489 now took 4.571 to 4.435 ms fixed and
+4.496 to 4.400 ms float per 20 preparations, medians of five batches.
+Shared progress remained 31.4% switched, 59.8% written.
