@@ -174,8 +174,17 @@ fn _table(r:Reader,scope:Scope,name:str,project:bool) -> ! {
 	let parsed=syntax.project_value(r.tokens,r.lines,r.at)?
 	r.at=parsed.next
 	let expr=parsed.body
-	if expr.op!="record"&&!(expr.op=="list"&&len(expr.args)==0) { fail("expected module record") }
 	if has(scope.names,name) { fail("duplicate module table") }
+	if project&&expr.op=="list"&&len(expr.args)>0 {
+		for value in expr.args {
+			if !contains(["string","int","bool"],value.op) { fail("expected literal list item") }
+		}
+		push(scope.declarations,syntax.Node {line:expr.line,op:"project_list",text:name,args:expr.args})
+		scope.names[name]=false
+		scope.tables[name]=true
+		return
+	}
+	if expr.op!="record"&&!(expr.op=="list"&&len(expr.args)==0) { fail("expected module record") }
 	let table=syntax.Node {line:expr.line,op:"export_table",text:name,args:[]}
 	let config=name=="@export"&&any(expr.args,a=>a.op=="list")
 	var i=0

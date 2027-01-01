@@ -1,0 +1,100 @@
+// EncountersApi.cpp for simulation projects. Lua receives copies of ECS
+// data. The existing encounter owner advances casts and handles targeting.
+// Serial script argument checks and projections are SIMD/GPU-TWIN exempt.
+use game/encounters as enc
+use game/game
+use game/melee
+use game/mob_behaviour as mob
+use game/num
+use game/pools
+use game/rule_api as api
+use game/rule_heroes as heroes
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _unit(value:vm.Value,what:str) -> pools.Entity! {
+	if value.kind!=vm.INTEGER { fail(what+" expected") }
+	return pools.unpacked(unchecked(u64(value.n)))
+}
+
+fn _coord(args:[vm.Value],i:int,key:str) -> num.Num! {
+	if i>=len(args) { fail(key+": number expected, got no value") }
+	let value=args[i]
+	if value.kind!=vm.INTEGER&&value.kind!=vm.FIXED {
+		let kind=value.kind==vm.STRING ? "string" : vm._display(value,true)
+		fail(key+": number expected, got "+kind)
+	}
+	if let x=vm._amount(value) { return x } else why { fail(key+": "+why) }
+}
+
+fn _cast(g:game.Game,config:enc.EncounterConfig,args:[vm.Value]) -> bool! {
+	let caster=_unit(vm._at(args,0),"unit")?
+	let key=vm._at(args,1)
+	if key.kind!=vm.STRING { fail("attack id (string) expected") }
+	let id=split(key.text,"\0")[0]
+	let attack=heroes._at(config.rules.attacks,a=>a.id==id)
+	if attack<0 { fail("unknown attack '"+id+"'") }
+	let aim=api.at(_coord(args,2,"x")?,_coord(args,3,"z")?)
+	let value=vm._at(args,4)
+	let target=value.kind==vm.NIL ? pools.nobody() : (_unit(value,"target unit")?)
+	return enc.enc_cast(g,caster,attack,aim,target,1000)
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> vm.Value! {
+	let active=enc.encounter_store(g)!=none
+	if name=="encounters.active" { return vm._bool(active) }
+	if name=="encounters.bosses" {
+		let list=vm._record(h,{})
+		if active {
+			for e in heroes.bosses(g) {
+				vm._spend(h)?
+				units.append(h,list,units._handle(e))
+			}
+		}
+		return list
+	}
+	if name=="encounters.boss"||name=="encounters.mob" {
+		let e=_unit(vm._at(args,0),"unit")?
+		if !active { return vm._nil() }
+		if name=="encounters.mob" {
+			if let m=pools.look(g.enc_mob_state,e) {
+				let modes=["idle","wander","hunt","flee","return"]
+				return vm._text(modes[mob.ordinal_mob_mode(m.brain.mode)])
+			}
+		} else if let b=pools.look(g.enc_boss_state,e) {
+			let fields={"phase":vm._number(b.brain.phase),"enraged":vm._bool(b.brain.enraged),
+				"engaged":vm._bool(b.engaged),"defeated":vm._bool(b.defeated),"participant":vm._number(b.participant)}
+			if b.target_!=0 { fields["target"]=vm._number(unchecked(long(b.target_))) }
+			return vm._record(h,fields)
+		}
+		return vm._nil()
+	}
+	if name=="encounters.waves_allowed" {
+		let player=vm._lookup_index("player",vm._at(args,0))?
+		return vm._bool(!active||enc.enc_waves_allowed(g,int(max(0,min(255,player)))))
+	}
+	if name=="encounters.cast" {
+		if let config=enc.encounter_config(g) {
+			if active { return vm._bool(_cast(g,config,args)?) }
+		}
+		fail("the game has no encounters (rules \"encounters\")")
+	}
+	if name!="encounters.telegraphs" { fail("unknown encounter call") }
+	let list=vm._record(h,{})
+	if !active { return list }
+	if let config=enc.encounter_config(g) {
+		if let casts=g.encounter_casts {
+			let phases=["idle","windup","active","recovery"]
+			for id in casts.order {
+				vm._spend(h)?
+				let c=pools.get(g.enc_cast,id)
+				let v=enc.enc_view(g,c,g.tick)
+				units.append(h,list,vm._record(h,{"attack":vm._text(config.rules.attacks[c.attack].id),
+					"caster":vm._number(unchecked(long(c.caster))),"x":vm._fx(v.pose.origin.x),
+					"z":vm._fx(v.pose.origin.y),"yaw":vm._fx(v.pose.yaw),
+					"phase":vm._text(phases[melee.ordinal_attack_phase(v.phase)]),"progress":vm._number(v.progress_milli)}))
+			}
+		}
+	}
+	return list
+}

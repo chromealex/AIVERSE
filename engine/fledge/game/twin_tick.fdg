@@ -13,6 +13,7 @@ use game/project_state
 use game/project_budget
 use game/project_calls
 use game/twin_api as api
+use game/twin_encounters
 use game/twin_map as map_queries
 use game/twin_actions as unit_actions
 use game/twin_orders as player_orders
@@ -137,6 +138,16 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 		fail("cannot reassign constant "+node.text)
 	}
 	let mark = len(names)
+	// Locally shadowed libraries remain ordinary Lua table calls.
+	if node.op=="query"&&starts_with(node.text,"encounters.")&&_resolve(names,"encounters")!="" {
+		let owner=syntax.Node {line:node.line,op:"var",text:"encounters",args:[]}
+		let key=syntax.Node {line:node.line,op:"string",text:node.text[11..],args:[]}
+		let args=[syntax.Node {line:node.line,op:"index",text:"",args:[owner,key]}]
+		for v in node.args { push(args,v) }
+		node.op="apply"
+		node.text=""
+		node.args=args
+	}
 	if node.op=="export_table" {
 		if len(node.args)%2!=0 { fail("missing export value") }
 		push(names,node.text)
@@ -954,6 +965,13 @@ fn _project_file(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 	for f in node.args {
 		if f.op=="function" { _define(h,f)?; continue }
 		_slots(h,1)?
+		if f.op=="project_list" {
+			let list=_record(h,{})
+			for i in 0..len(f.args) { _put(h,list,_number(i+1),_expr(h,g,f.args[i])?)? }
+			h.records[int(list.n)].frozen=true
+			push(h.locals,Local {name:f.text,value:list})
+			continue
+		}
 		if f.op=="export_table" {
 			// Bind before evaluating fields. An anonymous function captures
 			// this exact record, including fields declared later in the file.
@@ -1043,6 +1061,7 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
+		if starts_with(name,"encounters.") { return [twin_encounters.call(h,g,name,args)?] }
 		if name=="game.after" { return project_calls.after(h,g,args)? }
 		if name=="game.data" { return [project_state.data(h,g,_at(args,0))?] }
 		if name=="game.has_data" { return [project_state.has_data(h,g,args)?] }
