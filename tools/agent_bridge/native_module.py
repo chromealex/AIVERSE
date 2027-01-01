@@ -285,11 +285,80 @@ def add_subdirectory(text, module_id):
     return text + f"add_subdirectory({module_id})\n"
 
 
-def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules):
+def with_command(text, module_id, command, params):
+    # Preserve comments and formatting. Locate the exact top-level array by
+    # decoding JSON values, skipping strings and nested objects as a whole.
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise GenError("duplicate key in command rules")
+        return obj
+
+    def mask(m):
+        return m[0] if m[0].startswith('"') else " " * len(m[0])
+
+    raw = re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', mask, text, flags=re.S)
+    decoder = json.JSONDecoder(object_pairs_hook=unique)
+
+    def skip(i):
+        return re.compile(r'\s*').match(raw, i).end()
+
+    try:
+        rules = decoder.decode(raw)
+    except ValueError as exc:
+        raise GenError("invalid command rules") from exc
+    entries = rules.get("nativeModules", []) if isinstance(rules, dict) else None
+    if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
+        raise GenError("expected nativeModules array")
+    targets = [i for i, item in enumerate(entries) if item.get("id") == module_id]
+    if len(targets) > 1:
+        raise GenError("duplicate module registration for command")
+    target = targets[0] if targets else None
+    entry = entries[target] if targets else {}
+    if command is None:
+        command = entry.get("command")
+    if type(command) is not int or not 32768 <= command <= 65535 or command in (61696, 61697):
+        raise GenError("expected --command 32768..65535 excluding 61696 and 61697")
+    if any(i != target and item.get("command") == command for i, item in enumerate(entries)):
+        raise GenError("command already registered")
+    if "command" in entry:
+        if type(entry["command"]) is not int or entry["command"] != command:
+            raise GenError("existing command differs from --command")
+        return text
+    if target is None:
+        new = json.dumps({"id": module_id, "command": command, "config": {p["name"]: config_value(p) for p in params}})
+        if "nativeModules" not in rules:
+            pos = skip(0) + 1
+            comma = "," if rules else ""
+            return text[:pos] + f'\n  "nativeModules": [{new}]{comma}' + text[pos:]
+    pos = skip(skip(0) + 1)
+    for _ in rules:
+        key, end = decoder.raw_decode(raw, pos)
+        pos = skip(skip(end) + 1)
+        if key == "nativeModules":
+            pos = skip(pos + 1)
+            if target is None:
+                return text[:pos] + new + (", " if entries else "") + text[pos:]
+            for _ in range(target):
+                _, end = decoder.raw_decode(raw, pos)
+                pos = skip(skip(end) + 1)
+            return text[:pos+1] + f'"command": {command}, ' + text[pos+1:]
+        _, end = decoder.raw_decode(raw, pos)
+        pos = skip(skip(end) + 1)
+    raise GenError("missing command registration")
+
+
+def command_suffix(render_direct, body):
+    return ("\nfn hooks() -> long = 3\n\n" + render_direct(body) +
+            "\nfn command(now,second,third,state:long) -> long =\n"
+            "    direct(now,second,third,state,i=>order(i))\n")
+
+
+def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules, command, twin_command):
     if __package__:
-        from .fledge_module import render_installer
+        from .fledge_module import render_direct, render_installer
     else:
-        from fledge_module import render_installer
+        from fledge_module import render_direct, render_installer
 
     installer = "native/project_native.fdg"
     root = project / "native"
@@ -310,8 +379,25 @@ def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, 
     if not body or not body.strip():
         raise GenError("missing Fledge tick body")
     scaffold = render_twin(module_id, "", params, body)
+    saved = re.search(r"// LOGIC-COMMAND-BEGIN[^\n]*\n(.*?)^[ \t]*// LOGIC-COMMAND-END", twin, re.S | re.M)
+    direct = saved[1] if saved else None
+    if saved:
+        scaffold += command_suffix(render_direct, direct)
     if twin.split("\n", 1)[1:] != scaffold.split("\n", 1)[1:]:
         raise GenError("--fledge requires the generated tick signature and a self-contained body")
+    if twin_command is not None:
+        if "LOGIC-" in twin_command or not twin_command.strip():
+            raise GenError("expected a command body without LOGIC markers")
+        if saved:
+            twin = twin.removesuffix(command_suffix(render_direct, direct))
+        direct = indent(twin_command, 4) + "\n"
+        twin += command_suffix(render_direct, direct)
+    if direct is not None:
+        if not direct.strip() or "\0" in twin or len(twin.encode()) > 262144:
+            raise GenError("invalid Fledge command source")
+        new_rules = with_command(old_rules, module_id, command, params)
+    elif command is not None:
+        raise GenError("--command requires --twin-command")
     if any((project / rel).is_file() and (project / rel).stat().st_nlink != 1
            for rel in (installer, twin_rel, "rules.json")):
         raise GenError("linked Fledge project file")
@@ -321,19 +407,21 @@ def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, 
         if (not sep or not source.startswith("// Generated by tools/agent_bridge/native_module.py --fledge: "
                                             + module_id + "\n") or hashlib.sha256(source.encode()).hexdigest() != digest.strip()):
             raise GenError("refusing to overwrite an unrelated or modified project installer")
-    source = render_installer(module_id, params, body).rstrip() + "\n"
+    source = render_installer(module_id, params, body, direct).rstrip() + "\n"
     source += "// Generator SHA256 " + hashlib.sha256(source.encode()).hexdigest() + "\n"
     return [(rel, before, after) for rel, before, after in (
         (installer, old, source), (twin_rel, old_twin, twin), ("rules.json", old_rules, new_rules))
         if before != after]
 
 
-def generate(project, module_id, params, title=None, logic=None, twin_tick=None, *, fledge=False):
+def generate(project, module_id, params, title=None, logic=None, twin_tick=None, *, fledge=False, command=None, twin_command=None):
     """Returns [(relpath, old_text_or_None, new_text)] without writing."""
     if not ID.fullmatch(module_id or ""):
         raise GenError("module id: lowercase letters, digits and _ (letter first, <= 48)")
     if title and ("\n" in title or "\r" in title):
         raise GenError("module title must fit one line")
+    if not fledge and (command is not None or twin_command is not None):
+        raise GenError("--command and --twin-command require --fledge")
     if fledge and logic:
         raise GenError("--logic-setup and --logic-tick are C++ only, use --twin-tick for Fledge")
     names = [p["name"] for p in params]
@@ -370,7 +458,7 @@ def generate(project, module_id, params, title=None, logic=None, twin_tick=None,
     old_rules = rules_path.read_text(encoding="utf-8")
     new_rules = add_to_rules(old_rules, module_id, {p["name"]: config_value(p) for p in params})
     if fledge:
-        return standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules)
+        return standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules, command, twin_command)
     installer = project / "native/project_native.fdg"
     if installer.is_file() and installer.read_text(encoding="utf-8").startswith(
             "// Generated by tools/agent_bridge/native_module.py --fledge: "):
@@ -412,6 +500,8 @@ def main(argv=None):
     n.add_argument("--logic-setup")
     n.add_argument("--logic-tick")
     n.add_argument("--twin-tick", help="Fledge tick body including return, with now, second, third and state as long")
+    n.add_argument("--command", type=int, help="native command number for a Fledge module")
+    n.add_argument("--twin-command", help="direct command body returning the new order state, with word(i) inputs")
     n.add_argument("--bundle")
     n.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
@@ -422,7 +512,9 @@ def main(argv=None):
         if a.logic_tick:
             logic["TICK"] = pathlib.Path(a.logic_tick).read_text(encoding="utf-8")
         twin_tick = pathlib.Path(a.twin_tick).read_text(encoding="utf-8") if a.twin_tick else None
-        changes = generate(a.project, a.id, [parse_param(p) for p in a.param], a.title, logic, twin_tick, fledge=a.fledge)
+        direct = pathlib.Path(a.twin_command).read_text(encoding="utf-8") if a.twin_command else None
+        changes = generate(a.project, a.id, [parse_param(p) for p in a.param], a.title, logic, twin_tick,
+                           fledge=a.fledge, command=a.command, twin_command=direct)
         if a.bundle:
             pathlib.Path(a.bundle).write_text(json.dumps(bundle(changes), indent=1) + "\n", encoding="utf-8")
         if not a.dry_run:

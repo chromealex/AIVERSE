@@ -4,18 +4,25 @@
 use game/game
 use game/pairs
 use game/pools
+use game/script_order
 use game/twin_api as api
 
-struct Buffer { args, players, result: [long] }
+struct Buffer { args, players, result: [long], hook:int }
 struct Projection {
 	inputs: fn(game.Game,{str:long},Buffer) -> !
 	apply: fn(game.Game,{str:long},Buffer,int) -> !
 }
 
 // One buffer per prepared script. No match or module state is cached here.
-fn buffer() -> Buffer = Buffer {args:array(4,long(0)),players:[],result:[long(0)]}
+fn buffer() -> Buffer = Buffer {args:array(4,long(0)),players:[],result:[long(0)],hook:script_order.TICK}
 
 fn read(p:Projection,g:game.Game,fields:{str:long},b:Buffer) -> ! {
+	read_hook(p,g,fields,b,script_order.TICK)?
+}
+
+// Both projection callbacks see the same hook, even after a failed prior call.
+fn read_hook(p:Projection,g:game.Game,fields:{str:long},b:Buffer,hook:int) -> ! {
+	b.hook = hook
 	if len(b.players)>0 { pairs.clear(b.players) }
 	if len(b.args)!=4 { pairs.resize(b.args,4,long(0)) }
 	b.args[0] = 0

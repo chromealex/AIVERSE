@@ -966,7 +966,25 @@ supply `second` and `third` in declaration order. Missing slots are zero. Fixed 
 use Q16, flags use 0 or 1, and types and resources use rules indices. Additional parameters
 are validated and stored. Existing config in rules.json is preserved during regeneration.
 The generator refuses a second installer, hand edits to the compiled installer and native
-build files. Use a project installer for multi-field state, custom commands or grants.
+build files. Use a custom project installer for additional fields or grants.
+
+Add `--command 40000 --twin-command direct.inc` to register a direct command.
+Its body sees the same four arguments, but `state` is a separate saved word named
+`order.clockwork`. Read the command using `word(i)` as defined in
+`engine/fledge/game/script_order.fdg`. The first argument follows the unit IDs.
+Check counts before indexing.
+
+```fdg
+if word(1)==1&&word(10)==0&&word(11)==1 {
+    return state+word(2)+word(12)
+}
+return state
+```
+
+On regeneration the command number is retained in the rules and the body is
+preserved in the twin. Supplying a different number fails to avoid changing
+the meaning of recorded commands. Adding a command adds a saved field, so
+begin a new match when changing from a tick-only installer.
 Existing C++ extension generation remains available without `--fledge`.
 
 ## Building headless without the native game libraries

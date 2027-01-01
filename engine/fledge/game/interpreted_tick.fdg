@@ -43,7 +43,7 @@ if feature("interpreter") {
 	}
 
 	fn _dispatch(handle:ptr,p:projection.Projection,b:projection.Buffer,fields:{str:long},g:game.Game,hook:int,name:str,c:command.Command) -> bool! {
-		projection.read(p,g,fields,b)?
+		projection.read_hook(p,g,fields,b,hook)?
 		let words=script_order.words(c)
 		let accepted=[long(0)]
 		let count=_order(handle,hook,name,words,len(words),b.args,b.players,len(b.players),b.result,len(b.result),accepted)

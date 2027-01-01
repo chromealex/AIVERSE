@@ -5,6 +5,7 @@ use game/num
 use game/outside
 use game/pairs
 use game/script_projection as projection
+use game/script_order
 use game/sides
 
 fn _match() -> run.Run! {
@@ -115,6 +116,7 @@ test "script projection rejects incomplete native fields and invalid grant resou
 
 fn _inputs(g:game.Game,fields:{str:long},b:projection.Buffer) -> ! {
     b.args[0] = g.tick
+    fields["input_hook"] = long(b.hook)
     b.args[1] = fields["charge"]
     b.args[2] = fields["limit"]
     b.args[3] = fields["cost"]
@@ -123,6 +125,7 @@ fn _inputs(g:game.Game,fields:{str:long},b:projection.Buffer) -> ! {
 }
 
 fn _apply(g:game.Game,fields:{str:long},b:projection.Buffer,n:int) -> ! {
+    fields["apply_hook"] = long(b.hook)
     fields["charge"] = b.result[0]
     fields["calls"] += 1
 }
@@ -154,4 +157,30 @@ test "script projection custom registration and interpreter ABI boundaries" {
     projection.read(custom,g,fields,b)?
     assert len(b.players)==0&&len(b.args)==4&&len(b.result)==1
     assert b.args[1]==87&&fields["calls"]==1
+}
+
+test "script projection resets the hook after commands and rejected inputs" {
+    let g = _match()?.g
+    let fields:{str:long} = {"charge":90,"cost":3,"limit":100,"calls":0,"seats":1,"short":0}
+    let custom = projection.Projection {inputs:_inputs,apply:_apply}
+    let b = projection.buffer()
+    assert b.hook==script_order.TICK
+    for hook in [script_order.DIRECT,script_order.SCRIPTED,script_order.FILTER] {
+        projection.read_hook(custom,g,fields,b,hook)?
+        assert fields["input_hook"]==long(hook)
+        b.result[0] = b.args[1]
+        projection.write(custom,g,fields,b,0)?
+        assert fields["apply_hook"]==long(hook)
+    }
+    fields["short"] = 1
+    if let _ = projection.read_hook(custom,g,fields,b,script_order.DIRECT) {
+        assert false
+    } else why { assert why=="invalid script inputs" }
+    fields["short"] = 0
+    fields["seats"] = 0
+    projection.read(custom,g,fields,b)?
+    assert fields["input_hook"]==long(script_order.TICK)&&len(b.players)==0&&len(b.args)==4
+    b.result[0] = b.args[1]
+    projection.write(custom,g,fields,b,0)?
+    assert fields["apply_hook"]==long(script_order.TICK)&&fields["calls"]==4
 }

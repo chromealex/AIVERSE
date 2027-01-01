@@ -106,6 +106,33 @@ def exercise(work):
     (project / INSTALLER).write_text("// Hand-written installer\n", encoding="utf-8")
     generate(*override, reject=True)
     (project / INSTALLER).write_bytes(second[INSTALLER])
+    command = work / "direct.inc"
+    command.write_text("return state+word(2)\n", encoding="utf-8")
+    direct = ("--twin-command", command)
+    generate(*direct, reject=True)
+    generate("--command", "40000", reject=True)
+    for invalid in ("32767", "61696", "61697", "65536"):
+        generate("--command", invalid, *direct, reject=True)
+    # A nested key and comments must not receive the top-level registration.
+    rules["nativeModules"].insert(0, {"id": "income", "command": 41000})
+    prefix = '{\n  "nested": {"nativeModules":[]}, /* other modules */\n'
+    document = prefix + json.dumps(rules, indent=2)[1:]
+    (project / "rules.json").write_text(document, encoding="utf-8")
+    generate("--command", "41000", *direct, reject=True)
+    assert generate("--command", "40000", *direct) == expected
+    updated = (project / "rules.json").read_text(encoding="utf-8")
+    assert updated.startswith(prefix)
+    assert updated.replace('"command": 40000, ', "") == document
+    assert generate() == []
+    generate("--command", "40001", reject=True)
+    assert generate(*direct) == []
+    command.write_text("return state+word(2)+7\n", encoding="utf-8")
+    assert set(generate(*direct)) == {INSTALLER, TWIN}
+    for path in (INSTALLER, TWIN):
+        assert "return state+word(2)+7" in (project / path).read_text(encoding="utf-8")
+    command.write_text("// LOGIC-COMMAND-END\n", encoding="utf-8")
+    generate(*direct, reject=True)
+    validate()
     (project / "native/CMakeLists.txt").write_text("# Existing native project\n", encoding="utf-8")
     generate(*override, reject=True)
 
