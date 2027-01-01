@@ -90,6 +90,13 @@ def compare(original, new, project, repeats, fps=None):
         finals = [save(name, name + ".sav", "--record", name + ".rpl",
                        "--checksum-log", name + ".log") for name in programs]
         assert finals[0] == finals[1]
+        # With no consumer, neither archive metadata nor periodic hashes are needed.
+        for name in programs:
+            for flags in ((), ("--checksum-log", name + ".only"), ("--record", name + ".only.rpl")):
+                out, err = run(name, "--quiet", *flags)
+                assert not err and finals[0] in out
+            assert (root / (name + ".only")).read_bytes() == (root / (name + ".log")).read_bytes()
+            assert replay_payload(root / (name + ".only.rpl")) == replay_payload(root / (name + ".rpl"))
         for ext in (".sav", ".sav.ai", ".log"):
             before, after = [(root / (name + ext)).read_bytes() for name in programs]
             assert before and before == after, ext

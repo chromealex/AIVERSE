@@ -364,9 +364,13 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     for (auto& p : sim.players()) bots.emplace_back(p.slot, a.seed);
 
     Replay rep;
-    rep.module = module; rep.rulesPath = rulesPath; rep.mapPath = mapPath;
-    rep.dataHash = hashGameData(rulesPath, mapPath);
-    rep.seed = a.seed; rep.tickRate = cfg.tickRate; rep.inputDelay = cfg.inputDelayTicks;
+    // Only a recording consumes the archive header. Hash its inputs before the first tick.
+    if (!a.record.empty()) {
+        rep.module = module; rep.rulesPath = rulesPath; rep.mapPath = mapPath;
+        rep.dataHash = hashGameData(rulesPath, mapPath);
+        rep.seed = a.seed; rep.tickRate = cfg.tickRate; rep.inputDelay = cfg.inputDelayTicks;
+    }
+    const auto interval = a.record.empty() && a.checksumLog.empty() ? 0 : rep.checksumInterval;
 
     std::vector<int64_t> slots;
     if (!a.loadFile.empty() || !a.saveFile.empty())
@@ -445,7 +449,7 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     };
     std::exception_ptr error;
     int64_t code = -1;
-    const auto problem = nemi_game_fdg_match_clock(a, sim.tick(), sim.tickRate(), rep.checksumInterval,
+    const auto problem = nemi_game_fdg_match_clock(a, sim.tick(), sim.tickRate(), interval,
         sim.result() != 0, !a.saveFile.empty(), MatchCallback{error, begin}, MatchCallback{error, capture},
         MatchCallback{error, step}, MatchCallback{error, sample},
         MatchCallback{error, [&] { rep.checksums.emplace_back(sim.tick(), sim.checksum()); return true; }},
@@ -460,11 +464,12 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     rep.endTick = sim.tick();
     rep.finalChecksum = sim.checksum();
-    rep.commands = sim.executedCommands();
+    const auto& commands = sim.executedCommands();
+    if (!a.record.empty()) rep.commands = commands;
     game::MatchArgs reportArgs;
-    reportArgs.add(!a.quiet).add(1).add(sim.result()).add(rep.commands.size()).add(std::bit_cast<int64_t>(ms));
+    reportArgs.add(!a.quiet).add(1).add(sim.result()).add(commands.size()).add(std::bit_cast<int64_t>(ms));
     std::vector<size_t> perSlot(sim.players().size() + 1, 0);
-    for (auto& c : rep.commands) if (c.player < perSlot.size()) ++perSlot[c.player];
+    for (const auto& c : commands) if (c.player < perSlot.size()) ++perSlot[c.player];
     reportArgs.add(perSlot.size());
     for (auto count : perSlot) reportArgs.add(count);
     reportArgs.add(ev.size());
