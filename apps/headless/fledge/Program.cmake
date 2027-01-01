@@ -1,7 +1,4 @@
 option(NEMI_FLEDGE_INTERPRETER "Embed the pinned Fledge interpreter in standalone headless" OFF)
-if(NEMI_FLEDGE_INTERPRETER AND _nemi_headless_kit)
-    message(FATAL_ERROR "NEMI_FLEDGE_INTERPRETER needs a source build without a headless kit")
-endif()
 # STRING preserves a relative -D value for rejection instead of making it absolute.
 set(NEMI_FLEDGE_SCRIPT_BINDINGS "" CACHE STRING "Absolute path to one trusted C or C++ script bindings source")
 if(NOT "${NEMI_FLEDGE_SCRIPT_BINDINGS}" STREQUAL "")
@@ -30,14 +27,19 @@ if(_nemi_headless_kit)
     set(_rules_args)
     set(_rules_inputs)
     add_custom_target(nemi_headless_kit_check COMMAND ${_nemi_kit_verify} VERBATIM)
+    set(_interpreter_root "${NEMI_FLEDGE_INTERPRETER_RUNTIME}")
     nemi_add_headless_from_kit()
     add_dependencies(nemi_headless nemi_headless_kit_check)
 else()
     include("${CMAKE_CURRENT_LIST_DIR}/Standalone.cmake")
     set(_rules_args ${_script_args})
     set(_rules_inputs ${_script_inputs})
-    if(NEMI_FLEDGE_INTERPRETER)
-        nemi_headless_script_library()
+    set(_interpreter_root "${NEMI_FLEDGE_SOURCE}")
+endif()
+if(NEMI_FLEDGE_INTERPRETER)
+    include("${CMAKE_CURRENT_LIST_DIR}/Interpreter.cmake")
+    nemi_headless_script_library("${_interpreter_root}")
+    if(NOT _nemi_headless_kit)
         list(APPEND _rules_args --interpreter "$<TARGET_FILE:nemi_script>")
         list(APPEND _rules_inputs nemi_script)
     endif()
@@ -92,6 +94,9 @@ if(NOT _nemi_headless_kit)
     string(SHA256 _rules_key "${_rules_args};${_rules_inputs};${NEMI_NUMERIC_MODE}")
     file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
     nemi_fledge_standalone_program(nemi_headless headless headless/main program)
+endif()
+if(NEMI_FLEDGE_INTERPRETER)
+    nemi_headless_link_script(nemi_headless)
 endif()
 # Explicit packaging only. Do not mark the kit as a build byproduct:
 # another run may find an existing distribution and must never clean it.
@@ -156,10 +161,15 @@ if(NOT _nemi_headless_kit)
 endif()
 if(NEMI_BUILD_TESTS)
     if(NEMI_FLEDGE_INTERPRETER)
-        add_test(NAME fledge_headless_interpreted_commands COMMAND "${CMAKE_COMMAND}" -E env
-            "FLEDGE=${_compiler}"
-            "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_commands.py"
-            $<TARGET_FILE:nemi_script>)
+        set(_kit_runtime_args)
+        if(_nemi_headless_kit)
+            set(_kit_runtime_args --interpreter-runtime "${_interpreter_root}")
+        else()
+            add_test(NAME fledge_headless_interpreted_commands COMMAND "${CMAKE_COMMAND}" -E env
+                "FLEDGE=${_compiler}"
+                "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_commands.py"
+                $<TARGET_FILE:nemi_script>)
+        endif()
         set(_interpreter_cases)
         if(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND _pulse_version STREQUAL "1")
             list(APPEND _interpreter_cases $<TARGET_FILE:nemi_headless> --pulse $<TARGET_FILE:nemi_headless>)
@@ -168,7 +178,7 @@ if(NEMI_BUILD_TESTS)
         endif()
         add_test(NAME fledge_headless_interpreted_twins COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_twins.py" ${_interpreter_cases}
-            --library $<TARGET_FILE:nemi_script> --include "${NEMI_FLEDGE_SOURCE}/include")
+            --library $<TARGET_FILE:nemi_script> --include "${_interpreter_root}/include")
     endif()
     if(_typed_income)
         add_test(NAME fledge_headless_typed_income COMMAND "${Python3_EXECUTABLE}" -B
@@ -189,11 +199,11 @@ if(NEMI_BUILD_TESTS)
             Kit.test_universal_typed_income_missing_twin Kit.test_universal_bw_registration)
     elseif(_nemi_headless_kit AND NOT _catalog_pin AND NOT _project_fledge AND NOT NEMI_FLEDGE_RULES)
         add_test(NAME fledge_headless_kit COMMAND "${Python3_EXECUTABLE}" -B
-            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}" ${_kit_runtime_args}
             --arch "${_headless_arch}" --mode "${NEMI_NUMERIC_MODE}")
     elseif(_nemi_headless_kit AND _pulse_version)
         add_test(NAME fledge_headless_pulse_kit COMMAND "${Python3_EXECUTABLE}" -B
-            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}" ${_kit_runtime_args}
             --arch "${_headless_arch}" --mode "${NEMI_NUMERIC_MODE}" --pulse "${_pulse_version}")
     elseif(NOT _nemi_headless_kit)
         add_test(NAME fledge_headless_auto COMMAND "${CMAKE_COMMAND}"
@@ -315,13 +325,16 @@ if(NEMI_BUILD_TESTS)
            AND EXISTS "${NEMI_CONTENT_DIR}/scripts/fire.lua")
             if(_nemi_headless_kit)
                 add_test(NAME fledge_headless_binding_kit COMMAND "${Python3_EXECUTABLE}" -B
-                    "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"
+                    "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}" ${_kit_runtime_args}
                     --arch "${_headless_arch}" --mode "${NEMI_NUMERIC_MODE}" --lab)
             endif()
             add_test(NAME fledge_headless_binding COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless>)
         endif()
-        if(NOT _typed_income)
+        if(NEMI_FLEDGE_INTERPRETER AND NOT _typed_income)
+            add_test(NAME fledge_headless_income COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_twins.py" $<TARGET_FILE:nemi_headless>)
+        elseif(NOT _typed_income)
             add_test(NAME fledge_headless_income COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_income.py" $<TARGET_FILE:nemi_headless>)
         endif()

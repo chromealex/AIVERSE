@@ -12,7 +12,7 @@ FIXTURE = Path(__file__).resolve().with_name("fledge_headless_targets")
 ROOT = FIXTURE.parents[2]
 
 
-def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
+def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False, runtime=None):
     for name in ("program.c", "manifest.json"):
         if not (kit / name).is_file():
             raise AssertionError(f"Missing kit file {name}")
@@ -25,18 +25,65 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
         env.pop(name, None)
     build = work / "same cache"
 
+    interpreter = []
+    if runtime:
+        # Provision just the two runtime inputs. No compiler, source tree
+        # or provider from the producer is used for the selection checks.
+        provisioned = work / "runtime only"
+        files = ("include/fledge.h", "target/release/libfledge.a")
+        for name in files:
+            (provisioned / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(runtime / name, provisioned / name)
+        interpreter = ["-DNEMI_FLEDGE_INTERPRETER=ON", f"-DNEMI_FLEDGE_INTERPRETER_RUNTIME={provisioned}"]
+
     def configure(expected, *options):
         # The fixture checks the target sources and native links as well as selection.
-        command = ["cmake", "-S", str(FIXTURE), "-B", str(build), f"-DEXPECT={expected}", *options]
+        command = ["cmake", "-S", str(FIXTURE), "-B", str(build), f"-DEXPECT={expected}", *interpreter, *options]
         result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=120)
         if result.returncode:
             keys = ", ".join(option.split("=", 1)[0] for option in options)
             raise AssertionError(f"Expected {expected} after {keys}\n{result.stdout}\n{result.stderr}")
 
+    def check_runtime():
+        if not runtime:
+            return
+
+        def refused(message):
+            checked = subprocess.run(["cmake", "--build", build, "--target", "nemi_script"],
+                                     env=env, text=True, capture_output=True, timeout=120)
+            if not checked.returncode or message not in checked.stdout + checked.stderr:
+                raise AssertionError("nemi_script did not reject stale interpreter inputs")
+
+        configure("OFF", "-DNEMI_FLEDGE_INTERPRETER_RUNTIME=")
+        configure("OFF", "-DNEMI_FLEDGE_INTERPRETER_RUNTIME=", "-DNEMI_FLEDGE_INTERPRETER=OFF")
+        configure("ON")
+        for name in files:
+            path = provisioned / name
+            saved = path.stat()
+            with path.open("ab") as stream:
+                stream.write(b"x")
+            os.utime(path, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+            refused("stale or incompatible interpreter")
+            configure("OFF")
+            with path.open("rb+") as stream:
+                stream.truncate(saved.st_size)
+            configure("ON")
+
+        # Whitespace leaves the decoded manifest intact. Only the original
+        # manifest pin can catch this swap without another configure run.
+        configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={copy}")
+        manifest = copy / "manifest.json"
+        saved = manifest.stat()
+        with manifest.open("ab") as stream:
+            stream.write(b" ")
+        os.utime(manifest, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+        refused("distribution manifest mismatch")
+        configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}")
+
     # Change only a private copy. A stale input after configuration must
     # fail the actual target before compiling any of the executable sources.
     copy = work / "stale kit"
-    if not pulse and not lab and not community:
+    if runtime or not (pulse or lab or community):
         shutil.copytree(kit, copy)
 
     other_mode = "float" if mode == "deterministic" else "deterministic"
@@ -80,6 +127,7 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
         configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}", f"-DNEMI_CONTENT_DIR={project}",
                   f"-DNEMI_NUMERIC_MODE={mode}", f"-D{processor}={arch}",
                   f"-DNEMI_FLEDGE_RULES:FILEPATH={rules}", *settings)
+        check_runtime()
         configure("OFF", "-DNEMI_FLEDGE_RULES=")
         configure("ON", f"-DNEMI_FLEDGE_RULES:FILEPATH={rules}")
         for path in (rules, project / "scripts/lib/grid.lua"):
@@ -101,6 +149,7 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
         configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}", f"-DNEMI_CONTENT_DIR={project}",
                   f"-DNEMI_NUMERIC_MODE={mode}", f"-D{processor}={arch}",
                   f"-DNEMI_TEST_PULSE_V2={pulse - 1}", *settings)
+        check_runtime()
         configure("OFF", f"-DNEMI_TEST_PULSE_V2={2 - pulse}")
         configure("ON", f"-DNEMI_TEST_PULSE_V2={pulse - 1}", f"-DNEMI_NATIVE_DIR={project / 'native'}")
         configure("OFF", "-DNEMI_CONTENT_DIR=templates/skirmish", "-DNEMI_NATIVE_DIR=")
@@ -111,6 +160,7 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
     # the very same build directory and changes only the option under test.
     configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}", "-DNEMI_CONTENT_DIR=templates/skirmish",
               f"-DNEMI_NUMERIC_MODE={mode}", f"-D{processor}={arch}", *settings)
+    check_runtime()
     # Exercise the explicit kit even in a source distribution which also
     # supplies a generic kit. A configured checkout disables discovery.
     configure("ON", f"-DNEMI_FLEDGE_SOURCE:PATH={work / 'missing checkout'}")
@@ -164,9 +214,13 @@ def main():
     parser.add_argument("--pulse", type=int, choices=(1, 2))
     parser.add_argument("--lab", action="store_true")
     parser.add_argument("--community", action="store_true")
+    parser.add_argument("--interpreter-runtime", type=Path)
     args = parser.parse_args()
+    if args.interpreter_runtime and args.community:
+        parser.error("interpreter kits require headless")
     with tempfile.TemporaryDirectory(prefix="headless-kit-") as directory:
-        exercise(args.kit.resolve(), args.mode, args.arch, Path(directory), args.pulse, args.lab, args.community)
+        exercise(args.kit.resolve(), args.mode, args.arch, Path(directory), args.pulse, args.lab, args.community,
+                 args.interpreter_runtime)
 
 
 if __name__ == "__main__":

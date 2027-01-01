@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -76,6 +77,14 @@ elif sys.argv[1] == "run":
         assert sys.argv[-2] == "tools/wizard_catalog.fdg"
         print("ok")
 else:
+    label = ""
+    if "interpreter" in sys.argv:
+        assert sys.argv[3:5] == ["--feature", "interpreter"]
+        del sys.argv[3:5]
+        library = "libnemi_script.dylib" if sys.platform == "darwin" else "libnemi_script.so"
+        assert Path(library).read_bytes() == b"local script host"
+        assert Path(os.environ["LIBRARY_PATH"].split(os.pathsep)[0]).resolve() == Path.cwd()
+        label = " interpreter"
     assert sys.argv[1:6] == ["build", "--release", "--feature", "float", "--target-arch"]
     assert sys.argv[6] in os.getenv("TEST_KIT_ARCH","x86_64").split(";") and sys.argv[7] == "main.fdg"
     assert Path("locked").exists() and Path("main.fdg").read_text() == "test entry"
@@ -85,7 +94,7 @@ else:
     if Path("project_ai.fdg").read_text() == "policy":
         assert Path("project_native.fdg").read_text() == "install"
         assert Path("decision.fdg").read_text() == "plan"
-    Path(os.environ["FLEDGE_EMIT_C"]).write_text("/* "+sys.argv[6]+" */ int main(void){return 0;}")
+    Path(os.environ["FLEDGE_EMIT_C"]).write_text("/* "+sys.argv[6]+label+" */ int main(void){return 0;}")
 """)
         self.compiler.chmod(0o755)
         self.call("create")
@@ -851,6 +860,103 @@ endif()
         configure("ON", "-DNEMI_FLEDGE_HEADLESS_KIT=")
         (self.engine / "shared.fdg").write_text("stale input")
         configure("OFF")
+
+    @unittest.skipUnless(sys.platform in ("darwin", "linux"), "native interpreter host")
+    def test_interpreter(self):
+        machine = platform.machine().lower()
+        arch = "arm64" if machine == "aarch64" else machine
+        if arch not in ("arm64", "x86_64"):
+            self.skipTest("unsupported host architecture")
+        other = "arm64" if arch == "x86_64" else "x86_64"
+        library = self.root / ("libnemi_script.dylib" if sys.platform == "darwin" else "libnemi_script.so")
+        library.write_bytes(b"local script host")
+        create = ["--interpreter", library]
+        runtime = {"include/fledge.h": b"public header", "target/release/libfledge.a": b"static runtime"}
+        for name, content in runtime.items():
+            path = self.checkout / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        scripts = self.engine / "scripts"
+        scripts.mkdir()
+        sources = [scripts / "Interpreter.c", scripts / "Interpreter.h"]
+        for path in sources:
+            shutil.copyfile(REPO / "engine/fledge/scripts" / path.name, path)
+
+        # A valid catalog and ordinary kit of the same architecture isolate the
+        # rejection of mixed bindings from an unrelated stale-input failure.
+        shutil.copyfile(REPO / "tools/fledge/headless_lab.py", self.repo / "tools/fledge/headless_lab.py")
+        (self.engine / "game/headless_rules.fdg").write_text("// no built-in registration")
+        (self.engine / "tools").mkdir()
+        (self.engine / "tools/wizard_catalog.fdg").write_text("// catalog checker")
+        project = self.root / "catalog project"
+        (project / "scripts").mkdir(parents=True)
+        (project / "game.json").write_text('{"rules":"rules.json","maps":[{"file":"map.json"}]}')
+        (project / "map.json").write_text('{"size":[8,8]}')
+        (project / "rules.json").write_text('{"scripts":["scripts/hooks.lua"]}')
+        (project / "scripts/hooks.lua").write_text("function on_start() state.count=1 end")
+        catalog = ["--catalog-project", project]
+        self.kit = self.root / "catalog"
+        self.call("create", arch=arch, flags=catalog)
+        self.call(arch=arch, flags=catalog)
+        self.kit = plain = self.root / "plain"
+        self.call("create", arch=arch)
+        self.call(arch=arch)
+        generic = json.loads((plain / "manifest.json").read_bytes())
+        self.assertNotIn("interpreter", generic)
+        for label, cpu, flags in (("foreign", other, create), ("community", arch, [*create, "--app", "community"]),
+                                  ("mixed", arch, [*create, *catalog])):
+            self.kit = self.root / label
+            self.call("create", arch=cpu, flags=flags, success=False)
+            self.assertFalse((self.kit / "manifest.json").exists())
+
+        self.kit = kit = self.root / "interpreted"
+        self.call("create", arch=arch, flags=["--interpreter-runtime", self.checkout], success=False)
+        self.call("create", arch=arch, flags=create)
+        self.call(arch=arch, flags=create, success=False)
+        self.assertIn(b" interpreter */", (kit / "program.c").read_bytes())
+        raw = (kit / "manifest.json").read_bytes()
+        self.assertNotIn(str(self.root).encode(), raw)
+        manifest = json.loads(raw)
+        self.assertEqual(manifest["interpreter"], {name: hashlib.sha256(data).hexdigest()
+                                                    for name, data in runtime.items()})
+        expected = dict(generic["inputs"])
+        for path in sources:
+            expected[path.relative_to(self.repo).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertEqual(manifest["inputs"], expected)
+        self.assertEqual({p.relative_to(kit) for p in kit.rglob("*") if p.is_file()},
+                         {p.relative_to(plain) for p in plain.rglob("*") if p.is_file()})
+        for path in kit.rglob("*"):
+            if path.is_file():
+                for binary in (library.read_bytes(), runtime["target/release/libfledge.a"]):
+                    self.assertNotIn(binary, path.read_bytes())
+
+        # Verification may depend only on the two explicit runtime files,
+        # without the original checkout, compiler or temporary host library.
+        offline = self.root / "offline runtime"
+        for name in runtime:
+            path = offline / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.checkout / name, path)
+        self.checkout.rename(self.root / "absent compiler")
+        library.rename(self.root / "absent host")
+        verify = ["--interpreter-runtime", offline]
+        self.call(arch=arch, flags=verify)
+        self.call(arch=arch, success=False)
+        self.call(arch=other, flags=verify, success=False)
+        self.call(arch=arch, flags=[*verify, "--app", "community"], success=False)
+        self.call(arch=arch, flags=[*verify, *catalog], success=False)
+        self.kit = plain
+        self.call(arch=arch, flags=verify, success=False)
+        self.call(arch=arch)
+        self.kit = kit
+        for path in [offline / name for name in runtime] + sources:
+            with self.subTest(input=path.name):
+                saved = path.rename(self.root / ("saved-" + path.name))
+                self.call(arch=arch, flags=verify, success=False)
+                path.write_bytes(saved.read_bytes() + b" ")
+                self.call(arch=arch, flags=verify, success=False)
+                path.write_bytes(saved.read_bytes())
+        self.call(arch=arch, flags=verify)
 
     def test_community_entry(self):
         flags = ["--app", "community"]

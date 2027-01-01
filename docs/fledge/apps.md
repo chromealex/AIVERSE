@@ -109,6 +109,40 @@ budget. Use only deterministic, trusted implementations. Loading or replaying
 a match requires the same functions in the receiving build. The recording
 contains the Fledge source and does not embed native code.
 
+### Local interpreter kits
+
+A producer with the pinned Fledge checkout can prepare a source kit for a
+native single-architecture macOS or Linux build. The example uses Pulse v1.
+Set `ARCH` to `arm64` or `x86_64` and `SCRIPT_LIBRARY` to the built
+`libnemi_script.dylib` or `libnemi_script.so`. Use a new directory for `KIT`.
+
+```sh
+python3 -B tools/fledge/headless_kit.py create "$KIT" --arch "$ARCH" \
+    --mode deterministic --native-dir "$PWD/tests/fledge/pulse/native" \
+    --interpreter "$SCRIPT_LIBRARY"
+```
+
+The consumer needs the same engine sources, a C compiler, CMake, Python
+and a trusted local `RUNTIME` directory with the producer's exact
+`include/fledge.h` and `target/release/libfledge.a`. The latter two files
+are fingerprinted in the manifest and supplied separately. Keep locally
+built archives private. The manifest detects changed inputs and does not
+authenticate their producer. No Fledge compiler or package fetch is needed.
+
+```sh
+cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DNEMI_HEADLESS_ONLY=ON \
+    -DNEMI_FETCH_TEMPLATES=OFF -DNEMI_CONTENT_DIR="$PWD/tests/fledge/pulse" \
+    -DNEMI_FLEDGE_HEADLESS_KIT="$KIT" -DNEMI_FLEDGE_INTERPRETER=ON \
+    -DNEMI_FLEDGE_INTERPRETER_RUNTIME="$RUNTIME"
+cmake --build "$BUILD" --target nemi_headless
+```
+
+On macOS select the same CPU with `-DCMAKE_OSX_ARCHITECTURES="$ARCH"` if
+the default differs. A trusted helper can be selected at consumer build time
+with the same `NEMI_FLEDGE_SCRIPT_BINDINGS` option. C++ helpers require a
+C++ compiler. Universal, catalog-bound and community kits use the existing
+compiled-only workflow.
+
 Select standalone for the verified Income interpreter example and reject an explicit interpreter request when only the legacy host is available. See [checks](../agent-handoffs/fledge-apps-income-interpreter-auto.md).
 
 Integrate the port into 6.0.0, preserve release startup behavior and measure against the last unported release revision. See [checks](../agent-handoffs/fledge-apps-release600.md).

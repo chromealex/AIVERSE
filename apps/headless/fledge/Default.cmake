@@ -1,6 +1,8 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Runtime.cmake")
 set(NEMI_FLEDGE_HEADLESS_KIT "" CACHE PATH "Trusted headless source kit created by tools/fledge/headless_kit.py")
 
+set(NEMI_FLEDGE_INTERPRETER_RUNTIME "" CACHE PATH "Local Fledge headers and static library for an explicit interpreter kit")
+
 # Income twins and project scripts share the same VM and rule readers.
 function(nemi_headless_script_dependencies engine)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -807,6 +809,10 @@ function(nemi_headless_kit result)
         return()
     endif()
     list(LENGTH CMAKE_OSX_ARCHITECTURES count)
+    if(NEMI_FLEDGE_INTERPRETER AND (NOT NEMI_FLEDGE_HEADLESS_KIT OR NOT NEMI_FLEDGE_INTERPRETER_RUNTIME
+       OR NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|Linux)$" OR CMAKE_CROSSCOMPILING OR count GREATER 1))
+        return()
+    endif()
     if(APPLE AND count GREATER 1)
         include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/UniversalKit.cmake")
         nemi_universal_kit(pair)
@@ -853,7 +859,17 @@ function(nemi_headless_kit result)
             file(SHA256 "${kit}/manifest.json" pin)
         endif()
     endif()
-    if(pin)
+    if(NEMI_FLEDGE_INTERPRETER)
+        if(_kit_catalog_digest OR NOT EXISTS "${kit}/manifest.json"
+           OR IS_DIRECTORY "${kit}/manifest.json" OR IS_SYMLINK "${kit}/manifest.json")
+            return()
+        endif()
+        # Pin the complete manifest, including both runtime hashes. Keep
+        # explicit generic kits eligible for the builtin factory probe.
+        file(SHA256 "${kit}/manifest.json" interpreter_pin)
+        list(APPEND verify --interpreter-runtime "${NEMI_FLEDGE_INTERPRETER_RUNTIME}"
+            --manifest-sha256 "${interpreter_pin}")
+    elseif(pin)
         list(APPEND verify --manifest-sha256 "${pin}")
     endif()
     set(verified OFF)
@@ -922,7 +938,18 @@ function(nemi_select_headless result)
         endif()
         message(FATAL_ERROR "Protected content requires native headless")
     endif()
-    nemi_pinned_checkout(checkout)
+    if(NEMI_FLEDGE_INTERPRETER_RUNTIME)
+        # An explicit offline runtime must never pick up an ambient compiler.
+        if(NOT NEMI_FLEDGE_INTERPRETER OR NOT NEMI_FLEDGE_HEADLESS_KIT
+           OR NOT IS_ABSOLUTE "${NEMI_FLEDGE_INTERPRETER_RUNTIME}"
+           OR "${NEMI_FLEDGE_INTERPRETER_RUNTIME}" MATCHES "[;\r\n]|[$]<"
+           OR "${NEMI_FLEDGE_HEADLESS_KIT}" MATCHES "[;\r\n]|[$]<")
+            return()
+        endif()
+        set(checkout "")
+    else()
+        nemi_pinned_checkout(checkout)
+    endif()
     if(NOT checkout)
         nemi_headless_kit(kit)
         if(kit)

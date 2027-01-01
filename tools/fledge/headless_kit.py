@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -205,8 +206,20 @@ def factory_catalog(root, mode, compiler, info):
     return []
 
 
-def identity(arch, mode, options, *, compiler=None, pin=None):
+def interpreter_inputs(info, runtime):
+    # Pin only the inputs used to rebuild nemi_script locally. The producer's
+    # shared library is needed by the compiler's link step, never by the kit.
+    info["interpreter"] = {name: digest(runtime / name) for name in
+                           ("include/fledge.h", "target/release/libfledge.a")}
+    for name in ("Interpreter.c", "Interpreter.h"):
+        path = ENGINE / "scripts" / name
+        info["inputs"][path.relative_to(ROOT).as_posix()] = source_digest(path)
+
+
+def identity(arch, mode, options, *, compiler=None, pin=None, runtime=None):
     info = metadata(arch, mode, options.app)
+    if runtime is not None:
+        interpreter_inputs(info, runtime)
     catalog = options.catalog_project
     if catalog is not None:
         if (options.app != "headless" or options.pulse_v2 or options.rules_project is not None
@@ -270,7 +283,10 @@ def create(directory, arch, mode, options):
     if directory.exists() or directory.is_symlink():
         raise FileExistsError
     directory.parent.mkdir(parents=True, exist_ok=True)
-    before, flags = identity(arch, mode, options, compiler=compiler)
+    runtime = checkout if options.interpreter else None
+    before, flags = identity(arch, mode, options, compiler=compiler, runtime=runtime)
+    if options.interpreter:
+        flags.extend(["--interpreter", options.interpreter])
     # The compiler writes scratch data adjacent to its output. Only expose
     # the translation unit after a successful locked build.
     with tempfile.TemporaryDirectory(dir=directory.parent, prefix=".nemi-kit-") as work:
@@ -290,7 +306,7 @@ def create(directory, arch, mode, options):
             target = directory / path.relative_to(checkout)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-    if before != identity(arch, mode, options, pin=before.get("catalog"))[0]:
+    if before != identity(arch, mode, options, pin=before.get("catalog"), runtime=runtime)[0]:
         raise KitError("headless inputs changed during generation")
     before["files"] = payload(directory)
     release("scan-paths", "--root", ROOT, "--root", checkout, "--root", directory, directory)
@@ -310,7 +326,8 @@ def verify(directory, arch, mode, options):
     manifest = json.loads(raw.decode("utf-8"))
     if not isinstance(manifest, dict):
         raise KitError("unexpected manifest structure")
-    expected, _ = identity(arch, mode, options, pin=manifest.get("catalog"))
+    expected, _ = identity(arch, mode, options, pin=manifest.get("catalog"),
+                           runtime=options.interpreter_runtime)
     if set(manifest) != set(expected) | {"files"}:
         raise KitError("unexpected manifest structure")
     # Git may convert the sole VERSION line on checkout. Match the exact
@@ -349,12 +366,30 @@ def main():
     parser.add_argument("--rules-project", type=Path, help="project with the original simulation scripts")
     parser.add_argument("--rules", type=Path, help="Fledge registration module or JSON map index")
     parser.add_argument("--rules-map", help="relative map adding script entries")
+    parser.add_argument("--interpreter", type=Path, help="create with the local nemi_script shared library")
+    parser.add_argument("--interpreter-runtime", type=Path, help="verify against a local Fledge runtime root")
     parser.add_argument("--manifest-sha256", help="expected manifest digest from the source distribution")
     args = parser.parse_args()
     if args.command == "create" and args.manifest_sha256 is not None:
         parser.error("manifest digests are for verification only")
+    if args.interpreter or args.interpreter_runtime:
+        # Creation links a temporary native executable. At verification the
+        # requested CMake slice and manifest must agree, even when Python
+        # itself runs under translation (for example via Intel CMake).
+        machine = platform.machine().lower()
+        if (sys.platform not in ("darwin", "linux") or args.app != "headless"
+                or (args.command == "create" and args.arch != ("arm64" if machine == "aarch64" else machine))
+                or args.catalog_project):
+            parser.error("interpreter kits require native headless without catalog bindings")
+        if args.interpreter:
+            library = "libnemi_script.dylib" if sys.platform == "darwin" else "libnemi_script.so"
+            if (args.command != "create" or args.interpreter.name != library
+                    or args.interpreter.is_symlink() or not args.interpreter.is_file()):
+                parser.error("expected a local interpreter library for creation")
+        if args.interpreter_runtime and args.command != "verify":
+            parser.error("runtime roots are for verification only")
     sys.path.insert(0, str(ROOT))
-    for key in ("native_dir", "rules", "rules_project", "catalog_project"):
+    for key in ("native_dir", "rules", "rules_project", "catalog_project", "interpreter", "interpreter_runtime"):
         path = getattr(args, key)
         if path:
             setattr(args, key, path.absolute())
