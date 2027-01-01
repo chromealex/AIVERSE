@@ -68,6 +68,8 @@ fn _read(c: Pass, v: vm.Value, depth: int) -> tables.Value! {
 		if row.named<0 {
 			if c.strict { return tables.Group(out) }
 			row.named=int(vm._record(c.h,{}).n)
+			if depth>0 { out.project_row=row.named }
+			return tables.Group(out)
 		}
 		index = row.named
 	}
@@ -96,6 +98,7 @@ fn _read(c: Pass, v: vm.Value, depth: int) -> tables.Value! {
 			if c.strict { return tables.Nothing }
 		}
 	}
+	if len(record.fields)==0 { return tables.Group(out) }
 	for name in pairs.in_order_of_keys(record.fields) {
 		let clean = c.why==""
 		tables.put(out,name,_read(c,record.fields[name],depth+1)?)

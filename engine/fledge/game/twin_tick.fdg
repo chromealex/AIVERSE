@@ -73,6 +73,9 @@ struct Local { name:str, value:Value }
 // cells can refer to the function itself without an ownership cycle.
 struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
+	// Integer values are immutable and have no identity in Lua. Unlike
+	// tables and fx userdata, small literals can be shared across calls.
+	digits:[Value]
 	session:project_state.Session
 	project_args:[Value]
 	project:bool
@@ -300,7 +303,8 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {project_args:[],session:project_state.session(),project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,exhausted:false,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {digits:[_number(0),_number(1),_number(2),_number(3),_number(4),
+		_number(5),_number(6),_number(7),_number(8),_number(9)],project_args:[],session:project_state.session(),project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,exhausted:false,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
@@ -1120,6 +1124,25 @@ fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 // Lua 5.4 explist expands only the final unparenthesized call.
 // The expression after the last comma can supply zero or several values.
 fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
+	// Only the final argument can expand. A scalar tail fixes the
+	// length up front and avoids growing the array one slot at a time.
+	if len(nodes)-start>=3 {
+		let tail=nodes[len(nodes)-1]
+		if tail.op!="rest"&&tail.op!="apply"&&tail.op!="query"&&!(tail.op=="call"&&tail.text=="game.give") {
+			let fixed=map(range(start,len(nodes)),i=>h.digits[0])
+			for i in start..len(nodes) {
+				let n=nodes[i]
+				if n.op=="int" {
+					let previous=h.line
+					if n.line>0 { h.line=n.line }
+					_spend(h)?
+					fixed[i-start]=_literal_integer(h,n.text)
+					h.line=previous
+				} else { fixed[i-start]=_expr(h,g,n)? }
+			}
+			return fixed
+		}
+	}
 	let values:[Value] = []
 	for i in start..len(nodes) {
 		let n = nodes[i]
@@ -1130,7 +1153,7 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 		// the full expression dispatcher for each coordinate.
 		if n.op=="int" {
 			_spend(h)?
-			push(values,_literal_integer(n.text))
+			push(values,_literal_integer(h,n.text))
 		} else if i==len(nodes)-1&&n.op=="rest" {
 			_slots(h,1+len(h.extra))?
 			for v in h.extra { push(values,v) }
@@ -1489,8 +1512,8 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	return result
 }
 
-fn _literal_integer(s:str) -> Value {
-	if len(s)==1&&s[0]>='0'&&s[0]<='9' { return _number(s[0]-'0') }
+fn _literal_integer(h:Hook,s:str) -> Value {
+	if len(s)==1&&s[0]>='0'&&s[0]<='9' { return h.digits[s[0]-'0'] }
 	return _number(long(s))
 }
 
@@ -1498,7 +1521,7 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
-	if op=="int" { return _literal_integer(name) }
+	if op=="int" { return _literal_integer(h,name) }
 	if op=="string" { return _text(name) }
 	if op=="nil" { return _nil() }
 	if op=="project_state" { return project_state.state(h,g)? }

@@ -61,3 +61,20 @@ test "project grid limits fail only the offending handlers" {
 	}
 	assert contains(out,num.FLOAT ? "2a9b8145ea96b329" : "4430c1254b4cf3c5")
 }
+
+test "grid argument lists preserve final multireturn and aliases across ticks" {
+	let out=_run(@"function on_start()
+  local function tail() return 0,3 end
+  local path=game.grid_path(4,1,{true,true,true},tail())
+  state.left=path
+  state.right=path
+end
+on('tick',function(t)
+  state.left[1]=t
+  assert(state.right[1]==t)
+  local function check(a,b,c,d) assert(a==0 and b==1 and c==2 and d==3) end
+  check(0,1,2,3)
+  if t==15 then game.log('aliases',state.right[1]) end
+end)")?
+	if !contains(out,"[script t=15] aliases 15") { fail(out[..min(len(out),700)]) }
+}

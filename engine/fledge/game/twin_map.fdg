@@ -58,8 +58,12 @@ fn copy_project(h:vm.Hook,v:tables.Value,depth:int,rows:{int:vm.Value}?) -> vm.V
 					if !tables.is_nothing(item) { vm._put(h,result,vm._bool(key),copy_project(h,item,depth+1,rows)?)? }
 				}
 			}
-			for k in tables.numbers(t) { record.sequence[k] = copy_project(h,tables.of(t,k),depth+1,rows)? }
-			for k in tables.names(t) { record.fields[k] = copy_project(h,tables.at(t,k),depth+1,rows)? }
+			if len(t.by_number)>0 {
+				for k in tables.numbers(t) { record.sequence[k] = copy_project(h,tables.of(t,k),depth+1,rows)? }
+			}
+			if len(t.by_name)>0 {
+				for k in tables.names(t) { record.fields[k] = copy_project(h,tables.at(t,k),depth+1,rows)? }
+			}
 			if let seen=rows {
 				if t.project_row>=0 { seen[t.project_row]=result }
 			}
