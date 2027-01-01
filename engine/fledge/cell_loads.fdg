@@ -380,15 +380,19 @@ fn _test_load(log: [int], x: int) -> bool {
 	return x!=3
 }
 
-fn _test_make(at: Place) -> int! {
+// Keep worker closures distinct from local integer constructors. Fledge
+// checks all captures with the same callback signature across imports.
+value struct _TestPiece { number:int }
+
+fn _test_make(at: Place) -> _TestPiece! {
 	if at.x==2 { fail("two") }
-	return at.x*10
+	return _TestPiece {number:at.x*10}
 }
 
-fn _test_put(log: [int], n: int) -> ! { push(log, n) }
+fn _test_put(log: [int], n: _TestPiece) -> ! { push(log, n.number) }
 
 test "pieces are made on other threads and come into the world here" {
-	let begin: fn(Place) -> fn() -> int! = at => () => _test_make(at)
+	let begin: fn(Place) -> fn() -> _TestPiece! = at => () => _test_make(at)
 	let l = loads(Room { bytes: 100, pieces: 9, again: 1000000 }, 100, 4, true, begin)
 	for x in 0..4 { assert offer(l, _test_place(x, 0), 10) }
 	assert !offer(l, _test_place(5, 0), 101)
