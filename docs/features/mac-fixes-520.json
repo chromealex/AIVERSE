@@ -83,14 +83,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "A source change now also waits for submitted frames; frame times not measured.",
-      "evidence": []
+      "status": "pass",
+      "note": "Metal animated caster test in auto mode selected the GPU and converged in 27.346 ms on this run. No frame rate claim.",
+      "evidence": [
+        "docs/evidence/mac-metal-522-59cfdd38.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Checked on macOS arm64. Other platforms and x86_64 are left to CI of 5.2.0.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS arm64 Metal, Release. No new claim for Intel Macs.",
+      "evidence": [
+        "docs/evidence/mac-metal-522-59cfdd38.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -100,7 +104,7 @@
       ]
     },
     "headless": {
-      "status": "not_run",
+      "status": "not_applicable",
       "note": "Rendering and platform code only.",
       "evidence": []
     },
@@ -110,9 +114,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Results and the three explained failures are in the handoff; no recorded report yet.",
-      "evidence": []
+      "status": "pass",
+      "note": "Metal Hi-Z and animated lighting host regressions passed on the 5.2.2 candidate. The earlier handoff retains the original failures and reruns.",
+      "evidence": [
+        "docs/evidence/mac-metal-522-59cfdd38.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -129,9 +135,11 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "No demo for these fixes.",
-      "evidence": []
+      "status": "pass",
+      "note": "The shipped macOS corrections are documented in the public roadmap for 5.2.0. These Metal-specific fixes have no browser demo.",
+      "evidence": [
+        "docs/devlog/systems.json"
+      ]
     }
   },
   "integrations": {
@@ -140,5 +148,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/mac-metal-522-59cfdd38.json"
+  ]
 }

@@ -7,6 +7,8 @@ _menus = nil
 local ask = menus.ask
 
 -- ------------------------------------------------------------------ events
+local startup = _nemiStartup
+local retryRoot
 local handlers = {}
 -- Optional host observer for individual callbacks. Keep the original pcall in
 -- yieldable coroutines and when there is no standalone diagnostic session.
@@ -174,6 +176,11 @@ function answers.choice(name, which)
     if type(fn) == "function" then fn() end
 end
 function answers.event(name, value)
+    if startup and name == "_nemiStartup" then
+        startup(value.phase, value.screen, value.attempt)
+        retryRoot = value.phase == 3 and value.attempt < 3 and params[value.screen] or nil
+        return
+    end
     if name == "profile" then
         shared = shared or handlers.profile ~= nil
         value = data
@@ -181,17 +188,30 @@ function answers.event(name, value)
     game._emit(name, value)
 end
 function answers.hook(name, what)
+    local root = what == "openRoot"
+    if root then what = "open" end
     local fn = hooks[name] and hooks[name][what]
-    if not fn then return false end
+    if not fn then return root end
     local ok, result
     if what == "open" then ok, result = pcall(fn, params[name] or {}, ui.document(name))
     elseif what == "close" then ok, result = pcall(fn, ui.document(name))
     else ok, result = pcall(fn) end
     if not ok and what ~= "back" then print("ui: " .. tostring(result)) end
+    if root then return ok end
     return ok and result and true or false
 end
 function answers.done(id, values)
     local fn = waiting[id]
     waiting[id] = nil
     run("shop", fn, table.unpack(values, 1, 3))
+end
+
+if startup then
+    ask("enableStartup")
+    game.on("update", function(dt)
+        if not retryRoot then return end
+        given = retryRoot
+        local _, pending = ask("advanceStartup", nil, dt)
+        if not pending then retryRoot = nil end
+    end)
 end

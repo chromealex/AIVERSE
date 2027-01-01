@@ -22,7 +22,7 @@ value struct UiPiece {
 
 value struct UiTexture {
 	texture: int
-	name: int // of a picture that somebody else draws, -1: none
+	name: int // of a picture that somebody else draws, -1: none, _SPLASH: startup image
 	is_own, is_light, is_flipped: int // is_light: premultiplied in linear light, the card decodes it
 }
 
@@ -245,18 +245,26 @@ fn set_turn(p: UiPainter, turn: [f32]) {
 	_times(p.view, p.turn, p.both)
 }
 
+// Shared startup images have straight alpha. Never release the owner's texture.
+const _SPLASH = -2
+fn _splash(id: int) -> UiTexture = UiTexture { texture: id, name: _SPLASH, is_own: 0, is_light: 0, is_flipped: 0 }
+fn _colour_mode(t: UiTexture, linear: bool) -> f32 {
+	if t.name==_SPLASH { return 2.0 }
+	return linear&&t.is_light==0&&t.texture!=0 ? 1.0 : 0.0
+}
+
 // `at` has the way to go and room for the bounds. False: there is no such piece.
 fn show(g: gpu.Gpu, p: UiPainter, piece, texture: long, at: [f32]) -> bool {
 	if piece<=0||piece>len(p.pieces) { return false }
 	let i = p.pieces[piece-1]
 	var picture = p.white
-	var decode = false
+	var mode: f32 = 0.0
 	var flipped = false
 	if texture>0&&texture<=len(p.textures) {
 		let t = p.textures[texture-1]
 		if t.texture!=0 {
 			picture = t.texture
-			decode = t.is_light==0
+			mode = _colour_mode(t, p.is_light)
 		}
 		flipped = t.is_flipped!=0
 	}
@@ -265,7 +273,7 @@ fn show(g: gpu.Gpu, p: UiPainter, piece, texture: long, at: [f32]) -> bool {
 	for k in 0..16 { u[k] = m[k] }
 	u[16] = at[0]
 	u[17] = at[1]
-	u[18] = p.is_light&&decode ? 1.0 : 0.0
+	u[18] = mode
 	u[19] = flipped ? 1.0 : 0.0
 	p.draws += 1
 	at[2] = i.left+at[0]
@@ -455,7 +463,9 @@ fn _near(x: f32) -> int {
 
 // ---- one function for all of it
 
-enum PaintDo { CLOSE, LIGHT, BEGIN, ADD, DROP, SHOW, TURN, SHARE, SHOWS, LOAD_SHARED, LOAD_POINTS, LOAD_PICTURE, DROP_TEXTURE, CLIP, SET_CLIP, MASK, ADD_MASK, IS_READY, DRAWS, IS_LIGHT }
+enum PaintDo { CLOSE, LIGHT, BEGIN, ADD, DROP, SHOW, TURN, SHARE, SHOWS, LOAD_SHARED, LOAD_POINTS, LOAD_PICTURE, DROP_TEXTURE, CLIP, SET_CLIP, MASK, ADD_MASK, IS_READY, DRAWS, IS_LIGHT, LOAD_SPLASH }
+
+fn _loading(op: PaintDo) -> bool = op==PaintDo.LOAD_SHARED||op==PaintDo.LOAD_POINTS||op==PaintDo.LOAD_PICTURE||op==PaintDo.LOAD_SPLASH
 
 // What `call` makes goes at its end, so lists of the painter grow here.
 fn _make_room(p: UiPainter, op: PaintDo) {
@@ -463,7 +473,7 @@ fn _make_room(p: UiPainter, op: PaintDo) {
 		push(p.pieces, _no_piece())
 		push(p.free_pieces, len(p.pieces))
 	}
-	if (op==PaintDo.LOAD_SHARED||op==PaintDo.LOAD_POINTS||op==PaintDo.LOAD_PICTURE)&&len(p.free_textures)==0 {
+	if (_loading(op))&&len(p.free_textures)==0 {
 		push(p.textures, _no_texture())
 		push(p.free_textures, len(p.textures))
 	}
@@ -481,7 +491,7 @@ fn call(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: ptr, count: int,
 		if op==PaintDo.SHOW { gpu.copy(row, gpu.inside_floats(x, 0), 4*count) }
 	}
 	if r!=0 {
-		if op==PaintDo.ADD { pop(p.free_pieces) } else if op==PaintDo.LOAD_SHARED||op==PaintDo.LOAD_POINTS||op==PaintDo.LOAD_PICTURE { pop(p.free_textures) } else if op==PaintDo.DROP { push(p.free_pieces, int(a)) } else if op==PaintDo.DROP_TEXTURE { push(p.free_textures, int(a)) }
+		if op==PaintDo.ADD { pop(p.free_pieces) } else if _loading(op) { pop(p.free_textures) } else if op==PaintDo.DROP { push(p.free_pieces, int(a)) } else if op==PaintDo.DROP_TEXTURE { push(p.free_textures, int(a)) }
 	}
 	return r
 }
@@ -500,6 +510,7 @@ fn _work(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: [f32], bytes: p
 		TURN => { set_turn(p, row) }
 		SHARE => { share(g, p, gpu.bytes_at(bytes, many), int(a), _low(b), _high(b)&0x7fffffff, b<0) }
 		SHOWS => { return gpu.yes(shows(p, gpu.bytes_at(bytes, many))) }
+		LOAD_SPLASH => { return _keep(p, _splash(_low(a))) }
 		LOAD_SHARED => { return load_shared(p, gpu.bytes_at(bytes, many)) }
 		LOAD_POINTS => { return load_points(g, p, bytes, int(a), int(b)) }
 		LOAD_PICTURE => { return load_picture(g, p, bytes, int(a), int(b)) }
@@ -527,4 +538,15 @@ test "what is common to two rectangles" {
 	let r = _common(_Rect { left: 0, top: 0, right: 10, bottom: 10 }, _Rect { left: 20, top: 5, right: 30, bottom: 30 })
 	assert r.left==20&&r.right==20&&r.top==5&&r.bottom==10
 	assert _near(-0.5)==0&&_near(2.5)==3&&_near(1e30)==1000000000
+}
+
+test "startup images keep straight alpha in both pipelines without taking ownership" {
+	let image = _splash(17)
+	assert image.is_own==0&&image.texture==17&&_loading(PaintDo.LOAD_SPLASH)
+	assert _colour_mode(image, true)==2.0&&_colour_mode(image, false)==2.0
+	var shared = image
+	shared.name = 0
+	assert _colour_mode(shared, true)==1.0&&_colour_mode(shared, false)==0.0
+	shared.is_light = 1
+	assert _colour_mode(shared, true)==0.0&&_colour_mode(_no_texture(), true)==0.0
 }

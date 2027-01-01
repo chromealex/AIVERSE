@@ -3,6 +3,7 @@
 // the game. Images are decoded one per frame so the first frame never waits for them; everything
 // is a handful of textured quads (one pipeline, no render targets), fine for the weakest GPUs.
 #pragma once
+#include "engine/gfx/StartupImage.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -48,7 +49,7 @@ public:
     float shownProgress() const { return shown_; }
 
 private:
-    struct LayerTex { std::vector<gfx::TextureHandle> frames; gfx::TextureHandle sheet; int w = 0, h = 0, sheetW = 0, sheetH = 0; };
+    struct LayerTex { std::vector<gfx::TextureHandle> frames; gfx::TextureHandle sheet; int w = 0, h = 0, sheetW = 0, sheetH = 0; std::shared_ptr<gfx::StartupImage> shared; };
     void loadImage(int index);
     void quad(float cx, float cy, float w, float h, float rot, const float uv[4], uint32_t color);
 

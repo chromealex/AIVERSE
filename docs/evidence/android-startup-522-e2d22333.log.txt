@@ -1,0 +1,14 @@
+android_input_watchdog PASS
+gl_program_build_pool PASS
+android_surface_recovery PASS
+android_startup_trace PASS
+android_gpu_exit PASS
+ui: engine/assets/ui/lib/meta.lua:452: ui: no screen 'transient' (ui/screens/transient.rml)
+ui: tests/android_startup.lua:25: injected open error
+ui: engine/assets/ui/lib/meta.lua:452: ui: no screen 'missing' (ui/screens/missing.rml)
+ui: engine/assets/ui/lib/meta.lua:452: ui: no screen 'missing' (ui/screens/missing.rml)
+ui: engine/assets/ui/lib/meta.lua:452: ui: no screen 'missing' (ui/screens/missing.rml)
+ui: engine/assets/ui/lib/meta.lua:452: ui: no screen 'missing' (ui/screens/missing.rml)
+ui: engine/assets/ui/lib/meta.lua:452: ui: no screen 'missing' (ui/screens/missing.rml)
+ui: tests/android_startup.lua:41: superseded
+Android root screen recovery passed

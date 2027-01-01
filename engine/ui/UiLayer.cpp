@@ -1,3 +1,6 @@
+#ifdef __ANDROID__
+#include "engine/platform/android/StartupTrace.h"
+#endif
 #include "UiLayer.h"
 #include "UiPatch.h"
 #include "UiScreenReader.h"
@@ -499,6 +502,10 @@ std::optional<markup::UiCoverage> UiLayer::renderMarkupCoverage(markup::FrameKey
 void UiLayer::render() {
     if (!context()) return;
     Impl& m = *impl_;
+#ifdef __ANDROID__
+    auto& startupTrace = platform::startup::trace();
+    startupTrace.renderBegin();
+#endif
     const auto dims = m.context->GetDimensions();
     if (m.renderer.linear()) {
         m.dev->endPass();   // the caller's pass: the UI goes into the layer first
@@ -515,11 +522,17 @@ void UiLayer::render() {
             m.markupCoverage->alphaEvidence=m.linear.captureMarkupAlpha(m.markupCoverage->frame);
 #endif
         m.linear.composite(m.targetColor, m.targetDepth, dims.x, dims.y, drew);
+#ifdef __ANDROID__
+        startupTrace.renderEnd(drew);
+#endif
         m.dev->setScissor({});
         return;
     }
     m.renderer.beginFrame(dims.x, dims.y);
     m.context->Render();
+#ifdef __ANDROID__
+    startupTrace.renderEnd(m.renderer.draws() != 0);
+#endif
     m.dev->setScissor({});
 }
 

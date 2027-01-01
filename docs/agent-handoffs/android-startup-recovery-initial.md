@@ -1,0 +1,1 @@
+Android startup recovery for 5.2.2 from 0523ffcff0. Keep upstream watchdog and GL pool. Port lifecycle, texture sharing, diagnostics and root transition fixes. Next run host tests and Android compile checks. No tests yet.

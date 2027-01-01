@@ -87,6 +87,17 @@ public class NemiActivity extends NativeActivity {
         }
     }
 
+    // Match the exact process that wrote the checkpoint. Unknown on pre-R devices.
+    public int startupExitReason(int pid) {
+        if (Build.VERSION.SDK_INT < 30) return 0;
+        try {
+            android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
+            for (android.app.ApplicationExitInfo info : am.getHistoricalProcessExitReasons(getPackageName(), pid, 1))
+                if (info.getPid() == pid) return info.getReason();
+        } catch (RuntimeException ignored) {}
+        return 0;
+    }
+
     private void readPluginManifest() {
         try {
             ApplicationInfo ai = getPackageManager().getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA);

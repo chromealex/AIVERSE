@@ -12,7 +12,7 @@ android {
         targetSdk 35
         versionCode @VERSION_CODE@
         versionName '@VERSION@'
-        ndk { abiFilters @ABI_FILTERS@ }   // nemibuild: Release arm64-v8a, Debug + x86_64 (packaging.targets.android.abis)
+        ndk { abiFilters @ABI_FILTERS@ }   // nemibuild: every ABI by default (packaging.targets.android.abis)
         externalNativeBuild {
             cmake {
                 arguments '-DNEMI_CONTENT_DIR=' + file('src/main/assets/content').absolutePath,

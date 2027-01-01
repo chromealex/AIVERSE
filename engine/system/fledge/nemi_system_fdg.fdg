@@ -430,9 +430,9 @@ use window_x11
 
 @export fn nemi_system_fdg_gles_open(row: [long], window: long) -> bool { return android_screen.open(row, window) }
 
-@export fn nemi_system_fdg_gles_size(row: [long], size: [int]) { android_screen.size(row, size) }
+@export fn nemi_system_fdg_gles_size(row: [long], size: [int]) -> bool { return android_screen.size(row, size) }
 
-@export fn nemi_system_fdg_gles_show(row: [long]) { android_screen.show(row) }
+@export fn nemi_system_fdg_gles_show(row: [long]) -> bool { return android_screen.show(row) }
 
 @export fn nemi_system_fdg_gles_close(row: [long]) { android_screen.close(row) }
 

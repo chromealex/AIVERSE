@@ -3,6 +3,11 @@
 #include "engine/fledge/Call.h"
 #include "engine/render/shaders/generated/ui_draw.h"
 #include "engine/ui/UiInternal.h"
+#ifdef __ANDROID__
+#include "engine/gfx/StartupImage.h"
+#include <cstdio>
+#include <unordered_map>
+#endif
 #include "stb_image.h"
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/FileInterface.h>
@@ -23,6 +28,9 @@ struct UiRenderer::State {
     }
     ~State() { nemi_fdg_memory_free(memory); }
     gfx::DeviceDoor door;
+#ifdef __ANDROID__
+    std::unordered_map<Rml::TextureHandle, std::shared_ptr<gfx::StartupImage>> splashes;
+#endif
     fl_memory* memory = nemi_fdg_memory_new(0);
     decltype(nemi_fdg_ui_painter({}, {})) painter{};
 };
@@ -91,6 +99,19 @@ void UiRenderer::RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Vecto
 void UiRenderer::ReleaseGeometry(Rml::CompiledGeometryHandle geometry) { call(PaintDo_DROP, int64_t(geometry)); }
 
 Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i& dims, const Rml::String& source) {
+#ifdef __ANDROID__
+    if (state_) {
+        const auto path = source.rfind("engine/ui/", 0) == 0 ? source.substr(7) : source;
+        if (auto image = gfx::StartupImage::find(state_->door.device(), path)) {
+            const auto handle = Rml::TextureHandle(call(PaintDo_LOAD_SPLASH, image->texture.id));
+            if (!handle) return 0;
+            dims = {image->width, image->height};
+            state_->splashes.emplace(handle, std::move(image));
+            std::printf("[startup] reused splash texture %dx%d\n", dims.x, dims.y);
+            return handle;
+        }
+    }
+#endif
     if (!source.empty() && source[0] == '#') {
         const int64_t r = call(PaintDo_LOAD_SHARED, 0, 0, {}, bytes(std::string_view(source).substr(1)));
         dims = {int(r >> 32 & 65535), int(r >> 48)};
@@ -116,7 +137,12 @@ Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i& dims, const Rml::Strin
 Rml::TextureHandle UiRenderer::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i dims) {
     return Rml::TextureHandle(call(PaintDo_LOAD_POINTS, dims.x, dims.y, {}, bytes(source)));
 }
-void UiRenderer::ReleaseTexture(Rml::TextureHandle texture) { call(PaintDo_DROP_TEXTURE, int64_t(texture)); }
+void UiRenderer::ReleaseTexture(Rml::TextureHandle texture) {
+    call(PaintDo_DROP_TEXTURE, int64_t(texture));
+#ifdef __ANDROID__
+    if (state_) state_->splashes.erase(texture);
+#endif
+}
 
 void UiRenderer::EnableScissorRegion(bool enable) { call(PaintDo_CLIP, enable); }
 void UiRenderer::SetScissorRegion(Rml::Rectanglei r) { call(PaintDo_SET_CLIP, pair(r.Left(), r.Top()), pair(r.Right(), r.Bottom())); }
