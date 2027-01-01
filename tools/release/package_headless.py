@@ -1,4 +1,4 @@
-"""Write trusted generic headless and paired community kits into an engine ZIP."""
+"""Write trusted generic headless and paired community or planet kits into an engine ZIP."""
 import hashlib
 import json
 from pathlib import Path
@@ -10,13 +10,17 @@ import zipfile
 
 from headless_sources import replacements
 
+PLANET_NATIVE = "examples/native/world_processes/planet-demo/native"
 DEST = "apps/headless/fledge/distribution"
 PLATFORMS = {"macos": "darwin", "linux": "linux", "windows": "win32"}
 
 
 def produce(args, root, cache):
     """Build only the current generic CMake targets. Never glob a producer tree."""
+    planet = getattr(args, "headless_planet", False)
     if args.headless_kit or args.no_headless_kits:
+        if planet:
+            raise SystemExit("Use --headless-planet with a generic producer")
         if args.headless_community:
             raise SystemExit("Use --headless-community with a generic producer")
         return args.headless_kit
@@ -24,7 +28,7 @@ def produce(args, root, cache):
     config = cache(build)
     slices = config.get("NEMI_HEADLESS_DISTRIBUTION_ARCHES", "")
     if not slices:
-        if args.headless_producer or args.headless_community:
+        if args.headless_producer or args.headless_community or planet:
             raise SystemExit("Expected a generic Fledge headless producer")
         return []
     mode = config.get("NEMI_NUMERIC_MODE")
@@ -45,6 +49,9 @@ def produce(args, root, cache):
     if args.headless_community:
         targets.append("nemi_community_distribution")
         suffixes.append("-community")
+    if planet:
+        targets.append("nemi_planet_distribution")
+        suffixes.append("-planet")
     try:
         subprocess.run(["cmake", "--build", build, "--config", "Release", "--target", *targets],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -84,6 +91,45 @@ def _write(z, dest, directory, manifest, raw, pin):
     z.writestr(_entry(dest + ".sha256"), pin + "\n")
 
 
+def _unique(items):
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError("duplicate manifest field")
+    return result
+
+
+def _planet(archive, root, manifest, excluded):
+    # Only the engine's own pinned factory may be distributed. Never run
+    # project CMake or resolve a source path supplied by a kit.
+    native = Path(root).resolve() / PLANET_NATIVE
+    if native.resolve(strict=True) != native or manifest.get("pulse_v2") is not False:
+        raise ValueError("unexpected project binding")
+    policy = Path(__file__).resolve().parents[2] / "apps/headless/fledge/Default.cmake"
+    subprocess.run(["cmake", f"-DSAMPLE_NATIVE={native}", "-DEXPECT_FACTORY=copy_planet_demo",
+                    "-P", policy], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # The installer is recorded separately from manifest.inputs. Verify
+    # all five factory files in the release tree as well as the checkout.
+    prefix = PLANET_NATIVE + "/"
+    names = {path.name for path in native.iterdir()}
+    if {m.name[len(prefix):] for m in archive.getmembers() if m.name.startswith(prefix)} != names:
+        raise ValueError("planet factory inventory mismatch")
+    for name in names:
+        path = native / name
+        member = archive.getmember(prefix + name)
+        if (path.is_symlink() or not path.is_file() or not member.isfile()
+                or member.name.startswith(excluded) or not 0 < member.size <= 65536):
+            raise ValueError("invalid planet source")
+        raw = archive.extractfile(member).read()
+        current = path.read_bytes()
+        if name == "project_native.fdg" and manifest["project"] != {name: hashlib.sha256(raw).hexdigest()}:
+            raise ValueError("planet installer mismatch")
+        if raw != current:
+            lf = current.replace(b"\r\n", b"\n")
+            if name.endswith(".fdg") or raw not in (lf, lf.replace(b"\n", b"\r\n")):
+                raise ValueError("planet factory changed")
+    return native
+
+
 def include(z, archive, args, root, excluded, version):
     """Return overrides for git archive members whose exact bytes the kit requires."""
     try:
@@ -99,7 +145,7 @@ def include(z, archive, args, root, excluded, version):
         for folder in args.headless_kit:
             directory = Path(folder).absolute()
             raw = (directory / "manifest.json").read_bytes()
-            manifest = json.loads(raw)
+            manifest = json.loads(raw, object_pairs_hook=_unique)
             if not isinstance(manifest, dict):
                 raise ValueError("invalid kit manifest")
             arch, mode = manifest["arch"], manifest["mode"]
@@ -109,18 +155,22 @@ def include(z, archive, args, root, excluded, version):
             if args.platform == "macos" and args.mac_arch == "arm64" and arch != "arm64":
                 raise ValueError("incompatible architecture")
             pin = hashlib.sha256(raw).hexdigest()
-            # No project flags. Verify each entry against its own source,
-            # even if both kits target the same platform, mode and CPU.
             app = manifest.get("app", "headless")
             if app not in ("headless", "community"):
                 raise ValueError("unsupported application")
-            subprocess.run([sys.executable, "-B", tools / "fledge/headless_kit.py", "verify", directory,
-                            "--arch", arch, "--mode", mode, "--app", app, "--manifest-sha256", pin],
-                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            verify = [sys.executable, "-B", tools / "fledge/headless_kit.py", "verify", directory,
+                      "--arch", arch, "--mode", mode, "--app", app, "--manifest-sha256", pin]
             dest = f"{DEST}/{platform}-{arch}-{mode}"
-            if app == "community":
+            if "project" in manifest:
+                if app != "headless":
+                    raise ValueError("unexpected project host")
+                verify.extend(["--native-dir", _planet(archive, root, manifest, excluded)])
+                required.add(dest)
+                dest += "-planet"
+            elif app == "community":
                 required.add(dest)
                 dest += "-community"
+            subprocess.run(verify, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if dest in used:
                 raise ValueError("duplicate kit")
             used.add(dest)
@@ -133,7 +183,7 @@ def include(z, archive, args, root, excluded, version):
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             _write(z, dest, directory, manifest, raw, pin)
         if required - used:
-            raise ValueError("community kit requires a matching generic headless kit")
+            raise ValueError("paired kit requires a matching generic headless kit")
         return overrides
     except (OSError, KeyError, TypeError, ValueError, RecursionError, subprocess.SubprocessError) as error:
         raise SystemExit("Cannot include headless kit. Check source revision, target, payload and path privacy.") from error

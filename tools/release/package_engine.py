@@ -11,7 +11,7 @@ tools find the engine next to themselves (engine/platform/EngineDir.h), so the f
 Intermediates go to <out>/.temp; <out> gets only Nemi-<version>-<commit>-<platform>.zip.
 A generic Fledge build supplies matching offline kits automatically through its CMake distribution
 target. Use a trusted build directory. Override with --headless-producer BUILD, --headless-kit DIR
-(repeatable) or --no-headless-kits. Add --headless-community to also build the matching Gather host.
+(repeatable) or --no-headless-kits. Add --headless-community or --headless-planet for matching Gather or planet-demo kits.
 Prints the zip path. Publishing: tools/release/publish_builds.py.
 
 The build must be configured with -DNEMI_PORTABLE_PATHS=ON: the packager refuses binaries that contain
@@ -206,12 +206,14 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "dist"))
     kits = ap.add_mutually_exclusive_group()
     kits.add_argument("--headless-kit", action="append", default=[], metavar="DIR",
-                      help="include a trusted generic headless kit or its matching community kit (repeatable)")
+                      help="include a trusted generic headless kit or a matching community or planet kit (repeatable)")
     kits.add_argument("--headless-producer", metavar="BUILD",
                       help="build kits in this trusted CMake tree instead of the generic SDK build")
     kits.add_argument("--no-headless-kits", action="store_true", help="omit source kits")
     ap.add_argument("--headless-community", action="store_true",
                     help="build and include matching Gather host kits with the generic producer")
+    ap.add_argument("--headless-planet", action="store_true",
+                    help="build and include matching planet-demo kits with the generic producer")
     ap.add_argument("--allow-local-paths", action="store_true",
                     help="skip the local path check (private test packages only; never publish them)")
     ap.add_argument("--mac-arch", choices=("universal", "arm64"), default="universal",

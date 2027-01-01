@@ -87,17 +87,19 @@ if(_distribution_kind STREQUAL "generic")
     # compiler paths or stale directories from previous builds are needed.
     set(NEMI_HEADLESS_DISTRIBUTION_ARCHES "${_dist_arches}" CACHE INTERNAL "SDK source kit targets")
 endif()
-set(_dist_commands)
-foreach(cpu IN LISTS _dist_arches)
-    list(APPEND _dist_commands
-        COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
-            "${CMAKE_COMMAND}" "-DKIND=${_distribution_kind}" "-DPYTHON=${Python3_EXECUTABLE}"
-            "-DARCH=${cpu}" "-DMODE=${NEMI_NUMERIC_MODE}"
-            "-DDESTINATION=${CMAKE_BINARY_DIR}/headless-distribution"
-            -P "${CMAKE_CURRENT_LIST_DIR}/Distribution.cmake")
+foreach(_dist_app IN ITEMS headless planet)
+    set(_dist_commands)
+    foreach(cpu IN LISTS _dist_arches)
+        list(APPEND _dist_commands
+            COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
+                "${CMAKE_COMMAND}" "-DKIND=${_distribution_kind}" "-DPYTHON=${Python3_EXECUTABLE}"
+                "-DAPP=${_dist_app}" "-DARCH=${cpu}" "-DMODE=${NEMI_NUMERIC_MODE}"
+                "-DDESTINATION=${CMAKE_BINARY_DIR}/headless-distribution"
+                -P "${CMAKE_CURRENT_LIST_DIR}/Distribution.cmake")
+    endforeach()
+    add_custom_target(nemi_${_dist_app}_distribution ${_dist_commands}
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
 endforeach()
-add_custom_target(nemi_headless_distribution ${_dist_commands}
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
 get_property(_guard_reload DIRECTORY PROPERTY NEMI_HEADLESS_CHECK_NO_FACTORY)
 if(_guard_reload)
     # A glob change can share the timestamp of the last configuration.

@@ -1,5 +1,6 @@
-"""Consume one genuine desktop kit from a source ZIP with a C-only build."""
+"""Consume desktop headless kits from a source ZIP with a C-only build."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import tempfile
 from types import SimpleNamespace
 import zipfile
 
-from fledge_distribution_zip import package_engine, package_headless
+from fledge_distribution_zip import PLANET, package_engine, package_headless
 
 ROOT = Path(__file__).resolve().parents[2]
 # Only the headless slice of HEAD is needed. Include the shader sources behind
@@ -25,22 +26,39 @@ FILES = ("CMakeLists.txt", "platform/cmake", "apps/headless/fledge",
          "tools/release/*.py", "tests/tools/fledge_headless_test.py")
 
 
-def extract(work, kit):
-    args = SimpleNamespace(headless_kit=[kit], bin=kit.parent.parent, mac_arch="universal",
+def extract(work, kit, planet=None):
+    kits = [kit] if planet is None else [kit, planet]
+    args = SimpleNamespace(headless_kit=kits, bin=kit.parent.parent, mac_arch="universal",
                            platform="macos" if sys.platform == "darwin" else "linux")
     src = work / "source.tar"
     dest = work / "source.zip"
-    subprocess.run(["git", "archive", "--format=tar", "-o", src, "HEAD", "--", *FILES],
+    files = list(FILES)
+    if planet:
+        files.extend([PLANET.as_posix(), "tests/tools/fledge_headless_planet.py",
+                      "tests/tools/fledge_headless_processes.py"])
+    subprocess.run(["git", "archive", "--format=tar", "-o", src, "HEAD", "--", *files],
                    cwd=ROOT, check=True)
     with tarfile.open(src) as archive, zipfile.ZipFile(dest, "w") as out:
         package_engine.add_sources(out, archive, args, package_engine.version()[0])
     with zipfile.ZipFile(dest) as sdk:
+        if planet:
+            path = (PLANET / "native/project_native.fdg").as_posix()
+            with tarfile.open(src) as archive:
+                raw = archive.extractfile(path).read()
+            if sdk.read("Nemi/" + path) != raw:
+                raise SystemExit("Planet installer in ZIP differs from git archive")
+            manifest = json.loads(sdk.read(f"Nemi/{package_headless.DEST}/{kit.name}-planet/manifest.json"))
+            if manifest.get("project") != {"project_native.fdg": hashlib.sha256(raw).hexdigest()}:
+                raise SystemExit("Expected the archived planet installer, without physics or extra bindings")
+            if not sdk.read(f"Nemi/{package_headless.DEST}/{kit.name}/manifest.json"):
+                raise SystemExit("Missing generic kit")
         sdk.extractall(work)
     return work / "Nemi"
 
 
 def consume(work, source, name):
-    build = work / "consumer"
+    planet = name.endswith("-planet")
+    build = work / ("consumer-planet" if planet else "consumer")
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("FLEDGE", "NEMI_", "CMAKE_"))
            and k not in ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "PYTHONPATH")}
@@ -58,6 +76,8 @@ def consume(work, source, name):
     arch = []
     if sys.platform == "darwin" and name.startswith("darwin-"):
         arch = ["-DCMAKE_OSX_ARCHITECTURES=" + name.split("-")[1]]
+    if planet:
+        arch.append(f"-DNEMI_CONTENT_DIR:PATH={source / PLANET}")
     run(cmake, "-S", source, "-B", build, *arch, "-DNEMI_HEADLESS_ONLY=ON",
         "-DNEMI_BUILD_TESTS=OFF", "-DNEMI_FETCH_TEMPLATES=OFF",
         "-DNEMI_FLEDGE_HEADLESS=AUTO", "-DCMAKE_BUILD_TYPE=Release",
@@ -70,7 +90,22 @@ def consume(work, source, name):
     if actual != sorted(expected) or "CMAKE_CXX_COMPILER" in package_engine.cmake_cache(build):
         raise SystemExit("Expected only the six distributed C sources")
     run(cmake, "--build", build, "--target", "nemi_headless")
-    run(sys.executable, "-B", source / "tests/tools/fledge_headless_test.py", build / "nemi_headless")
+    if planet:
+        run(sys.executable, "-B", source / "tests/tools/fledge_headless_planet.py", build / "nemi_headless")
+        binding = source / PLANET / "native/project_native.fdg"
+        saved = binding.read_bytes()
+        stamp = binding.stat()
+        binding.write_bytes(saved + b"// changed after configure\n")
+        os.utime(binding, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        guard = [cmake, "--build", build, "--target", "nemi_headless_kit_check"]
+        bad = subprocess.run(guard, cwd=work, env=env, capture_output=True)
+        if not bad.returncode or b"Headless kit:" not in bad.stderr + bad.stdout:
+            raise SystemExit("Modified planet binding passed the configured check")
+        binding.write_bytes(saved)
+        os.utime(binding, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        run(*guard)
+    else:
+        run(sys.executable, "-B", source / "tests/tools/fledge_headless_test.py", build / "nemi_headless")
     # Change only the disposable extracted copy, keeping the timestamp.
     program = kit / "program.c"
     before = program.stat()
@@ -87,7 +122,14 @@ def consume(work, source, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kit", type=Path, help="host deterministic kit from nemi_headless_distribution")
-    kit = parser.parse_args().kit.resolve()
+    parser.add_argument("--headless-planet", "--planet", type=Path,
+                        help="matching deterministic kit from nemi_planet_distribution")
+    args = parser.parse_args()
+    kit = args.kit.resolve(strict=True)
+    planet = args.headless_planet.resolve(strict=True) if args.headless_planet else None
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
-        consume(work, extract(work, kit), kit.name)
+        source = extract(work, kit, planet)
+        if planet:
+            consume(work, source, kit.name + "-planet")
+        consume(work, source, kit.name)

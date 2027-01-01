@@ -19,6 +19,8 @@ sys.path.insert(0, str(fixture.REPO / "tools/release"))
 import package_engine
 import package_headless
 
+PLANET = Path("examples/native/world_processes/planet-demo")
+
 
 @unittest.skipUnless(sys.platform in ("darwin", "linux"), "executable compiler fixture")
 class Distribution(unittest.TestCase):
@@ -30,13 +32,24 @@ class Distribution(unittest.TestCase):
         self.source = kit.repo
         self.kit = kit.kit
         self.work = kit.root
-        self.args = SimpleNamespace(headless_kit=[kit.kit], bin=kit.root / "build", mac_arch="universal",
+        self.args = SimpleNamespace(headless_kit=[kit.kit], headless_planet=False, bin=kit.root / "build", mac_arch="universal",
                                     platform="macos" if sys.platform == "darwin" else "linux")
         (kit.repo / "CMakeLists.txt").write_text("project(NEMI VERSION 1.2.3 LANGUAGES C)")
+        self.archive()
+
+    def archive(self):
         self.tar = io.BytesIO()
         with tarfile.open(fileobj=self.tar, mode="w") as archive:
-            for path in sorted(kit.repo.iterdir()):
+            for path in sorted(self.source.iterdir()):
                 archive.add(path, arcname=path.name)
+
+    def planet_sources(self):
+        for path in (fixture.REPO / "apps/headless/fledge").glob("*.cmake"):
+            shutil.copyfile(path, self.source / "apps/headless/fledge" / path.name)
+        native = PLANET / "native"
+        shutil.copytree(fixture.REPO / native, self.source / native)
+        self.archive()
+        return self.source / native
 
     def package(self):
         self.tar.seek(0)
@@ -48,8 +61,6 @@ class Distribution(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("cmake"), "desktop CMake")
     def test_sdk_producer_and_extracted_runner(self):
-        for path in (fixture.REPO / "apps/headless/fledge").glob("*.cmake"):
-            shutil.copyfile(path, self.source / "apps/headless/fledge" / path.name)
         (self.source / "CMakeLists.txt").write_text("""
 cmake_minimum_required(VERSION 3.22)
 project(NEMI VERSION 1.2.3 LANGUAGES C)
@@ -74,10 +85,7 @@ elseif(NOT EXPECT_NATIVE)
     message(FATAL_ERROR "expected standalone runner")
 endif()
 """)
-        self.tar = io.BytesIO()
-        with tarfile.open(fileobj=self.tar, mode="w") as archive:
-            for path in sorted(self.source.iterdir()):
-                archive.add(path, arcname=path.name)
+        native = self.planet_sources()
         build = self.args.bin
         env = os.environ.copy()
         for key in ("FLEDGE", "FLEDGE_HOME", "NEMI_FLEDGE_SOURCE"):
@@ -97,6 +105,16 @@ endif()
         self.args.headless_kit = produce()
         count = 2 if sys.platform == "darwin" else 1
         self.assertEqual(len(self.args.headless_kit), count)
+        args.headless_planet = True
+        pair = produce()
+        self.assertEqual(len(pair), count * 2)
+        for generic in self.args.headless_kit:
+            variant = generic.with_name(generic.name + "-planet")
+            self.assertIn(generic, pair)
+            self.assertIn(variant, pair)
+            self.assertEqual(json.loads((variant / "manifest.json").read_bytes())["project"],
+                             {"project_native.fdg": hashlib.sha256((native / "project_native.fdg").read_bytes()).hexdigest()})
+        args.headless_planet = False
         args.headless_producer = build
         args.bin = self.work / "other"
         self.assertEqual(produce(), self.args.headless_kit)
@@ -153,6 +171,77 @@ endif()
             args.headless_kit = [self.kit]
             self.assertEqual(produce(), [self.kit])
             self.assertEqual(build.call_count, 1)
+
+    def test_planet_producer_scope(self):
+        args = SimpleNamespace(**vars(self.args))
+        args.headless_kit, args.headless_producer = [], None
+        args.no_headless_kits = args.headless_community = False
+        args.headless_planet = True
+        slices = "arm64;x86_64" if sys.platform == "darwin" else "x86_64"
+        config = {"CMAKE_HOME_DIRECTORY": str(self.source), "CMAKE_CACHEFILE_DIR": str(args.bin),
+                  "NEMI_NUMERIC_MODE": "float", "NEMI_HEADLESS_DISTRIBUTION_ARCHES": slices}
+        with patch.object(package_headless.subprocess, "run") as build:
+            kits = package_headless.produce(args, self.source, lambda _: config)
+            self.assertEqual(build.call_args.args[0][-2:],
+                             ["nemi_headless_distribution", "nemi_planet_distribution"])
+            self.assertEqual([p.name for p in kits], [f"{sys.platform}-{cpu}-float{suffix}"
+                             for cpu in slices.split(";") for suffix in ("", "-planet")])
+            with self.assertRaises(SystemExit):
+                package_headless.produce(args, self.source, lambda _: {})
+            args.headless_kit = [self.kit]
+            with self.assertRaises(SystemExit):
+                package_headless.produce(args, self.source, lambda _: config)
+            self.assertEqual(build.call_count, 1)
+
+    @unittest.skipUnless(shutil.which("cmake"), "desktop CMake")
+    def test_planet_pair(self):
+        native = self.planet_sources()
+        installer = native / "project_native.fdg"
+        original = installer.read_bytes()
+        planet = self.work / "bound"
+        self.fixture.kit = planet
+        self.fixture.call("create", flags=["--native-dir", native])
+        self.args.headless_kit = [planet]
+        with self.assertRaises(SystemExit):
+            self.package()
+        wrong_cpu = self.work / "other-cpu"
+        self.fixture.kit = wrong_cpu
+        self.fixture.call("create", arch="arm64")
+        self.args.headless_kit = [planet, wrong_cpu]
+        with self.assertRaises(SystemExit):
+            self.package()
+        self.args.headless_kit = [planet, self.kit]
+        with zipfile.ZipFile(self.package()) as z:
+            self.assertEqual(z.read(f"Nemi/{PLANET}/native/project_native.fdg"), original)
+            self.assertEqual(len(set(z.namelist())), len(z.namelist()))
+            z.extractall(self.work)
+        root = self.work / "Nemi"
+        generic = root / package_headless.DEST / f"{sys.platform}-x86_64-float"
+        bound = generic.with_name(generic.name + "-planet")
+        self.assertTrue((generic / "program.c").is_file())
+        pin = bound.with_suffix(".sha256").read_text().strip()
+        self.assertEqual(pin, hashlib.sha256((bound / "manifest.json").read_bytes()).hexdigest())
+        self.assertNotEqual(pin, generic.with_suffix(".sha256").read_text().strip())
+        subprocess.run([sys.executable, "-B", root / "tools/fledge/headless_kit.py",
+                        "verify", bound, "--arch", "x86_64", "--mode", "float",
+                        "--native-dir", root / PLANET / "native", "--manifest-sha256", pin], check=True)
+
+        # Verify the worktree and archive independently, then prove a freshly
+        # generated and internally valid kit cannot replace the stock installer.
+        installer.write_bytes(original + b"// changed\n")
+        with self.assertRaises(SystemExit):
+            self.package()
+        self.archive()
+        installer.write_bytes(original)
+        with self.assertRaises(SystemExit):
+            self.package()
+        installer.write_bytes((native / "project_physics.fdg").read_bytes())
+        self.archive()
+        self.fixture.kit = self.work / "physics"
+        self.fixture.call("create", flags=["--native-dir", native])
+        self.args.headless_kit = [self.kit, self.fixture.kit]
+        with self.assertRaises(SystemExit):
+            self.package()
 
     def test_round_trip(self):
         root = self.work / "Nemi"
