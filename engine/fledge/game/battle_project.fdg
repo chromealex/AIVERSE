@@ -59,16 +59,27 @@ fn actor_declarations(doc:data.Node) -> data.Node! {
 	return selected
 }
 
-fn entries(rules,map_:data.Node) -> [str]! {
+fn entries(rules,map_:data.Node) -> [str]! = entries_for(rules,map_,false)?
+
+// Server, battle and other hosts keep the default refusal. The offline game
+// runner also installs the grid systems on a shared world-space map.
+fn entries_for(rules,map_:data.Node,offline_game:bool) -> [str]! {
 	let names = script_files(rules,map_,"scripts")
-	if direct_rules.requested(rules,map_)&&match_setup.world_space(map_) { fail("actor: fledgeRules are not supported") }
+	if direct_rules.requested(rules,map_)&&match_setup.world_space(map_) {
+		if !offline_game||!match_setup.grid_content(rules,map_)||data.member(rules,"voxelGame").kind==data.OBJECT {
+			fail("actor: fledgeRules are not supported")
+		}
+	}
 	direct_rules.append(names,rules,map_)?
 	wizard.append_data(names,rules,map_)?
 	return names
 }
 
 fn embed_scripts(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
-	let names = entries(rules,map_)?
+	embed_entries(rules,map_,entries(rules,map_)?,read)?
+}
+
+fn embed_entries(rules,map_:data.Node,names:[str],read:fn(str)->str!) -> ! {
 	let todo = filter(names,file=>!direct_rules.tagged(file))
 	for file in script_files(rules,map_,"viewScripts") {
 		if direct_rules.tagged(file) { fail("headless: invalid view script path") }

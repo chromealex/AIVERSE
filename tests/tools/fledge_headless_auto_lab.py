@@ -39,23 +39,35 @@ def test_auto(base, compiler):
         docs[name].pop("scripts", None)
     for name, doc in docs.items():
         (actor / name).write_text(json.dumps(doc), encoding="utf-8")
-    for owner in ("rules.json", "map.json"):
-        (actor / owner).write_text(json.dumps({**docs[owner], "fledgeRules": ["bench"]}), encoding="utf-8")
-        check(actor, 0)
-        for mode in ("deterministic", "float"):
-            select(actor, mode)
-        active = json.loads((actor / "map.json").read_text())
-        for missing in ("size", "spawns", "colliders"):
-            (actor / "map.json").write_text(json.dumps({k:v for k,v in active.items() if k != missing}))
+    for module in ("actor", "game"):
+        manifest = {**docs["game.json"], "module": module}
+        (actor / "game.json").write_text(json.dumps(manifest), encoding="utf-8")
+        # A game without world-space data is an ordinary grid match.
+        missing_fields = ("size", "spawns", "colliders") if module == "actor" else ("size",)
+        for owner in ("rules.json", "map.json"):
+            (actor / owner).write_text(json.dumps({**docs[owner], "fledgeRules": ["bench"]}), encoding="utf-8")
+            check(actor, 0)
+            for mode in ("deterministic", "float"):
+                select(actor, mode)
+            active = json.loads((actor / "map.json").read_text())
+            for missing in missing_fields:
+                (actor / "map.json").write_text(json.dumps({k:v for k,v in active.items() if k != missing}))
+                check(actor, 1)
+            select(actor, "deterministic", "OFF")
+            (actor / "map.json").write_text(json.dumps(active))
+            rules = json.loads((actor / "rules.json").read_text())
+            (actor / "rules.json").write_text(json.dumps({**rules, "voxelGame": {}}))
             check(actor, 1)
-        select(actor, "deterministic", "OFF")
-        (actor / "map.json").write_text(json.dumps(active))
-        rules = json.loads((actor / "rules.json").read_text())
-        del rules["types"]
-        (actor / "rules.json").write_text(json.dumps(rules))
-        check(actor, 1)
-        for name in ("rules.json", "map.json"):
-            (actor / name).write_text(json.dumps(docs[name]), encoding="utf-8")
+            del rules["types"]
+            (actor / "rules.json").write_text(json.dumps(rules))
+            check(actor, 1)
+            for name in ("rules.json", "map.json"):
+                (actor / name).write_text(json.dumps(docs[name]), encoding="utf-8")
+
+    (actor / "game.json").write_text(json.dumps({**docs["game.json"], "module": "voxel"}))
+    (actor / "rules.json").write_text(json.dumps({**docs["rules.json"], "fledgeRules": ["bench"]}))
+    check(actor, 1)
+    select(actor, "deterministic", "OFF")
 
     direct = base / "direct"
     shutil.copytree(LAB, direct)

@@ -48,10 +48,7 @@ fn _actor_scripts(rules,map_:data.Node,read:fn(str)->str!) -> headless_rules.Sel
 	if direct_rules.requested(rules,map_) {
 		if !setup.world_space(map_)||!setup.grid_content(rules,map_) { fail("actor: fledgeRules are not supported") }
 		// ScriptEngine::load also rejects an embedded standard replacement.
-		let sources = data.member(rules,"$scriptSources")
-		for name in ["commands","triggers","victory","waves"] {
-			if data.has_name(sources,"scripts/std/"+name+".lua") { fail("cannot mix fledgeRules with simulation script overrides") }
-		}
+		headless_rules._check_sources(rules)?
 		let declarations = battle_project.actor_declarations(rules)?
 		let level = battle_project.actor_declarations(map_)?
 		return headless_rules.bind(declarations,level,headless_binding.compiled())?

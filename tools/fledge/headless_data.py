@@ -295,7 +295,9 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         if ids:
             has_direct = True
             world = all(isinstance(doc.get(k), list) for k in ("spawns", "colliders"))
-            shared = actor_map and world and isinstance(doc.get("size"), list) and isinstance(grid_types, (dict, list))
+            shared = ((game_map or actor_map) and world and isinstance(doc.get("size"), list)
+                      and isinstance(grid_types, (dict, list))
+                      and not any(isinstance(part.get("voxelGame"), dict) for part in docs))
             if (not (shared or (game_map and not world))
                     or any(part.get("scripts", []) != [] for part in (*docs, doc))):
                 raise ValueError("Fledge rules require a game grid without simulation scripts")

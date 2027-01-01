@@ -256,13 +256,33 @@ fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! 
 
 // A script-free project stays script-free even in a project-specific executable.
 fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
-	let scripts = entries(rules,map_)?
+	return load_for(rules,map_,read,binding,false)?
+}
+
+// ScriptEngine::load also selects standard simulation overrides by embedded
+// path alone, including dependencies of otherwise harmless view files.
+fn _check_sources(rules:data.Node) -> ! {
+	let sources = data.member(rules,"$scriptSources")
+	for name in ["commands","triggers","victory","waves"] {
+		if data.has_name(sources,"scripts/std/"+name+".lua") { fail("cannot mix fledgeRules with simulation script overrides") }
+	}
+}
+
+fn load_for(rules,map_:data.Node,read:fn(str)->str!,binding:Binding?,offline_game:bool) -> Selection! {
+	let scripts = offline_entries(rules,map_,offline_game)?
 	let n = _prefix(scripts,binding)
 	if n>0&&direct_rules.tagged(scripts[0]) {
 		if binding!=none { fail("headless: cannot combine fledgeRules with a compiled binding") }
 	} else if n>0&&select_binding(scripts[..n],binding)==none&&(binding!=none||!project_hooks.candidate(scripts[..n])) { fail("headless: the project needs compiled rule scripts") }
-	battle_project._embed(rules, map_, read)?
+	if let _ = battle_project.embed_entries(rules,map_,scripts,read) {} else why { fail("scripts: "+why) }
+	if offline_game&&n>0&&direct_rules.tagged(scripts[0]) { _check_sources(rules)? }
 	return _bound(rules,scripts,binding)
+}
+
+fn offline_entries(rules,map_:data.Node,offline_game:bool) -> [str]! {
+	let names = battle_project.entries_for(rules,map_,offline_game)?
+	if offline_game&&direct_rules.requested(rules,map_) { _check_sources(rules)? }
+	return names
 }
 
 fn bind(rules, map_: data.Node, binding: Binding?) -> Selection! {

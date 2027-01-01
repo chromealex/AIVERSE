@@ -34,13 +34,16 @@ fn _require_module(module:str) -> ! {
 	if module!="game"&&module!="voxel" { fail("unknown module "+module) }
 }
 
+fn offline_game(module:str,role:match_run.Role) -> bool =
+	module=="game"&&(role==match_run.Role.Offline||role==match_run.Role.Replay)
+
 fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u64, rate, delay: long, role: match_run.Role, flow, ways: int) -> match_setup.Wish! {
 	_require_module(module)?
 	let asset: fn(str) -> str! = name => read(root+name)
 	// Only the initial Json::parseFile failure carries the map path.
 	let m = battle_map.prepare_loaded(headless_json.parse_text_file(map_path,read)?, asset)?
 	let rules = actor_project.rules_of(paths.generic(rules_path,target.os=="windows"), read)?
-	let script = headless_rules.load(rules, m, asset, headless_binding.compiled())?.script
+	let script = headless_rules.load_for(rules, m, asset, headless_binding.compiled(),offline_game(module,role))?.script
 	if flow>=0 { _flow(rules, flow) }
 	return match_setup.Wish {
 		rules: data.write(rules), map_: data.write(m), seed, rate, delay, record: true, role, script, ways, host: none
@@ -101,7 +104,10 @@ fn restart(w:match_setup.Wish,asset:fn(str)->str!) -> match_run.Run! {
 	if w.script==none { return start(w,asset) }
 	let m = data.parse(w.map_)?
 	let rules = data.parse(w.rules)?
-	let scripts = headless_rules.bind(rules,m,headless_binding.compiled())?
+	// The original Wish already passed module admission. Revalidate the
+	// embedded documents without reopening any loose script files.
+	let names = headless_rules.offline_entries(rules,m,w.host==none&&offline_game("game",w.role))?
+	let scripts = headless_rules._bound(rules,names,headless_binding.compiled())?
 	let fresh = match_setup.Wish {
 		rules:w.rules,map_:w.map_,seed:w.seed,rate:w.rate,ways:w.ways,host:w.host,
 		script:scripts.script,delay:w.delay,record:w.record,role:w.role
