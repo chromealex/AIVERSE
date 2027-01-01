@@ -128,7 +128,10 @@ fn _new(c: data.Node) -> Field {
 fn _tick(p: Runtime,tick: long) { advance(p,tick) }
 
 fn install(r: run.Run,items: [doc.Item]) -> ! {
-	let planetary = pairs.the(r.g.state).grid.surf!=none
+	install_for(r,items,pairs.the(r.g.state).grid.surf!=none)?
+}
+
+fn install_for(r:run.Run,items:[doc.Item],planetary:bool) -> ! {
 	for id in ["granular.field","granular.source"] {
 		if contains(kept.component_ids(r.parts),id) { fail("GRANULAR already installed") }
 	}

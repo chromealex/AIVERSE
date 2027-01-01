@@ -142,14 +142,18 @@ fn _tick(g: game.Game,r: Runtime) {
 	}
 }
 
-fn bind(m: run.Run,items: [doc.Item]) -> Runtime! {
+fn trails_for(m:run.Run,base:marks.Runtime) -> Runtime! {
 	let id = "imprint.surface_history"
 	if kept._find(m.parts,id)>=0 {fail("IMPRINT surface already installed")}
-	let base = marks.columns(m,items)?
 	let r = Runtime {base,history:world.member(m.g.world)}
 	parts.save_pool(m.g,m.parts,id,r.history,_empty(ecs.nobody(),processes.NEVER),_io)
 	run.add(m,"imprint.surface_trails",false,g=>_tick(g,r))
-	marks.diffuse(m,base)
+	return r
+}
+
+fn bind(m: run.Run,items: [doc.Item]) -> Runtime! {
+	let r = trails_for(m,marks.columns(m,items)?)?
+	marks.diffuse(m,r.base)
 	return r
 }
 

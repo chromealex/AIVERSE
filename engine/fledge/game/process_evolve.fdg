@@ -99,15 +99,26 @@ fn _surface_io(a:ar.Archive, v:SurfaceArea) -> SurfaceArea {
 	return SurfaceArea { origin:vec.V3 { x,y,z }, body,local }
 }
 
-fn _register(r:run.Run, s:Runtime, planetary:bool) {
+// Host ownership of area storage and placement is independent of
+// the common climate, succession and pressure schemas.
+struct Areas {
+	register: (fn(run.Run,Runtime))?
+	place: (fn(game.Game,Runtime,doc.Item)->!)?
+}
+
+fn flat() -> Areas = Areas {register:none,place:none}
+fn _surface_schema(r:run.Run,s:Runtime) {
+	let local = Area { x:0,z:0,half_x:1000,half_z:1000,on:true }
+	let area = SurfaceArea { origin:vec.new_v3(),body:-1,local }
+	parts.save_pool(r.g,r.parts,"evolve.surface_area",s.surfaces,area,_surface_io)
+}
+
+fn _register(r:run.Run, s:Runtime, owners:Areas) {
 	let empty = ecs.nobody()
 	let zero = array(8,long(0))
 	let region = evolve.EvolveRegion { durability:evolve.STATE,fertility:500000000,succession:0,pollution:0,on:true,tick:4294967295 }
-	let local = Area { x:0,z:0,half_x:1000,half_z:1000,on:true }
-	if planetary {
-		let area = SurfaceArea { origin:vec.new_v3(),body:-1,local }
-		parts.save_pool(r.g,r.parts,"evolve.surface_area",s.surfaces,area,_surface_io)
-	} else {
+	if let register = owners.register { register(r,s) } else {
+		let local = Area { x:0,z:0,half_x:1000,half_z:1000,on:true }
 		parts.save_pool(r.g,r.parts,"evolve.area",s.areas,local,_area_io)
 	}
 	parts.save_pool(r.g,r.parts,"evolve.climate_link",s.links,Link { region:empty,weather:empty,rates:zero,on:false },_link_io)
@@ -210,12 +221,26 @@ fn _climate(s:Runtime, g:game.Game) { apply_climate(s,g) }
 fn _tick(s:Runtime, tick:long) { advance(s,tick) }
 
 fn attach(r:run.Run, items:[doc.Item], map_:data.Node, placed:[pools.Entity]) -> Runtime! {
-	let planet = _surface(r.g)
+	return attach_with(r,items,map_,placed,_surface(r.g)!=none ? planetary() : flat())?
+}
+
+fn _surface_place(g:game.Game,s:Runtime,item:doc.Item) -> ! {
+	if let surf = _surface(g) {
+		world.put(s.surfaces,pools.in_world(item.entity),_place(g,surf,item)?)
+		return
+	} else { fail("EVOLVE requires a planetary surface") }
+}
+
+fn planetary() -> Areas = Areas {register:_surface_schema,place:_surface_place}
+
+fn attach_with(r:run.Run,items:[doc.Item],map_:data.Node,placed:[pools.Entity],owners:Areas) -> Runtime! {
 	for id in ["evolve.surface_area","evolve.area","evolve.climate_link","evolve.region","evolve.pressure"] {
 		if kept._find(r.parts,id)>=0 { fail("EVOLVE already installed") }
 	}
 	let w = r.g.world
 	let s = Runtime { regions:world.member(w),pressures:world.member(w),areas:world.member(w),surfaces:world.member(w),links:world.member(w) }
+	// The native area installer runs before any custom area hydration.
+	_register(r,s,owners)
 	for item in items {
 		if item.kind!="EvolveRegion" { continue }
 		let e = pools.in_world(item.entity)
@@ -228,10 +253,16 @@ fn attach(r:run.Run, items:[doc.Item], map_:data.Node, placed:[pools.Entity]) ->
 		})
 	}
 	let positions:{u64:data.Node} = {}
-	if planet==none&&any(items,x=>x.kind=="EvolveArea") {
+	if owners.place==none&&any(items,x=>x.kind=="EvolveArea") {
 		let entities = data.member(map_,"entities")
 		if len(entities.items)!=len(placed) { fail("EVOLVE map placement count mismatch") }
-		for i in 0..len(placed) { positions[pools.packed(placed[i])] = data.member(entities.items[i],"pos") }
+		for i in 0..len(placed) {
+			let key = pools.packed(placed[i])
+			let obj = entities.items[i]
+			if !has(positions,key)||data.has_name(data.member(obj,"components"),"EvolveArea") {
+				positions[key] = data.member(obj,"pos")
+			}
+		}
 	}
 	for item in items {
 		if item.kind!="EvolveArea"&&item.kind!="EvolvePressure" { continue }
@@ -240,11 +271,17 @@ fn attach(r:run.Run, items:[doc.Item], map_:data.Node, placed:[pools.Entity]) ->
 		if !world.alive(w.entities,e) { fail("Invalid EVOLVE owner") }
 		if item.kind=="EvolveArea" {
 			if !world.has(s.regions,e)||world.has(s.areas,e)||world.has(s.surfaces,e) { fail("Invalid EvolveArea owner") }
-			if let surf = planet {
-				world.put(s.surfaces,e,_place(r.g,surf,item)?)
+			if let place = owners.place {
+				place(r.g,s,item)?
 			} else {
 				let pos = get(positions,pools.packed(item.entity),data.new_object())
-				world.put(s.areas,e,_area(cfg,pos)?)
+				if let area = _area(cfg,pos) {
+					world.put(s.areas,e,area)
+				} else why {
+					if why=="EVOLVE requires a map position"||why=="EVOLVE requires numeric X/Z" { fail("World Processes: EVOLVE area requires numeric map X/Z") }
+					if why=="EVOLVE area exceeds world limits" { fail("World Processes: EVOLVE area exceeds world coordinate limits") }
+					fail("World Processes: "+why)
+				}
 			}
 		} else {
 			let region = pools.in_world(get(item.links,"region",pools.nobody()))
@@ -254,7 +291,6 @@ fn attach(r:run.Run, items:[doc.Item], map_:data.Node, placed:[pools.Entity]) ->
 			world.put(s.pressures,e,_pressure(region,map(keys,k=>doc.integer(cfg,k)),on))
 		}
 	}
-	_register(r,s,planet!=none)
 	run.add(r,"evolve.physis_climate",false,g=>_climate(s,g))
 	run.add(r,"evolve.succession",false,g=>_tick(s,g.tick))
 	return s

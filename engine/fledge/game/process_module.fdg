@@ -1,5 +1,4 @@
 // The regular world_processes native installer. No schemas on an empty map.
-use fracture
 use game/process_forest
 use game/process_forest_config as policy
 use game/process_banks
@@ -7,20 +6,7 @@ use game/process_bank_config as settings
 use game/match_run as run
 use game/pools
 use game/process_map as doc
-use game/process_echo
-use game/process_fracture
-use game/process_aether
-use game/process_stratification
-use game/process_granular
-use game/process_morph
-use game/process_morph_gravity
-use game/process_circuit
-use game/process_society
-use game/process_crowd
-use game/process_imprint
-use game/process_imprint_surface
-use game/process_crowd_surface
-use game/process_evolve
+use game/process_suite as systems
 use game/pairs
 use game_data as data
 
@@ -54,28 +40,9 @@ fn hydrate(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
 	let planet = pairs.the(r.g.state).grid.surf!=none
 	let support = flags["crowdGravitySupport"]
 	if support&&!planet { fail("CROWD gravity support requires planetary Surface") }
-	let plan = doc.prepare_with_flags(r.g.living,map_,flags,placed,(e,k)=>false)?
-	let totals = doc.summary(plan)
-	if totals.zones+totals.portals+totals.emitters+totals.receivers>0 { process_echo.attach(r,plan.items)? }
-	var graph: fracture.Structure? = none
-	if totals.bonds+totals.members>0 {
-		graph = process_fracture.bind(r,plan.items)?
-	}
-	if plan.flags["aetherStratification"] { process_stratification.install(r,plan.items)? } else if totals.gas_cells+totals.ducts+totals.fluxes>0 { process_aether.install(r,plan.items)? }
-	if plan.flags["morphGravity"] { process_morph_gravity.install(r,plan.items)? } else if plan.flags["morph"] { process_morph.install(r,plan.items)? }
-	if planet {
-		if plan.flags["crowd"] { process_crowd_surface.install(r,plan.items,support)? }
-		if plan.flags["imprint"] { process_imprint_surface.install(r,plan.items)? }
-	} else {
-		var agents: process_crowd.Runtime? = none
-		if plan.flags["crowd"] { agents = process_crowd.install(r,plan.items)? }
-		if plan.flags["imprint"] { process_imprint.install(r,plan.items,agents)? }
-	}
-	if plan.flags["circuit"] { process_circuit.install(r,plan.items)? }
-	if plan.flags["granular"] { process_granular.install(r,plan.items)? }
-	var areas: process_evolve.Runtime? = none
-	if plan.flags["evolve"] { areas = process_evolve.attach(r,plan.items,map_,placed)? }
-	if plan.flags["society"] { process_society.install(r,plan.items)? }
+	let installed = systems.hydrate(r,map_,placed,flags,systems.game_core(planet))?
+	let graph = installed.graph
+	let areas = installed.areas
 	var edges: process_banks.Runtime? = none
 	if data.has_name(cfg,"planetBanks") {
 		let document = data.member(cfg,"planetBanks")
@@ -90,5 +57,5 @@ fn hydrate(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
 		let trees = process_forest.install(r,forest,map_,placed,areas,edges)?
 		if physics { if let attach = host { attach(r,trees)? } }
 	}
-	return totals
+	return installed.totals
 }

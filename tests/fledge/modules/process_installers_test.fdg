@@ -1,0 +1,104 @@
+// Native order and diagnostics from tests/fledge/compare/old_sums/process_installers.cpp.
+use game/game
+use game/match_run as run
+use game/pools
+use game/process_map as doc
+use game/process_suite as suite
+use game/process_crowd as people
+use game/process_imprint as marks
+use game/process_evolve as land
+use game_data as data
+use process_forms as forms
+
+fn _fresh() -> run.Run = run.new_run(1,20,0,false,run.Role.Offline)
+fn _flags(text:str) -> {str:bool}! = doc.suite_flags(data.parse(text)?)?
+fn _names(r:run.Run) -> str = join(map(r.systems,s=>s.name),",")
+fn _marker(r:run.Run,name:str) { run.add(r,"host."+name,false,g=>_idle()) }
+fn _idle() { return }
+fn _trails(r:run.Run,base:marks.Runtime) -> ! { _marker(r,"trails") }
+fn _crowd(r:run.Run,items:[doc.Item],support:bool) -> people.Runtime! {
+	assert support
+	_marker(r,"crowd")
+	return people.bind(r,items,false)?
+}
+fn _morph(r:run.Run,items:[doc.Item]) -> ! { _marker(r,"morph") }
+fn _granular(r:run.Run,items:[doc.Item]) -> ! { _marker(r,"granular") }
+
+fn _reject(config,expected:str,standalone,missing:bool) -> ! {
+	let r = _fresh()
+	let flags = _flags(config)?
+	if standalone {
+		if let _ = suite.install_with(r,flags,suite.defaults()) { assert false } else why { assert why==expected }
+	} else {
+		let map_ = data.parse(missing ? "{}" : @"{""entities"":[]}")?
+		if let _ = suite.hydrate(r,map_,[],flags,suite.defaults()) { assert false } else why { assert why==expected }
+	}
+	assert len(r.systems)==0&&len(r.parts.all)==0
+}
+
+test "world suite rejects missing spatial installers in native order" {
+	assert !suite.enabled(_flags("{}")?)
+	let gravity = @"{""morphGravity"":true}"
+	let crowd = @"{""crowdGravitySupport"":true,""morphGravity"":true}"
+	_reject(gravity,"MORPH gravity requires a native frame owner",true,false)?
+	_reject(gravity,"MORPH gravity requires a native frame owner",false,true)?
+	_reject(gravity,"World Processes: MORPH gravity needs native frame installer",false,false)?
+	_reject(crowd,"CROWD gravity support requires a native surface owner",true,false)?
+	_reject(crowd,"World Processes: CROWD gravity support needs native surface owner",false,false)?
+	_reject(@"{""aetherStratification"":true,""crowdGravitySupport"":true}","World Processes: AETHER stratification needs a native spatial owner",false,false)?
+}
+
+test "world suite preserves native climate diffusion and devices around installer callbacks" {
+	let custom = _flags(@"{""morphGravity"":true,""crowdGravitySupport"":true,""imprint"":true,""circuit"":true,""granular"":true,""evolve"":true,""society"":true}")?
+	assert suite.enabled(custom)&&custom["morph"]&&custom["crowd"]
+	let r = _fresh()
+	let owners = suite.defaults()
+	owners.gravity=_morph
+	owners.granular=_granular
+	owners.crowd=_crowd
+	owners.trails=_trails
+	owners.areas.register=(m,s)=>_marker(m,"areas")
+	let active = suite.install_with(r,custom,owners)?
+	assert active.areas!=none&&active.agents!=none
+	let circuit = "imprint.diffusion,circuit.switch_inputs,circuit.power_logic,circuit.device_outputs,"
+	let last = "evolve.physis_climate,evolve.succession,society.knowledge,society.npc_reactions"
+	assert _names(r)=="host.morph,host.crowd,host.trails,"+circuit+"host.granular,host.areas,"+last
+	let ordinary = _fresh()
+	suite.install(ordinary,data.parse(@"{""morph"":true,""crowd"":true,""imprint"":true,""circuit"":true,""granular"":true,""evolve"":true,""society"":true}")?)?
+	assert _names(ordinary)=="morph.constraints,crowd.nav_routes,crowd.avoidance,imprint.crowd_sampling,imprint.motion_trails,"+circuit+"granular.settle,"+last
+}
+
+test "world suite anchors areas to their authored row even with an alias" {
+	let r = _fresh()
+	let e = game.create(r.g)
+	let map_ = data.parse(@"{""entities"":[{""id"":""plot"",""pos"":[-0.125,7,0.125],""components"":{""EvolveRegion"":"+forms.usual("EvolveRegion")+@", ""EvolveArea"":"+forms.usual("EvolveArea")+@"}},{""id"":""alias"",""pos"":[5,8]}]}")?
+	let got = suite.hydrate(r,map_,[e,e],_flags("{}")?,suite.defaults())?
+	if let a = got.areas {
+		let bounds = land.extents(a,r.g)
+		assert len(bounds)==1&&pools.of_world(bounds[0].region)==e
+		assert bounds[0].min_x== -1013&&bounds[0].max_z==1013
+	} else { assert false }
+}
+
+test "world suite registers an area owner before the matching placement callback" {
+	let r = _fresh()
+	let e = game.create(r.g)
+	let map_ = data.parse(@"{""entities"":[{""id"":""plot"",""components"":{""EvolveRegion"":"+forms.usual("EvolveRegion")+@", ""EvolveArea"":"+forms.usual("EvolveArea")+@"}}]}")?
+	let flags = _flags("{}")?
+	let order:[str] = []
+	let owners = suite.defaults()
+	owners.areas.register=(m,s)=>push(order,"schema")
+	owners.areas.place=(g,s,item)=>_check_area(order,e,s,item)
+	let active = suite.hydrate(r,map_,[e],flags,owners)?
+	assert active.areas!=none&&join(order,",")=="schema,EvolveArea"
+	let ordinary = _fresh()
+	let other = game.create(ordinary.g)
+	if let _ = suite.hydrate(ordinary,map_,[other],flags,suite.defaults()) { assert false } else why {
+		assert why=="World Processes: EVOLVE area requires numeric map X/Z"
+	}
+}
+
+fn _check_area(order:[str],e:pools.Entity,s:land.Runtime,item:doc.Item) -> ! {
+	assert item.entity==e&&len(s.regions.owner)==1
+	push(order,item.kind)
+}

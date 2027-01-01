@@ -570,6 +570,7 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `libraries/include/nemilib/world/WorldProcessesSuite.h` — `game/process_map.fdg` and `game/process_suite.fdg` read flags and install all seven groups with optional host callbacks. The original C++ hydration header still calls this API. [Native order and checks](../agent-handoffs/fledge-world-process-installers.md).
 - `engine/world/TerraWeaveForestHarvestEcs.h`: `game/process_harvest.fdg` and `game/process_deadwood.fdg` persist removals, export wood and restore rooted recruits. [Archive and timing checks](../agent-handoffs/fledge-world-forest-harvest.md).
 - `engine/vehicles/VehicleRules.cpp`: `game/vehicle_rules.fdg` reads driving settings and resolves types. Grid matches and actor files share the surface and wheel readers. [Native checks](../agent-handoffs/fledge-world-vehicle-rules.md).
 - `engine/vehicles/Vehicles.h`: `game/vehicles.fdg` owns the types, defaults, seating and control API. The common host, step, rules and persistence modules below supply the remaining operations.
