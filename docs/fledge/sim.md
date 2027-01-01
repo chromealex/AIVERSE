@@ -436,6 +436,9 @@ plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
 
+- `engine/mechanics/laststanding/Standings.h`: `last_table.fdg` and `game/actor_standing.fdg` handle roster admission, results, scoring, atomic elimination and ranking. [Checks](../agent-handoffs/fledge-sim-last-match.md)
+- `engine/mechanics/laststanding/Lobby.h`: `last_table.fdg` handles admission thresholds, cancellation, countdown, start and bot fill. [Checks](../agent-handoffs/fledge-sim-last-match.md)
+
 - `engine/mechanics/Perks.h`: `perks.fdg`, `game/perks.fdg`, `game/progression_loading.fdg` and `game/progression_setup.fdg` cover definitions, admission, stat changes, experience, offer decisions and removal. Native library and persistence users still include the header. [Comparisons](../agent-handoffs/fledge-sim-perk-match.md)
 - `libraries/include/nemilib/BehaviorData.h`: `game/ai_authored.fdg`, `game/authored_plans.fdg`, `rule_minds.fdg`
 - `libraries/include/nemilib/app/Scenario.h`: `app_scenario.fdg`

@@ -59,7 +59,23 @@ fn _find(list: [long], width: int, id: long) -> int {
 	return low*width<len(list)&&list[low*width]==id ? low*width : -1
 }
 
+// Ordered insertion matches the native maps even when seats join out of order.
+fn _admit(rows:[long], width:int, id, team:long) {
+	var at = len(rows)
+	while at>0&&rows[at-width]>id { at -= width }
+	for i in 0..width { insert(rows, at+i, i==0 ? id : i==1 ? team : long(0)) }
+}
+
+fn join(m, players, teams:[long], id, team:long) -> bool {
+	if len(m)!=4||m[M_BEGUN]!=0||id<=0||team<=0||len(players)%PLAYER!=0||len(teams)%TEAMS!=0||len(players)>=MOST*PLAYER { return false }
+	if _find(players,PLAYER,id)>=0 { return false }
+	_admit(players,PLAYER,id,team)
+	if _find(teams,TEAMS,team)<0 { _admit(teams,TEAMS,team,0) }
+	return true
+}
+
 fn sound(m, players, teams: [long]) -> bool {
+	if len(m)!=4||len(players)%PLAYER!=0||len(teams)%TEAMS!=0 { return false }
 	let count = len(teams)/TEAMS
 	if len(players)/PLAYER>MOST||count>MOST||m[M_LAST]>TICKS||m[M_OVER]!=0&&m[M_BEGUN]==0 { return false }
 	for i in 0..len(players)/PLAYER {
@@ -95,9 +111,9 @@ fn begin(t: Table, tick: long) -> bool {
 	return true
 }
 
-fn _in(t: Table) -> int {
+fn teams_in(teams: [long]) -> int {
 	var n = 0
-	for i in 0..len(t.teams)/TEAMS { if t.teams[i*TEAMS+T_PLACE]==0 { n++ } }
+	for i in 0..len(teams)/TEAMS { if teams[i*TEAMS+T_PLACE]==0 { n++ } }
 	return n
 }
 
@@ -135,7 +151,7 @@ fn _settle(t: Table, touched: [bool], tick: long) {
 			_line(t, L_OUT, t.players[p+ID], 0, 0)
 		}
 		} }
-	let place = long(_in(t)-len(going)+1)
+	let place = long(teams_in(t.teams)-len(going)+1)
 	for i in 0..len(touched) { // those that an earlier report of this tick put out share it
 		let o = i*TEAMS
 		if t.teams[o+T_PLACE]>place&&t.teams[o+T_OUT]==tick { t.teams[o+T_PLACE] = place }
@@ -145,7 +161,7 @@ fn _settle(t: Table, touched: [bool], tick: long) {
 		t.teams[g+T_OUT] = tick
 		_line(t, L_TEAM_OUT, t.teams[g], 0, place)
 	}
-	let left = _in(t)
+	let left = teams_in(t.teams)
 	if left>1 { return }
 	t.m[M_OVER] = 1
 	if left==0 {
@@ -189,11 +205,20 @@ fn _by(t: Table, v: int, by: long) -> long = by!=0||t.players[v+LIFE]!=KNOCKED ?
 // Several out in one tick (who, by whom), settled at once: if the last teams go together, nobody has won. `with`: for all of them.
 fn out(t: Table, victims: [long], with, tick: long) -> bool {
 	let count = len(victims)/2
-	if count==0||count>MOST||!_open(t, tick) { return false }
-	let touched = _none(t)
+	if count==0||count>MOST||len(victims)%2!=0||!_open(t, tick) { return false }
+	// The native adapter publishes its temporary rows only on success.
+	// Validate the full request before touching shared actor state or feed.
+	let seen = array(len(t.players)/PLAYER, false)
+	let rows = array(count, 0)
 	for i in 0..count {
 		let v = _find(t.players, PLAYER, victims[2*i])
-		if v<0||victims[2*i+1]<0||t.players[v+LIFE]==OUT { return false }
+		if v<0||victims[2*i+1]<0||t.players[v+LIFE]==OUT||seen[v/PLAYER] { return false }
+		seen[v/PLAYER] = true
+		rows[i] = v
+	}
+	let touched = _none(t)
+	for i in 0..count {
+		let v = rows[i]
 		_out(t, v, _by(t, v, victims[2*i+1]), with, tick)
 		_touch(t, touched, v)
 	}
@@ -252,13 +277,19 @@ const GATHERS = 0
 const COUNTS = 1
 const GONE = 2
 
-fn sound_room(d: [long]) -> bool = d[W_LEAST]>=1&&d[W_LEAST]<=d[W_ENOUGH]&&d[W_ENOUGH]<=d[W_MOST]&&d[W_MOST]<=MOST&&d[W_WAIT]<=TICKS&&d[W_COUNT]<=TICKS
+fn ticks_left(d,s:[long],tick:long) -> long {
+	if len(d)<6||len(s)<5||s[0]!=COUNTS { return 0 }
+	let end = (s[2]+d[W_COUNT])&0xffffffff
+	return max(long(0),end-tick)
+}
 
-fn sound_room_state(s: [long]) -> bool = s[0]<=GONE&&s[1]<=s[3]&&(s[4]!=0||s[3]==0)
+fn sound_room(d: [long]) -> bool = len(d)==6&&d[W_WAIT]>=0&&d[W_COUNT]>=0&&d[W_LEAST]>=1&&d[W_LEAST]<=d[W_ENOUGH]&&d[W_ENOUGH]<=d[W_MOST]&&d[W_MOST]<=MOST&&d[W_WAIT]<=TICKS&&d[W_COUNT]<=TICKS
+
+fn sound_room_state(s: [long]) -> bool = len(s)==6&&s[0]>=0&&s[0]<=GONE&&s[1]<=s[3]&&(s[4]!=0||s[3]==0)
 
 // Bits: 1 the countdown begins, 2 it stops, 4 the match begins; -1 for something wrong. `s` gets how many machines come behind the state.
 fn room(d, s: [long], people, tick: long) -> int {
-	if !sound_room(d)||!sound_room_state(s)||people>d[W_MOST]||tick>TICKS||s[4]!=0&&tick<=s[3] { return -1 }
+	if !sound_room(d)||!sound_room_state(s)||people<0||tick<0||people>d[W_MOST]||tick>TICKS||s[4]!=0&&tick<=s[3] { return -1 }
 	var told = 0
 	if s[4]==0 {
 		s[4] = 1
