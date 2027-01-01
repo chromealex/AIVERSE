@@ -8,7 +8,7 @@ fn _file(name: str) -> syntax.Node! {
 }
 
 test "twin syntax reads the income example" {
-	let root = _file("examples/native/income/income.twin.lua")?
+	let root = _file("tests/livepatch/twins/income.twin.lua")?
 	assert root.op=="block"&&len(root.args)==4
 	let guard = root.args[0]
 	assert guard.op=="if"&&guard.args[0].op=="~="&&guard.args[0].args[0].op=="%"

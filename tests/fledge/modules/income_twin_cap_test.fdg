@@ -22,7 +22,7 @@ fn _read(name:str) -> str! {
 			""entities"":[{""type"":""pawn"",""pos"":[3,3],""owner"":1}]}"
 	}
 	if name=="income.twin.lua" {
-		let path = (process.env("CPATH")??"../..")+"/examples/native/income/income.twin.lua"
+		let path = (process.env("CPATH")??"../..")+"/tests/livepatch/twins/income.twin.lua"
 		return fs.read(path,0,fs.info(path)?.size)?
 	}
 	fail("unknown input "+name)

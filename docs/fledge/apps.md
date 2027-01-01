@@ -1262,6 +1262,8 @@ the declarations without running the functions. Additional hooks and
 file-level calls require the native host. Keep CMakeLists.txt and Income.cpp
 from examples/native/income unchanged in the project's native directory,
 register income once in the rules and place the edit in native/income.twin.lua.
+This legacy catalog expects the two factory files and the Lua script alone.
+The current example ships income.twin.fdg instead and works with a generic kit.
 Omit --native-dir. This variant needs CMake on the producer as well.
 It binds the exact twin bytes and rechecks the factory, rules and maps
 offline. Use a generic kit for the unedited example. Additional script

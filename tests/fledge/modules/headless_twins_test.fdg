@@ -83,7 +83,7 @@ test "twin baseline drives voxel GameCore and lists only loaded modules" {
 }
 
 fn _source() -> str! {
-	let path = (process.env("CPATH")??"../..")+"/examples/native/income/income.twin.lua"
+	let path = (process.env("CPATH")??"../..")+"/tests/livepatch/twins/income.twin.lua"
 	return fs.read(path,0,fs.info(path)?.size)?
 }
 

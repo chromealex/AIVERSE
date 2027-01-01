@@ -18,7 +18,7 @@ fn _match() -> run.Run! {
 }
 
 test "twin fx scoped income preserves the payout through a captured variable" {
-	let path=(process.env("CPATH")??"../..")+"/examples/native/income/income.twin.lua"
+	let path=(process.env("CPATH")??"../..")+"/tests/livepatch/twins/income.twin.lua"
 	let original=fs.read(path,0,fs.info(path)?.size)?
 	// tests/tools/fledge_headless_income.py scoped
 	let prefix=@"local bump <const>, scale <const> = 2, 1

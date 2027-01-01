@@ -22,7 +22,7 @@ def samples():
     scripts = ROOT / "tests/checksums/games/lua_lab/scripts"
     files = sorted(scripts.rglob("*.lua"))
     assert files
-    files.append(ROOT / "examples/native/income/income.twin.lua")
+    files.append(ROOT / "tests/livepatch/twins/income.twin.lua")
     real = [path.read_bytes() for path in files]
     rng = random.Random(818)
     pieces = [b".25", b"0x7P-9", b"2.", b"44..2", b"7e+3", b"0xdead", b"0X.8",

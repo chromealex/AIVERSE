@@ -1,4 +1,4 @@
-// examples/native/income/income.twin.lua. GPU-TWIN and SIMD exempt for
+// tests/livepatch/twins/income.twin.lua. GPU-TWIN and SIMD exempt for
 // a once-per-second ordered roster grant. Script grants respect capacity.
 use digests
 use game/game

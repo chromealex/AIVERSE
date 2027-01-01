@@ -10,7 +10,11 @@ import tempfile
 
 def check(root, programs, mode):
     project = root / "typed"
-    shutil.copytree(Path(__file__).resolve().parents[2] / "examples/native/income", project / "native")
+    repo = Path(__file__).resolve().parents[2]
+    # The typed owner is tested with the legacy twin, then without any twin.
+    shutil.copytree(repo / "examples/native/income", project / "native",
+                    ignore=shutil.ignore_patterns("income.twin.fdg"))
+    shutil.copyfile(repo / "tests/livepatch/twins/income.twin.lua", project / "native/income.twin.lua")
     cmake = project / "native/CMakeLists.txt"
     cmake.write_text(cmake.read_text().replace("createIncomeModule", "createTypedIncomeModule"))
     (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')

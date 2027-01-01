@@ -137,7 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", type=Path, nargs="+")
     args = parser.parse_args()
-    original = (ROOT / "examples/native/income/income.twin.lua").read_text(encoding="utf-8")
+    original = (ROOT / "tests/livepatch/twins/income.twin.lua").read_text(encoding="utf-8")
     multiple = """local function payout(player, resource, amount)
     local x,y=amount,resource
     x,y=y,x

@@ -43,7 +43,11 @@ def exercise(d, source, runners, income_runners):
     # standard twin. Unsupported Lua edits must stay on the native host.
     income = d / "Income project"
     native = income / "native"
-    shutil.copytree(ROOT / "examples/native/income", native)
+    # Exercise the historical Lua-only inventory independently of the shipped .fdg pin.
+    oracle = ROOT / "tests/livepatch/twins/income.twin.lua"
+    shutil.copytree(ROOT / "examples/native/income", native, ignore=shutil.ignore_patterns("income.twin.fdg"))
+    twin = native / oracle.name
+    shutil.copyfile(oracle, twin)
     (income / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
     (income / "a.json").write_text(json.dumps({
         "size": [12, 12], "players": [{"name": "Ann"}, {"name": "Bob"}],
@@ -61,7 +65,6 @@ def exercise(d, source, runners, income_runners):
         saves = d / "income-saves"
         saves.mkdir()
         check(income_runners, income.name, "", None, saves, root=d)
-    twin = native / "income.twin.lua"
     stamp = twin.stat()
     twin.write_bytes(twin.read_bytes().replace(b"game.give", b"game.take"))
     os.utime(twin, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
@@ -69,7 +72,7 @@ def exercise(d, source, runners, income_runners):
     configure("OFF", income)
     # A supported single tick changes the native state by exactly one
     # raw fixed-point unit. The loader checks it without invoking the hook.
-    original = (ROOT / "examples/native/income/income.twin.lua").read_text()
+    original = oracle.read_text()
     edited = original.replace("function tick(s)", "function tick(s)\n  s.v.amount = s.v.amount + 1")
     twin.write_text(edited)
     configure("ON", income, True)
@@ -144,7 +147,7 @@ local step <const> = 0x2
     configure("ON", income)
     verify("factory")
     verify("data")
-    shutil.copyfile(ROOT / "examples/native/income/income.twin.lua", twin)
+    shutil.copyfile(oracle, twin)
     configure("ON", income, True, "-DNEMI_NUMERIC_MODE=deterministic")
     verify("factory")
     twin.write_text(edited)

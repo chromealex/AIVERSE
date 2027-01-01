@@ -74,7 +74,7 @@ test "twin file helpers preserve the real Pulse twins with an extracted update" 
 }
 
 test "twin file helpers preserve the real income source with extracted payout" {
-	let original=_source("examples/native/income/income.twin.lua")?
+	let original=_source("tests/livepatch/twins/income.twin.lua")?
 	let source="local function grant(p,r,n) if game.player_alive(p) then game.give(p,r,n) end end\n"+
 		join(split(original,"if game.player_alive(p) then game.give(p, resource, amount) end"),"grant(p,resource,amount)")
 	assert source!=original&&contains(source,"grant(p,resource,amount)")

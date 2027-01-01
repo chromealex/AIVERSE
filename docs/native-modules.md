@@ -159,6 +159,10 @@ they use the next build or the Stage 36 hot relaunch, or the module's Lua twin b
 
 ### Generated Fledge twins
 
+The stock `examples/native/income` includes `income.twin.fdg`. Copy the directory
+as the project’s `native/` and register `income` in `rules.json`. AUTO uses the
+compiled Fledge tick for the pinned example. Use an interpreter build for edits.
+
 `tools/agent_bridge/native_module.py new` writes `native/<id>/<id>.twin.fdg` alongside
 the C++ module. Pass a Fledge function body with `--twin-tick FILE`. For example,
 the Pulse projection supplies the tick, period, Q16 amount and current counter.
@@ -191,7 +195,7 @@ and compares `Simulation::stateChecksum()` every tick (example and harness: `tes
 `tests/livepatch/twins/pulse.twin.lua`). A logic edit changes both files in the same project patch. Contract, hook
 signatures and the state proxy `s`: `engine/game/NativeLua.h` and docs/livepatch.md Stage 39. Check a whole project
 with `nemi_headless --project DIR --lua-twin-parity` (both sides played by the same computer players; exit 0 when
-equal on every tick). Existing projects may still contain this older format, as in `examples/native/income/income.twin.lua`.
+equal on every tick). Existing projects may still contain this older format, as in `tests/livepatch/twins/income.twin.lua`.
 
 ```lua
 -- native/pulse/pulse.twin.lua: same logic as PulseModule::tick

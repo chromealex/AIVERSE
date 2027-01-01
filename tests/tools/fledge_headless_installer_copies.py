@@ -84,14 +84,33 @@ def exercise_installer_copies(work, source):
         configure("OFF", "float", True)
         (project / "native").rmdir()
         configure("OFF")
+    example = "income"
     native = work / "separate module"
     shutil.copytree(ROOT / "examples/native/income", native)
     project = work / "Detached income"
-    configure("ON", "float", True)
-    check("data")
-    cpp = native / "Income.cpp"
-    replace_preserving_stamp(cpp, cpp.read_bytes() + b" ")
+    twin = native / "income.twin.fdg"
+    assert twin.is_file()
+    for mode in ("deterministic", "float"):
+        configure("ON", mode, True)
+        check("factory")
+        check("data")
+        for path in (twin, native / "Income.cpp"):
+            original = path.read_bytes()
+            replace_preserving_stamp(path, original + b" ")
+            check("factory", b"Sample factory changed")
+            configure("OFF", mode, True)
+            replace_preserving_stamp(path, original)
+            configure("ON", mode, True)
+    declaration = native / "CMakeLists.txt"
+    original = declaration.read_bytes()
+    replace_preserving_stamp(declaration, original.replace(b"createIncomeModule", b"createTypedIncomeModule"))
     check("factory", b"Sample factory changed")
+    configure("OFF", "float", True)
+    replace_preserving_stamp(declaration, original)
+    # Catalog-bound Lua edits must never select this generic registration.
+    (native / "income.twin.lua").write_text("function tick(s) end\n")
+    configure("OFF", "float", True)
+    twin.rename(work / twin.name)
     configure("OFF", "float", True)
 
     for example, module, cpp in (("libraries", "library_demo", "LibraryDemo.cpp"),

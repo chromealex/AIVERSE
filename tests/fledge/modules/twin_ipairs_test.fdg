@@ -25,7 +25,7 @@ fn _match() -> run.Run! {
 }
 
 test "twin ipairs runs actual income against compiled resource goal" {
-	let path = (process.env("CPATH")??"../..")+"/examples/native/income/income.twin.lua"
+	let path = (process.env("CPATH")??"../..")+"/tests/livepatch/twins/income.twin.lua"
 	let source = fs.read(path,0,fs.info(path)?.size)?
 	let a = _match()?
 	let b = _match()?

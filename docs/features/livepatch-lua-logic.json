@@ -23,7 +23,7 @@
     "apps/headless/main.cpp",
     "tools/agent_bridge/native_module.py",
     "tests/agent_bridge/test_native_module.py",
-    "examples/native/income/income.twin.lua",
+    "tests/livepatch/twins/income.twin.lua",
     "docs/devlog/systems.json",
     "apps/client/MarkupDebugHost.h",
     "apps/client/GameClient.h",
@@ -131,7 +131,7 @@
       "note": "tests/livepatch/twins/pulse.twin.lua and docs/native-modules.md example.",
       "evidence": [
         "tests/livepatch/twins/pulse.twin.lua",
-        "examples/native/income/income.twin.lua"
+        "tests/livepatch/twins/income.twin.lua"
       ]
     },
     "tests": {

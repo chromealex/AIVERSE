@@ -18,7 +18,7 @@ fn _match() -> run.Run! {
 	return m.run
 }
 
-// examples/native/income/income.twin.lua, including tick zero.
+// tests/livepatch/twins/income.twin.lua, including tick zero.
 fn _income(g: game.Game, fields: {str: long}) -> ! {
 	if g.tick%g.tick_rate!=0 { return }
 	let name = api.resource_name(g,fields["resource"])?

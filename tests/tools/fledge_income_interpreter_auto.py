@@ -1,4 +1,4 @@
-"""Check AUTO and its build guards for exact interpreted Income project copies."""
+"""Check AUTO and rebuild guards for exact Income copies with and without interpretation."""
 import argparse
 import json
 import os
@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FACTORY = ROOT / "examples/native/income"
-SCRIPT = ROOT / "examples/native/income.twin.fdg"
+SCRIPT = ROOT / "examples/native/income/income.twin.fdg"
 PULSE = ROOT / "tests/fledge/pulse"
 
 
@@ -59,27 +59,34 @@ def exercise(base, source):
 
     for with_lua in (False, True):
         if with_lua:
-            shutil.copyfile(FACTORY / lua.name, lua)
-        select("OFF", enabled=False)
-        for mode in ("deterministic", "float"):
-            select("ON", mode, explicit=with_lua)
-            verify()
-            raw = script.read_bytes()
-            replace_preserving_stamp(script, raw.replace(b"return amount", b"return 123456"))
-            verify(changed=True)
-            select("OFF", mode)
-            replace_preserving_stamp(script, raw)
-        select("ON")
+            shutil.copyfile(ROOT / "tests/livepatch/twins" / lua.name, lua)
+        # A pinned .fdg may sit beside the compiled Income owner even in
+        # ordinary builds. The pin must be enforced independently of the VM.
+        raw = script.read_bytes()
+        edited = raw.replace(b"return amount", b"return 123456")
+        assert edited != raw and len(edited) == len(raw)
+        for enabled in (False, True):
+            for mode in ("deterministic", "float"):
+                select("ON", mode, explicit=with_lua, enabled=enabled)
+                verify()
+                replace_preserving_stamp(script, edited)
+                verify(changed=True)
+                select("OFF", mode, explicit=with_lua, enabled=enabled)
+                replace_preserving_stamp(script, raw)
+        select("ON", enabled=with_lua)
         cpp = native / "Income.cpp"
         original = cpp.read_bytes()
         replace_preserving_stamp(cpp, original + b"\n// changed\n")
         verify(changed=True)
-        select("OFF")
+        select("OFF", enabled=with_lua)
         replace_preserving_stamp(cpp, original)
 
-    lua.write_bytes(lua.read_bytes() + b"\n-- changed\n")
-    select("OFF")
-    shutil.copyfile(FACTORY / lua.name, lua)
+    select("ON", enabled=False)
+    replace_preserving_stamp(lua, lua.read_bytes() + b"\n-- changed\n")
+    verify(changed=True)
+    select("OFF", enabled=False)
+    select("OFF", enabled=True)
+    shutil.copyfile(ROOT / "tests/livepatch/twins" / lua.name, lua)
     declaration = native / "CMakeLists.txt"
     original = declaration.read_bytes()
     declaration.write_bytes(original.replace(b"createIncomeModule", b"createTypedIncomeModule"))
@@ -88,11 +95,13 @@ def exercise(base, source):
     config.write_text(json.dumps({"nativeModules": [{"id": "other"}]}), encoding="utf-8")
     select("OFF")
     config.write_text(json.dumps(rules), encoding="utf-8")
-    select("ON")
+    select("ON", enabled=False)
     verify()
     script.rename(base / script.name)
     script.symlink_to(base / script.name)
-    select("OFF")
+    verify(changed=True)
+    select("OFF", enabled=False)
+    select("OFF", enabled=True)
 
 
 if __name__ == "__main__":

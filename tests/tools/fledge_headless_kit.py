@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[2]
+INCOME_LUA = REPO / "tests/livepatch/twins/income.twin.lua"
 
 
 @unittest.skipUnless(os.name == "posix", "the compiler double is an executable script")
@@ -135,16 +136,20 @@ else:
             (game / "rules.json").write_text('{"ai":{"controller":"bw"}}')
         elif income:
             (self.engine / "tools/income_catalog.fdg").write_text("// income checker")
-            shutil.copytree(REPO / "examples/native/income", game / "native")
+            # Reconstruct the legacy catalog without the stock Fledge source.
+            native = game / "native"
+            native.mkdir()
+            for name in ("CMakeLists.txt", "Income.cpp"):
+                shutil.copyfile(REPO / "examples/native/income" / name, native / name)
             (game / "rules.json").write_text('{"nativeModules":[{"id":"income"}]}')
-            script = game / "native/income.twin.lua"
+            script = native / INCOME_LUA.name
             if typed:
                 installer = self.engine / "game/income_typed.fdg"
                 installer.write_text("static Income")
                 declaration = game / "native/CMakeLists.txt"
                 declaration.write_text(declaration.read_text().replace("createIncomeModule", "createTypedIncomeModule"))
-                if missing:
-                    script.unlink()
+                if not missing:
+                    shutil.copyfile(INCOME_LUA, script)
                 script = declaration
             else:
                 script.write_text("function tick(s) s.v.amount=1 end")
@@ -241,14 +246,14 @@ endif()
                 self.assertIn("project_native.fdg", json.loads((kits[0] / "manifest.json").read_bytes())["project"])
                 twin = game / "native/income.twin.lua"
                 if missing:
-                    shutil.copyfile(REPO / "examples/native/income/income.twin.lua", twin)
+                    shutil.copyfile(INCOME_LUA, twin)
                 else:
                     twin.unlink()
                 configure()
                 if missing:
                     twin.unlink()
                 else:
-                    shutil.copyfile(REPO / "examples/native/income/income.twin.lua", twin)
+                    shutil.copyfile(INCOME_LUA, twin)
             for path in (game / "rules.json", game / "native/Income.cpp",
                          installer if typed else self.engine / "tools/income_catalog.fdg"):
                 configure(expected)
@@ -486,6 +491,10 @@ endif()
         self.distribution("income")
 
     @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_income_fledge_kit(self):
+        self.distribution("income_fledge")
+
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
     def test_sample_kit(self):
         self.distribution("samples")
 
@@ -659,6 +668,47 @@ endif()
                 configure("OFF")
                 configure("ON", "-DNEMI_NATIVE_DIR=")
                 configure("OFF", f"-DNEMI_FLEDGE_HEADLESS_KIT={bound}")
+                return
+
+            if factories == "income_fledge":
+                # Both exact source inventories use the same unbound, offline
+                # program. No interpreter, project installer or catalog manifest.
+                project = self.root / "Income copy"
+                native = project / "native"
+                shutil.copytree(REPO / "examples/native/income", native)
+                twin = native / "income.twin.fdg"
+                self.assertTrue(twin.is_file())
+                self.assertFalse((native / INCOME_LUA.name).exists())
+                for name in ("game.json", "map.json"):
+                    shutil.copyfile(REPO / "tests/fledge/pulse" / name, project / name)
+                rules = project / "rules.json"
+                doc = json.loads((REPO / "tests/fledge/pulse/rules.json").read_text())
+                doc["nativeModules"] = [{"id": "income"}]
+                doc["resources"] = {"gold": {"kind": "stock", "start": 0}}
+                rules.write_text(json.dumps(doc))
+                watched = [twin, native / "Income.cpp"]
+                for with_lua in (False, True):
+                    if with_lua:
+                        lua = native / INCOME_LUA.name
+                        shutil.copyfile(INCOME_LUA, lua)
+                        watched.append(lua)
+                    for candidate in (self.kit, ""):
+                        configure("ON", f"-DNEMI_CONTENT_DIR:PATH={project}",
+                                  f"-DNEMI_NATIVE_DIR:PATH={native if with_lua else ''}",
+                                  f"-DNEMI_FLEDGE_HEADLESS_KIT={candidate}", "-DNEMI_FLEDGE_INTERPRETER=OFF")
+                        check(True)
+                        check(True, target="nemi_headless_data_check")
+                    for source in watched + [rules]:
+                        saved, stamp = source.read_bytes(), source.stat()
+                        source.write_bytes(saved.replace(b"income", b"other") if source == rules else saved + b" ")
+                        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                        if source == rules:
+                            check(False, "Project inputs changed", "nemi_headless_data_check")
+                        else:
+                            check(False, "Sample factory changed")
+                        configure("OFF")
+                        source.write_bytes(saved)
+                        configure("ON")
                 return
 
             if factories == "samples":

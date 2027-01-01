@@ -13,6 +13,8 @@
     "tests/fledge/modules/income_twin_cap_test.fdg",
     "tests/fledge/modules/twin_syntax_test.fdg",
     "tests/fledge/modules/twin_api_test.fdg",
+    "docs/livepatch.md",
+    "engine/fledge/game/income_twin.fdg",
     "docs/agent-handoffs/fledge-apps-income-fdg-auto.md",
     "tests/tools/fledge_income_auto_parity.py",
     "tests/tools/fledge_script_receipts.py",

@@ -17,7 +17,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 PULSE = ROOT / "tests/fledge/pulse"
 SOURCES = ROOT / "tests/livepatch/twins"
-INCOME = ROOT / "examples/native/income.twin.fdg"
+INCOME = ROOT / "examples/native/income/income.twin.fdg"
 PREFIX = "FLEDGE TWIN PARITY "
 
 
@@ -54,7 +54,7 @@ def income(exe, project):
     config = project / "rules.json"
     config.write_text(json.dumps(rules), encoding="utf-8")
     # A working Lua implementation cannot stand in for the missing Fledge twin.
-    shutil.copyfile(ROOT / "examples/native/income/income.twin.lua", native / "income.twin.lua")
+    shutil.copyfile(ROOT / "tests/livepatch/twins/income.twin.lua", native / "income.twin.lua")
     missing = run(exe, project, require=False, status=1)
     assert missing["missing"] == ["income"] and not missing["twinned"], missing
     assert missing["firstDivergence"] == -1, missing

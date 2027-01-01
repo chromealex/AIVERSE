@@ -95,7 +95,7 @@ def verify(work, lib):
 return state
 """)
     rows = trace(lib, income, 20, 1, 163840, (2, 5))
-    assert rows == trace(lib, (ROOT / "examples/native/income.twin.fdg").read_bytes(), 20, 1, 163840, (2, 5))
+    assert rows == trace(lib, (ROOT / "examples/native/income/income.twin.fdg").read_bytes(), 20, 1, 163840, (2, 5))
     assert rows == [(163840, (2, 163840, 5, 163840) if t % 20 == 0 else ()) for t in range(300)]
     print("Generated no-op, Pulse v1/v2 and Income passed 300 ticks per trace.")
 

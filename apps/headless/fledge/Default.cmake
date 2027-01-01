@@ -171,17 +171,18 @@ function(nemi_headless_sample_factory result directory)
         list(REMOVE_ITEM files view)
         list(APPEND files ${views})
     endif()
-    # Only these two local Income inventories may add an interpreted
-    # script. Keep the four-file exception out of the other factory pins.
-    set(interpreted_income OFF)
-    if(NOT expected AND NEMI_FLEDGE_INTERPRETER AND NOT _kit_candidate
+    # The compiled Income tick needs no interpreter. The optional Fledge
+    # source is still part of the complete factory pin for AUTO and kits.
+    # Only an explicit interpreter build can activate it at runtime.
+    set(fledge_income OFF)
+    if(NOT expected
        AND (files STREQUAL "CMakeLists.txt;Income.cpp;income.twin.fdg"
             OR files STREQUAL "CMakeLists.txt;Income.cpp;income.twin.fdg;income.twin.lua"))
-        set(interpreted_income ON)
+        set(fledge_income ON)
     endif()
     list(LENGTH files count)
     list(FIND copy_counts "${count}" copy_count_index)
-    if((expected AND NOT count EQUAL expected_count) OR (NOT expected AND NOT interpreted_income AND copy_count_index EQUAL -1))
+    if((expected AND NOT count EQUAL expected_count) OR (NOT expected AND NOT fledge_income AND copy_count_index EQUAL -1))
         return()
     endif()
     set(inputs "")
@@ -201,7 +202,7 @@ function(nemi_headless_sample_factory result directory)
         string(APPEND inputs "${name}:${digest}\n")
     endforeach()
     string(SHA256 actual "${inputs}")
-    if(interpreted_income)
+    if(fledge_income)
         # Pin the complete source list, including the registration and
         # the optional original Lua twin. Keep the two guard IDs distinct.
         if(actual STREQUAL "6eec6176e556bacdfd4e439be76e92b892aa6000b2fb53efdb6b33a85e3a7555")
@@ -406,9 +407,6 @@ function(nemi_headless_factory_guard factory)
     endif()
     if(factory MATCHES "^copy_")
         set(options "-DSAMPLE_NATIVE=${_native_dir}" "-DEXPECT_FACTORY=${factory}")
-        if(factory MATCHES "^copy_income_fledge(_lua)?$")
-            list(APPEND options "-DNEMI_FLEDGE_INTERPRETER=ON")
-        endif()
     elseif(factory MATCHES "^pulse[12]$")
         set(options "-DCHECK_PULSE=${factory}" "-DPULSE_ROOT=${PROJECT_SOURCE_DIR}")
     elseif(factory STREQUAL "sample")
@@ -567,7 +565,10 @@ function(nemi_headless_default result)
         nemi_headless_sample_factory(candidate "${_native_dir}" AS_COPY)
         # The data checker admits only generic registrations. A typed
         # installer, a controller or an edited twin needs its own binding.
-        if(candidate MATCHES "^copy_[a-z0-9_]+$" AND NOT candidate MATCHES "^copy_(typed_income|income_.+|planet_demo|bw_ai)$")
+        # Only the pinned Fledge-only Income copy can use the detached
+        # registration. Leave catalog and mixed-language variants local.
+        if(candidate STREQUAL "copy_income_fledge"
+           OR (candidate MATCHES "^copy_[a-z0-9_]+$" AND NOT candidate MATCHES "^copy_(typed_income|income_.+|planet_demo|bw_ai)$"))
             set(sample "${candidate}")
             set(detached ON)
         endif()
@@ -641,10 +642,10 @@ function(nemi_headless_default result)
         elseif(NOT NEMI_FLEDGE_RULES AND sample MATCHES "^copy_(.+)$")
             # Bind all rule fragments to this one registered module.
             list(APPEND binding "--sample=${CMAKE_MATCH_1}")
-            if(detached)
-                file(GLOB local_registry CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/native")
-                list(APPEND binding --external-sample)
-            endif()
+        endif()
+        if(detached)
+            file(GLOB local_registry CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/native")
+            list(APPEND binding --external-sample)
         endif()
         if(binding OR (NOT NEMI_FLEDGE_RULES AND NOT extensions))
             execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" ${binding}
