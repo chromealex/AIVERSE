@@ -4,6 +4,8 @@
 Use new --fledge for a single standalone counter with a compiled installer and matching editable tick.
 The first two parameters supply second and third (zero if absent). The state word starts at zero.
 Use --twin-tick with a self-contained function body. Regenerate after accepting an interpreted edit.
+Use --twin-script-command or --twin-filter with a boolean body. Both read now, second, third,
+the tick state, word(i) and name (the script command id or an empty string for a filter).
 Without --fledge, generate a native C++ extension (docs/native-modules.md).
 Use tools/libraries/native_codegen.py for strict typed ECS schemas that rebuild on changes.
 This generator preserves arbitrary LOGIC regions, live configuration and interpreted Fledge twins.
@@ -348,17 +350,47 @@ def with_command(text, module_id, command, params):
     raise GenError("missing command registration")
 
 
-def command_suffix(render_direct, body):
-    return ("\nfn hooks() -> long = 3\n\n" + render_direct(body) +
-            "\nfn command(now,second,third,state:long) -> long =\n"
-            "    direct(now,second,third,state,i=>order(i))\n")
+def command_suffix(render_direct, render_predicate, direct, script, filter_body):
+    mask = 1 | (2 if direct is not None else 0) | (4 if script is not None else 0) | (8 if filter_body is not None else 0)
+    if mask == 1:
+        return ""
+    suffix = f"\nfn hooks() -> long = {mask}\n"
+    if direct is not None:
+        suffix += ("\n" + render_direct(direct) +
+                   "\nfn command(now,second,third,state:long) -> long =\n"
+                   "    direct(now,second,third,state,i=>order(i))\n")
+    for kind, body in (("script", script), ("filter", filter_body)):
+        if body is not None:
+            suffix += "\n" + render_predicate(kind, body)
+            suffix += (f"\nfn {kind}_command(now,second,third,state:long) -> long {{\n"
+                       f"    order_accept({kind}_predicate(now,second,third,state,order_name(),i=>order(i)))\n"
+                       "    return state\n}\n")
+    return suffix
 
 
-def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules, command, twin_command):
+def _saved_body(twin, marker):
+    markers = list(re.finditer(rf"^[ \t]*// LOGIC-{marker}-(BEGIN|END)\b[^\n]*", twin, re.M))
+    if not markers:
+        return None
+    if [m[1] for m in markers] != ["BEGIN", "END"]:
+        raise GenError(f"expected exactly one LOGIC-{marker} marker pair")
+    return twin[markers[0].end()+1:markers[1].start()]
+
+
+def _command_body(saved, replacement):
+    if replacement is None:
+        return saved
+    if "LOGIC-" in replacement or not replacement.strip():
+        raise GenError("expected a command body without LOGIC markers")
+    return indent(replacement, 4) + "\n"
+
+
+def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules, command, twin_command,
+               twin_script_command, twin_filter):
     if __package__:
-        from .fledge_module import render_direct, render_installer
+        from .fledge_module import render_direct, render_installer, render_predicate
     else:
-        from fledge_module import render_direct, render_installer
+        from fledge_module import render_direct, render_installer, render_predicate
 
     installer = "native/project_native.fdg"
     root = project / "native"
@@ -379,22 +411,19 @@ def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, 
     if not body or not body.strip():
         raise GenError("missing Fledge tick body")
     scaffold = render_twin(module_id, "", params, body)
-    saved = re.search(r"// LOGIC-COMMAND-BEGIN[^\n]*\n(.*?)^[ \t]*// LOGIC-COMMAND-END", twin, re.S | re.M)
-    direct = saved[1] if saved else None
-    if saved:
-        scaffold += command_suffix(render_direct, direct)
+    saved = [_saved_body(twin, marker) for marker in ("COMMAND", "SCRIPT", "FILTER")]
+    suffix = command_suffix(render_direct, render_predicate, *saved)
+    scaffold += suffix
     if twin.split("\n", 1)[1:] != scaffold.split("\n", 1)[1:]:
         raise GenError("--fledge requires the generated tick signature and a self-contained body")
-    if twin_command is not None:
-        if "LOGIC-" in twin_command or not twin_command.strip():
-            raise GenError("expected a command body without LOGIC markers")
-        if saved:
-            twin = twin.removesuffix(command_suffix(render_direct, direct))
-        direct = indent(twin_command, 4) + "\n"
-        twin += command_suffix(render_direct, direct)
+    direct = _command_body(saved[0], twin_command)
+    script = _command_body(saved[1], twin_script_command)
+    filter_body = _command_body(saved[2], twin_filter)
+    twin = twin.removesuffix(suffix) + command_suffix(render_direct, render_predicate, direct, script, filter_body)
+    if (any(hook is not None and not hook.strip() for hook in (direct, script, filter_body))
+            or "\0" in twin or len(twin.encode()) > 262144):
+        raise GenError("invalid Fledge command source")
     if direct is not None:
-        if not direct.strip() or "\0" in twin or len(twin.encode()) > 262144:
-            raise GenError("invalid Fledge command source")
         new_rules = with_command(old_rules, module_id, command, params)
     elif command is not None:
         raise GenError("--command requires --twin-command")
@@ -407,14 +436,15 @@ def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, 
         if (not sep or not source.startswith("// Generated by tools/agent_bridge/native_module.py --fledge: "
                                             + module_id + "\n") or hashlib.sha256(source.encode()).hexdigest() != digest.strip()):
             raise GenError("refusing to overwrite an unrelated or modified project installer")
-    source = render_installer(module_id, params, body, direct).rstrip() + "\n"
+    source = render_installer(module_id, params, body, direct, script, filter_body).rstrip() + "\n"
     source += "// Generator SHA256 " + hashlib.sha256(source.encode()).hexdigest() + "\n"
     return [(rel, before, after) for rel, before, after in (
         (installer, old, source), (twin_rel, old_twin, twin), ("rules.json", old_rules, new_rules))
         if before != after]
 
 
-def generate(project, module_id, params, title=None, logic=None, twin_tick=None, *, fledge=False, command=None, twin_command=None):
+def generate(project, module_id, params, title=None, logic=None, twin_tick=None, *, fledge=False, command=None,
+             twin_command=None, twin_script_command=None, twin_filter=None):
     """Returns [(relpath, old_text_or_None, new_text)] without writing."""
     if not ID.fullmatch(module_id or ""):
         raise GenError("module id: lowercase letters, digits and _ (letter first, <= 48)")
@@ -422,6 +452,8 @@ def generate(project, module_id, params, title=None, logic=None, twin_tick=None,
         raise GenError("module title must fit one line")
     if not fledge and (command is not None or twin_command is not None):
         raise GenError("--command and --twin-command require --fledge")
+    if not fledge and (twin_script_command is not None or twin_filter is not None):
+        raise GenError("--twin-script-command and --twin-filter require --fledge")
     if fledge and logic:
         raise GenError("--logic-setup and --logic-tick are C++ only, use --twin-tick for Fledge")
     names = [p["name"] for p in params]
@@ -458,7 +490,8 @@ def generate(project, module_id, params, title=None, logic=None, twin_tick=None,
     old_rules = rules_path.read_text(encoding="utf-8")
     new_rules = add_to_rules(old_rules, module_id, {p["name"]: config_value(p) for p in params})
     if fledge:
-        return standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules, command, twin_command)
+        return standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, new_rules, command,
+                          twin_command, twin_script_command, twin_filter)
     installer = project / "native/project_native.fdg"
     if installer.is_file() and installer.read_text(encoding="utf-8").startswith(
             "// Generated by tools/agent_bridge/native_module.py --fledge: "):
@@ -502,6 +535,8 @@ def main(argv=None):
     n.add_argument("--twin-tick", help="Fledge tick body including return, with now, second, third and state as long")
     n.add_argument("--command", type=int, help="native command number for a Fledge module")
     n.add_argument("--twin-command", help="direct command body returning the new order state, with word(i) inputs")
+    n.add_argument("--twin-script-command", help="boolean script command body using name, word(i) and tick state")
+    n.add_argument("--twin-filter", help="boolean command filter body using word(i) and tick state (name is empty)")
     n.add_argument("--bundle")
     n.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
@@ -513,8 +548,11 @@ def main(argv=None):
             logic["TICK"] = pathlib.Path(a.logic_tick).read_text(encoding="utf-8")
         twin_tick = pathlib.Path(a.twin_tick).read_text(encoding="utf-8") if a.twin_tick else None
         direct = pathlib.Path(a.twin_command).read_text(encoding="utf-8") if a.twin_command else None
+        script = pathlib.Path(a.twin_script_command).read_text(encoding="utf-8") if a.twin_script_command else None
+        filter_body = pathlib.Path(a.twin_filter).read_text(encoding="utf-8") if a.twin_filter else None
         changes = generate(a.project, a.id, [parse_param(p) for p in a.param], a.title, logic, twin_tick,
-                           fledge=a.fledge, command=a.command, twin_command=direct)
+                           fledge=a.fledge, command=a.command, twin_command=direct,
+                           twin_script_command=script, twin_filter=filter_body)
         if a.bundle:
             pathlib.Path(a.bundle).write_text(json.dumps(bundle(changes), indent=1) + "\n", encoding="utf-8")
         if not a.dry_run:

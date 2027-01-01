@@ -984,6 +984,23 @@ are validated and stored. Existing config in rules.json is preserved during rege
 The generator refuses a second installer, hand edits to the compiled installer and native
 build files. Use a custom project installer for additional fields or grants.
 
+Use `--twin-script-command buy.inc` to decide named commands whose rules specify
+this module as their `native` handler. Use `--twin-filter allow.inc` to veto built-in
+commands, including scripted purchases. Both options take a Fledge body returning
+a boolean. They read the tick counter as `state` and do not add saved fields.
+The filter receives an empty `name`. The named handler sees the command ID.
+For example, a handler for a purchase with one argument and no selected units can use
+
+```fdg
+return name=="buy"&&word(10)==0&&word(11)==1&&word(12)==1
+```
+
+The rules engine checks argument validity and available funds before calling
+this handler. It charges the configured cost only on acceptance. Use a separate
+filter body such as `return word(1)==1` to allow only player one. Guard word
+accesses using the counts. Out-of-range reads flag a script error. Compiled
+predicates receive zero for that read and can still evaluate later expressions.
+
 Add `--command 40000 --twin-command direct.inc` to register a direct command.
 Its body sees the same four arguments, but `state` is a separate saved word named
 `order.clockwork`. Read the command using `word(i)` as defined in

@@ -14,6 +14,9 @@ from tools.fledge.build_battle import ENGINE, stage, stage_sources
 CHECK = r'''
 use encoding
 use game/command
+use game/components
+use game/num
+use game/sides
 use game/headless_cli as cli
 use game/headless_project as projects
 use game/match_run as sim
@@ -153,6 +156,51 @@ test "installer supplies detached adoption even for cached live programs" {
     _unchanged(r,230)?
 }
 
+fn _buy(r:sim.Run,choice,gold:long) -> ! {
+    let c = command.new_command()
+    c.tick = r.g.tick
+    c.seq = 200+c.tick
+    c.type_ = components.CMD_SCRIPT
+    c.player = 1
+    c.param = 0
+    c.args_ = [choice]
+    sim.inject(r,c)
+    if !sim.step(r) { fail(r.why) }
+    assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(gold)
+    let me = r.g.core.native
+    assert me.script_error==""
+    assert me.entries[0].fields["clockwork"]==98304
+    assert me.entries[0].fields["order.clockwork"]==10
+}
+
+test "installer supplies scripted purchases and a built-in command filter" {
+    let compiled = projects.open(options.usual("project"),map_info._read)?.run
+    let interpreted = projects.open(options.usual("project"),map_info._read)?.run
+    _install(interpreted,map_info._read("project/native/clockwork/clockwork.twin.fdg")?)?
+    for r in [compiled,interpreted] {
+        // Direct orders bypass the built-in filter. Tick zero posts the first grant.
+        _issue(r,40000,1,[3],10)?
+        _buy(r,1,37)? // filter denies seq 201
+        _buy(r,2,37)? // valid argument, but script declines it
+        _buy(r,1,27)? // accepted, one debit
+    }
+    // Change both callbacks. A fresh load must recover the edited pair.
+    _install(interpreted,map_info._read("changed_buy.fdg")?)?
+    let fresh = projects.open(options.usual("project"),map_info._read)?.run
+    let issue = sim.read(fresh,sim.write(interpreted))
+    if issue!="" { fail(issue) }
+    for r in [interpreted,fresh] {
+        _buy(r,2,27)? // edited filter denies seq 204
+        _buy(r,1,27)? // edited script declines the former choice
+        _buy(r,2,17)?
+        _install(r,"static")?
+        _buy(r,2,17)?
+        _buy(r,1,7)?
+        _buy(r,1,7)? // insufficient balance
+    }
+    assert sim.checksum(fresh)==sim.checksum(interpreted)
+}
+
 test "installer supplies a direct command independent of the tick counter" {
     let compiled = projects.open(options.usual("project"),map_info._read)?.run
     let interpreted = projects.open(options.usual("project"),map_info._read)?.run
@@ -247,7 +295,9 @@ def verify(work, library):
         stage(pulse / name, project)
     rules = json.loads((pulse / "rules.json").read_bytes())
     rules.pop("nativeModules")
-    rules["resources"] = {"gold": {"kind": "stock", "start": 0}}
+    rules["resources"] = {"gold": {"kind": "stock", "start": 37}}
+    rules["commands"] = {"buy": {"native": "clockwork", "cost": {"gold": 10},
+                                 "args": {"choice": {"min": 0, "max": 3}}}}
     config = project / "rules.json"
     config.write_text(json.dumps(rules), encoding="utf-8")
     body = project / "tick.inc"
@@ -255,9 +305,18 @@ def verify(work, library):
     direct = project / "command.inc"
     grant = "return state+word(2)+word(12)"
     direct.write_text("if word(1)==1&&word(11)==1 { " + grant + " }\nreturn state\n", encoding="utf-8")
+    scripted = project / "script_command.inc"
+    choice = "word(12)==1"
+    scripted.write_text('return name=="buy"&&now==word(4)&&second==20&&third==98304&&state==third'
+                        '&&word(1)==1&&word(11)==1&&' + choice + '\n', encoding="utf-8")
+    gate = project / "filter.inc"
+    allow = "word(5)!=201"
+    gate.write_text('return name==""&&now==word(4)&&second==20&&third==98304&&state==third'
+                    '&&' + allow + '\n', encoding="utf-8")
     command = [sys.executable, "-B", ROOT / "tools/agent_bridge/native_module.py", "new", "--fledge",
                "--project", ".", "--id", "clockwork", "--twin-tick", body.name,
-               "--command", "40000", "--twin-command", direct.name]
+               "--command", "40000", "--twin-command", direct.name,
+               "--twin-script-command", scripted.name, "--twin-filter", gate.name]
     for param in ("period:int=20:1", "amount:fixed=1.5:0", "unit:type=mushroom",
                   "enabled:bool=true", "resource:resource=gold"):
         command.extend(["--param", param])
@@ -287,6 +346,9 @@ def verify(work, library):
     assert source.count(grant) == 1
     changed_order = source.replace(grant, "return state+100+word(2)+word(12)")
     (work / "changed_order.fdg").write_text(changed_order, encoding="utf-8")
+    assert source.count(choice) == source.count(allow) == 1
+    changed_buy = source.replace(choice, "word(12)==2").replace(allow, "word(5)!=204")
+    (work / "changed_buy.fdg").write_text(changed_buy, encoding="utf-8")
     stage_sources(work, native=installer)
     for item in (ENGINE / "fledge.toml", ENGINE / "fledge.lock", library):
         stage(item, work)

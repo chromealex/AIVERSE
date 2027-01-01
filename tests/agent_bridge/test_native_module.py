@@ -135,6 +135,45 @@ class NativeModuleTests(unittest.TestCase):
             rules={rel:new for rel,_,new in native_module.generate(q,"a_b",[])}["rules.json"]
             self.assertIn('"nativeModules": [{"id": "a_b", "config": {}}]',rules)
 
+    def test_standalone_predicates_preserve_independent_bodies(self):
+        for mask in (5, 9, 13, 15):
+            with self.subTest(mask=mask), tempfile.TemporaryDirectory() as tmp:
+                p = project(tmp, '{}\n')
+                options = {}
+                if mask & 2:
+                    options.update(command=40000, twin_command="return state+word(2)")
+                if mask & 4:
+                    options["twin_script_command"] = 'return name=="buy"'
+                if mask & 8:
+                    options["twin_filter"] = "return word(1)==2"
+                write(p, native_module.generate(p, "pulse", [], fledge=True, **options))
+                self.assertEqual(native_module.generate(p, "pulse", [], fledge=True), [])
+                twin = p / "native/pulse/pulse.twin.fdg"
+                compiled = p / "native/project_native.fdg"
+                self.assertIn(f"fn hooks() -> long = {mask}\n", twin.read_text())
+                rules = (p / "rules.json").read_text()
+                write(p, native_module.generate(p, "pulse", [], fledge=True, twin_filter="return now>7"))
+                self.assertEqual((p / "rules.json").read_text(), rules)
+                for path in (twin, compiled):
+                    source = path.read_text()
+                    self.assertIn("return now>7", source)
+                    self.assertNotIn("return word(1)==2", source)
+                    if mask & 4:
+                        self.assertIn('return name=="buy"', source)
+                    if mask & 2:
+                        self.assertIn("return state+word(2)", source)
+
+    def test_predicates_reject_invalid_bodies_and_native_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp)
+            for key in ("twin_script_command", "twin_filter"):
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p, "pulse", [], **{key: "return true"})
+                for bad in (" ", "// LOGIC-TICK-END", "return true\0", "x"*262145):
+                    with self.assertRaises(native_module.GenError):
+                        native_module.generate(p, "pulse", [], fledge=True, **{key: bad})
+            self.assertFalse((p / "native").exists())
+
     def test_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=project(tmp)
