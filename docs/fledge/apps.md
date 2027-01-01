@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select the Fledge interpreter automatically for standalone script projects and preserve native state admission before replacing a handler. See [checks](../agent-handoffs/fledge-apps-auto-script-host.md).
+
 Compile direct native commands and interpret edits with a separately saved command state in generated Fledge projects. See [checks](../agent-handoffs/fledge-apps-generated-orders.md).
 
 Generate a standalone project installer and interpreted tick together, so custom counters can leave the C++ host while existing native bindings remain available. See [checks](../agent-handoffs/fledge-apps-generated-installer.md).
