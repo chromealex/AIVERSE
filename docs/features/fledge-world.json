@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_suite.fdg",
+    "engine/fledge/game/process_evolve.fdg",
+    "engine/fledge/game/process_granular.fdg",
+    "tests/fledge/modules/process_installers_test.fdg",
+    "tests/fledge/compare/old_sums/process_installers.cpp",
+    "docs/agent-handoffs/fledge-world-process-installers.md",
     "tests/fledge/modules/process_map_test.fdg",
     "tests/fledge/modules/process_hydration_test.fdg",
     "tests/fledge/compare/old_sums/process_hydration.cpp",

@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Share [World Processes installation](../agent-handoffs/fledge-world-process-installers.md) across the default host and custom map installers. Compare native missing-owner checks, area placement, system order and opt-in flags.
+
 Complete [map hydration](../agent-handoffs/fledge-world-process-hydration.md) with native component counts, quotas, stable entity resolution and validation order. Check actual opt-in installation and empty maps.
 
 Expose [trigger records and flags](../agent-handoffs/fledge-world-project-core-defs.md) to project callbacks through script_triggers. Compare nested fields, omission, detached tables and runtime writes against native Lua.
