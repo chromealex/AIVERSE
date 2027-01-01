@@ -2,6 +2,7 @@
 
 Run [project overrides](../agent-handoffs/fledge-world-project-standard.md) for standard victory, waves, triggers and commands. Compare tick scheduling and command arguments with ScriptEngine.
 Share [vehicle dispatch](../agent-handoffs/fledge-world-vehicle-host.md) between grid and actor matches. Check driver and pilot selection, occupant poses, ordered impacts and frame generations against the native systems.
+Share [vehicle dispatch](../agent-handoffs/fledge-world-vehicle-host.md) between grid and actor matches. Check driver and pilot selection, occupant poses, ordered impacts and frame generations against the native systems. Compare both stick modes with the shared vehicle solver.
 
 Reuse stable voxel stream selections, ordered resident chunks and the current growth chunk. Check invalidation, restoration and random draws against existing native fixtures. See [checks](../agent-handoffs/fledge-world-voxel-resident.md).
 
