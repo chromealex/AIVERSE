@@ -1,6 +1,6 @@
 # Fledge in the engine: world
 
-Route native placement queries and construction through the same Fledge game rules as standalone matches. Check search failure, placement effects and native crossing costs. See [checks](../agent-handoffs/fledge-world-placement-calls.md).
+Compare native and Fledge placement queries and construction. Keep standalone placement in Fledge and defer the individual native calls until the match can stay in Fledge. See [checks](../agent-handoffs/fledge-world-placement-calls.md).
 
 Reduce shared character match overhead by writing grid columns directly and avoiding unnecessary copies on the ending pass. See [checks](../agent-handoffs/fledge-world-actor-grid-columns.md).
 

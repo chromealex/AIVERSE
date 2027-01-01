@@ -1,5 +1,6 @@
 use game/components
 use game/game
+use game/game_data
 use game/game_core as core
 use game/match_setup as setup
 use game/num
@@ -80,4 +81,48 @@ test "script build placement uses anchors, construction and live unit handles" {
 	let done = build.place_structure(g,1,t,pairs.the(build.find_auto_spot(g,1,t)),true)
 	assert !pools.has(g.construction,done)&&g.events[len(g.events)-1].type_==components.EV_BUILD_DONE
 	assert !build.can_train(g,1,-1)&&build.find_auto_spot(g,1,-1)==none
+}
+
+test "placement choices preserve rally ties, walk construction and depleted stock" {
+	let w = setup._small(@"{""size"":[24,24],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""hall"",""owner"":1,""pos"":[8,8]},{""type"":""worker"",""owner"":1,""pos"":[2,2]}]}")
+	w.rules = @"{""resources"":{""ore"":{""kind"":""stock"",""start"":0}},""types"":{
+		""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}},
+		""worker"":{""move"":{""speed"":2},""health"":{""max"":40},""buildMode"":""walk""},
+		""seam"":{""structure"":{""footprint"":[2,2]},""resourceNode"":{""resource"":""ore"",""amount"":73}},
+		""mine"":{""structure"":{""footprint"":[2,2],""on"":""seam"",""takesOverNode"":true},""health"":{""max"":200}}
+	}}"
+	let m = setup.begin(w)?
+	let g = m.g
+	let kind = api.unit_type(g,"hall")
+	let worker = m.placed[1]
+	for toward in [false,true] {
+		let spot = core.free_spot_near(g,m.placed[0],game_data.LAYER_GROUND,toward ? [api.at(num.of(21),num.of(8))] : [])
+		assert spot.x==num.ratio(toward ? 19 : 13,2)&&spot.y==num.zero()&&spot.z==num.ratio(toward ? 15 : 13,2)
+	}
+	let point = [api.at(num.of(21),num.of(8))]
+	assert !core.find_auto_spot(g,2,kind,point)
+	assert point[0].x==num.of(21)&&point[0].z==num.of(8)
+	assert core.find_auto_spot(g,1,kind,point)
+	let at = point[0]
+	assert at.x==num.of(8)&&at.y==num.zero()&&at.z==num.of(5)
+	let site = core.place_structure(g,1,kind,at,worker,false)
+	let construction = pools.get(g.construction,site)
+	assert construction.builder==worker&&!construction.self_build&&construction.paid==num.one()
+	let placed = g.events[len(g.events)-1]
+	assert placed.type_==components.EV_BUILD_PLACED&&placed.a==site&&placed.b==worker&&placed.value_==kind
+	let seam_type = api.unit_type(g,"seam")
+	let seam = core.spawn_(g,seam_type,0,api.at(num.of(16),num.of(16)),false)
+	g.resource_stock.data[pools.row(g.resource_stock,seam)].amount = num.ratio(35,2)
+	var centre = api.at(num.ratio(65,4),num.of(16))
+	centre.y = num.of(4)
+	let mine = core.place_structure(g,1,api.unit_type(g,"mine"),centre,pools.nobody(),true)
+	assert !pools.alive(g.living,seam)&&pools.alive(g.living,mine)&&!pools.has(g.construction,mine)
+	let stock = pools.get(g.resource_stock,mine)
+	let extractor = pools.get(g.extractor,mine)
+	assert stock.amount==num.ratio(35,2)&&stock.res==api.resource(g,"ore")&&!stock.infinite
+	assert extractor.node_type==seam_type&&extractor.remaining==stock.amount
+	let done = g.events[len(g.events)-1]
+	assert done.type_==components.EV_BUILD_DONE&&done.a==mine&&done.b==pools.nobody()&&done.player==1
+	assert done.pos.x==num.of(16)&&done.pos.y==num.zero()&&done.pos.z==num.of(16)
 }
