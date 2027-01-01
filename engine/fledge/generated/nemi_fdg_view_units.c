@@ -1164,7 +1164,7 @@ break;
 }
 int32_t t_9 = v2.f1;
 int32_t t_10 = v2.f2;
-tn_arr * t_11 = tn_arr_slice(t_4, t_9, (int64_t)t_10, 1, 5174, 81570824229);
+tn_arr * t_11 = tn_arr_slice(t_4, t_9, (int64_t)t_10, 1, 5176, 81570824229);
 tn_str * t_12 = tn_str_bytes(t_11);
 return t_12;
 }
@@ -1280,7 +1280,7 @@ int32_t v5;
 int32_t v6;
 int32_t t_1 = f__count_game_rows(v0, v1, 5);
 v2 = t_1;
-tn_arr * t_2 = tn_del_arr_fill(v2, &(int32_t){ 0 }, 4, 5179, 81570824267);
+tn_arr * t_2 = tn_del_arr_fill(v2, &(int32_t){ 0 }, 4, 5181, 81570824267);
 v3 = t_2;
 tn_arr * t_3 = tn_arr_fill(v2, (S_game_rows_At[]){ v1 }, sizeof(S_game_rows_At), 81570824268);
 v4 = t_3;
@@ -2851,10 +2851,10 @@ v3 = v4;
 }
 
 if ((v3 < 0)) {
-tn_arr * t_11 = tn_del_arr_new(0, 0, 4, 5179, 17028874412);
+tn_arr * t_11 = tn_del_arr_new(0, 0, 4, 5181, 17028874412);
 return t_11;
 }
-tn_arr * t_12 = tn_del_arr_new(0, 1, 4, 5179, 17028874414);
+tn_arr * t_12 = tn_del_arr_new(0, 1, 4, 5181, 17028874414);
 ((int32_t *)t_12->p)[0] = v3;
 v6 = t_12;
 int64_t t_13 = (int64_t)v3;
@@ -2908,7 +2908,7 @@ S_view_fields_Block * t_1 = f_open_view_fields(v0, ((S_game_rows_At){ .f0 = 0 })
 v5 = t_1;
 uint8_t t_2 = f_is_object_view_fields(v0, ((S_game_rows_At){ .f0 = 0 }));
 v6 = t_2;
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5182, 17028874426);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5184, 17028874426);
 v7 = t_3;
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_4 = tn_arr_new(0, 8, 17028874427);
@@ -5131,7 +5131,7 @@ tn_arr * v3;
 tn_arr * v4;
 int32_t v5;
 tn_str * v6;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5179, 17028875014);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5181, 17028875014);
 v2 = t_1;
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_2 = tn_arr_new(0, 8, 17028875015);
