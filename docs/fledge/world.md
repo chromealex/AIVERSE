@@ -568,6 +568,7 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `engine/world/TerraWeaveForestHarvestEcs.h`: `game/process_harvest.fdg` and `game/process_deadwood.fdg` persist removals, export wood and restore rooted recruits. [Archive and timing checks](../agent-handoffs/fledge-world-forest-harvest.md).
 - `engine/vehicles/VehicleRules.cpp`: `game/vehicle_rules.fdg` reads driving settings and resolves types. Grid matches and actor files share the surface and wheel readers. [Native checks](../agent-handoffs/fledge-world-vehicle-rules.md).
 - `engine/vehicles/Vehicles.h`: `game/vehicles.fdg` owns the types, defaults, seating and control API. The common host, step, rules and persistence modules below supply the remaining operations.
 - `engine/vehicles/VehicleSystems.h`: `game/vehicle_host.fdg` owns the shared traversal and race lifecycle. Grid and actor matches supply bindings. [Native checks](../agent-handoffs/fledge-world-vehicle-host.md).

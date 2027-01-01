@@ -20,6 +20,7 @@ use processes
 use region_places
 
 const ID = "evolve.planet_deadwood"
+const FLAT = "terraweave.forest_deadwood"
 const FULL: u64 = 18446744073709551615
 
 struct Resource {
@@ -30,6 +31,7 @@ struct Resource {
 	book: [u64]
 	logs: [wood.DeadLog]
 	soil,water: [wood.SoilFood]
+	micro: [wood.WaterFood]
 }
 
 struct Runtime {value: Resource?}
@@ -45,13 +47,13 @@ struct Context {
 
 fn fresh() -> Resource = Resource {
 	topology:0,baseline:500,revision:0,last:0,last_nutrient:0,outflow:0,micro_cursor:0,initialized:false,
-	nutrient_initialized:false,book:array(wood.BOOK,u64(0)),logs:[],soil:[],water:[]
+	nutrient_initialized:false,book:array(wood.BOOK,u64(0)),logs:[],soil:[],water:[],micro:[]
 }
 
 fn clone(v: Resource) -> Resource = Resource {
 	topology:v.topology,baseline:v.baseline,revision:v.revision,last:v.last,last_nutrient:v.last_nutrient,
 	outflow:v.outflow,micro_cursor:v.micro_cursor,initialized:v.initialized,nutrient_initialized:v.nutrient_initialized,
-	book:copy(v.book),logs:copy(v.logs),soil:copy(v.soil),water:copy(v.water)
+	book:copy(v.book),logs:copy(v.logs),soil:copy(v.soil),water:copy(v.water),micro:copy(v.micro)
 }
 
 fn init(s: surface.Surface,baseline: int) -> Resource? {
@@ -64,7 +66,7 @@ fn init(s: surface.Surface,baseline: int) -> Resource? {
 
 fn _set(p: Runtime,v: Resource?) {p.value=v}
 fn install(r: run.Run,s: surface.Surface,baseline: int) -> Runtime! {
-	if kept._find(r.parts,ID)>=0||kept._find(r.parts,"terraweave.forest_deadwood")>=0 {fail("deadwood owner already installed")}
+	if kept._find(r.parts,ID)>=0||kept._find(r.parts,FLAT)>=0 {fail("deadwood owner already installed")}
 	let p = Runtime {value:init(s,baseline)}
 	if p.value==none {fail("invalid planet deadwood settings")}
 	kept.resource(r.parts,ID,1,()=>p.value,v=>_set(p,v),fresh,io)
@@ -106,16 +108,30 @@ fn _cells(a: ar.Archive,v: [wood.SoilFood]) -> [wood.SoilFood] {
 }
 
 fn _balanced(v: Resource) -> bool =
-	len(v.book)==wood.BOOK&&wood.check(v.logs,v.soil,v.water,[],v.book)
+	len(v.book)==wood.BOOK&&wood.check(v.logs,v.soil,v.water,v.micro,v.book)
 
-// evolve.planet_deadwood v1 contains the TerraWeave ledger, currently v3.
-// A legacy log has no initial visual mass, so use its surviving amount.
+// Flat forests own the same v3 ledger, without the planetary header.
+fn install_flat(r: run.Run) -> Runtime! {
+	if kept._find(r.parts,ID)>=0||kept._find(r.parts,FLAT)>=0 {fail("deadwood owner already installed")}
+	let p = Runtime {value:fresh()}
+	kept.resource(r.parts,FLAT,3,()=>p.value,x=>_set(p,x),fresh,flat_io)
+	for version in [1,2] { kept.older_resource(r.parts,FLAT,version,x=>_set(p,x),fresh,flat_io) }
+	return p
+}
+
+fn flat_io(a:ar.Archive,v:Resource) -> Resource = _ledger(a,v,fresh(),true)
 fn io(a: ar.Archive,v: Resource) -> Resource {
 	let r = fresh()
 	r.topology = ar.unsigned(a,v.topology)
 	r.baseline = ar.signed(a,v.baseline,4)
+	if r.topology==0||r.baseline<0||r.baseline>1000||len(v.micro)!=0 {ar.fail(a); return r}
+	return _ledger(a,v,r,false)
+}
+
+// A legacy log has no initial visual mass, so use its surviving amount.
+fn _ledger(a:ar.Archive,v,r:Resource,flat:bool) -> Resource {
 	let version = ar.half(a,3)
-	if version<1||version>3||r.topology==0||r.baseline<0||r.baseline>1000 {ar.fail(a); return r}
+	if version<1||version>3 {ar.fail(a); return r}
 	r.revision = ar.unsigned(a,v.revision)
 	r.book[wood.NEXT_LOG] = ar.unsigned(a,v.book[wood.NEXT_LOG])
 	r.last = ar.unsigned(a,v.last)
@@ -136,8 +152,15 @@ fn io(a: ar.Archive,v: Resource) -> Resource {
 	if version>=2 {r.water=_cells(a,v.water)}
 	if version==3 {
 		r.micro_cursor = ar.unsigned(a,v.micro_cursor)
-		// Body-keyed planar micro water is forbidden in this resource.
-		if ar.count(a,0,32)!=0 {ar.fail(a)}
+		let count = ar.count(a,len(v.micro),32)
+		if !a.ok||count>wood.MOST||!flat&&count!=0 { ar.fail(a); return r }
+		for i in 0..count {
+			let body = ar.unsigned(a,a.writing ? v.micro[i].body : u64(0))
+			let x = ar.wide(a,a.writing ? v.micro[i].x : 0,8)
+			let z = ar.wide(a,a.writing ? v.micro[i].z : 0,8)
+			let units = ar.unsigned(a,a.writing ? v.micro[i].units : u64(0))
+			push(r.micro,wood.WaterFood {body,x,z,units})
+		}
 	}
 	if !a.writing&&a.ok&&!_balanced(r) {ar.fail(a)}
 	return r
@@ -147,7 +170,7 @@ fn _cell(s: surface.Surface,x,z: long) -> bool =
 	x>=0&&x<s.w&&z>=0&&z<s.h&&surface.cell_face(s,int(z*s.w+x),[0],[0],[0],[0])
 
 fn valid(v: Resource,s: surface.Surface) -> bool {
-	if v.topology!=placement.topology(s)||v.baseline<0||v.baseline>1000||!_balanced(v) {return false}
+	if len(v.micro)!=0||v.topology!=placement.topology(s)||v.baseline<0||v.baseline>1000||!_balanced(v) {return false}
 	for l in v.logs {
 		if l.x%wood.CELL!=0||l.z%wood.CELL!=0||!_cell(s,l.x/wood.CELL,l.z/wood.CELL) {return false}
 	}

@@ -195,8 +195,7 @@ fn step(c:Cache,g:game.Game,f:trees.Runtime,harvested:fn(soil.PlantId)->bool) ->
 }
 
 fn _tick(c:Cache,r:run.Run,f:trees.Runtime) {
-	// The demo does not install a harvesting system.
-	if !run.has_authority(r)||!step(c,r.g,f,id=>false) {
+	if !run.has_authority(r)||!step(c,r.g,f,id=>trees.harvested(f,id)) {
 		pairs.stop("planet forest physics publication failed; stop authoritative host")
 	}
 }

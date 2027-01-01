@@ -1,0 +1,175 @@
+// TerraWeaveForestHarvestEcs.h. Explicit owner-thread commands at a
+// structural barrier. Serial publication and archive IO are SIMD/GPU-TWIN
+// exempt. Inventory, physics and renderer effects follow a changed result.
+use dead_wood as wood
+use forest
+use game/archive as ar
+use game/match_run as run
+use game/pairs
+use game/persistent_ecs as kept
+use game/process_deadwood as timber
+use game/process_ecology as growth
+use game/process_forest_authority as authority
+use game/process_roots as roots
+use nature_falls as nature
+use plant_soil as soil
+
+const ID = "terraweave.forest_harvest"
+const MAX = 1000000
+value struct Record { id:soil.PlantId, tick:u64, recruited:bool }
+struct State { revision:u64, records:[Record] }
+struct Runtime { state:State? }
+struct Owner {
+	r:run.Run
+	land:authority.Runtime
+	cuts:Runtime
+	lives:growth.Runtime?
+	flat:timber.Runtime?
+}
+struct Outcome {
+	id:soil.PlantId
+	tick,revision,exported:u64
+	changed,removed_ecology,recruited:bool
+	uprooted:nature.Rooted?
+}
+
+fn fresh() -> State = State {revision:0,records:[]}
+fn _valid(id:soil.PlantId) -> bool = id.species>0&&id.species<=4294967295&&id.key!=0
+fn valid(s:State) -> bool {
+	if len(s.records)>MAX { return false }
+	for i in 0..len(s.records) {
+		let id = s.records[i].id
+		if !_valid(id)||i>0&&!forest.plant_before(s.records[i-1].id,id) { return false }
+	}
+	return true
+}
+fn io(a:ar.Archive,s:State) -> State {
+	let v = ar.half(a,1)
+	let rev = ar.unsigned(a,s.revision)
+	if !a.ok||v!=1 { ar.fail(a); return fresh() }
+	let n = ar.count(a,len(s.records),21)
+	if !a.ok||n>MAX { ar.fail(a); return fresh() }
+	let out = State {revision:rev,records:[]}
+	for i in 0..n {
+		let id = roots._id(a,a.writing ? s.records[i].id : soil.PlantId {key:0,species:0})
+		let tick = ar.unsigned(a,a.writing ? s.records[i].tick : u64(0))
+		let recruited = ar.flag(a,a.writing&&s.records[i].recruited)
+		if !a.ok { return fresh() }
+		push(out.records,Record {id,tick,recruited})
+	}
+	if !a.writing&&!valid(out) { ar.fail(a) }
+	return out
+}
+
+fn _set(p:Runtime,x:State?) { p.state=x }
+fn install(r:run.Run) -> Runtime! {
+	if kept._find(r.parts,ID)>=0 { fail("forest harvest already installed") }
+	let p = Runtime {state:fresh()}
+	kept.resource(r.parts,ID,1,()=>p.state,x=>_set(p,x),fresh,io)
+	return p
+}
+
+fn _index(s:State,id:soil.PlantId) -> int = pairs.lower_by(s.records,id,(x,y)=>forest.plant_before(x.id,y))
+fn harvested(s:State,id:soil.PlantId) -> bool {
+	let i = _index(s,id)
+	return i<len(s.records)&&roots._same(s.records[i].id,id)
+}
+
+// Check all participants before the first write. The run freezes any
+// outstanding shared moment once at publication. No world-wide copy is
+// necessary because the edits below cannot reject after this point.
+fn _change(o:Owner,id:soil.PlantId,tick:u64,cut:bool,planted:nature.Rooted?) -> Outcome? {
+	if !_valid(id) { return none }
+	let a = o.land.state?
+	let land = a.land
+	let s = o.cuts.state?
+	if !valid(s) { return none }
+	let out = Outcome {id,tick,revision:land.revision,exported:0,changed:false,removed_ecology:false,recruited:false,uprooted:none}
+	let index = _index(s,id)
+	let found = index<len(s.records)&&roots._same(s.records[index].id,id)
+	if cut==found { return out }
+	if land.revision==timber.FULL||s.revision==timber.FULL||cut&&len(s.records)>=MAX { return none }
+	if !cut {
+		out.recruited = s.records[index].recruited
+		if out.recruited&&(planted==none||o.lives==none) { return none }
+		if let p = planted {
+			if !roots._same(p.id,id)||p.fallen||nature.fault_of(p)!=""||len(land.plants)>=authority.MAX_PLANTS { return none }
+		}
+	}
+	let pos = pairs.place_where(land.plants,p=>roots._same(p.id,id))
+	if pos<len(land.plants) {
+		if !cut&&planted!=none { return none }
+		if cut { out.uprooted=land.plants[pos] }
+	}
+	var life = -1
+	if let l = o.lives {
+		if cut||out.recruited {
+			if let e = l.state {
+				if !growth.valid(e) { return none }
+				let j = pairs.lower_by(e.plants,id,(x,y)=>forest.plant_before(x.id,y))
+				let present = j<len(e.plants)&&roots._same(e.plants[j].id,id)
+				if !cut&&present { return none }
+				if present||!cut {
+					if e.revision==timber.FULL { return none }
+					life=j
+					if cut { out.recruited=e.plants[j].sapling; out.removed_ecology=true }
+				}
+			} else if !cut { return none }
+		}
+	}
+	var log = -1
+	if let w = o.flat {
+		if let v = w.value {
+			if v.topology!=0||!timber._balanced(v) { return none }
+			let j = pairs.lower_by(v.logs,id,(x,y)=>forest.plant_before(x.id,y))
+			if j<len(v.logs)&&roots._same(v.logs[j].id,id) {
+				let left = v.logs[j].left
+				if !cut&&left!=0 { return none }
+				if !cut||left!=0 {
+					if v.revision==timber.FULL||v.book[wood.CUT]>timber.FULL-left { return none }
+					out.exported=left
+					log=j
+				}
+			}
+		}
+	}
+	run.before_write(o.r)
+	if cut {
+		insert(s.records,index,Record {id,tick,recruited:out.recruited})
+		if pos<len(land.plants) { remove(land.plants,pos) }
+	} else {
+		remove(s.records,index)
+		if let p = planted { push(land.plants,p) }
+	}
+	if life>=0 {
+		let e = pairs.the(pairs.the(o.lives).state)
+		if cut { remove(e.plants,life) }
+		else {
+			var entry = forest._new_life(id,e.last)
+			entry.sapling=true
+			insert(e.plants,life,entry)
+		}
+		e.revision+=1
+	}
+	if log>=0 {
+		let v = pairs.the(pairs.the(o.flat).value)
+		if cut {
+			v.logs[log].left=0
+			v.logs[log].rots=0
+			v.logs[log].feeds=0
+			v.book[wood.CUT]+=out.exported
+		} else { remove(v.logs,log) }
+		v.revision+=1
+	}
+	s.revision+=1
+	land.revision+=1
+	out.revision=land.revision
+	out.changed=true
+	return out
+}
+
+fn harvest(o:Owner,id:soil.PlantId,tick:u64) -> Outcome? = _change(o,id,tick,true,none)
+fn restore(o:Owner,id:soil.PlantId,planted:nature.Rooted?) -> bool? {
+	let out = _change(o,id,0,false,planted)?
+	return out.changed
+}
