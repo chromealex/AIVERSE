@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Package the documented BW engine registration with both Fledge installers and AI decision sources for offline projects. Track encounter API changes during script admission. See [checks](../agent-handoffs/fledge-apps-bw-project-kit.md).
+
 Package the pinned typed Income installer via --catalog-project. Check compiler-free AUTO on a single architecture and matched pairs, including rejection of stale or generic factories. See [checks](../agent-handoffs/fledge-apps-typed-kit.md).
 
 Run the exact static createTypedIncomeModule project on the typed Fledge owner, with v1 archive parity and no Lua twin or code replacement. See [checks](../agent-handoffs/fledge-apps-typed-income.md).
