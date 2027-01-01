@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/twin_core.fdg",
+    "tests/fledge/modules/project_core_dispatch_test.fdg",
+    "tests/tools/fledge_project_core_dispatch.py",
+    "docs/agent-handoffs/fledge-apps-core-dispatch.md",
     "docs/agent-handoffs/fledge-apps-external-factories.md",
     "tests/tools/fledge_standard_overrides.py",
     "docs/agent-handoffs/fledge-apps-standard-overrides.md",

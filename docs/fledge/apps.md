@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Dispatch named trigger conditions and actions from standard project Lua, sharing script state and preserving nested callback arguments. See [checks](../agent-handoffs/fledge-apps-core-dispatch.md).
+
 Select generic Fledge headless for explicitly separated, pinned sample factories and recheck both inputs on every build. See [checks](../agent-handoffs/fledge-apps-external-factories.md).
 
 Check project standard overrides in the standalone runner against the original Lua host, including dispatch order across restore and replay. See [checks](../agent-handoffs/fledge-apps-standard-overrides.md).
