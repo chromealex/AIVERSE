@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/shared_triggerlab_test.fdg",
+    "docs/agent-handoffs/fledge-world-actor-grid-columns.md",
     "docs/agent-handoffs/fledge-world-lab-state-loan.md",
     "docs/agent-handoffs/fledge-world-host-lab.md",
     "docs/agent-handoffs/fledge-world-host-orders.md",

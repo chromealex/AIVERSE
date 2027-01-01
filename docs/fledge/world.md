@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Reduce shared character match overhead by writing grid columns directly and avoiding unnecessary copies on the ending pass. See [checks](../agent-handoffs/fledge-world-actor-grid-columns.md).
+
 Avoid rebuilding untouched rewind state during a native Lab session and compare both hosts. See [checks](../agent-handoffs/fledge-world-lab-state-loan.md).
 
 Run Lab with persistent grid thresholds and deliver native queued ability effects once at the Fledge script tick. See [checks](../agent-handoffs/fledge-world-host-lab.md).
