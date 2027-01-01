@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Match the original Wizard percentage division on wounded units and compare both maps to native saves.
+
 Generate Wizard bonus and tutorial data directly with the editor Fledge modules for standalone matches. Preserve the existing editor client format until its match host can register these layers. See [checks](../agent-handoffs/fledge-apps-wizard-direct.md).
 
 Load Wizard bonus and tutorial JSON through Fledge handlers in headless, independent of Lua files. Validate the ordered wizardData list and preserve old projects and saves. See [checks](../agent-handoffs/fledge-apps-wizard-json.md).
