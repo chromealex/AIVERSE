@@ -165,8 +165,14 @@ if(NEMI_BUILD_TESTS)
         if(_nemi_headless_kit)
             set(_kit_runtime_args --interpreter-runtime "${_interpreter_root}")
         else()
+            add_test(NAME fledge_module_generator COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_module_generator.py")
             add_test(NAME fledge_project_twins COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_project_twins.py" "${NEMI_FLEDGE_SOURCE}")
+            add_test(NAME fledge_project_interpreter COMMAND "${CMAKE_COMMAND}" -E env
+                "FLEDGE=${_compiler}"
+                "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_project_interpreter.py"
+                $<TARGET_FILE:nemi_script>)
             add_test(NAME fledge_headless_interpreted_commands COMMAND "${CMAKE_COMMAND}" -E env
                 "FLEDGE=${_compiler}"
                 "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_commands.py"

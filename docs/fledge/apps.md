@@ -938,6 +938,35 @@ navigation benchmarks, restore verification and normal-match profile and
 unit output into the standalone host. Check the same CLI against native
 output before retiring any entry point.
 
+## Generating a Fledge counter for a game project
+
+For a project with a single custom counter, save this self-contained tick body as `tick.inc`.
+
+```fdg
+if now%second==0 { return state+third }
+return state
+```
+
+```sh
+python3 tools/agent_bridge/native_module.py new --fledge --project "$GAME" --id clockwork \
+    --param period:int=20:1 --param amount:fixed=1.5:0 --twin-tick tick.inc
+```
+
+Build with `NEMI_CONTENT_DIR` pointing to the project, `NEMI_FLEDGE_HEADLESS=AUTO` and
+`NEMI_FLEDGE_INTERPRETER=ON`. The normal match uses the compiled tick in
+`native/project_native.fdg`. Preview changes to `native/clockwork/clockwork.twin.fdg`
+with `--fledge-twin clockwork`. Compare both implementations with
+`--fledge-twin-parity --require-twins`. To compile an accepted edit, repeat the generator
+command with the same parameters and omit `--twin-tick`, then rebuild.
+
+The state word starts at zero and is saved under the module ID. The first two parameters
+supply `second` and `third` in declaration order. Missing slots are zero. Fixed values
+use Q16, flags use 0 or 1, and types and resources use rules indices. Additional parameters
+are validated and stored. Existing config in rules.json is preserved during regeneration.
+The generator refuses a second installer, hand edits to the compiled installer and native
+build files. Use a project installer for multi-field state, custom commands or grants.
+Existing C++ extension generation remains available without `--fledge`.
+
 ## Building headless without the native game libraries
 
 Test the existing nemi_headless CMake target with the standalone program,
