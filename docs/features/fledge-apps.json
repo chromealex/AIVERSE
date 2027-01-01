@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-reload-factories.md",
     "docs/agent-handoffs/fledge-apps-bw-project-kit.md",
     "docs/agent-handoffs/fledge-apps-typed-kit.md",
     "engine/fledge/game/resource_goal.fdg",

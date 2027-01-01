@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select standalone headless alongside the desktop hot loader for verified native factories. Revalidate registrations on every build and keep the client module target. See [checks](../agent-handoffs/fledge-apps-reload-factories.md).
+
 Package the documented BW engine registration with both Fledge installers and AI decision sources for offline projects. Track encounter API changes during script admission. See [checks](../agent-handoffs/fledge-apps-bw-project-kit.md).
 
 Package the pinned typed Income installer via --catalog-project. Check compiler-free AUTO on a single architecture and matched pairs, including rejection of stale or generic factories. See [checks](../agent-handoffs/fledge-apps-typed-kit.md).
