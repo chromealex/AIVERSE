@@ -49,6 +49,7 @@ public:
     // rules apply, docs/native-modules.md). Errors inside them use luaL_error (no C++ object with a
     // destructor alive at that point).
     void (*openLua)(lua_State*) = ignore;
+    bool exportsLua() const { return openLua && openLua != &ignore<lua_State*>; }
     // Editor-only observation hook: expose REAL components owned by this
     // module, keyed by their actual C++/ECS component IDs. The engine asks
     // this only for loaded modules in the current Simulation. Do not mutate
@@ -194,6 +195,9 @@ struct NativeDefinition {
 // project code above the engine) registers them through one NativeRegistrar; a binary without modules has none.
 struct NativeRegistrar { explicit NativeRegistrar(std::vector<NativeDefinition> definitions); };
 std::vector<NativeDefinition> compiledNativeModules();
+
+using NativeLuaLibrary = void (*)(lua_State*);
+std::vector<NativeLuaLibrary> nativeLuaLibraries(const Json& rules, const std::vector<NativeDefinition>& definitions);
 
 // Calls openLua of the modules listed in rules["nativeModules"] that are compiled in (unknown ids are left to
 // NativeModules::load, which rejects them).

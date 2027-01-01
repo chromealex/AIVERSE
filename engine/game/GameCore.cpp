@@ -159,7 +159,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
     setupHeat(sim, *this, mapIn);   // map "heat": matter that melts and freezes (engine/world/heat, docs/heat.md); nothing without it
     setupGround(sim, *this, mapIn); // map "ground": snow, mud and sand that keep tracks, soft bodies (engine/world/ground, docs/soft-ground.md)
-    // Lua: the engine's standard library (rule-level mechanics, engine/game/lua) + the game's scripts
+    // Fledge standard rules and project commands share this host, even without a simulation Lua VM.
     script_ = std::make_unique<ScriptEngine>(*this);
     script_->load(sim, rulesJson, mapIn);
     // PHYSIS auto-installs after module setup. Only maps with a before_damage
@@ -1617,7 +1617,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
         });
     }
     h.section("game.scripts");
-    if (const auto* ss = w.resourceConst<ScriptStore>()) ss->hash(w, h);   // only games with scripts
+    if (const auto* ss = w.resourceConst<ScriptStore>()) ss->hash(w, h);   // includes native command cooldowns
     if (w.count<ScriptData>()) w.each<ScriptData>([&](Entity e, ScriptData& d) { h.u64(e.packed()); h.u64(d.hash); });
     if (w.count<ScriptStats>()) w.each<ScriptStats>([&](Entity e, ScriptStats& d) { h.u64(e.packed()); for (auto& x : d.list) { h.u32(x.stat); h.fx(x.base); } });   // game.data
     h.section("game.terrain");

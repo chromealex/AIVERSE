@@ -283,6 +283,7 @@ void exercise(bool cow, bool mixed, bool lua, bool zone) {
     NEMI_TEST_CHECK(ticks == 1);
     const auto initial = s->serialize();
     NEMI_TEST_CHECK(initial.size() > 8 && (zone ? uint8_t(initial[4]) == 20 : uint8_t(initial[4]) < 19));
+    NEMI_TEST_CHECK(host.scripts() && host.scripts()->hasSimulationVm() == lua);
     const auto accept = host.scripts()->findCommand("accept");
     const auto refuse = host.scripts()->findCommand("refuse");
     NEMI_TEST_CHECK(accept >= 0 && refuse >= 0 && accept != refuse);
@@ -301,6 +302,7 @@ void exercise(bool cow, bool mixed, bool lua, bool zone) {
     NEMI_TEST_CHECK(ledger(*s).ticks == 2);
     NEMI_TEST_CHECK(ledger(*s).direct == 13);
     NEMI_TEST_CHECK(ledger(*s).accepted == 1);
+    NEMI_TEST_CHECK(host.scripts()->hasSimulationVm() == lua && host.scripts()->errorCount() == 0);
     if (mixed) NEMI_TEST_CHECK(world.resourceConst<g::NativeStore>()->modules.at(1).values.at("seen") == 2);
     NEMI_TEST_CHECK(world.countExisting<g::ScriptCooldowns>() == 2);
     NEMI_TEST_CHECK(host.scripts()->commandCooldown(*s, 1, accept) > Real{});
@@ -345,6 +347,8 @@ void exercise(bool cow, bool mixed, bool lua, bool zone) {
         NEMI_TEST_CHECK(s->checksum() == next && loaded->checksum() == next);
     }
     NEMI_TEST_CHECK(s->serialize() == loaded->serialize());
+    NEMI_TEST_CHECK(host.scripts()->hasSimulationVm() == lua);
+    NEMI_TEST_CHECK(g::hostOf(*loaded).scripts()->hasSimulationVm() == lua);
     NEMI_TEST_CHECK(s->accessViolations().empty() && loaded->accessViolations().empty());
     NEMI_TEST_CHECK(s->deserialize(initial, &reason));
     NEMI_TEST_CHECK(world.countExisting<g::ScriptCooldowns>() == 0 && s->serialize() == initial);

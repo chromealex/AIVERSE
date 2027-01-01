@@ -57,7 +57,7 @@ std::unique_ptr<Simulation> match(bool cow) {
     auto& core = game::hostOf(*s);
     NEMI_TEST_CHECK(&core.state(*s) == s->world().resource<game::GameState>());
     auto* vm = core.scripts();
-    NEMI_TEST_CHECK(vm && vm->hasFunction("direct_veto"));
+    NEMI_TEST_CHECK(vm && vm->hasSimulationVm() && vm->hasFunction("direct_veto"));
     NEMI_TEST_CHECK(!vm->allowNamed(*s, "direct_veto", 1, "blocked"));
     NEMI_TEST_CHECK(vm->allowNamed(*s, "direct_veto", 2, "blocked"));
     NEMI_TEST_CHECK(vm->allowNamed(*s, "absent_veto", 1, "blocked"));
@@ -426,6 +426,78 @@ void seatlessSchedule() {
     NEMI_TEST_CHECK(s.checksum() == expected && s.accessViolations().empty());
     NEMI_TEST_CHECK(s.module().as<game::GameCore>().scripts()->errorCount() == 0);
 }
+struct ExportedHandler {
+    static void setup(game::GameCore&, Simulation&, game::NativeState&, const Json&) {}
+    static void openLua(lua_State* L) {
+        lua_pushcfunction(L, [](lua_State* state) -> int { lua_pushboolean(state, 1); return 1; });
+        lua_setglobal(L, "native_check");
+    }
+};
+
+void simulationVmAdmission() {
+    const auto base = Json::parse(R"({"types":{"pawn":{"health":{"max":40}}},
+        "victory":{"mode":"survive","seconds":600},
+        "triggers":[{"id":"grant","event":"start","actions":[{"type":"setVariable","name":"grant","value":7}]}]})");
+    const auto level = Json::parse(R"({"size":[8,8],"players":[{"team":1},{"team":2}],
+        "entities":[{"type":"pawn","owner":1,"pos":[1,1]},{"type":"pawn","owner":2,"pos":[6,6]}]})");
+    const auto all = (1u << unsigned(game::StdFn::Count)) - 1;
+    for (bool view : {false, true}) {
+        Json rules = base, map = level;
+        if (view) {
+            map.set("viewScripts", Json::parse(R"(["scripts/view.lua"])"));
+            std::string error;
+            NEMI_TEST_CHECK(game::embedScripts(rules, map, [](const std::string& path, std::string& source) {
+                source = "error('view must not run in simulation')";
+                return path == "scripts/view.lua";
+            }, &error));
+            NEMI_TEST_CHECK(rules["$scriptSources"].has("scripts/view.lua"));
+        }
+        Simulation sim(SimConfig{}, std::make_unique<game::GameCore>());
+        sim.setup(rules, map);
+        auto* scripts = game::hostOf(sim).scripts();
+        NEMI_TEST_CHECK(scripts && !scripts->hasSimulationVm() && scripts->ownStandard() == all);
+        NEMI_TEST_CHECK(!scripts->hasUserScripts() && !scripts->hasFunction("on_tick"));
+        const auto initial = sim.serialize();
+        sim.step();
+        NEMI_TEST_CHECK(game::triggerState(sim.world()).vars.at("grant") == Real::fromInt(7));
+        const auto first = sim.checksum();
+        NEMI_TEST_CHECK(!initial.empty() && sim.deserialize(initial));
+        sim.step();
+        NEMI_TEST_CHECK(sim.checksum() == first && !scripts->hasSimulationVm() && !scripts->errorCount());
+    }
+    // A factory can register a handler without shipping any script files.
+    Json ext = base;
+    ext.set("nativeModules", Json::parse(R"([{"id":"export"}])"));
+    std::vector<game::NativeDefinition> defs{{"export", 1, &game::NativeModule::bind<ExportedHandler>}};
+    Simulation plugin(SimConfig{}, std::make_unique<game::GameCore>(std::move(defs)));
+    plugin.setup(ext, level);
+    auto* registered = game::hostOf(plugin).scripts();
+    NEMI_TEST_CHECK(registered->hasSimulationVm() && registered->hasFunction("native_check"));
+    NEMI_TEST_CHECK(registered->callCondition(plugin, "native_check", Json::object(), 1, kNullEntity, {}));
+
+    // A standard override can be embedded even without a top-level scripts list.
+    Json rules = base;
+    Json sources = Json::object();
+    sources.set("scripts/std/triggers.lua", Json::string("function std.triggers(t) print('override') end"));
+    rules.set("$scriptSources", sources);
+    Simulation custom(SimConfig{}, std::make_unique<game::GameCore>());
+    custom.setup(rules, level);
+    auto* vm = game::hostOf(custom).scripts();
+    NEMI_TEST_CHECK(vm && vm->hasSimulationVm() && !vm->hasUserScripts());
+    NEMI_TEST_CHECK(vm->ownStandard() == (all & ~(1u << unsigned(game::StdFn::Triggers))));
+    vm->callStd(custom, game::StdFn::Triggers);
+    NEMI_TEST_CHECK(!vm->errorCount() && !vm->log().empty() && vm->log().back().text == "override");
+
+    Json bad = base;
+    bad.set("triggers", Json::parse(R"([{"id":"broken","event":"start","actions":[{"type":"script","fn":"absent"}]}])"));
+    Simulation missing(SimConfig{}, std::make_unique<game::GameCore>());
+    missing.setup(bad, level);
+    auto* diagnostics = game::hostOf(missing).scripts();
+    NEMI_TEST_CHECK(diagnostics && !diagnostics->hasSimulationVm() && diagnostics->errorCount() == 1);
+    NEMI_TEST_CHECK(!diagnostics->log().empty() && diagnostics->log().back().error);
+    NEMI_TEST_CHECK(diagnostics->log().back().text == "trigger 'broken': script function 'absent' is not defined");
+}
+
 void scriptSourceQueries() {
     Json rules = Json::parse(R"({"scripts":["scripts/root.lua","scripts/root.lua"]})");
     const auto map = Json::parse(R"({"viewScripts":["scripts/view.lua"]})");
@@ -475,6 +547,7 @@ void scriptSourceQueries() {
 } // namespace
 
 int main() {
+    simulationVmAdmission();
     scriptSourceQueries();
     queryBindings();
     auto paused = match(false);

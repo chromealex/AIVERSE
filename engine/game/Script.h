@@ -38,6 +38,8 @@
 #include "../data/Json.h"
 #include "Components.h"
 
+struct lua_State;
+
 namespace nemi { class Simulation; class Hasher; struct Command; struct PlayerInfo; }
 
 namespace nemi::game {
@@ -84,7 +86,7 @@ struct ScriptAreaMembership {
 // ScriptTimers, ScriptAreaMembership and ScriptCooldowns. Verified against kScriptPools.
 inline constexpr size_t kScriptComponentCount = 3;
 
-// Script state of a match (a World resource, present only in games with scripts).
+// Script state of a match (a World resource, also tracks native command cooldowns).
 struct ScriptStore {
     std::string state;                          // canonical serialization published by scripts.flush
     uint64_t serial = 0;                        // epoch stamp written by the VM when it enters a tick: a different
@@ -175,13 +177,15 @@ public:
     ScriptEngine(const ScriptEngine&) = delete;
     ScriptEngine& operator=(const ScriptEngine&) = delete;
 
-    // Create the VM and run every file (script errors are logged). A packaged
+    // Simulation files, standard overrides and explicit Lua library exports
+    // need a VM. Ordinary native commands run without one. A packaged
     // build without user scripts rejects a project requiring them before VM creation.
     void load(Simulation& sim, const Json& rules, const Json& map);
     void tick(Simulation& sim);   // the "scripts" system (before scripts.flush)
     // A standard-library system (no instruction budget: engine code). Errors are logged once.
     // Extra integer arguments follow the tick (entities as packed handles).
     void callStd(Simulation& sim, StdFn fn, std::initializer_list<int64_t> args = {});
+    bool hasSimulationVm() const;
     bool hasUserScripts() const { return userScripts_; }
     // Writes the VM's `state` and changed entity data into the world (ScriptStore / ScriptData). Runs as the system
     // "scripts.flush" at the end of every tick (ECS-only E4.3) and before checksums, rollback snapshots and saves;
@@ -227,6 +231,7 @@ public:
 
     struct Impl;
 private:
+    bool loadSimulationVm(const Json& rules, const std::vector<std::string>& files, const std::vector<void (*)(lua_State*)>& libraries);
     void payScriptCommand(Simulation& sim, const ScriptCommandDef& d, const Command& c);
     std::unique_ptr<Impl> impl_;
     std::vector<ScriptLogEntry> log_;
