@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select the built-in Fledge Income factory for exact copies with a Fledge twin in ordinary AUTO and offline kits. Keep interpretation explicit and verify native parity. See [checks](../agent-handoffs/fledge-apps-income-auto.md).
+
 Carry accepted Fledge edits into the matching project source and require Fledge parity before declaring the build current. See [checks](../agent-handoffs/fledge-apps-fledge-receipts.md).
 
 Generate interpreted Fledge twins for native projects and resolve both project layouts for live and parity runs. Preserve C++ logic and explicit script edits. See [checks](../agent-handoffs/fledge-apps-generated-twins.md).
