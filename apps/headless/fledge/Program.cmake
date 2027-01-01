@@ -136,7 +136,8 @@ if(NEMI_BUILD_TESTS)
     endif()
     if(_nemi_headless_kit AND _headless_arch STREQUAL "universal")
         add_test(NAME fledge_headless_universal_kit COMMAND "${Python3_EXECUTABLE}" -B
-            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit.py" Kit.test_universal_distribution Kit.test_universal_catalog Kit.test_universal_income Kit.test_universal_typed_income)
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit.py" Kit.test_universal_distribution Kit.test_universal_catalog Kit.test_universal_income Kit.test_universal_typed_income
+            Kit.test_universal_typed_income_missing_twin Kit.test_universal_bw_registration)
     elseif(_nemi_headless_kit AND NOT _catalog_pin AND NOT _project_fledge AND NOT NEMI_FLEDGE_RULES)
         add_test(NAME fledge_headless_kit COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"

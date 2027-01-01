@@ -172,6 +172,8 @@ def exercise_installer_copies(work, source):
     (project / "a.json").write_text('{"size":[8,8],"players":[{"team":1}]}')
     rules = project / "rules.json"
     rules.write_text('{"ai":{"controller":"bw"}}')
+    configure("ON", "deterministic", True, "-DNEMI_FLEDGE_HEADLESS=ON")
+    check("factory")
     for mode in ("deterministic", "float"):
         for explicit in (False, True):
             configure("ON", mode, explicit)

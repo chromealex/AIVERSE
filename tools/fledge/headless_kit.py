@@ -155,15 +155,27 @@ def metadata(arch, mode, app):
             "inputs": {p.relative_to(ROOT).as_posix(): source_digest(p) for p in paths}}
 
 
-def income_catalog(root, mode, compiler, info):
+def factory_catalog(root, mode, compiler, info):
     # The exact native registration and implementation are checked by the
     # same CMake policy as live AUTO. Only the producer interprets the
     # engine checker. The Lua source itself is always an input file.
     from tools.fledge.headless_data import inputs
 
     native = root / "native"
-    inputs(root, sample="income")
     policy = ROOT / "apps/headless/fledge/Default.cmake"
+    # The documented BW registration consists solely of a declaration.
+    # Validate that exact declaration and the complete engine factory
+    # without evaluating any project-supplied CMake commands.
+    if not (native / "Income.cpp").exists():
+        inputs(root, sample="bw_ai")
+        subprocess.run(["cmake", f"-DSAMPLE_NATIVE={native}", "-DEXPECT_FACTORY=copy_bw_ai",
+                        "-P", policy], check=True, capture_output=True, timeout=30)
+        project, flags = bindings(ROOT / "games/bunker-wars/native", False)
+        info.update(project)
+        declaration = digest(native / "CMakeLists.txt")
+        info["catalog"] = hashlib.sha256(b"bw-ai-v1\0" + declaration.encode("ascii")).hexdigest()
+        return flags
+    inputs(root, sample="income")
     # The static factory has no Lua owner. Its optional shipped twin is an
     # input to discovery, but is never admitted as a replacement callback.
     typed = subprocess.run(["cmake", f"-DSAMPLE_NATIVE={native}", "-DEXPECT_FACTORY=copy_typed_income",
@@ -211,7 +223,7 @@ def identity(arch, mode, options, *, compiler=None, pin=None):
                                      stderr=subprocess.DEVNULL).strip() != info["fledge"]:
             raise KitError("catalog validation requires the pinned compiler")
         if not options.native_dir and (native / "CMakeLists.txt").is_file():
-            flags = income_catalog(root, mode, compiler, info)
+            flags = factory_catalog(root, mode, compiler, info)
             return info, flags
         if (native.exists() != bool(options.native_dir)
                 or options.native_dir and options.native_dir.resolve(strict=True) != native):
@@ -333,7 +345,7 @@ def main():
     parser.add_argument("--mode", required=True, choices=("deterministic", "float"))
     parser.add_argument("--native-dir", type=Path, help="project native folder with Fledge installers")
     parser.add_argument("--pulse-v2", action="store_true", help="use the alternate Pulse test logic")
-    parser.add_argument("--catalog-project", type=Path, help="project with validated scripts or a pinned Income factory")
+    parser.add_argument("--catalog-project", type=Path, help="project with validated scripts or a pinned Income or BW factory")
     parser.add_argument("--rules-project", type=Path, help="project with the original simulation scripts")
     parser.add_argument("--rules", type=Path, help="Fledge registration module or JSON map index")
     parser.add_argument("--rules-map", help="relative map adding script entries")

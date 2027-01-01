@@ -247,7 +247,7 @@ function(nemi_headless_sample_factory result directory)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${twin}" "${engine}/tools/income_catalog.fdg" "${engine}/game/lua_tokens.fdg"
             "${engine}/game/twin_syntax.fdg" "${engine}/game/twin_tick.fdg" "${engine}/game/twin_format.fdg"
-            "${engine}/game/twin_fields.fdg" "${engine}/game/rule_fields.fdg")
+            "${engine}/game/twin_fields.fdg" "${engine}/game/twin_encounters.fdg" "${engine}/game/rule_fields.fdg")
         set(features)
         if(NEMI_NUMERIC_MODE STREQUAL "float")
             list(APPEND features --feature float)
@@ -403,12 +403,9 @@ function(nemi_headless_default result)
            AND NEMI_NATIVE_DIR STREQUAL _native_dir)
         nemi_headless_sample_factory(sample "${_native_dir}")
     endif()
-    # Only a catalog-bound kit can contain the static Income owner.
-    # The offline verifier checks the registration and project bytes.
-    if(sample STREQUAL "copy_typed_income" AND (NEMI_FLEDGE_RULES OR (_kit_candidate AND NOT _kit_catalog_digest)))
-        return()
-    endif()
-    if(sample STREQUAL "copy_bw_ai" AND (_kit_candidate OR NEMI_FLEDGE_RULES))
+    # Only a catalog-bound kit can contain these project owners. The
+    # offline verifier checks the registration and installer bytes.
+    if(sample MATCHES "^copy_(typed_income|bw_ai)$" AND (NEMI_FLEDGE_RULES OR (_kit_candidate AND NOT _kit_catalog_digest)))
         return()
     endif()
     if(sample STREQUAL "changed")
@@ -501,6 +498,7 @@ function(nemi_headless_default result)
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_tick.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_format.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_fields.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_encounters.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/rule_fields.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_syntax.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_sandbox.fdg"
@@ -818,9 +816,9 @@ function(nemi_select_headless result)
         endif()
     endif()
     if(NOT mode STREQUAL "AUTO" AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
-       AND EXISTS "${_native_dir}/Income.cpp")
+       AND EXISTS "${_native_dir}/CMakeLists.txt" AND NOT CMAKE_SCRIPT_MODE_FILE)
         nemi_headless_sample_factory(explicit_factory "${_native_dir}")
-        if(explicit_factory STREQUAL "copy_typed_income" AND NOT CMAKE_SCRIPT_MODE_FILE)
+        if(explicit_factory MATCHES "^copy_(typed_income|bw_ai)$")
             nemi_headless_factory_guard("${explicit_factory}")
         endif()
     endif()

@@ -105,7 +105,11 @@ else:
     def test_universal_typed_income_missing_twin(self):
         self._universal_catalog(True, typed=True, missing=True)
 
-    def _universal_catalog(self, income, typed=False, missing=False):
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
+    def test_universal_bw_registration(self):
+        self._universal_catalog(False, bw=True)
+
+    def _universal_catalog(self, income, typed=False, missing=False, bw=False):
         app = self.repo / "apps/headless/fledge"
         for script in (REPO / "apps/headless/fledge").glob("*.cmake"):
             shutil.copyfile(script, app / script.name)
@@ -119,7 +123,17 @@ else:
         game.mkdir()
         (game / "game.json").write_text('{"rules":"rules.json","maps":[{"file":"map.json"}]}')
         (game / "map.json").write_text('{"size":[8,8]}')
-        if income:
+        if bw:
+            owner = self.repo / "games/bunker-wars"
+            shutil.copytree(REPO / "games/bunker-wars/native", owner / "native")
+            (owner / "fledge").mkdir()
+            decision = owner / "fledge/bishop.fdg"
+            shutil.copyfile(REPO / "games/bunker-wars/fledge/bishop.fdg", decision)
+            (game / "native").mkdir()
+            script = game / "native/CMakeLists.txt"
+            script.write_text('add_subdirectory("${NEMI_NATIVE_ENGINE_ROOT}/games/bunker-wars/native/bw-ai" bw-ai)')
+            (game / "rules.json").write_text('{"ai":{"controller":"bw"}}')
+        elif income:
             (self.engine / "tools/income_catalog.fdg").write_text("// income checker")
             shutil.copytree(REPO / "examples/native/income", game / "native")
             (game / "rules.json").write_text('{"nativeModules":[{"id":"income"}]}')
@@ -198,12 +212,30 @@ endif()
         check(True)
         old = script.stat()
         original = script.read_bytes()
-        script.write_bytes(original.replace(b"createTypedIncomeModule", b"createIncomeModule")
-                           if typed else original.replace(b"=1", b"=2"))
+        if bw:
+            script.write_bytes(original.replace(b" bw-ai)", b" other)"))
+        elif typed:
+            script.write_bytes(original.replace(b"createTypedIncomeModule", b"createIncomeModule"))
+        else:
+            script.write_bytes(original.replace(b"=1", b"=2"))
         os.utime(script, ns=(old.st_atime_ns, old.st_mtime_ns))
         check(False)
         configure()
         script.write_bytes(original)
+        if bw:
+            manifest = json.loads((kits[0] / "manifest.json").read_bytes())
+            self.assertEqual(set(manifest["project"]), {"project_native.fdg", "project_ai.fdg", "fledge/bishop.fdg"})
+            for path in (decision, owner / "native/project_ai.fdg", owner / "native/bw-ai/BwAI.cpp"):
+                configure(expected)
+                before = path.read_bytes()
+                path.write_bytes(before + b" ")
+                check(False)
+                configure()
+                path.write_bytes(before)
+            rules = game / "rules.json"
+            rules.write_text('{"nativeModules":[{"id":"income"}]}')
+            configure()
+            rules.write_text('{"nativeModules":[{"id":"bw_ai"}]}')
         if income:
             if typed:
                 self.assertIn("project_native.fdg", json.loads((kits[0] / "manifest.json").read_bytes())["project"])
