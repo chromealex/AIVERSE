@@ -9,6 +9,17 @@ use game/native_fields
 use game/live_edits
 use game/twin_hook
 
+// One language owns a module's overlay throughout setup, edits and restore.
+if feature("interpreter") {
+	const TWIN_PREFIX = "fledge:"
+	const TWIN_LANGUAGE = "Fledge"
+} else {
+	const TWIN_PREFIX = "lua:"
+	const TWIN_LANGUAGE = "Lua"
+}
+
+fn twin_target(id:str) -> str = TWIN_PREFIX+id
+
 const NATIVE_HOOK_COMMAND = 1
 const HOOK_SCENE = 512
 
@@ -26,6 +37,7 @@ struct Entry {
 struct LegacySetup { fields: {str: long}, modded: bool }
 
 struct NativeModules {
+	script_error:str
 	adopters:{str:fn(native_fields.Projection)->bool}
 	scene:native_views.Scene[native_views.Body]
 	views:native_views.Views
@@ -59,7 +71,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { adopters:{},scene:native_views.scene[native_views.Body](),views:native_views.views(),live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, open_state:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { script_error:"",adopters:{},scene:native_views.scene[native_views.Body](),views:native_views.views(),live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, open_state:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
 
 fn loaded(me:NativeModules,id:str) -> bool = any(me.entries,e=>e.id==id)
 fn ids(me:NativeModules) -> [str] = map(me.entries,e=>e.id)
@@ -90,7 +102,7 @@ fn prepare_legacy(me: NativeModules, e: Entry, modded: bool) {
 	if !has(me.legacy,e.id) { me.legacy[e.id] = {} }
 	let initial: {str: long} = {}
 	pairs.become_map(initial,e.fields)
-	me.setup["lua:"+e.id] = LegacySetup { fields: initial, modded }
+	me.setup[twin_target(e.id)] = LegacySetup { fields: initial, modded }
 }
 
 // Native.cpp takes the command as const. A handler cannot change the
@@ -176,7 +188,7 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 			}
 			continue
 		}
-		let owner = "lua:"+e.id
+		let owner = twin_target(e.id)
 		let ordinary = !a.writing&&has(me.setup,owner)&&!get(me.open_state,e.id,false)&&
 			!me.setup[owner].modded&&!has(me.twin_history,owner)
 		if has(me.legacy,e.id)&&!ordinary {

@@ -4,49 +4,22 @@
 use game/game
 use game/match_run as sim
 use game/headless_twins as twins
-use game/twin_api as api
+use game/interpreted_tick as runtime
 use game/twin_parity as policy
 use game_data as data
 use headless_options as cli
 use fs
 
 if feature("interpreter") {
-	link "nemi_script"
-	extern fn _open(source:str) -> ptr = "nemi_script_open"
-	extern fn _tick(program:ptr,args,players:[long],count:int,out:[long],capacity:int) -> int = "nemi_script_tick"
-	extern fn _error(program:ptr) -> str = "nemi_script_error"
-	extern fn _close(program:ptr) = "nemi_script_close"
+	struct Comparison { script:runtime.Script,id,error:str }
 
-	struct Script { handle:ptr,id:str,fields:{str:long},error:str }
-
-	fn _call(s:Script,g:game.Game) -> ! {
-		let f=s.fields
-		if s.id=="pulse" {
-			let args=[g.tick,f["cfg.period"],f["cfg.amount"],get(f,"pulse",long(0))]
-			let result=[long(0)]
-			if _tick(s.handle,args,[],0,result,1)<0 { fail(_error(s.handle)) }
-			if has(f,"pulse")||result[0]!=0||g.tick%f["cfg.period"]==0 { f["pulse"]=result[0] }
-			return
-		}
-		let players:[long]=[]
-		for slot in api.players(g) { if api.player_alive(g,slot)? { push(players,long(slot)) } }
-		let args=[g.tick,g.tick_rate,f["resource"],f["amount"]]
-		let result=array(1+2*len(players),long(0))
-		let count=_tick(s.handle,args,players,len(players),result,len(result))
-		if count<0 { fail(_error(s.handle)) }
-		if count>0 {
-			let resource=api.resource_name(g,f["resource"])?
-			for i in 0..count { api.give(g,result[1+2*i],resource,result[2+2*i])? }
-		}
-		f["amount"]=result[0]
-	}
-
-	fn _run(s:Script,g:game.Game) {
+	fn _run(s:Comparison,g:game.Game) {
 		if s.error!="" { return }
-		if let _=_call(s,g) {} else why { s.error=why }
+		let run=s.script.run
+		if let _=run(g) {} else why { s.error=why }
 	}
 
-	fn _attach(r:sim.Run,s:Script) -> ! {
+	fn _attach(r:sim.Run,s:Comparison) -> ! {
 		if !get(r.g.core.native.legacy_ticks,s.id,false) { fail("module has no script fields") }
 		for i in 0..len(r.systems) {
 			let base=r.systems[i]
@@ -58,7 +31,7 @@ if feature("interpreter") {
 		fail("missing native tick")
 	}
 
-	fn _compare(a:cli.Args,read:fn(str)->str!,programs:[Script]) -> policy.Answer! {
+	fn _compare(a:cli.Args,read:fn(str)->str!,programs:[Comparison]) -> policy.Answer! {
 		let manifest=data.parse(read(a.project+"/game.json")?)?
 		let left=twins._baseline(a,manifest,read)?
 		let right=twins._baseline(a,manifest,read)?
@@ -71,11 +44,8 @@ if feature("interpreter") {
 				continue
 			}
 			let source=read(file)?
-			if contains(source,"\0")||len(source)>1048576 { fail("invalid Fledge script source") }
-			let s=Script {handle:_open(source),id,fields:e.fields,error:""}
+			let s=Comparison {script:runtime.prepare(id,source,e.fields)?,id,error:""}
 			push(programs,s)
-			let why=_error(s.handle)
-			if why!="" { fail(id+": "+why) }
 			_attach(right,s)?
 			push(data.member(report,"twinned").items,data.text_of(id))
 		}
@@ -89,9 +59,9 @@ if feature("interpreter") {
 	}
 
 	fn compare(a:cli.Args,read:fn(str)->str!) -> policy.Answer! {
-		let programs:[Script]=[]
+		let programs:[Comparison]=[]
 		let result=_compare(a,read,programs)
-		for s in programs { _close(s.handle) }
+		for s in programs { let close=s.script.close; close() }
 		return result?
 	}
 } else {

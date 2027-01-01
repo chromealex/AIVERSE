@@ -47,19 +47,21 @@ def modules(parity=False, live=False):
                                cwd=stage_dir, env={**os.environ, "TMPDIR": temp}, check=True)
 
 
-def compiled(exe, version):
+def compiled(exe, version, interpreter=False):
     """Check that changing the CMake option actually rebuilt the installer."""
     with tempfile.TemporaryDirectory() as temp:
         project = Path(temp)
         (project / "native").mkdir()
         for name in ("game.json", "rules.json", "map.json"):
             shutil.copyfile(PROJECT / name, project / name)
-        for twin, name in enumerate(("pulse.twin.lua", "pulse_v2.twin.lua"), 1):
-            shutil.copyfile(ROOT / "tests/livepatch/twins" / name, project / "native/pulse.twin.lua")
-            result = subprocess.run([exe, "--project", project, "--lua-twin-parity", "--require-twins",
+        language, suffix = ("fledge", "fdg") if interpreter else ("lua", "lua")
+        compiled_key, script_key = ("compiled", "interpreted") if interpreter else ("cpp", "lua")
+        for twin, name in enumerate(("pulse", "pulse_v2"), 1):
+            shutil.copyfile(ROOT / "tests/livepatch/twins" / f"{name}.twin.{suffix}", project / f"native/pulse.twin.{suffix}")
+            result = subprocess.run([exe, "--project", project, f"--{language}-twin-parity", "--require-twins",
                                      "--seed", "5", "--twin-ticks", "300"],
                                     cwd=temp, capture_output=True, text=True, timeout=60)
-            prefix = "LUA TWIN PARITY "
+            prefix = f"{language.upper()} TWIN PARITY "
             assert result.stdout.startswith(prefix), result.stderr
             report = json.loads(result.stdout[len(prefix):])
             assert report["twinned"] == ["pulse"] and not report["errors"] and not report["refused"]
@@ -69,8 +71,8 @@ def compiled(exe, version):
             assert report["firstDivergence"] == (-1 if same else 1)
             if not same:
                 diff, = report["differences"]
-                assert diff["key"] == "pulse" and int(diff["cpp"]) == version * 98304
-                assert int(diff["lua"]) == twin * 98304
+                assert diff["key"] == "pulse" and int(diff[compiled_key]) == version * 98304
+                assert int(diff[script_key]) == twin * 98304
 
 
 def compare(native, fledge):
@@ -110,6 +112,7 @@ if __name__ == "__main__":
     mode.add_argument("--parity", action="store_true")
     mode.add_argument("--version", type=int, choices=(1, 2))
     mode.add_argument("--live", action="store_true")
+    parser.add_argument("--interpreter", action="store_true")
     parser.add_argument("native", type=Path, nargs="?")
     parser.add_argument("fledge", type=Path, nargs="?")
     a = parser.parse_args()
@@ -120,7 +123,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as work:
             print("Pulse float", compare_float(a.native.resolve(), a.fledge.resolve(), PROJECT, Path(work)))
     elif a.version and a.native and not a.fledge:
-        compiled(a.native.resolve(), a.version)
+        compiled(a.native.resolve(), a.version, a.interpreter)
     elif a.version:
         parser.error("--version needs one compiled runner")
     elif (a.modules or a.parity or a.live) and a.native is None:

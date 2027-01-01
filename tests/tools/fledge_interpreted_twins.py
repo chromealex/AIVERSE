@@ -120,11 +120,54 @@ CPP = r"""
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 
 static fledge_value bonus(void *user, const fledge_value *args, int32_t n) {
     assert(n == 1 && args[0].kind == FLEDGE_INT);
     return fledge_int(args[0].i + *static_cast<int *>(user));
 }
+static void lifecycle() {
+    const char *text = "fn tick(now,rate,resource,amount:long) -> long { return amount }";
+    int64_t in[] = {0, 7, 98304, 100}, value = -1;
+    auto check = [&](NemiScript *s) {
+        assert(s && !*nemi_script_error(s));
+        assert(nemi_script_tick(s, in, nullptr, 0, &value, 1) == 0 && value == 100);
+    };
+    NemiScript *owned[NEMI_SCRIPT_MAX_LIVE];
+    for (auto &s : owned) check(s = nemi_script_open_live(text));
+    auto full = [&] {
+        auto error = nemi_script_open_live(text);
+        assert(error && std::string(nemi_script_error(error)) == "live Fledge script limit reached");
+        assert(nemi_script_tick(error, in, nullptr, 0, &value, 1) == -1);
+        nemi_script_close(error);
+    };
+    full();
+    auto plain = nemi_script_open(text);
+    check(plain);
+    std::thread([&] {
+        nemi_script_close_live();
+        check(nemi_script_open_live(text));
+        nemi_script_close_live();
+    }).join();
+    full();
+    // Closing a middle slot moves the last handle into its place.
+    nemi_script_close(owned[1]);
+    check(nemi_script_open_live(text));
+    full();
+    check(owned[NEMI_SCRIPT_MAX_LIVE - 1]);
+    nemi_script_close(owned[NEMI_SCRIPT_MAX_LIVE - 1]);
+    auto bad = nemi_script_open_live("fn broken(");
+    assert(bad && *nemi_script_error(bad));
+    full();
+    nemi_script_close_live();
+    nemi_script_close_live();
+    check(plain);
+    nemi_script_close(plain);
+    for (auto &s : owned) check(s = nemi_script_open_live(text));
+    full();
+    nemi_script_close_live();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     int delta = 9;
@@ -137,6 +180,7 @@ int main(int argc, char **argv) {
     auto plain = nemi_script_open(code);
     assert(plain && *nemi_script_error(plain));
     nemi_script_close(plain);
+    lifecycle();
     delta = 20;
     assert(nemi_script_tick(custom, in, nullptr, 0, &value, 1) == 0 && value == 120);
     nemi_script_close(custom);
@@ -173,13 +217,13 @@ def extension(library, work, include=None):
     probe = work / "probe.cpp"
     probe.write_text(CPP, encoding="utf-8")
     exe = work / "probe"
-    subprocess.run([*shlex.split(os.environ.get("CXX", "c++")), "-std=c++17",
+    subprocess.run([*shlex.split(os.environ.get("CXX", "c++")), "-std=c++17", "-pthread",
                     "-I", ROOT / "engine/fledge/scripts", "-I", include or library.parent, probe,
                     library, "-o", exe], cwd=work, check=True, timeout=60)
     key = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
     subprocess.run([exe, SOURCES / "pulse.twin.fdg", SOURCES / "pulse_v2.twin.fdg"],
                    env={**os.environ, key: str(library.parent)}, cwd=work, check=True, timeout=30)
-    print("C++ context-local extension and both 300-tick Pulse scripts passed.")
+    print("Thread-local script cleanup, C++ context-local extension and both 300-tick Pulse scripts passed.")
 
 
 if __name__ == "__main__":

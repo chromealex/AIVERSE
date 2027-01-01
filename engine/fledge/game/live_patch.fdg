@@ -3,6 +3,7 @@
 use game/live_command as op
 use game/live_edits as fields
 use game/match_run as run
+use game/native
 use game/num
 use game/pairs
 use game/persistent_ecs as ecs
@@ -168,7 +169,7 @@ fn prepare(a: Adapter, o: live.Offer, bytes: [u8]) -> live.Change? {
 	var edits: [op.LiveEdit] = []
 	if a.kind==live.LOGIC {
 		if r.session&&starts_with(o.target,"code:") {
-			a.error = "a code: module is loaded on this machine only; in a network match use lua:<id> or native:<id>"
+			a.error = "a code: module is loaded on this machine only; in a network match use "+native.twin_target("<id>")+" or native:<id>"
 			return none
 		}
 		if let before = a.before_prepare {

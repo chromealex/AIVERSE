@@ -10,7 +10,13 @@ struct NemiScript {
     int64_t seats[254], roster[254], grants[508], resource;
     int32_t count, used;
     unsigned char granted[254];
+    int32_t live_slot; // one-based, zero for independently owned scripts
 };
+
+static _Thread_local NemiScript *live[NEMI_SCRIPT_MAX_LIVE];
+static _Thread_local int32_t live_count;
+// No allocation on overflow. Tick rejects this handle before touching its buffers.
+static NemiScript live_limit = {.problem = "live Fledge script limit reached"};
 
 static fledge_value live_players(void *user, const fledge_value *args, int32_t n) {
     NemiScript *s = user;
@@ -60,6 +66,17 @@ done:
 }
 
 NemiScript *nemi_script_open(const char *source) { return nemi_script_compile(source, NULL, 0); }
+
+NemiScript *nemi_script_open_live(const char *source) {
+    if (live_count == NEMI_SCRIPT_MAX_LIVE) return &live_limit;
+    NemiScript *s = nemi_script_open(source);
+    if (s) {
+        live[live_count++] = s;
+        s->live_slot = live_count;
+    }
+    return s;
+}
+
 const char *nemi_script_error(NemiScript *s) {
     if (!s) return "cannot allocate Fledge script";
     return s->error ? s->error : s->problem ? s->problem : "";
@@ -86,8 +103,22 @@ int32_t nemi_script_tick(NemiScript *s, const int64_t *inputs, const int64_t *pl
 }
 
 void nemi_script_close(NemiScript *s) {
-    if (!s) return;
+    if (!s || s == &live_limit) return;
+    if (s->live_slot) {
+        int32_t slot = s->live_slot - 1;
+        if (slot >= live_count || live[slot] != s) return; // foreign thread
+        --live_count;
+        if (slot != live_count) {
+            live[slot] = live[live_count];
+            live[slot]->live_slot = slot + 1;
+        }
+        live[live_count] = NULL;
+    }
     if (s->program) fledge_free(s->program);
     if (s->error) fledge_free_error(s->error);
     free(s);
+}
+
+void nemi_script_close_live(void) {
+    while (live_count) nemi_script_close(live[live_count - 1]);
 }

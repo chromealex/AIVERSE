@@ -1,0 +1,54 @@
+// Both live matches and parity use the same interpreter projection.
+// The module fields are the persistent state. Handles never enter saves.
+// GPU-TWIN and SIMD exempt for serial external script calls.
+use game/game
+use game/twin_api as api
+
+struct Script { run:fn(game.Game)->!,close:fn() }
+
+if feature("interpreter") {
+	link "nemi_script"
+	extern fn _open(source:str) -> ptr = "nemi_script_open_live"
+	extern fn _tick(program:ptr,args,players:[long],count:int,out:[long],capacity:int) -> int = "nemi_script_tick"
+	extern fn _error(program:ptr) -> str = "nemi_script_error"
+	extern fn _close(program:ptr) = "nemi_script_close"
+
+	fn prepare(id,source:str,fields:{str:long}) -> Script! {
+		if id!="income"&&id!="pulse" { fail("no Fledge tick binding for "+id) }
+		if source==""||source=="static"||contains(source,"\0")||len(source)>262144 { fail("invalid Fledge script source") }
+		let handle=_open(source)
+		let why=_error(handle)
+		if why!="" {
+			let message=id+": "+why
+			_close(handle)
+			fail(message)
+		}
+		return Script {run:g=>_call(handle,id,fields,g),close:()=>_close(handle)}
+	}
+
+	fn _call(handle:ptr,id:str,f:{str:long},g:game.Game) -> ! {
+		if id=="pulse" {
+			if get(f,"cfg.period",long(0))<1||!has(f,"cfg.amount") { fail("invalid Pulse state") }
+			let args=[g.tick,f["cfg.period"],f["cfg.amount"],get(f,"pulse",long(0))]
+			let result=[long(0)]
+			if _tick(handle,args,[],0,result,1)<0 { fail(_error(handle)) }
+			if has(f,"pulse")||result[0]!=0||g.tick%f["cfg.period"]==0 { f["pulse"]=result[0] }
+			return
+		}
+		if !has(f,"resource")||!has(f,"amount") { fail("invalid Income state") }
+		let players:[long]=[]
+		for slot in api.players(g) { if api.player_alive(g,slot)? { push(players,long(slot)) } }
+		let args=[g.tick,g.tick_rate,f["resource"],f["amount"]]
+		let result=array(1+2*len(players),long(0))
+		let count=_tick(handle,args,players,len(players),result,len(result))
+		if count<0 { fail(_error(handle)) }
+		if count>0 {
+			let resource=api.resource_name(g,f["resource"])?
+			for i in 0..count { api.give(g,result[1+2*i],resource,result[2+2*i])? }
+		}
+		f["amount"]=result[0]
+	}
+
+} else {
+	fn prepare(id,source:str,fields:{str:long}) -> Script! { fail("Fledge interpreter is unavailable") }
+}

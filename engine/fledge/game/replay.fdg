@@ -2,6 +2,7 @@
 // that differs is found. With fixed point numbers it plays in every build with the same data; with floats only in the build that made it.
 use game/archive
 use game/command
+use game/live_command
 use game/digest
 use game/match_run
 use game/num
@@ -38,7 +39,16 @@ fn new_replay(build: str) -> Replay = Replay { module: "", rules_path: "", map_p
 // Offline replaySimulation submits by value. Assign missing ticks and sequences
 // through the simulation without changing the recording used by other readers.
 fn submit_recorded(r:match_run.Run, rep:Replay) {
-	for c in rep.commands { match_run.submit(r,command.clone_command(c)) }
+	for c in rep.commands {
+		// An interpreter edit recorded before the first tick already has
+		// its authoritative stamp. submit would move it past the first tick.
+		if feature("interpreter")&&c.tick==0&&c.player==0&&live_command.is_data(c) {
+			if let piece=live_command.piece_of(c) {
+				if starts_with(piece.target,"fledge:") { match_run.inject(r,command.clone_command(c)); continue }
+			}
+		}
+		match_run.submit(r,command.clone_command(c))
+	}
 }
 
 // A command as files and messages have it: only one with numbers of its own has a count for them.

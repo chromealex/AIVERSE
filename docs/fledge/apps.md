@@ -1,6 +1,13 @@
 # Fledge in the engine: apps
 
-Run live interpreted systems in ordinary matches with a single replay owner, saved source and context-local extension bindings. See [checks](../agent-handoffs/fledge-apps-live-interpreter.md).
+Build standalone headless with `NEMI_FLEDGE_INTERPRETER=ON` to run a local
+`native/pulse.twin.fdg` or `native/income.twin.fdg` in a new match.
+Pass `--fledge-twin pulse` or `--fledge-twin income` with the matching installed
+module. The source is part of the recorded edit from tick zero. Omit the
+option on load and replay. Use `--fledge-twin-parity` to compare with the
+compiled tick. Interpreter builds select a single `fledge:<id>` owner and
+cannot read legacy twin edits. The default build still uses the former
+owner while projects migrate. See [checks](../agent-handoffs/fledge-apps-live-interpreter.md).
 
 Select standalone for the verified Income interpreter example and reject an explicit interpreter request when only the legacy host is available. See [checks](../agent-handoffs/fledge-apps-income-interpreter-auto.md).
 

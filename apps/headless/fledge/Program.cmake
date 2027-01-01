@@ -134,6 +134,8 @@ if(NEMI_BUILD_TESTS)
         set(_interpreter_cases)
         if(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND _pulse_version STREQUAL "1")
             list(APPEND _interpreter_cases $<TARGET_FILE:nemi_headless> --pulse $<TARGET_FILE:nemi_headless>)
+            add_test(NAME fledge_headless_interpreted_live COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_live.py" $<TARGET_FILE:nemi_headless>)
         endif()
         add_test(NAME fledge_headless_interpreted_twins COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_twins.py" ${_interpreter_cases}
@@ -220,7 +222,7 @@ if(NEMI_BUILD_TESTS)
         if(_pulse_version)
             add_test(NAME fledge_headless_pulse COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_pulse.py"
-                --version "${_pulse_version}" $<TARGET_FILE:nemi_headless>)
+                --version "${_pulse_version}" $<$<BOOL:${NEMI_FLEDGE_INTERPRETER}>:--interpreter> $<TARGET_FILE:nemi_headless> COMMAND_EXPAND_LISTS)
         elseif(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/libraries"
                AND EXISTS "${NEMI_TEMPLATES_DIR}/skirmish/game.json")
             add_test(NAME fledge_headless_libraries COMMAND "${Python3_EXECUTABLE}" -B

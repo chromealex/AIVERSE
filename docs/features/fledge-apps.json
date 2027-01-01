@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/live_patch.fdg",
+    "engine/fledge/game/replay.fdg",
     "engine/fledge/game/interpreted_tick.fdg",
     "tests/tools/fledge_interpreted_live.py",
     "tests/fledge/modules/native_target_test.fdg",

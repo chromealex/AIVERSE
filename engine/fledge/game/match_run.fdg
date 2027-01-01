@@ -34,6 +34,7 @@ use game/live_command
 use game/live_edits
 use game/mech
 use game/modes
+use game/native
 use game/num
 use game/originals
 use game/outside
@@ -614,6 +615,9 @@ fn _after_input(r: Run, began: long) -> bool {
 		if let t = r.trace { execution_trace.end(t, g.events) }
 		if len(r.clock)>0 { r.times[i] += _now(r)-before }
 	}
+	if feature("interpreter") {
+		if g.core.native.script_error!="" { r.why = g.core.native.script_error; return false }
+	}
 	g.tick += 1
 	if let t = _timing(r) { t.milliseconds += f64(t.now()-began)/1000000.0 }
 	if len(r.clock)>0&&r.measured>0 {
@@ -886,7 +890,7 @@ fn apply_agreed(r: Run, all: [command.Command]) -> EditResult {
 fn own(r: Run, o: Owner) -> bool {
 	let id = o.target
 	if starts_with(id,"native:") { return own_titled(r,o,"Native module "+id[7..]+" configuration") }
-	if starts_with(id,"lua:") { return own_titled(r,o,"Native module "+id[4..]+" Lua twin") }
+	if starts_with(id,native.TWIN_PREFIX) { return own_titled(r,o,"Native module "+id[len(native.TWIN_PREFIX)..]+" "+native.TWIN_LANGUAGE+" twin") }
 	if starts_with(id,"code:") { return own_titled(r,o,"Native module "+id[5..]+" code") }
 	return own_titled(r,o,"")
 }
@@ -937,11 +941,11 @@ fn data_state(r: Run, target: str) -> str {
 
 fn is_reloaded(r: Run, target: str) -> bool = has(r.reloaded, target)&&r.reloaded[target].current!=r.reloaded[target].base
 
-// A legacy module must release its Lua overlay before a code edit.
+// A legacy module must release its twin overlay before a code edit.
 // Save preflight checks this against the prefix of the recorded log.
 fn _twin_for_code(r: Run, target: str) -> str {
 	if !starts_with(target,"code:") { return "" }
-	let twin = "lua:"+target[5..]
+	let twin = native.twin_target(target[5..])
 	return has(r.g.core.native.setup,twin) ? twin : ""
 }
 
@@ -951,9 +955,9 @@ fn check_data(r: Run, target, payload: str) -> str {
 	if at<0 { return "unknown target" }
 	if payload==""||len(payload)>r.owners[at].most { return "payload size" }
 	let twin = _twin_for_code(r,target)
-	if twin!=""&&data_state(r,twin)!="static" { return "the Lua twin is active: send "+twin+" static first" }
-	if starts_with(target,"lua:")&&payload!="static"&&has(r.g.core.native.code,target[4..]) {
-		let code = "code:"+target[4..]
+	if twin!=""&&data_state(r,twin)!="static" { return "the "+native.TWIN_LANGUAGE+" twin is active: send "+twin+" static first" }
+	if starts_with(target,native.TWIN_PREFIX)&&payload!="static"&&has(r.g.core.native.code,target[len(native.TWIN_PREFIX)..]) {
+		let code = "code:"+target[len(native.TWIN_PREFIX)..]
 		if data_state(r,code)!="static" { return "a desktop code version is active: send "+code+" static first" }
 	}
 	return match _folded(r.owners[at], data_state(r, target), payload) {
@@ -1044,7 +1048,7 @@ fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, history:
 		let overlay = _twin_for_code(r,p.target)
 		if (twin||overlay!=""||has(r.g.core.native.reload,p.target))!=early { continue }
 		if overlay!=""&&get(states,overlay,"static")!="static" { return false }
-		if twin&&starts_with(p.target,"lua:")&&str(p.data)!="static"&&get(states,"code:"+p.target[4..],"static")!="static" { return false }
+		if twin&&str(p.data)!="static"&&get(states,"code:"+p.target[len(native.TWIN_PREFIX)..],"static")!="static" { return false }
 		let at = _owner(r, p.target)
 		if at<0||early&&len(p.data)>r.owners[at].most { return false }
 		if !has(states, p.target) { states[p.target] = has(r.reloaded, p.target) ? r.reloaded[p.target].base : _saved(r.owners[at]) }

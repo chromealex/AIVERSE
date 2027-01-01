@@ -1,6 +1,7 @@
 // Native.cpp module installation and LuaTwinParity.h use the same
 // legacy hook replacement. No world edits until validation succeeds.
 use game/command
+use game/interpreted_tick as runtime
 use game_data as data
 use game/script_commands
 use game/game
@@ -21,6 +22,7 @@ struct Binding {
 	id:str
 	fields:{str:long}
 	current:str
+	programs:{str:runtime.Script}
 	cache:{str:tick.Hook}
 	active:tick.Hook?
 	base:sim.System?
@@ -60,7 +62,7 @@ fn _base(r:sim.Run,id:str,fields:{str:long}) -> Binding! {
 	if !get(me.legacy_ticks,id,false) {
 		fail("legacy twins require NativeState, this system owns typed ECS state")
 	}
-	let b = Binding {profiler:none,stderr:none,id,fields,current:"static",cache:{},active:none,base:none,base_command:none,base_filter:none,base_script:none}
+	let b = Binding {profiler:none,stderr:none,id,fields,current:"static",programs:{},cache:{},active:none,base:none,base_command:none,base_filter:none,base_script:none}
 	for system in r.systems {
 		if system.name!="native."+id { continue }
 		if b.base!=none { fail("ambiguous native tick") }
@@ -117,8 +119,28 @@ fn _admitted(g:game.Game,b:Binding,source:str) -> tick.Hook! {
 	return h
 }
 
+// Keep only the running version and one validated candidate. Restore may
+// validate several edits before installing the last one.
+fn _program(b:Binding,source:str) -> runtime.Script! {
+	if b.base==none { fail("no replaceable native tick") }
+	if has(b.programs,source) { return b.programs[source] }
+	for old in keys(b.programs) {
+		if old!=b.current {
+			let close=b.programs[old].close
+			close()
+			remove(b.programs,old)
+		}
+	}
+	let program=runtime.prepare(b.id,source,b.fields)?
+	b.programs[source]=program
+	return program
+}
+
 fn _fold(g:game.Game,b:Binding,source:str) -> str! {
-	if source!="static" { _admitted(g,b,source)? }
+	if source!="static" {
+		if feature("interpreter") { _program(b,source)? }
+		else { _admitted(g,b,source)? }
+	}
 	return source
 }
 
@@ -180,12 +202,29 @@ fn _replace(r:sim.Run,b:Binding,source:str) -> bool {
 		_reset(r,b)
 		return true
 	}
+	if feature("interpreter") {
+		if let program=_program(b,source) {
+			let base=pairs.the(b.base)
+			for i in 0..len(r.systems) {
+				if r.systems[i].name!=base.name { continue }
+				r.systems[i]=sim.System {name:base.name,always:base.always,access:base.access,run:world=>_interpret(program,world,b)}
+				b.current=source
+				return true
+			}
+		}
+		return false
+	}
 	if let h = _parse(r.g,b,source) {
 		if !tick.has_tick(h)&&!_can_tick(r.g,b) { return false }
 		_apply(r,b,h,source)
 		return true
 	}
 	return false
+}
+
+fn _interpret(program:runtime.Script,g:game.Game,b:Binding) {
+	let run=program.run
+	if let _=run(g) {} else why { g.core.native.script_error=b.id+": "+why }
 }
 
 // Keep the Lua overlay and its underlying linked callbacks separate.
@@ -213,7 +252,7 @@ fn _link(r:sim.Run,b:Binding,v:native_code.Version) {
 	b.base_command = v.command
 	b.base_filter = v.filter_
 	b.base_script = v.scripted
-	if b.active==none { _reset(r,b) }
+	if b.current=="static" { _reset(r,b) }
 }
 
 // A legacy module always uses the same moment layout, even before
@@ -224,11 +263,13 @@ fn register(r:sim.Run,e:native.Entry,source:str) -> ! {
 	g.core.native.bindings[e.id] = b
 	if !has(g.core.native.legacy,e.id) { g.core.native.legacy[e.id] = {} }
 	native_code.register(r,e,_version(r,b),v=>_link(r,b,v))?
-	if !sim.own(r,sim.Owner {target:"lua:"+e.id,most:262144,save:()=>b.current,
+	if !sim.own(r,sim.Owner {target:native.twin_target(e.id),most:262144,save:()=>b.current,
 		fold:(previous,next)=>_fold(g,b,next),install:(next,live)=>_replace(r,b,next)}) {
-		fail("invalid Lua twin target "+e.id)
+		fail("invalid twin target "+e.id)
 	}
-	if source!="" {
+	if source!=""&&feature("interpreter") {
+		if !_replace(r,b,source) { fail("invalid Fledge mod for "+e.id) }
+	} else if source!="" {
 		if let h = _admitted(g,b,source) {
 			_apply(r,b,h,source)
 			rule_scripts.say(g,"[mods] native module '"+e.id+"' runs the logic of a mod")
@@ -236,7 +277,7 @@ fn register(r:sim.Run,e:native.Entry,source:str) -> ! {
 			rule_scripts.mistake(g,"[mods] native module '"+e.id+"': mod logic skipped: "+why)
 		}
 	}
-	native.prepare_legacy(g.core.native,e,b.active!=none)
+	native.prepare_legacy(g.core.native,e,b.current!="static")
 }
 
 // Direct import for the independent parity runner.

@@ -19,6 +19,7 @@ use game/headless_desync as diagnose
 use game/headless_twins as twins
 use game/interpreted_twins
 use game/twin_hook
+use game/native
 use game/twin_profile as sampling
 use game/headless_save as saves
 use game/headless_sums as sums
@@ -45,6 +46,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	let text: fn(str) -> str! = path => str(read(path)?)
 	let actor = options.needs_project(a)&&data.text_in(headless_json.parse_file(a.project+"/game.json",read)?, "module", "game")=="actor"
 	let mode = options.mode(a, actor)
+	if actor&&a.fledge_twin!="" { fail("--fledge-twin requires a game module") }
 	if mode=="fledge-twin-parity" {
 		let reply=interpreted_twins.compare(a,text)?
 		return Reply {code:reply.code,out:reply.out,error:""}
@@ -95,6 +97,13 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	if a.profile { r.clock = [time.monotonic] }
 	if let p = profiler { twin_hook.profiling(r,p) }
 	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
+	if a.fledge_twin!="" {
+		let source=text(a.project+"/native/"+a.fledge_twin+".twin.fdg")?
+		if source=="static" { fail("expected Fledge source") }
+		if sim.apply_data(r,native.twin_target(a.fledge_twin),data.bytes_of(source))!=sim.EditResult.Ok {
+			fail(r.why=="" ? "cannot install Fledge twin "+a.fledge_twin : r.why)
+		}
+	}
 	if a.load_file!="" {
 		let loaded = saves.load_report(r, a.load_file, read)
 		if !a.quiet&&loaded.note!="" { push(lines, loaded.note) }
@@ -122,7 +131,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		let timed = a.tick_times!=""||profiler!=none
 		if let p = profiler { sampling.begin(p) }
 		let before = timed ? time.monotonic() : long(0)
-		if !sim.step(r) { fail("cannot step match") }
+		if !sim.step(r) { fail(r.g.core.native.script_error=="" ? "cannot step match" : r.g.core.native.script_error) }
 		if timed {
 			let us = (time.monotonic()-before)/1000
 			if let p = profiler { sampling.finish(p,r.g.tick,us) }
