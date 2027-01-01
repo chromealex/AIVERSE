@@ -99,17 +99,23 @@ fn _lookup[T](entry: Entry, k: Key[T]) -> T? {
 	return result
 }
 
-fn column[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? = _borrow(r, k, false)
-fn write_column[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? = _borrow(r, k, true)
+// A const pool can stay packed. A column must provide contiguous arrays.
+fn read_pool[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? = _borrow(r, k, false, false)
+fn column[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? = _borrow(r, k, false, true)
+fn write_column[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? = _borrow(r, k, true, true)
 
-fn _borrow[T](r: Registry, k: Key[world.Pool[T]], write: bool) -> world.Pool[T]? {
+fn _borrow[T](r: Registry, k: Key[world.Pool[T]], write, contiguous: bool) -> world.Pool[T]? {
 	let id = type_id(r.types, k.name)
 	if let owner = r.scene.entities.audit {
 		let a = world.Access { owner, id, name: k.name }
 		world.note(a, write ? owner.components : owner.reads)
 	}
 	if !has(r.columns, id) { return none }
-	return _lookup(r.columns[id].entry, k)
+	if let p = _lookup(r.columns[id].entry, k) {
+		if contiguous { world.unpack(p) }
+		return p
+	}
+	return none
 }
 
 fn singleton[T](r: Registry, k: Key[Resource[T]]) -> Resource[T]? {
@@ -134,8 +140,8 @@ fn _pages[T](p: world.Pool[T]) -> int {
 	if len(p.last)==0 { return 0 }
 	let k = p.last[0]
 	var n = 0
-	for i in 0..len(p.clean) {
-		if p.clean[i]!=0&&(k.held>1||k.pages[i].held>1) { n++ }
+	for i in 0..(p.packed ? len(k.pages) : len(p.clean)) {
+		if (p.packed||p.clean[i]!=0)&&(k.held>1||k.pages[i].held>1) { n++ }
 	}
 	return n
 }
@@ -206,19 +212,23 @@ fn _restore_rows[T](p: world.Pool[T], j: log.Journal, saved: Saved, active, over
 // Mode changes prepare replacement values without touching live storage.
 // The optional fallible constructor is for the conversion, where all pools
 // and shared singleton resources must succeed before publishing any change.
-fn _publish_rows[T](p: world.Pool[T], rows: [T]) { p.data = rows }
-
 fn _stage_rows[T](p: world.Pool[T], clone: (fn(T) -> T)?, convert: (fn(T) -> T!)?) -> Pending! {
 	if let f = convert {
 		let rows: [T] = []
-		for value in p.data { push(rows, f(value)?) }
-		return Pending { publish: () => _publish_rows(p, rows) }
+		for i in 0..len(p.owner) { push(rows, f(world.data_at(p, i))?) }
+		return Pending { publish: () => world.publish_rows(p, rows) }
 	}
 	if let f = clone {
-		let rows = map(p.data, f)
-		return Pending { publish: () => _publish_rows(p, rows) }
+		let rows: [T] = []
+		for i in 0..len(p.owner) { push(rows, f(world.data_at(p, i))) }
+		return Pending { publish: () => world.publish_rows(p, rows) }
 	}
 	return Pending { publish: _nothing }
+}
+
+fn _retire[T](p: world.Pool[T]) {
+	if p.packed { world.clear_pool(p) }
+	world.unpaged(p)
 }
 
 fn _mode[T](p: world.Pool[T], on: bool) {
@@ -244,10 +254,10 @@ fn _component[T](r: Registry, id: int, k: Key[world.Pool[T]], clone: (fn(T) -> T
 	r.serial += 1
 	let p: world.Pool[T] = world.member(r.scene)
 	let j = log.journal()
-	let entry = Entry { active: () => len(p.data)>0, shared: () => _pages(p), save: cow => _keep_pool(p, j, cow, clone),
+	let entry = Entry { active: () => len(p.owner)>0, shared: () => _pages(p), save: cow => _keep_pool(p, j, cow, clone),
 		bind: a => _bind_pool(p, a, id, k.name), stage: on => _stage_rows(p, clone, convert),
 		mode: on => _mode(p, on), serial: r.serial, expose: on => _expose(k, p, on),
-		detach_storage: () => world.unpaged(p), install: dst => _copy_pool(dst, id, k, p, j, clone, convert) }
+		detach_storage: () => _retire(p), install: dst => _copy_pool(dst, id, k, p, j, clone, convert) }
 	r.columns[id] = Column { name: k.name, shared_pool: () => world.shared_pool(p), entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
 		find: e => world.row(p, e), touch: i => world.changes(p, i), prepare: () => world.prepare_parallel_write(p) }
 	entry.mode(r.cow)

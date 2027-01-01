@@ -50,6 +50,8 @@ struct Pool[T] {
 	slot: [int]
 	owner: [ecs.Entity]
 	data: [T]
+	packed: bool // slot and owner alias immutable links, rows live in last[0]
+	copier: (fn(T) -> T)?
 	paged: bool // snapshots are taken, so `clean` says what changed
 	clean: [u8] // pages that are as in `last`
 	whole: bool // last still represents this entire pool
@@ -83,7 +85,7 @@ struct Kept[T] {
 
 fn entities() -> Entities = Entities { audit: none, gens: [], alive: [], free: [], later: [] }
 
-fn pool[T]() -> Pool[T] = Pool { access: none, slot: [], owner: [], data: [], paged: false, clean: [], whole: false, still: false, last: [], spare: [], notify: none, made: 0 }
+fn pool[T]() -> Pool[T] = Pool { access: none, slot: [], owner: [], data: [], packed: false, copier: none, paged: false, clean: [], whole: false, still: false, last: [], spare: [], notify: none, made: 0 }
 
 fn create(w: Entities) -> ecs.Entity {
 	if let a = w.audit { a.structural = true }
@@ -114,6 +116,47 @@ fn row[T](p: Pool[T], e: ecs.Entity) -> int {
 	return r>=0&&p.owner[r].gen==e.gen ? r : -1
 }
 
+// Const access to a borrowed row. A reference reached this way must not
+// be mutated. Raw data is contiguous only after borrowing a whole column.
+fn data_at[T](p: Pool[T], r: int) -> T {
+	if p.packed { return p.last[0].pages[r/PAGE].rows[r%PAGE] }
+	return p.data[r]
+}
+
+fn contiguous[T](p: Pool[T]) -> [T]? {
+	if p.packed { return none }
+	return p.data
+}
+
+fn publish_rows[T](p: Pool[T], rows: [T]) {
+	if p.packed {
+		_detach(p)
+		p.slot = copy(p.slot)
+		p.owner = copy(p.owner)
+		p.clean = array(len(p.last[0].pages), 1)
+		p.packed = false
+		p.copier = none
+	}
+	p.data = rows
+}
+
+// A packed pool owns no dense buffer. Copy only on the first mutable or
+// contiguous borrow, including references inside the component.
+fn unpack[T](p: Pool[T]) {
+	if !p.packed { return }
+	let rows: [T] = []
+	if let f = p.copier {
+		for page in p.last[0].pages {
+			for value in page.rows { push(rows, f(value)) }
+		}
+	} else {
+		for page in p.last[0].pages {
+			for value in page.rows { push(rows, value) }
+		}
+	}
+	publish_rows(p, rows)
+}
+
 // World reads, unlike a raw slot lookup inside a borrowed pool, count even
 // for a missing row.
 fn read_row[T](p: Pool[T], e: ecs.Entity) -> int {
@@ -140,6 +183,7 @@ fn shared_pool[T](p: Pool[T]) -> bool = p.whole&&p.last[0].whole>1
 
 fn _dirty[T](p: Pool[T], r: int) {
 	if p.paged {
+		if p.packed { unpack(p) }
 		_detach(p)
 		p.clean[r/PAGE] = 0
 	}
@@ -164,6 +208,7 @@ fn write_row[T](p: Pool[T], e: ecs.Entity) -> int {
 
 // Gives the entity a component, or another value to the one it has. Its row.
 fn put[T](p: Pool[T], e: ecs.Entity, value: T) -> int {
+	if p.packed { unpack(p) }
 	if let a = p.access {
 		a.owner.structural = true
 		note(a, a.owner.components)
@@ -215,6 +260,8 @@ fn append_sequential[T](p: Pool[T], e: ecs.Entity, make: fn() -> T!) -> int! {
 
 fn clear_pool[T](p: Pool[T]) {
 	if len(p.last)>0 { _forget(p) }
+	p.packed = false
+	p.copier = none
 	p.slot = []
 	p.owner = []
 	p.data = []
@@ -227,6 +274,7 @@ fn drop_at[T](p: Pool[T], index: int) {
 	if index>=len(p.slot) { return }
 	let r = p.slot[index]
 	if r<0 { return }
+	if p.packed { unpack(p) }
 	if let notify = p.notify { notify(p.owner[r]) }
 	let last = len(p.owner)-1
 	if p.paged {
@@ -322,6 +370,7 @@ fn paged[T](p: Pool[T]) {
 // Prepare writable rows on the owner before disjoint lane writes. The
 // previous snapshot still owns its pages and the index can remain shared.
 fn prepare_parallel_write[T](p: Pool[T]) {
+	if p.packed { unpack(p) }
 	if p.paged {
 		_detach(p)
 		for i in 0..len(p.clean) { p.clean[i] = 0 }
@@ -329,6 +378,7 @@ fn prepare_parallel_write[T](p: Pool[T]) {
 }
 
 fn unpaged[T](p: Pool[T]) {
+	if p.packed { unpack(p) }
 	if !p.paged { return }
 	if len(p.last)>0 { _forget(p) }
 	p.clean = []
@@ -425,6 +475,7 @@ fn _release[T](p: Pool[T], k: Kept[T]) {
 fn restore[T](p: Pool[T], k: Kept[T]) { restore_with(p, k, none) }
 
 fn restore_with[T](p: Pool[T], k: Kept[T], clone: (fn(T) -> T)?) {
+	if p.packed { adopt(p, k, clone); return }
 	paged(p)
 	let known = len(p.last)>0
 	if !known||!p.still||p.last[0].links.id!=k.links.id {
@@ -456,9 +507,19 @@ fn restore_with[T](p: Pool[T], k: Kept[T], clone: (fn(T) -> T)?) {
 // A fresh copy retains the complete snapshot. Restoring a writable pool
 // only retains the pages, matching World::copyFrom on a live world.
 fn adopt[T](p: Pool[T], k: Kept[T], clone: (fn(T) -> T)?) {
-	restore_with(p, k, clone)
+	k.held += 1
 	k.whole += 1
+	if len(p.last)>0 { _forget(p) }
+	push(p.last, k)
+	p.slot = k.links.slot
+	p.owner = k.links.owner
+	p.data = []
+	p.clean = []
+	p.still = true
 	p.whole = true
+	p.paged = true
+	p.packed = true
+	p.copier = clone
 }
 
 test "rows move as in the World of C++" {
