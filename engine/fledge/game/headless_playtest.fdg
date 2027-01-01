@@ -1,8 +1,6 @@
 // apps/headless/main.cpp: observed matches and their file protocol.
 // GPU-TWIN and SIMD exempt for command dispatch, file I/O and report text.
 use playtest_output as output
-use c
-use fs
 use image
 use game/headless_script_log as script_log
 use game/game_core
@@ -24,13 +22,6 @@ use time as clock
 
 struct Reply { code: int, out, error: str }
 
-fn _name(path: str) -> str {
-	let file = path[len(data.folder_of(path))..]
-	var end = len(file)
-	while end>1&&file[end-1]!='.' { end-- }
-	return end>1 ? file[..end-1] : file
-}
-
 fn _limits(a: cli.Args, map_: data.Node) -> playtest.Limits {
 	let o = playtest.usual()
 	o.passive = playtest.passive_seats(map_)
@@ -42,13 +33,9 @@ fn _limits(a: cli.Args, map_: data.Node) -> playtest.Limits {
 	return o
 }
 
-// tools/playtest/playtest.py reads the last completed tick even after a crash.
-extern fn _flush(stream: ptr) -> int = "fflush"
-
-fn _progress(write: fn(str, [u8]) -> bool, partial: str, r: match_run.Run, rep: replay.Replay) {
-	print($"Playtest-tick: {r.g.tick}")
-	_flush(c.null())
-	if r.g.tick%(r.g.tick_rate*30)==0 { write(partial, replay.encode(rep)) }
+fn _progress(write:fn(str,[u8])->bool,dir,id:str,r:match_run.Run,rep:replay.Replay) {
+	let path = output.progress(dir,id,r.g.tick,r.g.tick_rate)
+	if path!="" { write(path,replay.encode(rep)) }
 }
 
 fn _launch(a:cli.Args,p:projects.Prepared,map_:data.Node,setup:long,lines:[str],read:fn(str)->str!,write:fn(str,[u8])->bool)->match_run.Run! {
@@ -63,17 +50,6 @@ fn _launch(a:cli.Args,p:projects.Prepared,map_:data.Node,setup:long,lines:[str],
 	let note = generate.report(a,launched.generated,write)?
 	if note!="" { push(lines,note) }
 	return r
-}
-
-// Optional media must not prevent the incident report from being saved.
-fn _artifacts(done:playtest.Outcome,folder,dir,id:str,write:fn(str,[u8])->bool)->str {
-	for frame in done.pictures {
-		write(fs.join(dir,folder+frame.label+".png"),frame.png)
-	}
-	let file = "replays/"+id+".rpl"
-	let saved = fs.join(dir,file)
-	if write(saved,replay.encode(done.replay)) { data.put(done.run,"replay",data.text_of(file)) }
-	return saved
 }
 
 fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> Reply! {
@@ -97,9 +73,7 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	if let _ = cli.validate_grid(a,game_core.has_grid(r.g)) {} else why {
 		return Reply {code:2,out:join(lines,"\n"),error:why}
 	}
-	for sub in ["frames", "replays", "runs"] { fs.make_dir(fs.join(dir, sub))? }
-	let id = _name(p.map_path)+"-s"+str(a.seed)
-	let partial = fs.join(dir, "replays/"+id+".partial.rpl")
+	let id = output.prepare(dir,p.map_path,a.seed)?
 	let names = replay.new_replay(build)
 	names.module = p.module
 	names.rules_path = p.rules_path
@@ -108,15 +82,12 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	let test_ = playtest.Test {
 		wish: p.wish, scripts, limits: _limits(a, map_)
 		seconds: f64(a.max_seconds), level: a.difficulty, twice: a.playtest_twin, folder: "frames/"+id+"-", names
-		each_second: (r, rep) => _progress(write, partial, r, rep)
+		each_second: (r, rep) => _progress(write,dir,id,r,rep)
 	}
 	let done = playtest.observe_started(test_,a.workers,w=>projects.start(w,name=>read(a.project+"/"+name)),r,current)?
-	let run = done.run
-	let saved = _artifacts(done,test_.folder,dir,id,write)
-	if let info = fs.info(partial) { if info.is_file { if let _ = fs.remove(partial) {} else _ {} } } else _ {}
-	let path = fs.join(dir, "runs/"+id+".json")
-	let reply = output.observed(run,id,path,a.project,a.map_file,generate.relative(a.project,p.map_path),dir,saved,a.seed,a.max_seconds)
-	offline.save(write, path, data.indented(run,2))?
+	let reply = output.finish(done.run,id,a.project,a.map_file,generate.relative(a.project,p.map_path),dir,
+		a.seed,a.max_seconds,replay.encode(done.replay),len(done.pictures),i=>done.pictures[i].label,
+		i=>done.pictures[i].png,write,(path,text)=>write(path,data.bytes_of(text)))?
 	push(lines,reply.out)
 	return Reply {code:reply.code,out:join(lines,"\n"),error:""}
 }

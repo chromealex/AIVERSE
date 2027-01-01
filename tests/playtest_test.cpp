@@ -5,6 +5,8 @@
 #include <iostream>
 #include <memory>
 #include "engine/playtest/Playtest.h"
+#include "engine/game/PlaytestHost.h"
+#include <stdexcept>
 #include "engine/sim/CommonComponents.h"
 #include "tests/AlwaysCheck.h"
 
@@ -92,6 +94,32 @@ int main() {
     try {
         SimConfig cfg;
         cfg.seed = 3;
+        // Exceptions in native callbacks stay inside the host, including
+        // a driver that fails while consuming a completed second.
+        for (bool failProgress : {true, false}) {
+            Simulation probe(cfg, std::make_unique<Probe>());
+            probe.setup(Json::object(), probeMap());
+            game::PlaytestMatchOptions options;
+            options.seconds = 2;
+            options.observer.frames = false;
+            bool attempted = false;
+            options.onSecond = [&](Simulation&, const Replay&) {
+                if (failProgress) throw std::runtime_error("observer progress test");
+            };
+            options.makeTwin = [&]() -> std::unique_ptr<Simulation> {
+                attempted = true;
+                throw std::runtime_error("observer twin test");
+            };
+            const auto outcome = game::runPlaytestMatch(probe, cfg.seed, options);
+            NEMI_TEST_CHECK(attempted != failProgress);
+            NEMI_TEST_CHECK(outcome.replay.endTick == (failProgress ? 1u : 2u) * probe.tickRate());
+            NEMI_TEST_CHECK(outcome.replay.finalChecksum == probe.checksum());
+            NEMI_TEST_CHECK(outcome.run.has("deterministic") == attempted);
+            if (attempted) NEMI_TEST_CHECK(!outcome.run["deterministic"].boolean());
+            const auto report = outcome.run["incidents"].dump(-1);
+            const auto detail = failProgress ? "exception: observer progress test" : "replay re-simulation threw: observer twin test";
+            NEMI_TEST_CHECK(report.find(detail) != std::string::npos);
+        }
         Simulation sim(cfg, std::make_unique<Probe>()), plain(cfg, std::make_unique<Probe>());
         sim.setup(Json::object(), probeMap());
         plain.setup(Json::object(), probeMap());

@@ -19,6 +19,8 @@ use game/game
 use game/game_core
 use game/grid_fields
 use game/headless_bench
+use group_clock
+use time
 use game/offline_reports as offline
 use game/headless_softlock as locks
 use encoding
@@ -56,6 +58,7 @@ use headless_desync_report
 use headless_options as cli
 use game/twin_parity
 use playtest_output as output
+use playtest_clock as observed
 use game_data as data
 
 let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
@@ -225,18 +228,28 @@ fn _run_at(g: game.Game, i: int) {
 
 // Each live unit contributes three Real displacement words and a motion bit.
 // The arrival threshold uses the original group size, even after casualties.
-@export(nemi_game_fdg_group_sample) fn group_sample(n:int, tick,rate:long, mean,histogram:bool, words:[long], near:[long]) -> str {
+fn _group_sample(n:int,tick,rate:long,mean,histogram:bool,words:[long],emit:fn(str)->bool) -> long {
 	let s = headless_bench.sample(n,mean,histogram)
 	for i in 0..len(words)/4 {
 		let k = 4*i
 		let delta = vec.V3 {x:num.of_bits(unchecked(u64(words[k]))), y:num.of_bits(unchecked(u64(words[k+1]))), z:num.of_bits(unchecked(u64(words[k+2])))}
 		headless_bench.observe(s,delta,words[k+3]!=0)
 	}
-	let lines:[str] = []
-	headless_bench.describe(s,tick,rate,lines)
-	near[0] = s.near
-	return join(lines,"\n")
+	if mean||histogram {
+		let lines:[str] = []
+		headless_bench.describe(s,tick,rate,lines)
+		if !emit(join(lines,"\n")) { return -1 }
+	}
+	return s.near
 }
+
+@export(nemi_game_fdg_group_clock) fn measure_group(flags:HeadlessFlags,kind:str,planet:bool,w,h:int,
+	rate,initial:long,histogram:bool,step:fn()->group_clock.GroupFrame,positions:fn(bool)->[long],
+	profile:fn()->bool,checksum:fn()->u64,emit:fn(str)->bool) -> int =
+	group_clock.run(flags.benchGroup,kind,planet,w,h,long(flags.maxSeconds),rate,initial,
+		flags.quiet,histogram,flags.profile,time.monotonic,step,
+		(t,mean,hist)=>_group_sample(flags.benchGroup,t,rate,mean,hist,positions(hist),emit),
+		profile,checksum,emit)
 
 @export(nemi_game_fdg_match_clock) fn match_clock(flags:HeadlessFlags,tick,rate,interval:long,
 	finished,save:bool,begin:fn()->bool,capture:fn()->bool,step:fn()->checks.ReplayMark,sample:fn(bool)->bool,
@@ -296,15 +309,43 @@ fn _run_at(g: game.Game, i: int) {
 @export(nemi_game_fdg_twin_report) fn twin_report(report:str,seed:u64,require_twins:bool,code:[long]) -> str =
 	twin_parity.native_answer(report,seed,require_twins,code)
 
+// Copy counter names and type flags once per match, never at an event boundary.
+@export(nemi_game_fdg_playtest_setup) fn playtest_setup(level:int,think:[long],typed:[u8]) -> [str] {
+	think[0] = observed.think_ticks(level)
+	let names:[str] = []
+	for i in 0..len(typed) {
+		typed[i] = observed.typed(i) ? 1 : 0
+		push(names,observed.counted(i))
+	}
+	return names
+}
+
+@export(nemi_game_fdg_playtest_clock) fn playtest_clock(seconds:f64,tick,rate,interval:long,progress,twice:bool,
+	step:fn()->long,sample:fn(bool)->bool,finish:fn(bool,bool)->bool,twin:fn()->bool) -> int =
+	observed.run(seconds,tick,rate,interval,progress,twice,step,sample,finish,twin)
+
+@export(nemi_game_fdg_playtest_difference) fn playtest_difference(why:str) -> str = observed.mismatch(why)
+
+@export(nemi_game_fdg_playtest_fields) fn playtest_fields(seed,checksum:u64,commands:long,status,result:int,winner:str) -> str {
+	let out = data.new_object()
+	observed.complete(out,unchecked(long(seed)),unchecked(long(checksum)),commands,status,result,winner)
+	return data.write(out)
+}
+
 // Native project hosts retain the files and simulation. The same Fledge
 // owner supplies the augmented run document and the command-line verdict.
-@export(nemi_game_fdg_playtest_output) fn playtest_output(json,id,path,project,map_file,relative,dir,saved:str,seed:u64,seconds:long,code:[long]) -> [str] {
-	if let run = data.parse(json) {
-		let answer = output.observed(run,id,path,project,map_file,relative,dir,saved,seed,seconds)
-		code[0] = answer.code
-		if !files.write(path,data.indented(run,2)) { return ["cannot write "+path] }
-		return ["",answer.out]
-	} else why { return [why] }
+@export(nemi_game_fdg_playtest_prepare) fn playtest_prepare(dir,map_path:str,seed:u64) -> str! =
+	output.prepare(dir,map_path,seed)?
+
+@export(nemi_game_fdg_playtest_progress) fn playtest_progress(dir,id:str,tick,rate:long) -> str =
+	output.progress(dir,id,tick,rate)
+
+@export(nemi_game_fdg_playtest_output) fn playtest_output(json,id,project,map_file,relative,dir:str,seed:u64,
+	seconds:long,archive:str,count:int,label,picture:fn(int)->str,code:[long]) -> str! {
+	let answer = output.finish(data.parse(json)?,id,project,map_file,relative,dir,seed,seconds,
+		archive,count,label,picture,files.write,files.write)?
+	code[0] = answer.code
+	return answer.out
 }
 
 @export(nemi_game_fdg_softlock_output) fn softlock_output(words:[long],map_text,dir:str,frames:bool,png:fn(int,int,[u8])->[u8],code:[long]) -> str! {

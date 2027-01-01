@@ -20,7 +20,7 @@ use headless_options as options
 use headless_report as report
 use math
 use places
-use relaunch
+use group_clock
 use time
 
 struct Reply { code: int, out, error: str }
@@ -344,6 +344,22 @@ fn _near(r: sim.Run, c: command.Command, mean, histogram: bool, lines: [str], ti
 	return s.near
 }
 
+fn _step(r:sim.Run,g:grid.MapGrid,frame:group_clock.GroupFrame) -> group_clock.GroupFrame {
+	sim.step(r)
+	frame.paths = g.path_ns
+	frame.fields = len(g.flows)
+	frame.bytes = flow_field.flow_bytes(g)
+	return frame
+}
+
+fn _profile(r:sim.Run,lines:[str]) -> bool {
+	let text = report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
+	push(lines, text[0..len(text)-1])
+	return true
+}
+
+fn _line(lines:[str],text:str) -> bool { push(lines,text); return true }
+
 fn _group(r: sim.Run, g: grid.MapGrid, a: options.Args, histogram: bool) -> Reply {
 	let n = a.bench_group
 	let c = command.new_command()
@@ -351,41 +367,19 @@ fn _group(r: sim.Run, g: grid.MapGrid, a: options.Args, histogram: bool) -> Repl
 	if let k = start_group(r.g,n,c) { kind = k } else why { return _answer(1,why) }
 	let unit = game_core.rules(r.g).types[kind]
 	sim.submit(r, c)
-	let ticks = (a.max_seconds*r.g.tick_rate)&4294967295
 	let lines: [str] = []
 	let old_clock = g.clock_ns
 	g.clock_ns = time.monotonic
 	let profiling = a.profile&&len(r.clock)==0
 	if profiling { r.clock = [time.monotonic] }
-	var peak_fields = 0
-	var peak_bytes = 0
-	var peak_ns = long(0)
-	var done = long(0)
-	let start = time.monotonic()
-	var t = long(0)
-	while t<ticks {
-		let before = g.path_ns
-		sim.step(r)
-		peak_ns = max(peak_ns, g.path_ns-before)
-		peak_fields = max(peak_fields, len(g.flows))
-		peak_bytes = max(peak_bytes, flow_field.flow_bytes(g))
-		if t%20==0 {
-			let near = _near(r, c, !a.quiet&&t%400==0, false, lines, t)
-			if near>=long(n)*9/10&&done==0 { done = t }
-		}
-		t++
-	}
-	let elapsed = _ms(start)
+	let frame = group_clock.GroupFrame {paths:0,fields:0,bytes:0,ok:true}
+	let code = group_clock.run(n,unit.id,g.surf!=none,g.w,g.h,a.max_seconds,r.g.tick_rate,g.path_ns,
+		a.quiet,histogram,a.profile,time.monotonic,()=>_step(r,g,frame),
+		(t,mean,hist)=>_near(r,c,mean,hist,lines,t),()=>_profile(r,lines),
+		()=>unchecked(u64(sim.checksum(r))),text=>_line(lines,text))
 	g.clock_ns = old_clock
 	if profiling { r.clock = [] }
-	let near = _near(r, c, false, histogram, lines, t)
-	if a.profile {
-		let text = report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
-		push(lines, text[0..len(text)-1])
-	}
-	let numbers: [long] = [n, g.w, g.h, ticks, r.g.tick_rate, g.path_ns, peak_ns, near, done, peak_fields, peak_bytes]
-	push(lines, report.group(unit.id, g.surf!=none, numbers, elapsed)+" | "+relaunch.hex16(sim.checksum(r)))
-	return _answer(0, join(lines, "\n"))
+	return _answer(code, join(lines, "\n"))
 }
 
 // Both hosts use the prepared grid, including native project changes during setup.

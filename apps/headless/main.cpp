@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "engine/game/fledge/MatchSession.h"
+#include "engine/game/fledge/MatchCallback.h"
 #include "engine/sim/Replay.h"
 #include "engine/core/WorkerPool.h"
 #include "engine/sim/Simulation.h"
@@ -33,6 +34,7 @@
 #include "engine/game/fledge/MatchCrossing.h"
 
 using namespace nemi;
+using game::MatchCallback;
 namespace report = nemi::fledge::match_report;
 namespace fs = std::filesystem;
 
@@ -115,54 +117,28 @@ static int benchGroup(Simulation& sim, const Args& a) {
     auto& g = m->state(sim).grid;
     game::MatchArgs positions;
     positions.w.reserve(c.units.size() * 4);
-    auto sample = [&](uint32_t t, bool mean, bool hist) {
+    auto sample = [&](bool hist) {
         positions.w.clear();
         for (Entity e : c.units) if (sim.world().alive(e)) {
             positions.add(sim.world().get<Transform>(e).pos - c.point).add(hist && sim.world().get<game::Mobile>(e).moving);
         }
-        int64_t count = 0;
-        const auto text = nemi_game_fdg_group_sample(a.benchGroup, t, sim.tickRate(), mean, hist,
-            {positions.w.data(), int64_t(positions.w.size())}, {&count, 1});
-        if (text.len) std::printf("%.*s\n", int(text.len), text.ptr);
-        return count;
+        return fl_arr_long{positions.w.data(), int64_t(positions.w.size())};
     };
-    auto clock = [] { return int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); };
-    g.clockNs = clock;
-    const uint32_t ticks = a.maxSeconds * sim.tickRate();
-    const auto t0 = std::chrono::steady_clock::now();
-    size_t peakFields = 0, peakBytes = 0;
-    uint32_t done = 0;
-    int64_t peakPathNs = 0;
-    for (uint32_t t = 0; t < ticks; ++t) {
-        const int64_t before = g.pathNs;
-        sim.step();
-        peakPathNs = std::max(peakPathNs, g.pathNs - before);
-        peakFields = std::max(peakFields, g.flowCount()); peakBytes = std::max(peakBytes, g.flowBytes());
-        if (t % 20 == 0 && sample(t, !a.quiet && t % 400 == 0, false) >= int64_t(a.benchGroup) * 9 / 10 && !done) done = t;
-    }
-    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    const auto near = sample(ticks, false, std::getenv("NEMI_BENCH_HIST") != nullptr);
-    if (a.profile) printProfile(sim);
-    std::printf("%s | %016llx\n", report::group(m->rules().types[size_t(type)].id, g.surf != nullptr, {a.benchGroup, g.w, g.h, ticks, sim.tickRate(), g.pathNs, peakPathNs, near,
-        done, int64_t(peakFields), int64_t(peakBytes)}, ms).c_str(), (unsigned long long)sim.checksum());
-    return 0;
+    g.clockNs = [] { return int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); };
+    std::exception_ptr error;
+    const auto code = nemi_game_fdg_group_clock(a, fl_cstr(m->rules().types[size_t(type)].id.c_str()),
+        g.surf != nullptr, g.w, g.h, sim.tickRate(), g.pathNs, std::getenv("NEMI_BENCH_HIST") != nullptr,
+        MatchCallback{error, [&] {
+            sim.step();
+            return GroupFrame{g.pathNs, int64_t(g.flowCount()), int64_t(g.flowBytes()), true};
+        }}, MatchCallback{error, sample},
+        MatchCallback{error, [&] { printProfile(sim); return true; }},
+        MatchCallback{error, [&] { return sim.checksum(); }},
+        MatchCallback{error, [](fl_str text) { std::printf("%.*s\n", int(text.len), text.ptr); return true; }});
+    if (error) std::rethrow_exception(error);
+    if (const char* why = nemi_game_fdg_error()) throw std::runtime_error(why);
+    return code;
 }
-
-// Bind a synchronous native operation. Exceptions stay on this side of
-// the ABI, and subsequent callbacks do no work until the host rethrows.
-template<class F> struct MatchCallback {
-    std::exception_ptr& error;
-    F call;
-    template<class R, class... A> static R invoke(void* ctx, A... args) noexcept {
-        auto& self = *static_cast<MatchCallback*>(ctx);
-        if (!self.error) {
-            try { return self.call(args...); }
-            catch (...) { self.error = std::current_exception(); }
-        }
-        return {};
-    }
-    template<class Callback> operator Callback() { return {invoke, this}; }
-};
 
 static bool scriptErrors(Simulation& sim) {
     auto* game = sim.module().getIf<game::GameCore>();
@@ -233,17 +209,12 @@ static bool readBytes(const std::string& path, std::string& out) {
 static bool writeBytes(const std::string& path, const std::string& bytes) {
     return nemi_game_fdg_write_file(rawText(path), rawText(bytes));
 }
-static bool writeBytes(const fs::path& path, const std::vector<uint8_t>& bytes) {
-    return nemi_game_fdg_write_file(rawText(path.string()), {reinterpret_cast<const char*>(bytes.data()), int64_t(bytes.size())});
-}
-
 static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, const std::string& module, const std::string& rulesPath,
                        const std::string& mapPath, const Json& rulesJson, const Json& mapJson) {
-    const fs::path dir(a.playtest);
-    fs::create_directories(dir / "frames");
-    fs::create_directories(dir / "replays");
-    fs::create_directories(dir / "runs");
-    const std::string id = fs::path(mapPath).stem().string() + "-s" + std::to_string(a.seed);
+    fl_str prepared{};
+    if (nemi_game_fdg_playtest_prepare(rawText(a.playtest), rawText(fs::path(mapPath).generic_string()), a.seed, &prepared))
+        throw std::runtime_error(nemi_game_fdg_error());
+    const auto id = copyText(prepared);
     game::PlaytestMatchOptions o;
     o.seconds = a.maxSeconds;
     o.difficulty = a.difficulty;
@@ -257,27 +228,24 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
     o.observer.frames = a.playtestFrames;
     if (a.playtestTwin)
         o.makeTwin = [&]() { auto t = std::make_unique<Simulation>(cfg, makeModule(module)); t->setup(rulesJson, mapJson); return t; };
-    const fs::path partial = dir / "replays" / (id + ".partial.rpl");
     o.onSecond = [&](Simulation& s, const Replay& rep) {
-        // progress for the driver (tools/playtest/playtest.py): the last tick before a hard crash, and a partial replay
-        std::printf("Playtest-tick: %u\n", s.tick());
-        std::fflush(stdout);
-        if (s.tick() % (s.tickRate() * 30) == 0) writeBytes(partial.string(), rep.encode());
+        const auto path = nemi_game_fdg_playtest_progress(rawText(a.playtest), rawText(id), s.tick(), s.tickRate());
+        if (path.len) writeBytes(copyText(path), rep.encode());
     };
     auto res = game::runPlaytestMatch(sim, a.seed, o, "frames/" + id + "-");
-    for (auto& f : res.frames) writeBytes(dir / "frames" / (id + "-" + f.label + ".png"), f.png);
-    const fs::path replay = dir / "replays" / (id + ".rpl");
-    if (writeBytes(replay.string(), res.replay.encode())) res.run.set("replay", Json::string("replays/" + id + ".rpl"));
     std::error_code ec;
-    fs::remove(partial, ec);
-    const auto path = dir / "runs" / (id + ".json");
     int64_t code = 2;
-    const auto result = nemi_game_fdg_playtest_output(fl_cstr(res.run.dump(-1).c_str()), fl_cstr(id.c_str()),
-        fl_cstr(path.generic_string().c_str()), fl_cstr(a.project.c_str()), fl_cstr(a.map.c_str()),
-        fl_cstr(fs::relative(mapPath, a.project, ec).generic_string().c_str()), fl_cstr(a.playtest.c_str()),
-        fl_cstr(replay.generic_string().c_str()), a.seed, a.maxSeconds, {&code, 1});
-    if (result.len != 2) throw std::runtime_error(std::string(result.ptr[0].ptr, size_t(result.ptr[0].len)));
-    std::puts(copyText(result.ptr[1]).c_str());
+    fl_str text{};
+    const auto status = nemi_game_fdg_playtest_output(rawText(res.run.dump(-1)), rawText(id), rawText(a.project),
+        rawText(a.map), rawText(fs::relative(mapPath, a.project, ec).generic_string()), rawText(a.playtest), a.seed,
+        a.maxSeconds, rawText(res.replay.encode()), int32_t(res.frames.size()),
+        {[](void* p, int32_t i) { return rawText(static_cast<playtest::Frame*>(p)[i].label); }, res.frames.data()},
+        {[](void* p, int32_t i) {
+            const auto& png = static_cast<playtest::Frame*>(p)[i].png;
+            return fl_str{reinterpret_cast<const char*>(png.data()), int64_t(png.size())};
+        }, res.frames.data()}, {&code, 1}, &text);
+    if (status) throw std::runtime_error(nemi_game_fdg_error());
+    std::puts(copyText(text).c_str());
     return int(code);
 }
 

@@ -1,0 +1,88 @@
+use game_data as data
+use playtest_clock as clock
+
+struct Trace {
+	steps:[long]
+	at:int
+	fail_at:str
+	lines:[str]
+}
+
+fn _step(t:Trace) -> long {
+	assert t.at<len(t.steps)
+	let tick=t.steps[t.at]
+	t.at++
+	push(t.lines,"step"+str(tick))
+	return tick
+}
+
+fn _note(t:Trace,name:str) -> bool {
+	push(t.lines,name)
+	return t.fail_at!=name
+}
+
+fn _finish(t:Trace,crashed,limit:bool) -> bool {
+	assert !(crashed&&limit)
+	return _note(t,crashed ? "crash" : limit ? "limit" : "ended")
+}
+
+// 2.5 seconds at 2 Hz, with checkpoints every three ticks. A step
+// returning -1 observes an existing winner without driving another tick.
+fn _run(start:long,steps:[long],progress,twice:bool,bad:str,want:int) -> str {
+	let t=Trace {steps,at:0,fail_at:bad,lines:[]}
+	let result=clock.run(2.5,start,2,3,progress,twice,()=>_step(t),
+		second=>_note(t,second ? "second" : "checkpoint"),
+		(crashed,limit)=>_finish(t,crashed,limit),()=>_note(t,"twin"))
+	assert result==want&&t.at==len(steps)
+	return join(t.lines," ")
+}
+
+test "playtest clock keeps partial seconds and native bot difficulty" {
+	assert clock.limit(-1.0,20)==0&&clock.limit(0.0,20)==0
+	assert clock.limit(0.625,20)==12&&clock.limit(2.5,2)==5
+	assert clock.think_ticks(-1)==20&&clock.think_ticks(0)==20
+	assert clock.think_ticks(1)==10
+	assert clock.think_ticks(2)==6&&clock.think_ticks(3)==6
+}
+
+test "playtest clock samples only after the step and always finishes before twin" {
+	assert _run(0,[1,2,3,4,5],true,true,"",clock.SAME)==
+		"step1 step2 second step3 checkpoint step4 second step5 limit twin"
+	assert _run(1,[2,3,4,5],false,false,"",clock.SKIP)==
+		"step2 step3 checkpoint step4 step5 limit"
+	assert _run(5,[],true,true,"twin",clock.DIFFER)=="limit twin"
+	assert _run(0,[-1],true,false,"",clock.SKIP)=="step-1 ended"
+	assert _run(2,[3,-1],true,true,"",clock.SAME)=="step3 checkpoint step-1 ended twin"
+}
+
+test "playtest clock preserves stalled ticks including checkpoint before progress at zero" {
+	assert _run(0,[0,1,2,2,-1],true,true,"",clock.SAME)==
+		"step0 checkpoint second step1 step2 second step2 second step-1 ended twin"
+}
+
+test "playtest clock stops at a failed callback and never replays a crash" {
+	assert _run(1,[-2],true,true,"",clock.CRASH)=="step-2 crash"
+	assert _run(0,[0],true,true,"checkpoint",clock.CRASH)=="step0 checkpoint crash"
+	assert _run(1,[2],true,true,"second",clock.CRASH)=="step2 second crash"
+	assert _run(4,[5],true,true,"limit",clock.FAILED)=="step5 limit"
+	assert _run(0,[-2],true,true,"crash",clock.FAILED)=="step-2 crash"
+}
+
+test "playtest clock records only completed twin verdicts and native winner labels" {
+	let statuses=[clock.CRASH,clock.SKIP,clock.DIFFER,clock.SAME,clock.SAME]
+	let results=[1,0,-1,1,2]
+	let labels=["none (crash)","none (time limit)","draw","N","N"]
+	for i in 0..len(statuses) {
+		let doc=data.new_object()
+		clock.complete(doc,7,-1,21,statuses[i],results[i],"N")
+		assert data.member(doc,"seed").text=="7"&&data.member(doc,"commands").text=="21"
+		assert data.text_in(doc,"checksum","")=="ffffffffffffffff"
+		assert data.text_in(doc,"winner","")==labels[i]
+		assert data.has_name(doc,"deterministic")== (statuses[i]>=0)
+		if statuses[i]>=0 {
+			assert data.member(doc,"deterministic").text==(statuses[i]==clock.SAME ? "true" : "false")
+		}
+	}
+	assert clock.mismatch("broken")=="replay re-simulation threw: broken"
+	assert clock.mismatch("")=="re-simulating the recorded commands in a fresh simulation ended with a different checksum (tools/determinism/diff.py)"
+}

@@ -1,6 +1,6 @@
 use game/headless_cli as cli
 use game/headless_replay as files
-use game/headless_playtest as observed
+use playtest_output as observed
 use game/playtest
 use game/headless_project as projects
 use game/replay
@@ -60,7 +60,8 @@ test "playtest finish attempts each optional output and lists only saved replays
 		let run = data.parse(@"{""incidents"":[]}")?
 		let frame = playtest.Picture {tick:1,label:"first",png:[]}
 		let done = playtest.Outcome {run,pictures:[frame],replay:replay.new_replay("test")}
-		let file = observed._artifacts(done,"frames/a-","out","a",(path,b)=>_media(calls,path,save))
+		let file = observed.artifacts(done.run,"a","out",replay.encode(done.replay),len(done.pictures),
+			i=>done.pictures[i].label,i=>done.pictures[i].png,(path,b)=>_media(calls,path,save))
 		assert file=="out/replays/a.rpl"&&join(calls,",")=="out/frames/a-first.png,"+file
 		assert data.has_name(run,"replay")==save
 		assert data.member(run,"replay").text==(save ? "replays/a.rpl" : "")
