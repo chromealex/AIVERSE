@@ -1,4 +1,4 @@
-"""Compare the two compiled runners on custom Raid, Perk Arena and Career scripts."""
+"""Compare the two compiled runners on custom raid, career and commerce scripts."""
 import argparse
 import json
 from pathlib import Path
@@ -94,6 +94,9 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         mixed(Path(work) / "mixed", args.templates, runners, args.floating)
         for name, seconds, fixed, floating in (
+            ("commerce", 1, "f8a7b78f2a7aa392", "f9fcb6469b78dbd8"),
+            ("commerce_errors", 1, "4c72bb91ebc08ec3", "69d8631ff8e4c589"),
+            ("commerce_pack", 1, "903586ffad35b2f3", "88c2fc05c6d64579"),
             ("career", 1, "ba25cd90cf02009f", "7f6ea74f989cfd1b"),
             ("career_errors", 1, "de7de69572f7b232", "ec02fd55b9e7bccd"),
             ("progression", 1, "686a9d218bb2e3d9", "a13f698bf86d98d4"),
@@ -107,8 +110,10 @@ def main():
             receipt = None
             if template:
                 renamed(project, args.templates, name)
-            elif name == "career_errors":
-                fixture(project, "career", "BAD")
+            elif name.endswith("_errors"):
+                fixture(project, name.removesuffix("_errors"), "BAD")
+            elif name == "commerce_pack":
+                fixture(project, "commerce", "PACK")
             else:
                 receipt = fixture(project, name)
             native, fledge = [events(exe, project, seconds) for exe in runners]
@@ -118,7 +123,7 @@ def main():
             if receipt and "[script t=2] " + receipt not in native:
                 raise ValueError("Missing or changed extraction receipt")
             print(name, expected, flush=True)
-            if args.benchmark and (template or name == "career"):
+            if args.benchmark and (template or name in ("career", "commerce")):
                 subprocess.run([sys.executable, ROOT / "tools/fledge/headless_speed.py", *runners, project,
                                 "--seed", "7", "--seconds", "120", "--repeats", "8"], check=True)
 
