@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/headless_desync_report.fdg",
+    "tests/tools/fledge_native_desync.py",
+    "tests/fledge/modules/headless_desync_report_test.fdg",
+    "docs/agent-handoffs/fledge-apps-native-desync.md",
     "engine/fledge/headless_files.fdg",
     "apps/headless/ActorRunner.h",
     "tests/fledge/modules/headless_files_test.fdg",
