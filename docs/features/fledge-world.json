@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/ScriptEngine.cpp",
+    "engine/game/Script.h",
+    "tests/game/native_system.cpp",
+    "tests/tools/fledge_headless_no_vm.py",
+    "docs/agent-handoffs/fledge-world-standard-no-vm.md",
     "engine/fledge/game/process_suite.fdg",
     "engine/fledge/game/process_evolve.fdg",
     "engine/fledge/game/process_granular.fdg",
