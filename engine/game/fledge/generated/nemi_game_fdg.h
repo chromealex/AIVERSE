@@ -313,6 +313,8 @@ bool nemi_game_fdg_blob_has_key(fl_arr_u8 blob, fl_arr_u8 key);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_arr_str nemi_game_fdg_required_files(fl_arr_u8 text, int32_t first, fl_fn_int__int next_at);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_core_access(fl_str name);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_arr_str nemi_game_fdg_event_names(void);
 bool nemi_game_fdg_outcome_write(int32_t result, int64_t tick, fl_arr_OutcomeRow rows, fl_arr_u8 a3);
 int32_t nemi_game_fdg_fx_text(int64_t raw, fl_arr_u8 a1);
