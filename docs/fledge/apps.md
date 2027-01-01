@@ -1,6 +1,6 @@
 # Fledge in the engine: apps
 
-Compare planetary path queries and HPA selection in the mixed and standalone executables, including invalid requests and replay. See [checks](../agent-handoffs/fledge-apps-planet-bench.md).
+Compare planetary path queries and HPA selection in the mixed and standalone executables, including invalid requests, replay and the shared twin baseline. See [checks](../agent-handoffs/fledge-apps-planet-bench.md).
 
 Move playtest artifacts, progress and group benchmark scheduling to shared Fledge code. Verify the MCP playtest target on supported Apple systems. Preserve observer events, crash and replay diagnostics, live extension callbacks and the group performance report. See [checks](../agent-handoffs/fledge-apps-observer-clocks.md).
 
