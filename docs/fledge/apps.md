@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Allow desktop hot reload with either verified Pulse factory. Validate the selected golden source, registration and Fledge installer again at build time. See [checks](../agent-handoffs/fledge-apps-pulse-reload.md).
+
 Revalidate the custom raid owner with both offline and compiler catalogs. Compare user raid receipts and template checksums with the native runner. See [checks](../agent-handoffs/fledge-apps-raid-catalog.md).
 
 Select standalone headless alongside the desktop hot loader for verified native factories. Revalidate registrations on every build and keep the client module target. See [checks](../agent-handoffs/fledge-apps-reload-factories.md).
