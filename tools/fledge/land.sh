@@ -6,7 +6,7 @@
 # the core thread makes and pushes them before each build of the whole. `GENERATED=1` pushes them too.
 set -eo pipefail
 cd "$(dirname "$0")/../.."
-target=${1:-claude/project-thread-85kgdi}
+target=${1:-6.0.0}
 # Bash 3.2 on macOS has no mapfile. Read into the same array on every join.
 read_generated_dirs() {
 	local dir
@@ -49,11 +49,52 @@ python3 tools/fledge/generate.py | tail -1 | cut -c1-300
 # Modules that nothing calls yet are in no generated file.
 git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.fdg' ':!engine/fledge/exports' ':!engine/fledge/game' | xargs -r -P "$jobs" -n1 bash -c '
 	said=$("${FLEDGE:-fledge}" check "$1" 2>&1) || { echo "$1: ${said:0:600}"; exit 1; }' _ || { echo "modules: not pushed"; exit 1; }
+# view_compare/work builds against the historical sources named in its README.
+# Exempt only the exact published snapshot when importing it into a new target.
+history=()
+if ! git diff --quiet FETCH_HEAD HEAD -- tests/fledge/view_compare/work &&
+   git diff --quiet 595c9c81b0 HEAD -- tests/fledge/view_compare/work; then
+	history=(':!tests/fledge/view_compare/work')
+fi
+check_source='
+set -e
+case "$1" in *.c) exec gcc -std=gnu11 -fsyntax-only -w "$1" ;; esac
+compiler=(g++)
+check=(-fsyntax-only)
+flags=(-std=c++20 -w -I. -Iengine -Ilibraries/include -isystem third_party -isystem third_party/box3d/include -isystem third_party/rmlui/Include -isystem third_party/stb)
+case "$1" in
+	engine/gfx/d3d/fledge/Direct3DDevice.cpp|tests/fledge/speech_windows.cpp|tests/fledge/windows_codecs.cpp)
+		case "$OSTYPE" in msys*|mingw*) ;; *) compiler=(x86_64-w64-mingw32-g++) ;; esac
+		if [[ $1 == tests/fledge/windows_codecs.cpp ]]; then flags+=(-DNEMI_VIDEO_WINDOWS=1); fi ;;
+	tests/fledge/android_window.cpp|tests/fledge/linux_devices.cpp)
+		if [[ $OSTYPE != linux* ]]; then
+			source tools/env/build_volume.sh
+			volume=$(nemi_build_volume) || { echo "set BUILD_VOLUME for Zig"; exit 1; }
+			[[ -d "$volume" && -w "$volume" ]] || { echo "build volume unavailable"; exit 1; }
+			cache="$volume/AIVERSE-builds/nemi-land/zig"
+			export ZIG_GLOBAL_CACHE_DIR="$cache/global" ZIG_LOCAL_CACHE_DIR="$cache/local" TMPDIR="$cache/tmp"
+			mkdir -p "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR" "$TMPDIR"
+			compiler=(zig c++ -target x86_64-linux-gnu)
+			# Zig 0.17 tries to rename a missing object with -fsyntax-only.
+			check=(-c -o "$TMPDIR/${1##*/}.o")
+		fi
+		if [[ $1 == tests/fledge/android_window.cpp ]]; then flags+=(-Itests/fledge/android_shim); fi ;;
+	tests/fledge/android_activity.cpp|tests/fledge/android_ar.cpp)
+		flags+=(-DNEMI_TEST_CLASSES=\"fledge_java\")
+		if [[ $1 == tests/fledge/android_activity.cpp ]]; then flags+=(-DNEMI_ANDROID_TEST=1 -DNEMI_MARKUP_RELEASE=1); fi ;;
+	tests/fledge/game_menus.cpp|tests/fledge/match_documents.cpp) flags+=(-Ithird_party/lua -DRMLUI_STATIC_LIB) ;;
+	tests/fledge/script_float.cpp|tests/fledge/view_scripts.cpp) flags+=(-Ithird_party/lua) ;;
+	tests/fledge/effect_graph.cpp) flags+=(-DEFFECT_DATA=\"tests/data/effects\") ;;
+	tests/fledge/skeletons.cpp) flags+=(-DSPINE_DATA=\"tests/data/spine\") ;;
+	tests/fledge/house_files.cpp) flags+=(-DNEMI_ASSETS=\"engine/assets\") ;;
+	tests/fledge/rules_files.cpp) flags+=(-DNEMI_FLEDGE_ROOT=\".\") ;;
+	tests/fledge/unpackers.cpp) flags+=(-DNEMI_SOURCE_DIR=\".\") ;;
+esac
+exec "${compiler[@]}" "${check[@]}" "${flags[@]}" "$1"'
 {
-	git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.cpp' 'engine/*/fledge/*.cpp' 'tests/fledge/*.cpp' ':!tests/fledge/compare' ':!tests/fledge/lab' | sort -u
+	git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.cpp' 'engine/*/fledge/*.cpp' 'tests/fledge/*.cpp' ':!tests/fledge/compare' ':!tests/fledge/lab' "${history[@]}" | sort -u
 	ls engine/fledge/generated/nemi_fdg*.c
-} | xargs -r -P "$jobs" -n1 bash -c '
-	case "$1" in *.c) gcc -std=gnu11 -fsyntax-only -w "$1" ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -Ilibraries/include -isystem third_party -isystem third_party/box3d/include -isystem third_party/rmlui/Include -isystem third_party/stb "$1" ;; esac' _ ||
+} | xargs -r -P "$jobs" -n1 bash -c "$check_source" _ ||
 	{ echo "syntax: not pushed"; exit 1; }
 if [ -n "$GENERATED" ]; then
 	git add -A -- "${made[@]}"
