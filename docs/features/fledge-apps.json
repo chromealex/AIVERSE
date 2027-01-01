@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/host_rules.fdg",
+    "engine/view/game/GameViewScriptFledge.inl",
+    "docs/agent-handoffs/fledge-apps-wizard-host.md",
     "tests/tools/fledge_interpreted_bindings.py",
     "tests/fledge/script_bindings/pulse.c",
     "tests/fledge/script_bindings/pulse.cpp",

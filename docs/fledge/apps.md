@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Bring Wizard JSON into GameCore through the shared Fledge rules and tutorial filter. Compare saves and live commands with the prior scripts. See [checks](../agent-handoffs/fledge-apps-wizard-host.md).
+
 Let a trusted build link C or C++ functions into interpreted Fledge modules by ID for both live matches and parity. Keep default interpreter builds isolated. See [checks](../agent-handoffs/fledge-apps-live-script-bindings.md).
 
 Package the pinned Bunker Wars AI with the generic Fledge headless kit and select it offline for Shroom Wars. Verify the decision sources and both installers on each architecture. See [checks](../agent-handoffs/fledge-apps-bw-source-kit.md).
