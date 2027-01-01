@@ -2,6 +2,29 @@ option(NEMI_FLEDGE_INTERPRETER "Embed the pinned Fledge interpreter in standalon
 if(NEMI_FLEDGE_INTERPRETER AND _nemi_headless_kit)
     message(FATAL_ERROR "NEMI_FLEDGE_INTERPRETER needs a source build without a headless kit")
 endif()
+# STRING preserves a relative -D value for rejection instead of making it absolute.
+set(NEMI_FLEDGE_SCRIPT_BINDINGS "" CACHE STRING "Absolute path to one trusted C or C++ script bindings source")
+if(NOT "${NEMI_FLEDGE_SCRIPT_BINDINGS}" STREQUAL "")
+    if(NOT NEMI_FLEDGE_INTERPRETER)
+        message(FATAL_ERROR "NEMI_FLEDGE_SCRIPT_BINDINGS requires NEMI_FLEDGE_INTERPRETER=ON")
+    endif()
+    cmake_path(IS_ABSOLUTE NEMI_FLEDGE_SCRIPT_BINDINGS _binding_absolute)
+    if(NOT _binding_absolute
+       OR "${NEMI_FLEDGE_SCRIPT_BINDINGS}" MATCHES "[;\r\n]|[$]<"
+       OR NOT "${NEMI_FLEDGE_SCRIPT_BINDINGS}" MATCHES "[.](c|cpp)$")
+        message(FATAL_ERROR "NEMI_FLEDGE_SCRIPT_BINDINGS must name one absolute .c or .cpp source")
+    endif()
+    # Check the final entry again on incremental builds, including same-time symlink swaps.
+    set(_check_binding "import os, sys; p=sys.argv[1]; sys.exit(os.path.islink(p) or not os.path.isfile(p))")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B -c "${_check_binding}" "${NEMI_FLEDGE_SCRIPT_BINDINGS}"
+        RESULT_VARIABLE _binding_status ERROR_QUIET)
+    if(NOT _binding_status STREQUAL "0")
+        message(FATAL_ERROR "NEMI_FLEDGE_SCRIPT_BINDINGS requires a regular source file, not a link")
+    endif()
+    if(NEMI_FLEDGE_SCRIPT_BINDINGS MATCHES "[.]cpp$" AND NOT CMAKE_CXX_COMPILER_LOADED)
+        enable_language(CXX)
+    endif()
+endif()
 if(_nemi_headless_kit)
     nemi_fledge_target_arch(_headless_arch)
     set(_rules_args)

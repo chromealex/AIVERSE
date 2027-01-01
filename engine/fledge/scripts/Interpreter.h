@@ -10,15 +10,23 @@ extern "C" {
 // callback and its data must remain valid until nemi_script_close.
 typedef struct NemiScript NemiScript;
 typedef struct { const char *signature; fledge_host_fn call; void *user; } NemiScriptBinding;
+#if defined(NEMI_SCRIPT_HAS_BINDINGS) && NEMI_SCRIPT_HAS_BINDINGS
+// Supplied at link time by the trusted project. The ID is borrowed only
+// during this call. Return a binding count, zero for none, negative on error.
+int32_t nemi_script_bindings(const char *id, const NemiScriptBinding **bindings);
+#endif
 #define NEMI_SCRIPT_API __attribute__((visibility("default")))
 NEMI_SCRIPT_API NemiScript *nemi_script_compile(const char *, const NemiScriptBinding *, int32_t);
 NEMI_SCRIPT_API NemiScript *nemi_script_open(const char *);
-// Only open_live joins the current thread's CLI scope. A live handle belongs to
+// open_live and open_module join the current thread's CLI scope. A live handle belongs to
 // this thread until close (cache eviction) or close_live (all remaining handles,
 // including failed compilations). Call close_live before leaving the thread.
-// On exhaustion open_live returns a diagnostic handle that consumes no slot.
+// On exhaustion both return a diagnostic handle that consumes no slot.
 enum { NEMI_SCRIPT_MAX_LIVE = 64 };
 NEMI_SCRIPT_API NemiScript *nemi_script_open_live(const char *);
+// Only open_module consults the optional project provider. Callers must
+// reject embedded NULs before converting their IDs to C strings.
+NEMI_SCRIPT_API NemiScript *nemi_script_open_module(const char *id, const char *source);
 NEMI_SCRIPT_API void nemi_script_close_live(void);
 NEMI_SCRIPT_API const char *nemi_script_error(NemiScript *);
 // Four long inputs, then a result and at most one (seat,amount) pair per

@@ -140,13 +140,19 @@ static void lifecycle() {
         assert(s && !*nemi_script_error(s));
         assert(nemi_script_tick(s, in, nullptr, 0, &value, 1) == 0 && value == 100);
     };
+    for (const char *id : {"", static_cast<const char *>(nullptr)}) {
+        auto invalid = nemi_script_open_module(id, text);
+        assert(*nemi_script_error(invalid));
+        nemi_script_close(invalid);
+    }
     NemiScript *owned[NEMI_SCRIPT_MAX_LIVE];
     for (auto &s : owned) check(s = nemi_script_open_live(text));
     auto full = [&] {
-        auto error = nemi_script_open_live(text);
-        assert(error && std::string(nemi_script_error(error)) == "live Fledge script limit reached");
-        assert(nemi_script_tick(error, in, nullptr, 0, &value, 1) == -1);
-        nemi_script_close(error);
+        for (auto error : {nemi_script_open_live(text), nemi_script_open_module("pulse", text)}) {
+            assert(error && std::string(nemi_script_error(error)) == "live Fledge script limit reached");
+            assert(nemi_script_tick(error, in, nullptr, 0, &value, 1) == -1);
+            nemi_script_close(error);
+        }
     };
     full();
     auto plain = nemi_script_open(text);
@@ -154,12 +160,13 @@ static void lifecycle() {
     std::thread([&] {
         nemi_script_close_live();
         check(nemi_script_open_live(text));
+        check(nemi_script_open_module("pulse", text));
         nemi_script_close_live();
     }).join();
     full();
     // Closing a middle slot moves the last handle into its place.
     nemi_script_close(owned[1]);
-    check(nemi_script_open_live(text));
+    check(nemi_script_open_module("pulse", text));
     full();
     check(owned[NEMI_SCRIPT_MAX_LIVE - 1]);
     nemi_script_close(owned[NEMI_SCRIPT_MAX_LIVE - 1]);
@@ -214,6 +221,14 @@ int main(int argc, char **argv) {
     int delta = 9;
     const NemiScriptBinding method{"fn bonus(amount:long) -> long", bonus, &delta};
     const char *code = "fn tick(now,rate,resource,amount:long) -> long { return bonus(amount) }";
+    for (auto signature : {"fn order(i:long) -> long", "fn order_name() -> str",
+                           "fn order_accept(value:bool)", "fn  live_players() -> [long]",
+                           "  fn   give(x:long) -> long"}) {
+        const NemiScriptBinding invalid{signature, bonus, &delta};
+        auto shadow = nemi_script_compile(code, &invalid, 1);
+        assert(std::string(nemi_script_error(shadow)) == "reserved Fledge script binding");
+        nemi_script_close(shadow);
+    }
     auto custom = nemi_script_compile(code, &method, 1);
     assert(custom && !*nemi_script_error(custom) && nemi_script_hooks(custom) == 1);
     int64_t in[] = {0, 7, 98304, 100}, value = -1;

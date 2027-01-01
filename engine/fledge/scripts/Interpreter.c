@@ -64,22 +64,49 @@ static fledge_value give(void *user, const fledge_value *args, int32_t n) {
     return fledge_error("unknown grant recipient");
 }
 
+// libfledge replaces a host by name. Check the same ASCII identifier
+// before registration, independently of spacing and parameter types.
+static size_t binding_name(const char *signature, const char **name) {
+    const char *spaces = " \t\r\n\v\f";
+    signature += strspn(signature, spaces);
+    if (strncmp(signature, "fn ", 3)) return 0;
+    signature += 3;
+    *name = signature + strspn(signature, spaces);
+    return strspn(*name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789");
+}
+
 NemiScript *nemi_script_compile(const char *source, const NemiScriptBinding *bindings, int32_t count) {
     NemiScript *s = calloc(1, sizeof(*s));
     if (!s) return NULL;
     s->problem = "cannot initialize Fledge script";
     fledge_context *c = fledge_context_new();
     if (!c) return s;
+    const NemiScriptBinding standard[] = {
+        {"fn order(index:long) -> long", order_word, s},
+        {"fn order_name() -> str", order_name, s},
+        {"fn order_accept(value:bool)", order_accept, s},
+        {"fn live_players() -> [long]", live_players, s},
+        {"fn give(player,resource,amount:long)", give, s}
+    };
     if (!source || count < 0 || (count && !bindings) || fledge_context_jit(c, 0) ||
-        fledge_allow(c, "none", &s->error) ||
-        fledge_context_host(c, "fn order(index:long) -> long", order_word, s) ||
-        fledge_context_host(c, "fn order_name() -> str", order_name, s) ||
-        fledge_context_host(c, "fn order_accept(value:bool)", order_accept, s) ||
-        fledge_context_host(c, "fn live_players() -> [long]", live_players, s) ||
-        fledge_context_host(c, "fn give(player,resource,amount:long)", give, s)) goto done;
+        fledge_allow(c, "none", &s->error)) goto done;
     for (int i = 0; i < count; ++i) {
         const NemiScriptBinding *b = bindings + i;
-        if (!b->signature || !b->call || fledge_context_host(c, b->signature, b->call, b->user)) goto done;
+        const char *name;
+        if (!b->signature || !b->call) goto done;
+        size_t length = binding_name(b->signature, &name);
+        if (!length) goto done;
+        for (size_t j = 0; j < sizeof(standard) / sizeof(*standard); ++j) {
+            const char *reserved;
+            if (binding_name(standard[j].signature, &reserved) == length && !memcmp(name, reserved, length)) {
+                s->problem = "reserved Fledge script binding";
+                goto done;
+            }
+        }
+        if (fledge_context_host(c, b->signature, b->call, b->user)) goto done;
+    }
+    for (size_t i = 0; i < sizeof(standard) / sizeof(*standard); ++i) {
+        if (fledge_context_host(c, standard[i].signature, standard[i].call, s)) goto done;
     }
     s->program = fledge_context_compile(c, source, &s->error);
     if (!s->program || fledge_is_jit(s->program)) goto done;
@@ -93,14 +120,37 @@ done:
 
 NemiScript *nemi_script_open(const char *source) { return nemi_script_compile(source, NULL, 0); }
 
-NemiScript *nemi_script_open_live(const char *source) {
-    if (live_count == NEMI_SCRIPT_MAX_LIVE) return &live_limit;
-    NemiScript *s = nemi_script_open(source);
+static NemiScript *track_live(NemiScript *s) {
     if (s) {
         live[live_count++] = s;
         s->live_slot = live_count;
     }
     return s;
+}
+
+NemiScript *nemi_script_open_live(const char *source) {
+    if (live_count == NEMI_SCRIPT_MAX_LIVE) return &live_limit;
+    return track_live(nemi_script_open(source));
+}
+
+NemiScript *nemi_script_open_module(const char *id, const char *source) {
+    if (live_count == NEMI_SCRIPT_MAX_LIVE) return &live_limit;
+    const NemiScriptBinding *bindings = NULL;
+    int32_t count = 0;
+    const char *problem = !id || !*id ? "invalid Fledge script module id" : NULL;
+#if defined(NEMI_SCRIPT_HAS_BINDINGS) && NEMI_SCRIPT_HAS_BINDINGS
+    if (!problem && source) {
+        count = nemi_script_bindings(id, &bindings);
+        if (live_count == NEMI_SCRIPT_MAX_LIVE) return &live_limit;
+        if (count < 0 || (count && !bindings)) problem = "cannot load Fledge script bindings";
+    }
+#endif
+    if (problem) {
+        NemiScript *s = calloc(1, sizeof(*s));
+        if (s) s->problem = problem;
+        return track_live(s);
+    }
+    return track_live(nemi_script_compile(source, bindings, count));
 }
 
 const char *nemi_script_error(NemiScript *s) {

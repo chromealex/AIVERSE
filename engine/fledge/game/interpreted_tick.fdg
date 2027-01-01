@@ -11,7 +11,7 @@ struct Script { mask:int,run:fn(game.Game)->!,order:fn(game.Game,int,str,command
 
 if feature("interpreter") {
 	link "nemi_script"
-	extern fn _open(source:str) -> ptr = "nemi_script_open_live"
+	extern fn _open(id,source:str) -> ptr = "nemi_script_open_module"
 	extern fn _tick(program:ptr,args,players:[long],count:int,out:[long],capacity:int) -> int = "nemi_script_tick"
 	extern fn _hooks(program:ptr) -> int = "nemi_script_hooks"
 	extern fn _order(program:ptr,hook:int,name:str,words:[long],length:int,args,players:[long],count:int,out:[long],capacity:int,accepted:[long]) -> int = "nemi_script_order"
@@ -19,9 +19,10 @@ if feature("interpreter") {
 	extern fn _close(program:ptr) = "nemi_script_close"
 
 	fn prepare(me:native.NativeModules,id,source:str,fields:{str:long}) -> Script! {
+		if id==""||contains(id,"\0") { fail("invalid Fledge script module id") }
 		if !has(me.projections,id) { fail("no Fledge tick binding for "+id) }
 		if source==""||source=="static"||contains(source,"\0")||len(source)>262144 { fail("invalid Fledge script source") }
-		let handle=_open(source)
+		let handle=_open(id,source)
 		let mask=_hooks(handle)
 		let why=_error(handle)
 		if why!="" {

@@ -84,6 +84,23 @@ compiled tick. Interpreter builds select a single `fledge:<id>` owner and
 cannot read legacy twin edits. The default build still uses the former
 owner while projects migrate. See [checks](../agent-handoffs/fledge-apps-live-interpreter.md).
 
+For an interpreted module that calls native functions, configure the source build
+with `-DNEMI_FLEDGE_INTERPRETER=ON` and
+`-DNEMI_FLEDGE_SCRIPT_BINDINGS="$SOURCE/tests/fledge/script_bindings/pulse.c"`.
+Set `SOURCE` to the absolute checkout root. The matching C++ example uses
+`pulse.cpp` and requires a C++ compiler. Keep this option empty for the
+ordinary interpreter. No extension is discovered from match data.
+
+The trusted source includes `Interpreter.h` and defines the C function
+`int32_t nemi_script_bindings(const char *id, const NemiScriptBinding **bindings)`.
+Return the number of methods for that module, zero for none, or a negative
+value to stop loading. The examples expose `bonus` only to `pulse`.
+Keep callback data alive for the lifetime of the program and keep simulation
+state in the module fields. Callbacks run as native code outside the script
+budget. Use only deterministic, trusted implementations. Loading or replaying
+a match requires the same functions in the receiving build. The recording
+contains the Fledge source and does not embed native code.
+
 Select standalone for the verified Income interpreter example and reject an explicit interpreter request when only the legacy host is available. See [checks](../agent-handoffs/fledge-apps-income-interpreter-auto.md).
 
 Integrate the port into 6.0.0, preserve release startup behavior and measure against the last unported release revision. See [checks](../agent-handoffs/fledge-apps-release600.md).
