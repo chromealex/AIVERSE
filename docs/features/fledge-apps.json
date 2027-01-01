@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_generate.fdg",
+    "docs/agent-handoffs/fledge-apps-generation-host.md",
     "tests/checksums/games/lua_lab/rules.json",
     "tests/checksums/games/lua_lab/bench/rules.json",
     "tests/checksums/games/lua_lab/game.json",

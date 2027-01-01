@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Share map request staging and export reporting across the native and standalone headless runners while retaining native module setup. See [checks](../agent-handoffs/fledge-apps-generation-host.md).
+
 Switch Lab and bench to direct Fledge registrations, remove their gameplay Lua and compare with historical projects in test-only temporary directories. See [checks](../agent-handoffs/fledge-apps-lab-projects.md).
 
 Compare planetary path queries and HPA selection in the mixed and standalone executables, including invalid requests, replay and the shared twin baseline. See [checks](../agent-handoffs/fledge-apps-planet-bench.md).
