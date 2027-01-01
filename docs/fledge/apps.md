@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Package the pinned typed Income installer via --catalog-project. Check compiler-free AUTO on a single architecture and matched pairs, including rejection of stale or generic factories. See [checks](../agent-handoffs/fledge-apps-typed-kit.md).
+
 Run the exact static createTypedIncomeModule project on the typed Fledge owner, with v1 archive parity and no Lua twin or code replacement. See [checks](../agent-handoffs/fledge-apps-typed-income.md).
 
 Keep the independent Gather host on Fledge when the desktop client owns a native module loader. Check both source and trusted kit selection against the native Gather recordings. See [checks](../agent-handoffs/fledge-apps-gather-loader.md).
