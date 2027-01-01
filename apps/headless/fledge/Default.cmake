@@ -13,7 +13,8 @@ function(nemi_headless_script_dependencies engine)
         "${engine}/game/twin_sandbox.fdg" "${engine}/game/twin_career.fdg"
         "${engine}/game/twin_commerce.fdg" "${engine}/game/twin_units.fdg"
         "${engine}/game/twin_prompts.fdg" "${engine}/game/twin_services.fdg"
-        "${engine}/game/twin_grid.fdg" "${engine}/game/rule_grid.fdg")
+        "${engine}/game/twin_grid.fdg" "${engine}/game/rule_grid.fdg"
+        "${engine}/game/twin_spatial.fdg")
 endfunction()
 
 # Read a small regular factory input. An empty result fails admission.

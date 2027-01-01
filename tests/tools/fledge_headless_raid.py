@@ -21,7 +21,8 @@ def fixture(project, module, body="SOURCE"):
         return match[1].replace('""', '"')
 
     (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
-    for path, key in (("a.json", "MAP"), ("rules.json", "RULES"), ("scripts/custom.lua", body)):
+    level, rules = ("EMPTY", "PLAIN") if body == "ABSENT" else ("MAP", "RULES")
+    for path, key in (("a.json", level), ("rules.json", rules), ("scripts/custom.lua", body)):
         (project / path).write_text(literal(key))
     if module == "services":
         (project / "tiles.json").write_text(literal("TILES"))
@@ -96,6 +97,9 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         mixed(Path(work) / "mixed", args.templates, runners, args.floating)
         for name, seconds, fixed, floating in (
+            ("spatial", 1, "c2302caa6885ba9c", "b1f7b1380b469527"),
+            ("spatial_errors", 1, "60cd745f3159a843", "98cb4444d53dc424"),
+            ("spatial_absent", 1, "acfe751884b73a2e", "cb7ab338924038ee"),
             ("grid", 1, "1e8477096b9a5c13", "a2e43864dbf222d3"),
             ("grid_errors", 1, "e8cd5f80bf6bb04e", "71ae45a013f54f0e"),
             ("services", 1, "9bcd548611db817a", "8d73b9cb4c8aa494"),
@@ -125,7 +129,7 @@ def main():
                 renamed(project, args.templates, name)
             elif name.endswith("_errors"):
                 fixture(project, name.removesuffix("_errors"), "BAD")
-            elif name in ("commerce_pack", "prompts_clip", "prompts_meta", "services_free"):
+            elif name in ("commerce_pack", "prompts_clip", "prompts_meta", "services_free", "spatial_absent"):
                 module, key = name.split("_")
                 fixture(project, module, key.upper())
             else:
@@ -137,7 +141,7 @@ def main():
             if receipt and "[script t=2] " + receipt not in native:
                 raise ValueError("Missing or changed extraction receipt")
             print(name, expected, flush=True)
-            if args.benchmark and (template or name in ("career", "commerce", "driving", "prompts", "services", "grid")):
+            if args.benchmark and (template or name in ("career", "commerce", "driving", "prompts", "services", "grid", "spatial")):
                 subprocess.run([sys.executable, ROOT / "tools/fledge/headless_speed.py", *runners, project,
                                 "--seed", "7", "--seconds", "120", "--repeats", "8"], check=True)
 
