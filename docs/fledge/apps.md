@@ -1,6 +1,6 @@
 # Fledge in the engine: apps
 
-Use the Fledge desync report path for native replay sections and separate offline voxel gameplay from the network session. Compare reports, replay speed and the headless link graph. See [checks](../agent-handoffs/fledge-apps-native-desync.md).
+Use the Fledge desync report path for native replay sections and separate offline voxel gameplay from the network session. Compare reports, replay speed and the headless link graph. Remove redundant initialization of the match transfer buffer if timing requires it. See [checks](../agent-handoffs/fledge-apps-native-desync.md).
 
 Switch native headless save, load, replay and diagnostic files to Fledge. Preserve the native simulation archive interface and verify error order, byte parity and timing. See [checks](../agent-handoffs/fledge-apps-match-files.md).
 
