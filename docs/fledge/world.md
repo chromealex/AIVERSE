@@ -544,6 +544,9 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `engine/mechanics/VehicleData.h`: `rule_cars.fdg` and `game/vehicle_files.fdg` load vehicles, damage zones, tracks, surfaces and map zones. [Native comparisons](../agent-handoffs/fledge-world-match-vehicle-damage.md)
+- `engine/mechanics/VehicleDamage.h`: `game/vehicle_damage.fdg` and `vehicle_harm.fdg` own health, nearest zones, ordered damage and repair events and performance.
+- `engine/mechanics/Vehicles.h`: `game/vehicle_files.fdg` combines controllers, zones and seats in `Kind` with `valid_kind`.
 - `engine/mechanics/VehicleControllers.h`: `vehicle.fdg` and `game/vehicle_controllers.fdg` cover four controller types, state and configuration checks, suspension access, reports, respawn and collision response. [Mac float differences and independent traces](../agent-handoffs/fledge-world-match-vehicles.md)
 - `engine/mechanics/Traffic.h`: `traffic.fdg`, `game/traffic_setup.fdg` and `game/traffic.fdg` cover road networks, lane and kerb queries, lights, steering and walking. [Comparisons and separate vehicle results](../agent-handoffs/fledge-world-match-traffic.md)
 - `engine/mechanics/Senses.h`: `senses.fdg` and `game/senses.fdg` own step, validation, perception queries, search and despawn cleanup. `game/dungeon.fdg` uses the campaign defaults. [Comparisons](../agent-handoffs/fledge-world-match-senses.md)

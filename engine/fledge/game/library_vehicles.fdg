@@ -5,7 +5,7 @@ use game/actor_vehicles
 use game/archive as ar
 use game/chance
 use game/digest
-use game/match_objectives
+use game/vehicle_damage as harm
 use game/native_fields as saved
 use game/num
 use game/pairs
@@ -23,7 +23,6 @@ use rule_rows as rows
 use sports
 use sports_team as team
 use stored_bytes
-use vehicle_harm as harm
 
 const CAR = @"{""vehicles"":[{""id"":1,""kind"":""wheeled"",""zones"":[{""id"":1,""centerMilli"":[0,500,-1500],""halfMilli"":[900,500,700],""health"":1000,""critical"":true,""penalties"":[{""stat"":""engine"",""atZeroMilli"":400}]}],""seats"":[{""id"":1,""role"":""driver"",""entryMilli"":[-1200,0,0],""exitsMilli"":[[-2000,0,0]]}]}],""tracks"":[{""id"":1,""laps"":1,""checkpoints"":[{""centerMilli"":[0,0,20000],""normalMilli"":[0,0,1000],""radiusMilli"":6000},{""centerMilli"":[0,0,-20000],""normalMilli"":[0,0,-1000],""radiusMilli"":6000}],""grid"":[{""positionMilli"":[0,0,-15000]}],""line"":[[0,0,-20000],[10000,0,0],[0,0,20000],[-10000,0,0]]}]}"
 const BALL = @"{""field"":{""halfLengthMilli"":20000,""halfWidthMilli"":12000},""formations"":[{""id"":1,""slots"":[{""id"":1,""role"":""forward"",""baseMilli"":[-200,0],""attackMilli"":[500,0]}]}]}"
@@ -58,7 +57,7 @@ fn _curve(a:ar.Archive,points:[cars.VehicleCurvePoint]) {
 }
 
 // VehiclePersistence.h hashes even the inactive controller defaults.
-fn _definition(k:files.Kind,z:harm.Zones[num.Num])->long {
+fn _definition(k:files.Kind)->long {
 	let a=ar.writer()
 	ar.wide(a,k.id,8)
 	ar.small(a,cars.ordinal_vehicle_kind(k.def.kind),1)
@@ -88,15 +87,20 @@ fn _definition(k:files.Kind,z:harm.Zones[num.Num])->long {
 	let f=k.def.flight
 	_numbers(a,[f.mass,f.gravity,f.thrust,f.drag,f.stall_speed,f.recover_speed,f.pitch_rate,f.roll_rate,f.yaw_rate,f.max_pitch,
 		f.max_roll,f.bank_turn_rate,f.level_rate,f.stall_authority,f.stall_pitch_drop,f.sink_recovery,f.ground_friction])
-	ar.half(a,1)
-	ar.wide(a,z.words[0],8)
-	_numbers(a,z.n[1..7])
-	ar.wide(a,z.words[7],8)
-	ar.number(a,z.n[8])
-	ar.flag(a,z.marks[harm.Z_NEEDED]!=0)
-	ar.half(a,1)
-	ar.wide(a,z.loses[1],1)
-	ar.number(a,z.left[0])
+	ar.half(a,len(k.zones))
+	for z in k.zones {
+		ar.wide(a,z.id,8)
+		ar.point(a,z.center)
+		ar.point(a,z.half)
+		ar.wide(a,z.health,8)
+		ar.number(a,z.armor)
+		ar.flag(a,z.critical)
+		ar.half(a,len(z.penalties))
+		for p in z.penalties {
+			ar.small(a,p.stat,1)
+			ar.number(a,p.at_zero)
+		}
+	}
 	ar.half(a,len(k.seats.seats))
 	for s in k.seats.seats {
 		ar.wide(a,s.id,8)
@@ -112,50 +116,15 @@ fn _definition(k:files.Kind,z:harm.Zones[num.Num])->long {
 	return digest.value_of(h)&0x7fffffffffffffff
 }
 
-// The car loader skips damage rows. Keep this fixture's one critical zone for the bump.
-fn _zone(r:rows.Row)->harm.Zones[num.Num]! {
-	if rows.taken(r)!=1 { fail("expected one zone") }
-	let id=rows.taken(r)
-	let center=files._spot(r,vec.new_v3())
-	let half=files._spot(r,vec.new_v3())
-	let health=actor_rules.next(r,1000)
-	let armor=files._milli(r,num.one())
-	let critical=actor_rules.next(r,0)
-	if rows.taken(r)!=1 { fail("expected one penalty") }
-	let stat=rows.taken(r)
-	let factor=files._milli(r,num.zero())
-	let z=num.zero()
-	let zone=harm.Zones[num.Num] {words:[id,0,0,0,0,0,0,health,0,0],
-		n:[z,center.x,center.y,center.z,half.x,half.y,half.z,z,armor,z],marks:array(80,0),step:10,loses:[0,stat],left:[factor]}
-	if critical!=0 { zone.marks[harm.Z_NEEDED]=1 }
-	if !harm.sound(zone) { fail("invalid damage zone") }
-	return zone
-}
-
 fn _drive(x:saved.Projection,h:digest.Hasher,v:{str:long},dt:num.Num)->! {
-	let r=actor_rules.row_of(CAR,3,"vehicles")?
-	if rows.taken(r)!=1||r.row[r.at+2]!=0 { fail("expected one default car") }
-	let zone=_zone(rows.Row {row:r.row,at:r.at+3,exact:r.exact})?
-	let k=files._vehicle(r,"car")?
-	if rows.taken(r)!=1||rows.taken(r)!=1 { fail("expected one track") }
-	let c=course.new_race_course()
-	rows.taken(r) // configured laps replace the authored laps
+	let defs=files.read_kinds(CAR)?
+	if len(defs.all)!=1||!has(defs.tracks,long(1)) { fail("expected one car and track") }
+	let k=defs.all[0]
+	let track=defs.tracks[1]
+	let c=track.course
 	c.laps=v["raceLaps"]
 	let z=num.zero()
-	for i in 0..int(rows.taken(r)) {
-		let center=files._spot(r,vec.new_v3())
-		let normal=files._spot(r,vec.new_v3())
-		let gate=match_objectives.RouteGate {id:i+1,center,normal,radius:files._milli(r,z)}
-		let respawn=files._spot(r,center)
-		push(c.checkpoints,course.RaceCheckpoint {gate,respawn,respawn_yaw:files._milli(r,num.bearing(normal.x,normal.z))})
-	}
-	for i in 0..int(rows.taken(r)) {
-		let position=files._spot(r,vec.new_v3())
-		push(c.grid,course.RaceGridSlot {position,yaw:files._milli(r,z)})
-	}
-	let points:[vec.V3]=[]
-	for i in 0..int(rows.taken(r)) { push(points,files._spot(r,vec.new_v3())) }
-	let line=_need(bot.make_race_line(points))?
+	let line=_need(bot.make_race_line(track.line))?
 	let d=vehicles.new_vehicle_drive()
 	let body=cars.make_vehicle_state(k.def,c.grid[0].position,c.grid[0].yaw)
 	d.controller=body
@@ -171,33 +140,34 @@ fn _drive(x:saved.Projection,h:digest.Hasher,v:{str:long},dt:num.Num)->! {
 	let b=bot.new_race_bot_state()
 	let view=bot.RaceBotView {position:body.position,velocity:body.velocity,yaw:body.yaw,place:1,racers:1,opponents:[]}
 	let drive=_need(bot.step_race_bot(cfg,line,b,0,view))?
-	let health=[zone.words[7]]
-	let left=array(5,z)
-	harm.left(zone,health,false,left)
-	let perf=cars.VehiclePerformance {engine:left[0],grip:left[1],steering:left[2],brakes:left[3],lift:left[4]}
+	let state=harm.make(k.zones)
+	let perf=harm.performance(k.zones,state)
 	_need(cars.step_vehicle(k.def,body,0,dt,drive.input,cars.new_vehicle_contacts(),perf))?
-	let state:[long]=[0,0]
-	let hurt=harm.step(zone,health,state,[1,0,0,0,0,100],[z,z,z,z,num.of(-2),z])
-	if len(hurt)==0||health[0]!=900 { fail("missed damage zone") }
+	let hit=harm.Input {id:1,zone:0,local_point:vec.V3 {x:z,y:z,z:num.of(-2)},amount:100}
+	_need(harm.step(k.zones,state,0,[hit]))?
+	if !has(state.zones,long(1))||state.zones[1].health!=900 { fail("missed damage zone") }
 	let race=_need(course.make_race(c,[pairs.Pair {a:long(1),b:long(1)}]))?
 	let rules=course.RaceConfig {wrong_way_ticks:v["wrongWayTicks"],wrong_way_speed:_m(v["wrongWaySpeedMilli"]),
 		respawn_wrong_way_ticks:v["respawnWrongWayTicks"],stuck_speed:_m(v["stuckSpeedMilli"]),stuck_ticks:v["stuckTicks"]}
 	let sample=course.RaceSample {racer:1,position:body.position,velocity:body.velocity}
 	let result=_need(course.step_race(c,rules,race,0,[sample],[]))?
 	if len(result.standings)!=1 { fail("missing racer") }
-	x.fields["mechanics.vehicle.definition"]=_definition(k,zone)
+	x.fields["mechanics.vehicle.definition"]=_definition(k)
 	let car=_record(88)
 	persistence._io_body(car,body)
 	_keep(x,h,"mechanics.vehicle",car)?
 	let damage=_record(89)
-	ar.half(damage,1)
-	ar.wide(damage,zone.words[0],8)
-	ar.wide(damage,health[0],8)
-	ar.flag(damage,health[0]==0)
-	ar.wide(damage,state[harm.S_LAST],8)
-	ar.half(damage,0)
-	ar.flag(damage,state[harm.S_DISABLED]!=0)
-	ar.flag(damage,true)
+	ar.half(damage,len(k.zones))
+	for zone in k.zones {
+		let value=state.zones[zone.id]
+		ar.wide(damage,zone.id,8)
+		ar.wide(damage,value.health,8)
+		ar.flag(damage,value.destroyed)
+	}
+	ar.wide(damage,state.last_input,8)
+	ar.half(damage,state.last_tick)
+	ar.flag(damage,state.disabled)
+	ar.flag(damage,state.initialized)
 	_keep(x,h,"mechanics.vehicle.damage",damage)?
 	let seat=_record(90)
 	persistence.io_seats(seat,d.seats)

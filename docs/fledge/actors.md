@@ -109,8 +109,9 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   `game/race_files.fdg` read cars, surfaces, tracks and rules of races. `game/vehicle_host.fdg` has the steps of cars and races for any host: what a
   host knows of its world comes in as a `Binding`. `game/vehicle_systems.fdg` is the same tied to the grid, to be replaced by it. A parked car
   sleeps only at a speed of exactly nothing: the square of a small one is nothing too in fixed point.
-- Still C++: zones of damage and tracks in `VehicleData.h`, places of coming
-  returns in `VehicleRace.cpp`.
+- [Authored damage zones and tracks](../agent-handoffs/fledge-world-match-vehicle-damage.md)
+  now load through `game/vehicle_files.fdg`. The library consumer applies hits
+  with `game/vehicle_damage.fdg`. Race respawn placement in `VehicleRace.cpp` remains in C++.
 
 ## Players of the computer that think
 

@@ -1,0 +1,141 @@
+// VehicleDamage.h. The controller owns its typed inputs and state. All box,
+// penalty, ordering and event decisions belong to the shared harm solver.
+use game/vehicle_controllers as cars
+use game/num
+use game/vec
+use vehicle_harm as harm
+
+struct Penalty { stat:int, at_zero:num.Num }
+struct Zone {
+	id:long
+	center,half:vec.V3
+	health:long
+	armor:num.Num
+	critical:bool
+	penalties:[Penalty]
+}
+struct Condition { health:long, destroyed:bool }
+struct State {
+	zones:{long:Condition}
+	last_input,last_tick:long
+	disabled,initialized:bool
+}
+struct Input { id,zone:long, local_point:vec.V3, amount:long }
+
+const STRIDE = 10
+
+fn _point(n:[num.Num],i:int,p:vec.V3) {
+	n[i]=p.x
+	n[i+1]=p.y
+	n[i+2]=p.z
+}
+
+fn _rows(d:[Zone])->harm.Zones[num.Num] {
+	let size=len(d)*STRIDE
+	let z=harm.Zones[num.Num] {words:array(size,0),n:array(size,num.zero()),marks:array(8*size,0),step:STRIDE,loses:[],left:[]}
+	for i in 0..len(d) {
+		let a=i*STRIDE
+		let v=d[i]
+		z.words[a]=v.id
+		z.words[a+harm.Z_HEALTH]=v.health
+		_point(z.n,a+harm.Z_MIDDLE,v.center)
+		_point(z.n,a+harm.Z_HALF,v.half)
+		z.n[a+harm.Z_ARMOUR]=v.armor
+		if v.critical { z.marks[8*a+harm.Z_NEEDED]=1 }
+		for p in v.penalties {
+			push(z.loses,long(i))
+			push(z.loses,long(p.stat))
+			push(z.left,p.at_zero)
+		}
+	}
+	return z
+}
+
+fn _fits(d:[Zone])->bool {
+	if len(d)>32 { return false }
+	for z in d {
+		if len(z.penalties)>8 { return false }
+		for p in z.penalties { if p.stat<0 { return false } }
+	}
+	return true
+}
+fn sound(d:[Zone])->bool = _fits(d)&&harm.sound(_rows(d))
+
+fn sound_state(s:State)->bool {
+	if len(s.zones)>32||s.last_input<0 { return false }
+	for id in keys(s.zones) {
+		let z=s.zones[id]
+		if id<=0||z.health<0||z.health>harm.MOST_HEALTH||z.destroyed!=(z.health==0) { return false }
+	}
+	return true
+}
+
+fn make(d:[Zone])->State {
+	let s=State {zones:{},last_input:0,last_tick:0,disabled:false,initialized:false}
+	for z in d { s.zones[z.id]=Condition {health:z.health,destroyed:false} }
+	return s
+}
+
+fn matches(d:[Zone],s:State)->bool {
+	if len(s.zones)!=len(d) { return false }
+	for z in d { if !has(s.zones,z.id)||s.zones[z.id].health>z.health { return false } }
+	return true
+}
+
+fn local_point(s:cars.VehicleState,world:vec.V3)->vec.V3 {
+	let p=s.position
+	let out=array(3,num.zero())
+	harm.local(p.x,p.y,p.z,s.yaw,[world.x,world.y,world.z],out)
+	return vec.V3 {x:out[0],y:out[1],z:out[2]}
+}
+
+fn world_point(s:cars.VehicleState,local:vec.V3)->vec.V3 {
+	let p=s.position
+	let out=array(3,num.zero())
+	harm.world(p.x,p.y,p.z,s.yaw,[local.x,local.y,local.z],0,out,0)
+	return vec.V3 {x:out[0],y:out[1],z:out[2]}
+}
+
+fn zone_at(d:[Zone],p:vec.V3)->long {
+	let i=harm.at(_rows(d),p.x,p.y,p.z)
+	return i<0 ? 0 : d[i].id
+}
+
+fn _health(d:[Zone],s:State)->[long] =
+	map(d,z=>has(s.zones,z.id) ? s.zones[z.id].health : -1)
+
+fn performance(d:[Zone],s:State)->cars.VehiclePerformance {
+	let left=array(5,num.zero())
+	harm.left(_rows(d),_health(d,s),s.disabled,left)
+	return cars.VehiclePerformance {engine:left[0],grip:left[1],steering:left[2],brakes:left[3],lift:left[4]}
+}
+
+fn step(d:[Zone],s:State,tick:long,inputs:[Input])->[cars.VehicleEvent]? {
+	if !sound_state(s)||!cars.tick_ok(s.initialized,s.last_tick,tick)||!_fits(d)||!matches(d,s)||len(inputs)>1024 { return none }
+	let words:[long]=array(len(inputs)*harm.HARM,0)
+	let points=array(len(words),num.zero())
+	for i in 0..len(inputs) {
+		let a=i*harm.HARM
+		words[a]=inputs[i].id
+		words[a+harm.H_ZONE]=inputs[i].zone
+		words[a+harm.H_AMOUNT]=inputs[i].amount
+		_point(points,a+harm.H_POINT,inputs[i].local_point)
+	}
+	let health=_health(d,s)
+	let state:[long]=[s.last_input,s.disabled ? 1 : 0]
+	let out=harm.step(_rows(d),health,state,words,points)
+	if len(out)==0 { return none }
+	for i in 0..len(d) {
+		s.zones[d[i].id]=Condition {health:health[i],destroyed:health[i]==0}
+	}
+	s.last_input=state[harm.S_LAST]
+	s.disabled=state[harm.S_DISABLED]!=0
+	s.last_tick=tick
+	s.initialized=true
+	let events:[cars.VehicleEvent]=[]
+	for i in 0..(len(out)-1)/3 {
+		let a=1+i*3
+		push(events,cars.VehicleEvent {kind:cars.vehicle_event_kind_of(int(out[a])),subject:out[a+1],actor:0,value_:out[a+2]})
+	}
+	return events
+}
