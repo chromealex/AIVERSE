@@ -550,6 +550,8 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `engine/vehicles/VehicleRace.cpp`: `game/vehicle_race.fdg`, `game/race_files.fdg`, `game/drive_setup.fdg` and `game/persistence.fdg` cover setup, positions, racer views, checksum and bytes. [Native traces](../agent-handoffs/fledge-world-race-positions.md)
+- `engine/vehicles/VehicleRace.h`: `game/vehicle_race.fdg` owns the resource and queries, `game/vehicle_host.fdg` provides start, pedals and after.
 - `engine/mechanics/VehicleData.h`: `rule_cars.fdg` and `game/vehicle_files.fdg` load vehicles, damage zones, tracks, surfaces and map zones. [Native comparisons](../agent-handoffs/fledge-world-match-vehicle-damage.md)
 - `engine/mechanics/VehicleDamage.h`: `game/vehicle_damage.fdg` and `vehicle_harm.fdg` own health, nearest zones, ordered damage and repair events and performance.
 - `engine/mechanics/Vehicles.h`: `game/vehicle_files.fdg` combines controllers, zones and seats in `Kind` with `valid_kind`.

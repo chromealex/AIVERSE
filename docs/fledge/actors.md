@@ -113,7 +113,8 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   sleeps only at a speed of exactly nothing: the square of a small one is nothing too in fixed point.
 - [Authored damage zones and tracks](../agent-handoffs/fledge-world-match-vehicle-damage.md)
   now load through `game/vehicle_files.fdg`. The library consumer applies hits
-  with `game/vehicle_damage.fdg`. Race respawn placement in `VehicleRace.cpp` remains in C++.
+  with `game/vehicle_damage.fdg`. Collision admission uses the shared
+  [race respawn queries](../agent-handoffs/fledge-world-race-positions.md) in `game/vehicle_race.fdg`.
 
 ## Players of the computer that think
 

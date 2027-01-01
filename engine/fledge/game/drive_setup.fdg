@@ -356,22 +356,15 @@ fn race_line(points: [vec.V3]) -> race_bot.RaceLine? = race_bot.make_race_line(p
 
 fn race_of(s: start.Start) -> ! {
 	let g = s.g
+	g.race_state = none
 	let on = g.driving_config!=none
 	if on { driving.driving_data_of(g).race = none }
 	if !start.has_part(s, "race") { return }
 	if !on { fail("map race: the cars are the vehicles of rules \"driving\"") }
 	let data = driving.driving_data_of(g)
-	g.race_state = none
 	let r = _race_rules(s)?
 	let t = _track(s, data.rules.meters_per_cell)?
-	if r.laps!=0 { t.course.laps = r.laps }
-	// The bots steer in units of the cars' steering lock.
-	if len(data.rules.vehicles)>0&&data.rules.vehicles[0].def.wheeled.max_steer>num.zero() { r.session.bot.max_steer = data.rules.vehicles[0].def.wheeled.max_steer }
-	if !race_session.valid(r.session) { fail("race: invalid race settings") }
-	data.race = vehicle_race.VehicleRace {
-		config: r.session, course: t.course, line: t.line, map_grid: t.own_grid, crash_damage: r.crash_damage,
-		bots: map(rules_doc.items(s.r.b, start.part(s, "players")), p => book.flag(s.r, p, "bot", false))
-	}
-	g.race_state = vehicle_race.RaceState { started: false, racers: [], grid: [], session: race_session.new_race_session_state(), winner_team: -1 }
+	let bots = map(rules_doc.items(s.r.b, start.part(s, "players")), p => book.flag(s.r, p, "bot", false))
+	data.race = vehicle_race.install(g,r.session,t.course,t.line,t.own_grid,r.crash_damage,r.laps,data.rules,bots)?
 	return
 }

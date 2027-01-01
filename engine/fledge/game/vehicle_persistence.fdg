@@ -21,7 +21,9 @@ fn hash_vehicle(h: digest.Hasher, value_: race_session.RaceSessionState) {
 
 // After the bots block: the session state holds race bot states.
 fn io(a: archive.Archive, s: race_session.RaceSessionState) {
-	s.phase = race_session.race_phase_of(archive.small(a, race_session.ordinal_race_phase(s.phase), 1))
+	let phase = archive.small(a, race_session.ordinal_race_phase(s.phase), 1)
+	if phase>race_session.ordinal_race_phase(race_session.RacePhase.Finished) { archive.fail(a); return }
+	s.phase = race_session.race_phase_of(phase)
 	s.go_tick = archive.half(a, s.go_tick)
 	s.first_finish_tick = archive.half(a, s.first_finish_tick)
 	s.end_tick = archive.half(a, s.end_tick)

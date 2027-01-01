@@ -8,7 +8,6 @@ use game/actor_play
 use game/actor_rules
 use game/actor_standing
 use game/fnv_sum
-use game/match_objectives
 use game/num
 use game/pairs
 use game/pools
@@ -29,7 +28,6 @@ use game_rows as doc
 use people_places
 use match_map
 use match_people as m
-use race as engine_race
 use road_grip
 use rules_doc as rules
 use vehicle as engine_vehicle
@@ -650,37 +648,8 @@ const FASTEST = 1000 // that a car can ever go
 // Where a car of the race may be put in the next tick: at the last gate it passed or its place at the start, and at the next gate if it can be there
 // by then. `far` is the longest way of a tick; 0: any way.
 fn may_come_back(h: host.Host, far: num.Num) -> [vec.V3] {
-	let out: [vec.V3] = []
-	let race = h.rides.race
-	let now = vehicle_race.state(h.g)
-	if race==none||now==none { return out }
-	let s = pairs.the(now)
-	if !s.started||len(s.racers)==0 { return out }
-	let c = race_course.clone_race_course(pairs.the(race).course)
-	c.grid = s.grid
-	let state = s.session.race
-	if !race_course.valid3(c)||!race_course.valid(state) { return out }
-	let rows = pairs.the(race_course.rows(state))
-	for i in 0..len(s.racers) {
-		let id = long(i)+1
-		if !has(state.route.racers, id)||state.route.racers[id].finished { continue }
-		let from = engine_race.again(rows.racers, id, len(c.checkpoints), len(c.grid))
-		push(out, from[0]<0 ? vec.new_v3() : race_course.respawn(c, id, from[0], from[1]).position)
-		let next = state.route.racers[id].next_gate
-		if next>=len(c.checkpoints) { continue }
-		let gate = c.checkpoints[int(next)]
-		if _may_pass(vehicles.drive_of(h.g, s.racers[i]), state, id, gate.gate, far) { push(out, gate.respawn) }
-	}
-	return out
-}
-
-fn _may_pass(d: vehicles.VehicleDrive?, state: race_course.RaceState, id: long, gate: match_objectives.RouteGate, far: num.Num) -> bool {
-	if far<num.zero()||far==num.zero()||d==none||!has(state.racers, id) { return true }
-	let c = pairs.the(d).controller
-	if !sound_state(c)||!state.racers[id].seen||!(state.racers[id].last==c.position) { return true } // was moved by somebody
-	let way = c.position-gate.center
-	let most = far+gate.radius
-	return !(most*most<vec.square(way))
+	if let race=h.rides.race { return vehicle_race.imminent_respawn_positions(h.g,race,far) }
+	return []
 }
 
 // ---- bytes and the checksum ----
