@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_script_receipts.py",
     "tools/agent_bridge/store.py",
     "tools/agent_bridge/pack_logic.py",
     "tools/agent_bridge/server.py",

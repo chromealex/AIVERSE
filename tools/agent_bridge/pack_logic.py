@@ -7,6 +7,9 @@ changes.
 
   pack_logic.py rules --set mushroom:move.speed=3.5 --set tower:weapons.0.damage=3
   pack_logic.py native:my_module --config config.json
+  pack_logic.py fledge:income --script income.twin.fdg
+Fledge source is for interpreter-enabled headless only. The interpreter checks syntax, hooks
+and host bindings. Exactly six bytes spelling static restore the compiled implementation.
 Prints {"kind":"Logic","target":...,"payload_base64":...}. Gameplay Lua is never a Logic payload.
 """
 import argparse
@@ -15,6 +18,7 @@ import json
 import re
 import sys
 
+MAX_SCRIPT_BYTES = 262144
 MAX_OPS = 64
 MAX_RULES_BYTES = 64 * 1024
 MAX_NATIVE_BYTES = 64 * 1024
@@ -70,7 +74,34 @@ def build_native(config_text):
     return data
 
 
-def build(target, ops=None, config_text=None):
+def check_script_args(target, ops, config, script):
+    if __package__:
+        from .store import fledge_twin_module
+    else:
+        from store import fledge_twin_module
+    if not fledge_twin_module(target):
+        raise PackError("expected fledge:<id> for --script")
+    if ops or config is not None or script is None:
+        raise PackError("fledge:<id> requires --script alone")
+
+
+def build_script(source):
+    # Preserve the exact bytes used for comparison against the saved project file.
+    if not isinstance(source, bytes) or len(source) > MAX_SCRIPT_BYTES or b"\0" in source:
+        raise PackError("expected up to 262144 bytes of Fledge source without NUL")
+    try:
+        text = source.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise PackError("expected UTF-8 Fledge source") from error
+    if not text.strip() or (text.strip() == "static" and source != b"static"):
+        raise PackError("expected Fledge source or exact static reset")
+    return source
+
+
+def build(target, ops=None, config_text=None, script=None):
+    if script is not None or target.startswith("fledge:"):
+        check_script_args(target, ops, config_text, script)
+        return build_script(script)
     if target == "rules":
         return build_rules(ops or [])
     if target.startswith("native:") and TARGET.fullmatch(target) and len(target) > 7:
@@ -83,13 +114,22 @@ def main(argv=None):
     ap.add_argument("target")
     ap.add_argument("--set", action="append", default=[], help="TYPE:FIELD=VALUE (target rules)")
     ap.add_argument("--config", help="JSON file with the new module config (target native:<id>)")
+    ap.add_argument("--script", help="Fledge source or exact static reset (fledge:<id>, interpreter-enabled headless)")
     a = ap.parse_args(argv)
     try:
-        text = None
-        if a.config:
-            with open(a.config, encoding="utf-8") as f:
-                text = f.read()
-        data = build(a.target, [parse_set(s) for s in a.set], text)
+        if a.script is not None or a.target.startswith("fledge:"):
+            check_script_args(a.target, a.set, a.config, a.script)
+            try:
+                with open(a.script, "rb") as f:
+                    data = build_script(f.read(MAX_SCRIPT_BYTES + 1))
+            except OSError as error:
+                raise PackError("cannot read --script file") from error
+        else:
+            text = None
+            if a.config:
+                with open(a.config, encoding="utf-8") as f:
+                    text = f.read()
+            data = build(a.target, [parse_set(s) for s in a.set], text)
     except (PackError, OSError) as e:
         print(f"pack_logic: {e}", file=sys.stderr)
         return 2

@@ -31,7 +31,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from store import BridgeError, Store, hex_id, project_path, target_id, twin_with_cpp, twin_parity_ok  # noqa: E402
+from store import BridgeError, Store, hex_id, project_path, target_id, twin_with_cpp, twin_parity_ok, fledge_parity_ok  # noqa: E402
 
 
 class CarryError(RuntimeError):
@@ -184,8 +184,11 @@ def carry(project, patch_id, bundle, build_cmd=None, build_id=None, run=subproce
             pargv = shlex.split(parity_cmd) if isinstance(parity_cmd, str) else list(parity_cmd)
             pr = run(pargv, cwd=project, capture_output=True, text=True)
             report = parse_parity(pr.stdout or "", language)
+            if report is not None and language == "FLEDGE":
+                report["language"] = language  # Derived from the CLI prefix, never from JSON.
             result["parity"] = report
-            ok = pr.returncode == 0 and all(twin_parity_ok(report, t) for t in twins)
+            validate = fledge_parity_ok if language == "FLEDGE" else twin_parity_ok
+            ok = pr.returncode == 0 and all(validate(report, t) for t in twins)
             result["parity_exit"] = pr.returncode
             if not ok:
                 rc = 1
@@ -214,6 +217,11 @@ def main(argv=None):
             raise CarryError("--store needs --token")
         if a.bundle:
             bundle = json.loads(pathlib.Path(a.bundle).read_text(encoding="utf-8"))
+            if store:
+                recorded = store.get_project_patch(a.token, a.patch_id)
+                files, diff = check_bundle(bundle)
+                if (sorted(files, key=lambda f: f["path"]), diff) != check_bundle(recorded):
+                    raise CarryError("bundle differs from the accepted project patch")
         elif store:
             bundle = store.get_project_patch(a.token, a.patch_id)
         else:

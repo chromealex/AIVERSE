@@ -127,6 +127,93 @@ class CarryOverTests(unittest.TestCase):
         self.store.mark_project_patch(self.agent,sid,"applied","e"*40)
         self.assertEqual(self.store.mark_project_patch(self.agent,sid,"carried_over","e"*40,"build-2")["status"],"carried_over")
 
+    def _accepted_fledge(self,pid,source):
+        self.store.propose_patch(self.agent,self.fb,pid,"Logic","fledge:pulse",base64.b64encode(source).decode())
+        self.store.report_patch(self.device,pid,"accepted","receipt")
+        return self.store.patch_state(self.agent,pid)["logic"]
+
+    def test_fledge_device_source_identifies_exactly_one_project_twin(self):
+        source=b"fn tick(now,period,amount,pulse:long) -> long = pulse+amount\n"
+        flat="native/pulse.twin.fdg"
+        nested="native/pulse/pulse.twin.fdg"
+        pid="a"*32
+        logic=self._accepted_fledge(pid,source)
+        self.assertEqual((logic["state"],logic["script"]),("live_twin","required"))
+        self.assertNotIn("cpp_port",logic)
+        for files in ([entry("native/pulse/Pulse.cpp")],
+                      [entry("native/pulse/other.twin.fdg",source)],
+                      [entry("native/other/pulse.twin.fdg",source)],
+                      [entry("native/pulse/sub/pulse.twin.fdg",source)],
+                      [entry("scripts/pulse.twin.fdg",source)],
+                      [entry(flat,source),entry(nested,source)],
+                      [entry(flat,source),entry(nested,b"other")]):
+            with self.subTest(files=files), self.assertRaisesRegex(BridgeError,"twin.fdg"):
+                self.store.record_project_patch(self.agent,pid,files,DIFF)
+        for bad in (entry(flat,source.replace(b"+",b"-")),entry(nested,source.replace(b"\n",b"\r\n")),
+                    dict(entry(nested,source),bytes=len(source)+1)):
+            with self.subTest(bad=bad), self.assertRaisesRegex(BridgeError,"differs"):
+                self.store.record_project_patch(self.agent,pid,[bad],DIFF)
+        self.assertEqual(self.store.patch_state(self.agent,pid)["carry_over"]["state"],"none")
+        # Either supported layout alone is sufficient, without C++ files.
+        for patch,path in ((pid,nested),("b"*32,flat)):
+            if patch!=pid:
+                self._accepted_fledge(patch,source)
+            self.store.record_project_patch(self.agent,patch,[entry(path,source)],DIFF)
+            self.assertEqual(self.store.patch_state(self.agent,patch)["logic"]["script"],"recorded")
+
+    def test_fledge_project_id_uses_the_same_receipt_checks(self):
+        # headless_options.twin_name permits punctuation beyond Lua identifiers.
+        source=b"fn tick(t,p,a,s:long) -> long = s\n"
+        pid="7"*32
+        self.store.propose_patch(self.agent,self.fb,pid,"Logic","fledge:custom.pack-2",base64.b64encode(source).decode())
+        self.store.report_patch(self.device,pid,"accepted","receipt")
+        self.assertEqual(self.store.patch_state(self.agent,pid)["logic"]["script"],"required")
+        with self.assertRaises(BridgeError):
+            self.store.record_project_patch(self.agent,pid,[entry("native/custom.twin.fdg",source)],DIFF)
+        files=[entry("native/custom.pack-2.twin.fdg",source)]
+        self.assertEqual(self.store.record_project_patch(self.agent,pid,files,DIFF)["status"],"proposed")
+
+    def test_fledge_device_parity_is_specific_to_language_module_and_tick_count(self):
+        pid="c"*32
+        source=b"fn tick(t,p,a,s:long) -> long = s\n"
+        self._accepted_fledge(pid,source)
+        self.store.record_project_patch(self.agent,pid,[entry("native/pulse.twin.fdg",source)],DIFF)
+        self.store.mark_project_patch(self.agent,pid,"applied","c"*40)
+        self.assertEqual(self.store.patch_state(self.agent,pid)["logic"]["script"],"committed")
+        good={"ok":True,"ticks":300,"twinned":["pulse"],"refused":[],"missing":[],"errors":[],
+              "firstDivergence":-1,"seed":5,"language":"FLEDGE"}
+        legacy={k:v for k,v in good.items() if k!="language"}
+        for bad in (None,legacy,dict(good,language="LUA"),dict(good,ok=1),dict(good,ticks=299),
+                    dict(good,ticks="300"),dict(good,ticks=300.0),dict(good,twinned="pulse"),
+                    dict(good,twinned=["other"]),dict(good,firstDivergence=0),
+                    dict(good,refused=["pulse"]),dict(good,missing=["pulse"])):
+            with self.subTest(parity=bad), self.assertRaisesRegex(BridgeError,"fledge-twin-parity"):
+                self.store.mark_project_patch(self.agent,pid,"carried_over","c"*40,"build-1",bad)
+        pending=self.store.patch_state(self.agent,pid)
+        self.assertEqual(pending["carry_over"]["state"],"applied")
+        self.assertNotIn("twin_parity",pending["logic"])
+        self.store.mark_project_patch(self.agent,pid,"carried_over","c"*40,"build-1",good)
+        logic=self.store.patch_state(self.agent,pid)["logic"]
+        self.assertEqual((logic["script"],logic["in_build"]),("in_build","build-1"))
+        parity=logic["twin_parity"]
+        self.assertEqual((parity["language"],parity["ticks"],parity["twinned"]),("FLEDGE",300,["pulse"]))
+
+    def test_fledge_device_only_exact_static_skips_source_and_parity(self):
+        for suffix,source in (("d",b"static\n"),("e",b" static")):
+            pid=suffix*32
+            logic=self._accepted_fledge(pid,source)
+            self.assertEqual(logic["script"],"required")
+            with self.assertRaisesRegex(BridgeError,"twin.fdg"):
+                self.store.record_project_patch(self.agent,pid,[entry("rules.json")],DIFF)
+        pid="f"*32
+        logic=self._accepted_fledge(pid,b"static")
+        self.assertEqual(logic["state"],"live_twin_static")
+        self.assertNotIn("script",logic)
+        self.store.record_project_patch(self.agent,pid,[entry("rules.json")],DIFF)
+        self.store.mark_project_patch(self.agent,pid,"applied","a"*40)
+        result=self.store.mark_project_patch(self.agent,pid,"carried_over","a"*40,"build-2")
+        self.assertEqual(result["status"],"carried_over")
+
     def test_lua_policy_twin_note(self):
         root=pathlib.Path(self.tmp.name)/"twins"
         (root/"native"/"pulse").mkdir(parents=True)
