@@ -1,5 +1,5 @@
 // Reference for tests/fledge/modules/ecs_packed_test.fdg.
-#include "engine/core/ECS.h"
+#include "engine/sim/PersistentEcs.h"
 #include <iostream>
 
 using namespace nemi;
@@ -51,4 +51,19 @@ int main() {
     holder.enableCowSnapshots(false);
     std::cout << Row::copies << ' ' << holder.readPool<Row>()->packed() << ' '
               << holder.tryGetConst<Row>(e)->data[0] << '\n';
+
+    World source;
+    PersistentEcsRegistry schemas;
+    schemas.registerComponent<int32_t>(source,"numbers");
+    auto a=source.create();
+    source.add<int32_t>(source.create(),-2);
+    source.destroy(a);
+    source.add<int32_t>(source.create(),0x12345678);
+    source.enableCowSnapshots();
+    World copy=source;
+    std::string bytes;
+    Archive out(&bytes);
+    if(!schemas.serialize(out,copy)||!copy.readPool<int32_t>()->packed()||bytes.size()<28) return 1;
+    for(unsigned char v : bytes.substr(bytes.size()-28)) std::cout << int(v) << ' ';
+    std::cout << '\n';
 }

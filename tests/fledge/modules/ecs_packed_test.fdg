@@ -1,3 +1,5 @@
+use archive
+use world_saves as saves
 use ecs
 use ecs_world as world
 use ecs_registry as reg
@@ -105,4 +107,66 @@ fn _recover() -> bool! {
 }
 test "ECS packed restore avoids copies and survives failed mode conversion" {
 	if let ok = _recover() { assert ok } else why { assert why=="" }
+}
+
+fn _save() -> bool! {
+	let t = reg.types()
+	let live = reg.registry(t)
+	let saved = reg.registry(t)
+	let key = reg.key[world.Pool[int]]("numbers")
+	let src = reg.bind_component[int](live, key, none)?
+	let first = world.create(live.scene.entities)
+	world.put(src, world.create(live.scene.entities), -2)
+	world.destroy(live.scene, first)
+	world.put(src, world.create(live.scene.entities), 0x12345678)
+	reg.enable_cow(live, true)?
+	reg.copy_from(saved, live)
+	let p = pairs.the(reg.read_pool(saved, key))
+	let out = archive.writer()
+	saves.pool(out, saved.scene, p, 0, (e, n) => archive.signed(out, n, 4))
+	let expected: [u8] = [2,0,0,0, 1,0,0,0, 0,0,0,0, 254,255,255,255, 0,0,0,0, 1,0,0,0, 120,86,52,18]
+	assert out.ok&&p.packed&&len(out.data)==len(expected)
+	for i in 0..len(expected) { assert out.data[i]==expected[i] }
+	let view = saves.column(p)
+	assert !p.packed&&view.data[0]== -2&&view.data[1]==0x12345678
+	reg.copy_from(saved, live)
+	let target = pairs.the(reg.read_pool(saved, key))
+	let input = archive.reader(out.data)
+	saves.pool(input, saved.scene, target, 0, (e, n) => archive.signed(input, n, 4))
+	assert input.ok&&archive.left(input)==0&&!target.packed&&len(target.data)==2
+	assert target.data[1]==0x12345678&&target.owner[1].gen==1&&src.owner[1].gen==1
+	reg.clear(saved)
+	reg.clear(live)
+	return true
+}
+test "ECS packed persistent rows preserve the native archive and generations" {
+	if let ok = _save() { assert ok } else why { assert why=="" }
+}
+
+fn _encode(a: archive.Archive, value: [int]) -> [int] {
+	archive.signed(a, value[0], 4)
+	value[0] = 900
+	return value
+}
+
+fn _isolate() -> bool! {
+	let t = reg.types()
+	let live = reg.registry(t)
+	let other = reg.registry(t)
+	let key = reg.key[world.Pool[[int]]]("nested")
+	let src = reg.bind_component[[int]](live, key, v => copy(v))?
+	world.put(src, world.create(live.scene.entities), [18])
+	reg.enable_cow(live, true)?
+	reg.copy_from(other, live)
+	let p = pairs.the(reg.read_pool(other,key))
+	let a = archive.writer()
+	saves.pool(a, other.scene, p, [0], (e, value) => _encode(a, value))
+	assert a.ok&&len(a.data)==16&&p.packed
+	assert a.data[12]==18&&src.data[0][0]==18&&world.data_at(p,0)[0]==18
+	reg.clear(other)
+	reg.clear(live)
+	return true
+}
+test "ECS packed persistence protects shared references from mutating writers" {
+	if let ok = _isolate() { assert ok } else why { assert why=="" }
 }
