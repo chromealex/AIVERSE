@@ -187472,9 +187472,9 @@ static const struct { int32_t len; char d[12]; } s_4 = { 11, { 99,104,111,105,99
 static const struct { int32_t len; char d[15]; } s_5 = { 14, { 101,110,102,111,114,99,101,85,110,108,111,99,107,115,0 } };
 static const struct { int32_t len; char d[6]; } s_6 = { 5, { 115,108,111,116,115,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_7 = tn_arr_new(5, 8, 21172846796);
+tn_arr * t_7 = tn_arr_new(5, 8, 21172846798);
 #else
-tn_arr * t_7 = tn_arr_new(5, 4, 21172846796);
+tn_arr * t_7 = tn_arr_new(5, 4, 21172846798);
 #endif
 ((tn_str * *)t_7->p)[0] = ((tn_str *)&s_2);
 ((tn_str * *)t_7->p)[1] = ((tn_str *)&s_3);
@@ -187515,7 +187515,7 @@ int64_t dr_27 = tn_del_in();
 {
 for (v4 = 0; v4 < t_25; v4++) { tn_release(m_26); tn_del_round(dr_27); tn_side_round(&sv0);
 int64_t t_28 = (int64_t)v4;
-if (__builtin_expect((uint64_t)t_28 >= (uint64_t)v3->len, 0)) tn_panic(1, 21172846804, t_28, v3->len);
+if (__builtin_expect((uint64_t)t_28 >= (uint64_t)v3->len, 0)) tn_panic(1, 21172846806, t_28, v3->len);
 S_game_rows_At t_29 = ((S_game_rows_At *)v3->p)[t_28];
 static const struct { int32_t len; char d[12]; } s_30 = { 11, { 100,101,99,107,46,115,108,111,116,115,91,0 } };
 _Alignas(8) char b_31[72];
@@ -187529,9 +187529,9 @@ static const struct { int32_t len; char d[7]; } s_38 = { 6, { 111,112,101,110,10
 static const struct { int32_t len; char d[7]; } s_39 = { 6, { 105,110,84,101,97,109,0 } };
 static const struct { int32_t len; char d[6]; } s_40 = { 5, { 112,101,114,107,115,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_41 = tn_arr_new(6, 8, 21172846804);
+tn_arr * t_41 = tn_arr_new(6, 8, 21172846806);
 #else
-tn_arr * t_41 = tn_arr_new(6, 4, 21172846804);
+tn_arr * t_41 = tn_arr_new(6, 4, 21172846806);
 #endif
 ((tn_str * *)t_41->p)[0] = ((tn_str *)&s_35);
 ((tn_str * *)t_41->p)[1] = ((tn_str *)&s_36);
