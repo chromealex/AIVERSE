@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/senses.fdg",
+    "engine/fledge/game/dungeon.fdg",
+    "tests/fledge/modules/senses_match_test.fdg",
+    "tests/fledge/compare/old_sums/senses_match.cpp",
+    "docs/agent-handoffs/fledge-world-match-senses.md",
     "docs/agent-handoffs/fledge-world-project-encounters.md",
     "engine/fledge/game/twin_encounters.fdg",
     "tests/fledge/modules/project_encounters_test.fdg",

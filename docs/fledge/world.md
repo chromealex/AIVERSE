@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Complete [campaign perception](../agent-handoffs/fledge-world-match-senses.md) with typed sampling, search, validation and cleanup. Compare the native query results and guard memories in both numeric modes.
+
 Load customized boss arena stories through the project VM. Bind the encounter API to ECS and allow immutable phase label arrays. See [checks](../agent-handoffs/fledge-world-project-encounters.md).
 
 Fold documented fixed point expressions for Lua project constants and recurring event periods. Compare the original script log and checksums. See [checks](../agent-handoffs/fledge-world-project-amounts.md).
