@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-generated-orders.md",
     "tools/agent_bridge/fledge_module.py",
     "tests/tools/fledge_module_generator.py",
     "docs/agent-handoffs/fledge-apps-generated-installer.md",
