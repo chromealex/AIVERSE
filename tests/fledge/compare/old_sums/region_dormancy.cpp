@@ -1,5 +1,6 @@
 // Reference for tests/fledge/modules/region_dormancy_test.fdg.
 #include "engine/mechanics/world/RegionColdStore.h"
+#include "engine/sim/PersistentEcs.h"
 #include <iostream>
 
 using namespace nemi;
@@ -15,7 +16,62 @@ static void show(RegionColdStore& store) {
     if(!w.ok()) throw std::runtime_error("archive");
     std::cout << store.size() << ' ' << bytes.size() << ' ' << fnv1a64(bytes,kFnv64Offset) << '\n';
 }
+// Exercise the actual template with the engine's save registry, without
+// a full Simulation and unrelated game systems.
+struct Host {
+    World w;
+    PersistentEcsRegistry parts;
+    template<class T> void registerPersistentResource(std::string id,uint32_t version) {
+        parts.registerResource<T>(id,version);
+    }
+    template<class T> void registerPersistentComponent(std::string id,uint32_t version) {
+        parts.registerComponent<T>(w,id,version);
+    }
+    void addPersistentLoadValidator(std::string name,PersistentEcsRegistry::LoadValidator check) {
+        parts.addLoadValidator(name,check);
+    }
+    std::string save() {
+        std::string bytes;
+        Archive a(&bytes);
+        if(!parts.serialize(a,w))throw std::runtime_error("invalid persistent data");
+        std::cout << bytes.size() << ' ' << fnv1a64(bytes,kFnv64Offset) << '\n';
+        return bytes;
+    }
+};
+static bool persistence(bool anchors) {
+    Host h;
+    registerRegionColdState(h,regionTransformPosition,anchors);
+    auto absent=h.save();
+    auto& w=h.w;
+    auto e=w.create();
+    RegionEntityLedger b;
+    Cell cell{0,1,-2};
+    if(!b.spawn(101,cell))return false;
+    w.setResource<RegionEntityLedger>(b);
+    w.add<RegionStableIdentity>(e,RegionStableIdentity{101});
+    Transform t{};
+    t.pos.x=Real::fromInt(1);
+    w.add<Transform>(e,t);
+    w.add<Brain>(e,Brain{20,3});
+    RegionDormancyController c;
+    RegionColdStore s;
+    if(anchors)c.enableDormantAnchors();
+    if(!c.registerComponent<Brain>("brain",2)||!c.parkGroup(w,b,s,std::span(&e,1),cell))return false;
+    w.setResource<RegionColdStore>(s);
+    const auto parked=h.save();
+    w.get<RegionDormant>(e).marker=2;
+    const auto invalid=h.save();
+    Archive read(parked);
+    if(!h.parts.serialize(read,w))return false;
+    std::string why;
+    Archive bad(invalid);
+    if(h.parts.serialize(bad,w,&why)||w.get<RegionDormant>(e).marker!=1)return false;
+    std::cout << why << '\n';
+    Archive empty(absent);
+    return h.parts.serialize(empty,w)&&!w.resourceConst<RegionColdStore>()&&!w.has<RegionDormant>(e);
+}
 int main() {
+    if(!persistence(false)||!persistence(true))return 9;
     World w;
     RegionEntityLedger ledger;
     RegionColdStore store;

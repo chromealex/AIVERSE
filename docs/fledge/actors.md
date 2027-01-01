@@ -23,7 +23,7 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - Regions that rest (`region_rest.fdg`: who wakes, what may rest, which entity has which lasting id, who belongs to a car) are the same to the bit in random
   matches, crews and lists of ids (`tests/fledge/region_rest.cpp`). A tick of a match with 1000 things takes 1304 instead of 2819, the lists of 10,000 ids 317
   instead of 4556.
-- `RegionColdStore.h` and `RegionLifecycleRuntime.h` still need generic component parking and recovery outside actor matches.
+- `RegionLifecycleRuntime.h` still needs the shared scheduler outside actor matches.
 - The rules of a match (`match_config.fdg`) give the same values, texts of errors and asked keys for 60,000 random documents
   (`tests/fledge/match_config.cpp`). Slower: one reading of a full document takes 44 instead of 37.
 - What somebody changes on a digital person by hand (`people_edits.fdg`: files of weights, joints, shapes and ways of the face, lists of changes, the
@@ -221,6 +221,7 @@ including two changes to one entity in a single transaction and a fork from an o
 - `engine/actor/ActorConfig.cpp`: `game/actor_rules.fdg`
 - `engine/actor/ActorDurableProjectile.h`: `game/actor.fdg`
 - `engine/actor/Project.h`: `actor_project.fdg`
+- `engine/mechanics/world/RegionColdStore.h`: `region_cold.fdg`, `region_dormancy.fdg`, `game/region_cold_archive.fdg`
 - `engine/mechanics/world/RegionDirtyQueue.h`: `game/region_pending.fdg`, `game/actor_region_archive.fdg`
 - `engine/mechanics/world/RegionMoveRequests.h`: `game/region_pending.fdg`, `game/actor_region_archive.fdg`
 - `engine/mechanics/world/VehicleRegionTransfer.h`: `game/actor_regions.fdg`

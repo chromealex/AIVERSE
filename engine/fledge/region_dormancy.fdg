@@ -19,6 +19,7 @@ struct Binding[T] {
 	name,kind:str
 	version:long
 	pool:world.Pool[T]
+	key:registry.Key[world.Pool[T]]
 	blank:fn()->T
 	clone:fn(T)->T
 	io:fn(archive.Archive,T)->T
@@ -35,6 +36,7 @@ struct Controller {
 	registry_:registry.Registry
 	b:owners.Book
 	store:cold.Store
+	store_present:bool
 	tags:world.Pool[u64]
 	markers:world.Pool[int]
 	anchors:world.Pool[vec.V3]?
@@ -44,7 +46,7 @@ struct Controller {
 }
 
 fn controller(registry_:registry.Registry,b:owners.Book,store:cold.Store,tags:world.Pool[u64],markers:world.Pool[int],anchors:world.Pool[vec.V3]?,position:fn(ecs.Entity)->vec.V3?,reads:access.Access)->Controller =
-	Controller {registry_,b,store,tags,markers,anchors,position,reads,codecs:{}}
+	Controller {registry_,b,store,store_present:true,tags,markers,anchors,position,reads,codecs:{}}
 
 fn dependencies(c:Controller)->access.Access {
 	let a = access.include(access.named("world.regionLifecycle"),c.reads)
@@ -90,7 +92,7 @@ fn register[T](c:Controller,k:registry.Key[world.Pool[T]],name:str,version:long,
 	if len(name)==0||len(name)>cold.MAX_NAME||version<1||version>4294967295||len(c.codecs)>=cold.MAX_COMPONENTS||has(c.codecs,name) { fail("invalid cold codec") }
 	for key in keys(c.codecs) { if c.codecs[key].kind==kind { fail("duplicate cold component type") } }
 	if let pool = registry.read_pool(c.registry_,k) {
-		let b = Binding {name,kind,version,pool,blank,clone,io}
+		let b = Binding {name,kind,version,pool,key:k,blank,clone,io}
 		c.codecs[name] = Codec {kind,version,present:e => world.has(pool,e),encode:e => _take(b,e),
 			remove:e => world.drop(pool,e),decode:(e,data) => _restore(b,e,data)}
 		return b
@@ -99,7 +101,7 @@ fn register[T](c:Controller,k:registry.Key[world.Pool[T]],name:str,version:long,
 }
 
 struct Work { from:u64, update:fn(u64,u64)->[u8]! }
-struct Policy { kind:str, prepare:(fn([u8])->Work?)? }
+struct Policy { kind:str, bound:fn(registry.Registry)->bool, prepare:(fn([u8])->Work?)? }
 struct Plan { rules:{str:Policy} }
 fn plan()->Plan = Plan {rules:{}}
 
@@ -109,7 +111,7 @@ fn _insert(p:Plan,name:str,policy:Policy)->bool {
 	p.rules[name] = policy
 	return true
 }
-fn paused[T](p:Plan,b:Binding[T])->bool = _insert(p,b.name,Policy {kind:b.kind,prepare:none})
+fn paused[T](p:Plan,b:Binding[T])->bool = _insert(p,b.name,Policy {kind:b.kind,bound:r => registry.read_pool(r,b.key)!=none,prepare:none})
 
 fn _apply[T](b:Binding[T],v:T,tick:fn(T)->u64,update:fn(T,u64,u64,u64)->bool,id,from,to:u64)->[u8]! {
 	if !update(v,id,from,to)||tick(v)!=to { fail("cold policy refused or did not record target tick") }
@@ -127,7 +129,7 @@ fn _work[T](b:Binding[T],tick:fn(T)->u64,update:fn(T,u64,u64,u64)->bool,data:[u8
 	return Work {from,update:(id,to) => _apply(b,v,tick,update,id,from,to)}
 }
 fn clocked[T](p:Plan,b:Binding[T],tick:fn(T)->u64,update:fn(T,u64,u64,u64)->bool)->bool =
-	_insert(p,b.name,Policy {kind:b.kind,prepare:data => _work(b,tick,update,data)})
+	_insert(p,b.name,Policy {kind:b.kind,bound:r => registry.read_pool(r,b.key)!=none,prepare:data => _work(b,tick,update,data)})
 
 fn _elapsed[T](v:T,id,from,to,limit:u64,update:fn(T,u64,u64)->bool,set:fn(T,u64))->bool {
 	if to>limit||!update(v,id,to-from) { return false }
@@ -140,7 +142,8 @@ fn elapsed[T](p:Plan,b:Binding[T],tick:fn(T)->u64,set:fn(T,u64),limit:u64,update
 fn validate(c:Controller,p:Plan,complete:bool)->! {
 	if len(p.rules)==0 { fail("empty cold advancement plan") }
 	for name in keys(p.rules) {
-		if !has(c.codecs,name)||c.codecs[name].kind!=p.rules[name].kind { fail("cold policy does not match registered codec") }
+		let rule = p.rules[name]
+		if !has(c.codecs,name)||c.codecs[name].kind!=rule.kind||!rule.bound(c.registry_) { fail("cold policy does not match registered codec") }
 	}
 	if complete&&len(p.rules)!=len(c.codecs) { fail("cold plan does not cover all registered codecs") }
 }
@@ -252,6 +255,7 @@ fn _store(c:Controller,group:[Member],guard:Plan?,now:u64)->! {
 		world.put(c.markers,m.e,1)
 	}
 	c.store.rows = rows
+	c.store_present = true
 }
 
 fn park(c:Controller,entities:[ecs.Entity],cell:Cell)->! {

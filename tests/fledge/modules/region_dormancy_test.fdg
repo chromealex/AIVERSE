@@ -3,6 +3,10 @@ use archive
 use ecs
 use ecs_registry as registry
 use ecs_world as world
+use game/archive as stream
+use game/num
+use game/persistent_ecs as kept
+use game/region_cold_archive as recovery
 use game/pairs
 use game/vec
 use game/system_access as access
@@ -120,6 +124,8 @@ test "region dormancy native parking advancement wake and retirement" {
 fn _guards()->bool! {
 	let s = _setup()?
 	let c = s.c
+	let foreign = _setup()?
+	if let _ = d.validate(c,foreign.p,true) { return false } else why { assert why=="cold policy does not match registered codec" }
 	let partial = d.plan()
 	assert d.paused(partial,s.brain)&&!d.paused(partial,s.brain)
 	if let _ = d.set_guarded(c,s.cell,false,3,partial,_yes,_yes) { return false } else why { assert why=="cold plan does not cover all registered codecs" }
@@ -169,4 +175,66 @@ fn _clocks()->bool! {
 }
 test "region dormancy elapsed policy leaves paused data intact and rejects rewind or overflow" {
 	if let ok = _clocks() { assert ok } else why { assert why=="" }
+}
+
+fn _save(parts:kept.Registry,size:int,sum:u64)->[u8] {
+	let a = stream.writer()
+	assert kept.through(parts,a,none)==""&&a.ok
+	assert len(a.data)==size
+	assert hashes.fnv64_bytes(hashes.FNV64,a.data)==sum
+	return a.data
+}
+fn _persistent(anchors:bool)->bool! {
+	let s = _setup()?
+	let c = s.c
+	c.store_present = false
+	if !anchors { c.anchors = none }
+	c.position = e => vec.V3 {x:num.one(),y:num.zero(),z:num.zero()}
+	let current = [c]
+	let parts = kept.registry()
+	recovery.register(parts,() => current[0])
+	kept.seal(parts)
+	assert len(parts.all)==(anchors ? 3 : 2)
+	let absent = _save(parts,anchors ? 146 : 94,anchors ? u64(18434234477075335240) : u64(10672117073910910835))
+	let e = s.members[0]
+	world.drop(s.engine.pool,e)
+	d.park(c,[e],s.cell)?
+	assert c.store_present
+	let size = anchors ? 252 : 168
+	let sum = anchors ? (num.FLOAT ? u64(18175416543365590326) : u64(13258038682284052398)) : u64(421412883037212229)
+	let bad_sum = anchors ? (num.FLOAT ? u64(7423385137895907659) : u64(2477690046755728139)) : u64(421409584502327596)
+	let parked = _save(parts,size,sum)
+	world.put(c.markers,e,2)
+	let invalid = _save(parts,size,bad_sum)
+	assert recovery.restore(c,stream.reader(parked))==""
+	assert recovery.restore(c,stream.reader(invalid))=="persistent ECS: aiverse.world.region_cold_consistency: dormant tag, region ledger and parked payload disagree"
+	_save(parts,size,sum)
+	assert recovery.restore(c,stream.reader(parked[..size-1]))!=""
+	_save(parts,size,sum)
+	assert recovery.restore(c,stream.reader(absent))==""
+	assert !c.store_present&&len(c.store.rows)==0&&len(c.markers.owner)==0
+	assert recovery.restore(c,stream.reader(invalid))!=""
+	assert !c.store_present&&len(c.store.rows)==0&&len(c.markers.owner)==0
+	if let a = c.anchors { assert len(a.owner)==0 }
+	world.drop(c.tags,e)
+	assert recovery.restore(c,stream.reader(parked))!=""
+	assert !c.store_present&&len(c.markers.owner)==0
+	// The initial registration must follow the host when it swaps worlds.
+	let other = _setup()?
+	if !anchors { other.c.anchors = none }
+	world.drop(other.brain.pool,other.members[0])
+	world.drop(other.engine.pool,other.members[0])
+	current[0] = other.c
+	assert kept.through(parts,stream.reader(parked),none)==""
+	assert len(c.markers.owner)==0&&len(other.c.markers.owner)==1
+	_save(parts,size,sum)
+	other.c.position = e => none
+	assert kept.through(parts,stream.reader(parked),none)!=""
+	return true
+}
+test "region dormancy registers native cold state without an anchor schema" {
+	if let ok = _persistent(false) { assert ok } else why { assert why=="" }
+}
+test "region dormancy persists optional native anchor and rejects a bad marker atomically" {
+	if let ok = _persistent(true) { assert ok } else why { assert why=="" }
 }
