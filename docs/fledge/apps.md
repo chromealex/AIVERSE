@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Revalidate the custom raid owner with both offline and compiler catalogs. Compare user raid receipts and template checksums with the native runner. See [checks](../agent-handoffs/fledge-apps-raid-catalog.md).
+
 Select standalone headless alongside the desktop hot loader for verified native factories. Revalidate registrations on every build and keep the client module target. See [checks](../agent-handoffs/fledge-apps-reload-factories.md).
 
 Package the documented BW engine registration with both Fledge installers and AI decision sources for offline projects. Track encounter API changes during script admission. See [checks](../agent-handoffs/fledge-apps-bw-project-kit.md).

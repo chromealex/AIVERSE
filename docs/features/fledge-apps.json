@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_raid.py",
+    "docs/agent-handoffs/fledge-apps-raid-catalog.md",
     "docs/agent-handoffs/fledge-apps-reload-factories.md",
     "docs/agent-handoffs/fledge-apps-bw-project-kit.md",
     "docs/agent-handoffs/fledge-apps-typed-kit.md",
