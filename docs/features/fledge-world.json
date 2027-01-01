@@ -5,6 +5,9 @@
   "changed_paths": [
     "tests/fledge/modules/project_standard_test.fdg",
     "docs/agent-handoffs/fledge-world-project-standard.md",
+    "tests/fledge/modules/vehicle_host_test.fdg",
+    "tests/fledge/compare/old_sums/vehicle_host.cpp",
+    "docs/agent-handoffs/fledge-world-vehicle-host.md",
     "engine/fledge/game/vehicle_race.fdg",
     "engine/fledge/game/vehicle_persistence.fdg",
     "engine/fledge/game/race_files.fdg",
