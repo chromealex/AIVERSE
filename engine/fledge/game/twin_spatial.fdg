@@ -11,7 +11,6 @@ use game/rule_api as rules
 use game/twin_actions as unit
 use game/twin_api as api
 use game/twin_tick as vm
-use game/twin_units as units
 use game/vec
 
 fn _point(args:[vm.Value],i:int) -> vec.V3! {
@@ -72,10 +71,15 @@ fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
 	if name=="game.territory_count" { return [vm._number(dungeon.territory_cell_count(g,player))] }
 	if name=="game.frontier" {
 		let out=vm._record(h,{})
-		for edge in rules.frontier(g,player) {
+		// Retain the complete frontier while allocating Lua records.
+		// Bind positions to the native edge order, independent of table size.
+		let edges=rules.frontier(g,player)
+		let sequence=h.records[int(out.n)].sequence
+		for i in 0..len(edges) {
+			let edge=edges[i]
 			vm._slots(h,6)?
-			units.append(h,out,vm._record(h,{"x":vm._fx(edge.x),"z":vm._fx(edge.z),"nx":vm._number(edge.out_x),
-				"nz":vm._number(edge.out_z),"owner":vm._number(edge.owner),"cell":vm._number(edge.cell)}))
+			sequence[long(i)+1]=vm._record(h,{"x":vm._fx(edge.x),"z":vm._fx(edge.z),"nx":vm._number(edge.out_x),
+				"nz":vm._number(edge.out_z),"owner":vm._number(edge.owner),"cell":vm._number(edge.cell)})
 		}
 		return [out]
 	}
