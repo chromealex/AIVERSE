@@ -1,7 +1,6 @@
 // ProgressionConsumer.cpp. A single kill drops XP, the hero collects it and
 // chooses a level-up. All three native records go through match persistence.
 use game/archive
-use game/chance
 use game/digest
 use game/native_fields as saved
 use game/num
@@ -15,7 +14,6 @@ use game/xp_pickups as xp
 use game_data as data
 use game_rows as doc
 use game/library_settings as settings
-use perks as policy
 use rules_doc
 use stored_bytes
 
@@ -69,17 +67,14 @@ fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
 		lifetime:p["pickupLifetimeTicks"],landing:p["pickupLandingTicks"],max_orbs:p["pickupMaxOrbs"]}
 	let summon=summons.SummonConfig {progress_ticks:p["summonProgressTicks"],cooldown_ticks:p["summonCooldownTicks"],reset_on_exit:p["summonResetOnExit"]!=0,
 		max_allies:p["summonMaxAllies"],charges:p["summonCharges"],charge_recharge:p["summonChargeRechargeTicks"]}
-	for issue in [policy.config_wrong(c.choices,c.rerolls,c.max_level,c.max_recruits_per_slot,c.max_squad,c.xp_growth),
+	for issue in [perks.config_error(c),
 		loading.pickups_wrong(pick),loading.summons_wrong(summon)] { if issue!="" { fail(issue) } }
 
 	let root=doc.At {row:0}
 	let defs=loading._of_row(_book(DEFINITIONS)?,root)?
 	let deck=loading.deck(_book(DECK)?,root)?
-	let wrong=loading.deck_wrong(defs,deck)
-	if wrong!="" { fail(wrong) }
-	let rng=chance.make_random(0x5eed,0x5045524b)
-	let s=perks.PerkState {players:{},rng_state:unchecked(u64(chance.state(rng))),rng_inc:unchecked(u64(chance.inc(rng))),seeded:true}
-	if !setup.add_player(defs,s,deck,0) { fail("progression: cannot join") }
+	let s=perks.new_state(0x5eed)
+	if len(setup.admit(defs,s,deck,0)?)==0 { fail("progression: cannot join") }
 	let orbs=xp.PickupState {orbs:[],next_id:1,last_tick:0,initialized:false}
 	let allies=summons.SummonState {points:{},allies:{},players:{},last_tick:0,initialized:false}
 	allies.players[1]=summons.PlayerSummons {charges:summon.charges,next_charge_at:0}

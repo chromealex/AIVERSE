@@ -136,9 +136,7 @@ fn _definitions(r: rows.Row) -> perks.PerkDefinitions! {
 		d.recruit_weight = row.whole(r, d.recruit_weight)
 		d.recruit_ai_priority = int(row.whole(r, d.recruit_ai_priority))
 	}
-	let curve: [long] = []
-	for p in d.xp_curve { pairs.append(curve, [p.x, p.y]) }
-	let wrong = engine_perks.definitions_wrong(perks.book(perks.new_call_rows(), d, new_perk_config()), d.xp_to_next, curve)
+	let wrong = definitions_error(d)
 	if wrong!="" { fail("perks: "+wrong) }
 	return d
 }
@@ -187,6 +185,11 @@ fn deck(b: rules_doc.Book[num.Num], j: doc.At) -> battle_deck.BattleDeck! {
 }
 
 // Why a deck does not follow the definitions, "" if it does.
+fn definitions_error(d: perks.PerkDefinitions) -> str {
+	let c = new_perk_config()
+	return engine_perks.definitions_wrong(perks.book(perks.new_call_rows(), d, c), d.xp_to_next, perks.steps(d,c).curve)
+}
+
 fn deck_wrong(d: perks.PerkDefinitions, deck_: battle_deck.BattleDeck) -> str {
 	let b = battle_deck.make_book(perks.new_call_rows())
 	battle_deck.book_units(b, d.units)
