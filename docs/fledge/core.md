@@ -324,6 +324,7 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/core/SceneRows.h`: `scene_rows.fdg`
 - `engine/core/progression/Progression.h`: `drawing_lots.fdg`
 - `engine/core/progression/Loot.h`: `drawing_lots.fdg`
+- `engine/core/Hash.h`: `game/digest.fdg`, `game/hash_sections.fdg` (incremental and recorded passes)
 - `engine/core/HashPrimitives.h`: `hashes.fdg`
 - `engine/core/HotReload.h`: `staged_value.fdg`
 - `engine/core/UserData.h`: `user_folder.fdg`

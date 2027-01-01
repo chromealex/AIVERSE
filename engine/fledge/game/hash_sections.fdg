@@ -1,10 +1,11 @@
-// engine/core/Hash.h: consume a trusted digest.Hasher.said stream.
+// engine/core/Hash.h: an incremental pass or a trusted digest.Hasher.said stream.
 // GPU-TWIN and SIMD exempt for serial FNV and diagnostic value ordering.
 use desync as d
 use encoding
 use game/digest
 use game/num
 use game/pairs
+use game/vec
 use match_bytes as bytes
 
 struct Sections {
@@ -14,62 +15,147 @@ struct Sections {
 	values:[d.DesyncValue]
 }
 
+struct Pass {
+	h:digest.Hasher
+	out:Sections
+	detail:int
+	sectioning,capture,opened:bool
+	label_id,first:int
+	ids:{str:int}
+}
+
+fn begin(detail:int,with_values:bool,text:[u8])->Pass {
+	let out = Sections {text,parts:[],labels:[],values:[]}
+	let p = Pass {h:digest.new_hasher(),out,detail,sectioning:true,capture:with_values,opened:false,label_id:0,first:0,ids:{}}
+	if with_values { label(p,"") }
+	return p
+}
+
+fn ordinary()->Pass {
+	let p = begin(0,false,[])
+	p.sectioning = false
+	return p
+}
+
+fn value(p:Pass)->u64 = unchecked(u64(p.h.at))
+
 fn _part(s:Sections,id:u64,level,size:int) {
 	push(s.parts,d.DesyncPart {id,hash:0,name:len(s.text),size,level:max(1,min(255,level)),first:len(s.values),count:0})
 }
 
-fn _close(s:Sections,h:digest.Hasher) {
-	if len(s.parts)==0 {
-		// Native closeSection discards pending values if no bytes were fed.
-		if h.at==digest._START { pairs.clear(s.values); return }
-		_part(s,0,1,7)
-		s.parts[0].first = 0
-		pairs.append(s.text,bytes.letters("(start)"))
+// Pending primitives belong only to bytes since the last finish, even if an
+// earlier section already exists. An empty byte block alone keeps the seed.
+fn finish(p:Pass) {
+	if !p.sectioning { return }
+	let s = p.out
+	if !p.opened&&p.h.at==digest._START {
+		while len(s.values)>p.first { pop(s.values) }
+	} else {
+		if !p.opened {
+			_part(s,0,1,7)
+			s.parts[len(s.parts)-1].first = p.first
+			pairs.append(s.text,bytes.letters("(start)"))
+		}
+		let i = len(s.parts)-1
+		s.parts[i].hash = value(p)
+		s.parts[i].count = len(s.values)-s.parts[i].first
 	}
-	let i = len(s.parts)-1
-	s.parts[i].hash = unchecked(u64(h.at))
-	s.parts[i].count = len(s.values)-s.parts[i].first
+	p.first = len(s.values)
+	p.h.at = digest._START
+	p.opened = false
+	p.label_id = 0
+}
+
+fn _mark(p:Pass,id:u64,level,n:int)->bool {
+	if !p.sectioning||level>p.detail { return false }
+	finish(p)
+	_part(p.out,id,level,n)
+	p.opened = true
+	return true
+}
+
+fn section(p:Pass,name:str,id:u64,level:int) {
+	if _mark(p,id,level,len(name)) { pairs.append(p.out.text,bytes.letters(name)) }
 }
 
 fn _copy(dst:[u8],words:[long],at,n:int) {
 	for j in 0..n { push(dst,int((words[at+j/8]>>(8*(j&7)))&255)) }
 }
 
-fn _label(s:Sections,ids:{str:int},words:[long],at,n,previous:int)->int {
-	let name:[u8] = []
-	_copy(name,words,at,n)
-	let key = str(name)
-	if has(ids,key) { return ids[key] }
-	if len(s.labels)>=65535 { return previous }
-	let id = len(s.labels)
-	ids[key] = id
-	push(s.labels,d.DesyncLabel {at:len(s.text),size:n})
-	pairs.append(s.text,name)
-	return id
+fn label(p:Pass,key:str) {
+	if !p.capture { return }
+	if has(p.ids,key) { p.label_id = p.ids[key]; return }
+	let s = p.out
+	if len(s.labels)>=65535 { return }
+	p.label_id = len(s.labels)
+	p.ids[key] = p.label_id
+	push(s.labels,d.DesyncLabel {at:len(s.text),size:len(key)})
+	pairs.append(s.text,bytes.letters(key))
 }
 
-fn _record(s:Sections,label,kind:int,v:long,number:f64) {
-	push(s.values,d.DesyncValue {kind,label,bits:unchecked(u64(v)),number:encoding.f64_bits(number)})
+fn _record(p:Pass,kind:int,v:long,number:f64) {
+	push(p.out.values,d.DesyncValue {kind,label:p.label_id,bits:unchecked(u64(v)),number:encoding.f64_bits(number)})
 }
 
-fn _scalar(s:Sections,label:int,k,v:long) {
-	let bits = unchecked(u64(v))
+fn _scalar(p:Pass,k,v:long) {
+	if k==digest.NARROW||k==digest.SIGNED_NARROW { digest.narrow(p.h,v) }
+	else { digest.wide(p.h,v) }
+	if !p.capture { return }
 	if k==digest.NUMBER {
-		_record(s,label,num.FLOAT ? 'd' : 'x',v,num.float(num.of_bits(bits)))
+		_record(p,num.FLOAT ? 'd' : 'x',v,num.float(num.of_bits(unchecked(u64(v)))))
 	} else if k==digest.SIGNED_WIDE||k==digest.SIGNED_NARROW {
 		let signed = k==digest.SIGNED_NARROW ? long(unchecked(int(v))) : v
-		_record(s,label,'i',signed,f64(signed))
+		_record(p,'i',signed,f64(signed))
 	} else {
-		_record(s,label,'u',v,f64(bits))
+		_record(p,'u',v,f64(unchecked(u64(v))))
+	}
+}
+
+fn wide(p:Pass,v:u64) { _scalar(p,digest.WIDE,unchecked(long(v))) }
+fn narrow(p:Pass,v:long) { _scalar(p,digest.NARROW,v&0xFFFFFFFF) }
+fn signed_wide(p:Pass,v:long) { _scalar(p,digest.SIGNED_WIDE,v) }
+fn signed_narrow(p:Pass,v:int) { _scalar(p,digest.SIGNED_NARROW,v) }
+
+// Both explicit scalar overloads exist in either build. Negative zero
+// has canonical hash bits but retains its original diagnostic double.
+fn fixed(p:Pass,steps:long) {
+	digest.wide(p.h,steps)
+	if p.capture { _record(p,'x',steps,f64(steps)/65536.0) }
+}
+fn floating(p:Pass,v:f64) {
+	let bits = v==0.0 ? long(0) : unchecked(long(encoding.f64_bits(v)))
+	digest.wide(p.h,bits)
+	if p.capture { _record(p,'d',bits,v) }
+}
+fn number(p:Pass,v:num.Num) {
+	digest.number(p.h,v)
+	if p.capture { _record(p,num.FLOAT ? 'd' : 'x',unchecked(long(num.bits(v))),num.float(v)) }
+}
+fn point(p:Pass,v:vec.V3) {
+	number(p,v.x)
+	number(p,v.y)
+	number(p,v.z)
+}
+
+fn text(p:Pass,v:str) {
+	digest.text(p.h,v)
+	if p.capture {
+		let h = digest.new_hasher()
+		digest.raw(h,bytes.letters(v))
+		_record(p,'s',h.at,f64(len(v)))
+	}
+}
+fn raw(p:Pass,v:[u8]) {
+	digest.raw(p.h,v)
+	if p.capture {
+		let h = digest.new_hasher()
+		digest.raw(h,v)
+		_record(p,'b',h.at,f64(len(v)))
 	}
 }
 
 fn collect(words:[long],detail:int,with_values:bool,text:[u8])->Sections {
-	let s = Sections {text,parts:[],labels:[],values:[]}
-	let ids:{str:int} = {}
-	var label = 0
-	if with_values { label = _label(s,ids,words,0,0,0) }
-	let h = digest.new_hasher()
+	let p = begin(detail,with_values,text)
 	var i = 0
 	while i<len(words) {
 		let k = words[i]
@@ -83,30 +169,26 @@ fn collect(words:[long],detail:int,with_values:bool,text:[u8])->Sections {
 				let id = unchecked(u64(words[i]))
 				let level = int(words[i+1])
 				i += 2
-				if level>detail { continue }
-				_close(s,h)
-				h.at = digest._START
-				label = 0
-				_part(s,id,level,n)
-				_copy(text,words,at,n)
+				if _mark(p,id,level,n) { _copy(text,words,at,n) }
 			} else if k==digest.LABEL {
-				if with_values { label = _label(s,ids,words,at,n,label) }
-			} else {
-				if k==digest.TEXT { digest.narrow(h,n) }
-				for j in at..i { digest._fold(h,words[j],min(8,n-(j-at)*8)) }
 				if with_values {
-					// A string's value omits the length prefix used by the section hash.
-					let value = digest.new_hasher()
-					for j in at..i { digest._fold(value,words[j],min(8,n-(j-at)*8)) }
-					_record(s,label,k==digest.TEXT ? 's' : 'b',value.at,f64(n))
+					let name:[u8] = []
+					_copy(name,words,at,n)
+					label(p,str(name))
+				}
+			} else {
+				if k==digest.TEXT { digest.narrow(p.h,n) }
+				for j in at..i { digest._fold(p.h,words[j],min(8,n-(j-at)*8)) }
+				if with_values {
+					let part = digest.new_hasher()
+					for j in at..i { digest._fold(part,words[j],min(8,n-(j-at)*8)) }
+					_record(p,k==digest.TEXT ? 's' : 'b',part.at,f64(n))
 				}
 			}
 		} else {
-			if k==digest.NARROW||k==digest.SIGNED_NARROW { digest.narrow(h,v) }
-			else { digest.wide(h,v) }
-			if with_values { _scalar(s,label,k,v) }
+			_scalar(p,k,v)
 		}
 	}
-	_close(s,h)
-	return s
+	finish(p)
+	return p.out
 }
