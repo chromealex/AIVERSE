@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Use Fledge declarations for native GameCore scheduling. Check all 45 against the prior table, repair three audited writes and repeat the sample parity suite. See [checks](../agent-handoffs/fledge-world-access-switch.md).
+
 Run standard Fledge systems and external native commands without starting a simulation Lua VM. Preserve explicitly exported module libraries, script overrides, diagnostics and archive behavior and compare Release timings. See [checks](../agent-handoffs/fledge-world-standard-no-vm.md).
 
 Share [World Processes installation](../agent-handoffs/fledge-world-process-installers.md) across the default host and custom map installers. Compare native missing-owner checks, area placement, system order and opt-in flags.

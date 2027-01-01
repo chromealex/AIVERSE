@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/GameCoreAccess.cpp",
+    "tests/game/core_access.cpp",
+    "engine/game/fledge/generated/nemi_game_fdg.c",
+    "engine/game/fledge/generated/nemi_game_fdg.h",
+    "docs/agent-handoffs/fledge-world-access-switch.md",
     "engine/game/Native.cpp",
     "engine/game/Native.h",
     "engine/game/ScriptEngine.cpp",
