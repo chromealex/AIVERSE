@@ -280,6 +280,7 @@ fl_arr_str nemi_game_fdg_event_names(void);
 bool nemi_game_fdg_outcome_write(int32_t result, int64_t tick, fl_arr_OutcomeRow rows, fl_arr_u8 a3);
 int32_t nemi_game_fdg_fx_text(int64_t raw, fl_arr_u8 a1);
 bool nemi_game_fdg_parse_base(fl_arr_u8 text, int32_t base, fl_arr_long a2);
+uint64_t nemi_game_fdg_recording_sum(fl_str rules, fl_str map_file);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_desync_report(fl_str path, fl_str replay_path, fl_str build, ReplayMark mark, uint64_t data_hash, uint64_t seed, int32_t detail, int32_t count, fl_arr_u8 state, fl_fn_int_arr_u64__str entry, fl_arr_long code);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
