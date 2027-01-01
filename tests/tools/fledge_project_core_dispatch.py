@@ -72,6 +72,26 @@ def trace(exe, project):
     return lines
 
 
+def actions(game):
+    rules = game / "rules.json"
+    data = json.loads(rules.read_text())
+    data["playerAbilities"] = [{"id": "storm"}]
+    rules.write_text(json.dumps(data))
+    (game / "scripts/game.lua").write_text("""function on_start()
+  local s=game.units{type='scout'}[1]
+  core.add_unit_flags(s,core.UNIT_SILENT)
+  core.add_buff(s,core.STAT_MAX_HP,fx(5),fx(1),15)
+  core.cast_player_ability(1,0,3,0,6,s,true)
+  core.set_region_owner_by_name('absent',1)
+  game.log('actions',core.stat(s,core.STAT_MAX_HP),core.regions_owned(1),tostring(core.trig_started()))
+  local typ=core.auto_build_rules().pool[1]
+  local x,y,z=core.find_auto_spot(1,typ)
+  assert(x~=nil)
+  local hall=core.place_structure(1,typ,x,y,z,true)
+  game.log('placed',hall,x,y,z,core.unit_type(hall))
+end""")
+
+
 def timed(project, runners, args):
     rules = json.loads((project / "rules.json").read_text())
     rules["victory"] = {"mode": "survive", "seconds": 600}
@@ -101,11 +121,17 @@ def main():
     args = parser.parse_args()
     runners = args.native.resolve(strict=True), args.fledge.resolve(strict=True)
     assert not runners[0].samefile(runners[1])
-    for case in ("user", "bad", "defs", "events", "waves", "dispatch", "surface"):
+    called = set()
+    for case in ("user", "bad", "defs", "events", "waves", "dispatch", "surface", "actions"):
         with tempfile.TemporaryDirectory() as work:
-            project = fixture(Path(work), "dispatch" if case == "surface" else case)
+            project = fixture(Path(work), {"surface": "dispatch", "actions": "user"}.get(case, case))
+            if case == "actions":
+                actions(project)
             if case == "surface":
                 surface(project)
+            else:
+                for script in (project / "scripts").rglob("*.lua"):
+                    called.update(re.findall(r"\bcore\.(\w+)\(", script.read_text()))
             native, actual = [trace(exe, project) for exe in runners]
             assert native == actual, (case, native, actual)
             if case != "bad":
@@ -115,6 +141,8 @@ def main():
             print(case, len(actual) - 1, next(s for s in actual if s.startswith("Checksum:")), flush=True)
             if case == "dispatch" and args.repeat:
                 timed(project, runners, args)
+    # The parser-only case must never count as a real script call site.
+    assert called == set(METHODS), called.symmetric_difference(METHODS)
 
 
 if __name__ == "__main__":
