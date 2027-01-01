@@ -66,8 +66,8 @@ def create(project):
         pack(project, project.name == "split")
 
 
-def check(program, project, *args):
-    result = subprocess.run([program, "--project", project.name, "--seed", "1",
+def check(program, project, *args, seed=1):
+    result = subprocess.run([program, "--project", project.name, "--seed", str(seed),
                              "--max-seconds", "1", *args], cwd=project.parent,
                             capture_output=True, text=True, timeout=45)
     match = re.fullmatch(r"Result: winner=0 ticks=20 sim=\d+ ms\nChecksum: (\d+)\n?", result.stdout)
@@ -76,7 +76,49 @@ def check(program, project, *args):
     return int(match[1])
 
 
+def shared_inputs(root, programs, floating):
+    # ActorRunner reads composed rules without calling the game script loader.
+    # A loose view must not affect the checksum, and a declared user script
+    # retains its empty save state when the source has not been embedded.
+    project = root / "shared"
+    (project / "scripts/view").mkdir(parents=True)
+    (project / "game.json").write_text('{"module":"actor","maps":[{"file":"map.json"}]}')
+    (project / "map.json").write_text(json.dumps({
+        "size": [12, 12], "players": [{"team": 1}, {"team": 2}],
+        "entities": [{"type": "pawn", "owner": 1, "pos": [2, 2]},
+                     {"type": "pawn", "owner": 2, "pos": [9, 9]}],
+        "spawns": [[6, 0.01, 4], [6, 0.01, 8]],
+        "colliders": [{"id": 1, "min": [0, -2, 0], "max": [12, 0, 12]}],
+    }))
+    for field, name, fixed, real in (
+        ("viewScripts", "scripts/view/main.lua", 9074496246277048313, 18228577992136597985),
+        ("scripts", "scripts/tick.lua", 6320791823382133615, 8251407604373878063),
+    ):
+        # A runner with an explicit project binding rejects unrelated user
+        # chunks. Exercise this case in the generic native comparison only.
+        if field == "scripts" and len(programs) == 1:
+            continue
+        expected = real if floating else fixed
+        rules = {"actor": {"tickRate": 20, "mode": "deathmatch", "worldLimit": 128},
+                 "types": {"character": {"health": {"max": 100}}, "pawn": {"health": {"max": 40}}},
+                 "victory": {"mode": "survive", "seconds": 600}, field: [name]}
+        (project / "rules.json").write_text(json.dumps(rules, separators=(",", ":")))
+        saves = []
+        for i, program in enumerate(programs):
+            (project / name).write_text("on('tick',function(t) game.log('tick',t) end)")
+            save = f"{field}-{i}.sav"
+            actual = check(program, project, "--verify-restore-at", "0", "--verify-restore-ticks", "2",
+                           "--save", save, "--save-at", "0", seed=7)
+            saves.append((root / save).read_bytes())
+            (project / name).write_text("error('loose file must not run')")
+            resumed = check(programs[(i + 1) % len(programs)], project, "--load", save, seed=7)
+            if actual != expected or resumed != expected or not saves[-1] or saves[-1] != saves[0]:
+                raise AssertionError((field, actual, resumed, expected))
+        print("shared actor", field, expected, flush=True)
+
+
 def compare(root, runner, native, floating):
+    shared_inputs(root, [runner] if native is None else [native, runner], floating)
     expected = None if floating else CHECKSUM
     for name in ("loose", "stored", "split"):
         project = root / name

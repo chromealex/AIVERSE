@@ -9,6 +9,7 @@ use game/actor_rules
 use game/actor_run
 use game/chance
 use game/headless_rules
+use game/rule_scripts
 use game/map_made
 use game/match_new
 use game/match_run as run
@@ -37,8 +38,27 @@ fn _shared(rules,map_:data.Node,seed:u64,rate:long,ways:int,read:fn(str)->str!) 
 	return _bind(_new_shared(rules,map_,seed,rate,ways,read)?,read)?
 }
 
+// ActorRunner hands the composed rules directly to GameCore::setup.
+// Unlike the ordinary game loader it never adds loose files to the JSON.
+// Even a view-only source would change the actor document checksum.
+fn _actor_scripts(rules,map_:data.Node,read:fn(str)->str!) -> headless_rules.Selection! {
+	let names=headless_rules.entries(rules,map_)
+	if len(names)==0 { return headless_rules.Selection {script:none} }
+	if let binding=headless_binding.compiled() {
+		return headless_rules.load(rules,map_,read,binding)?
+	}
+	if data.has_name(rules,"$scriptSources") { return headless_rules.bind(rules,map_,none)? }
+	let s=rule_scripts.scripts()
+	for file in names {
+		if starts_with(file,"scripts/std/") { continue }
+		s.declared_user=true
+		rule_scripts.wrong(s,0,file+": script source not loaded (the loader must call embedScripts)")
+	}
+	return headless_rules.Selection {script:s}
+}
+
 fn _new_shared(rules, map_: data.Node, seed: u64, rate: long, ways:int, read: fn(str)->str!) -> Match! {
-	let script = headless_rules.load(rules, map_, read, headless_binding.compiled())?.script
+	let script = _actor_scripts(rules,map_,read)?.script
 	return _new_mixed(setup.Wish {
 		rules: data.write(rules), map_: data.write(map_), seed, rate, ways,
 		host: none, script, delay: 0, record: true, role: run.Role.Offline

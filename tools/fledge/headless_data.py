@@ -226,7 +226,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
     if lab or catalog or view_only or sample:
-        if not game_map and not (view_only and manifest.get("module") == "voxel"):
+        if not game_map and not (view_only and not sample and manifest.get("module") in ("voxel", "actor")):
             raise ValueError("unexpected scripted module")
         # game.json need not list every CLI map. Check any extra map before
         # selecting the built-in registration and again at build time.

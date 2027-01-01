@@ -127,6 +127,7 @@ struct Said {
 }
 
 struct Scripts {
+	declared_user:bool // A declared chunk owns save state even when its source is missing.
 	handlers: [_Handler]
 	actions: {str: fn(game.Game, Call)}
 	conditions: {str: fn(game.Game, Call) -> bool}
@@ -171,6 +172,7 @@ struct Scripts {
 
 fn scripts() -> Scripts {
 	return Scripts {
+		declared_user:false,
 		script_limit:1000000, command_limit:200000, budget_tick:-1,
 		shared_budget:budget.Budget {remaining:0}, player_budgets:{}, active_command:none,
 		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,

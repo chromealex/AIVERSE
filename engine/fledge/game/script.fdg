@@ -83,7 +83,7 @@ fn of_rules(s: rule_scripts.Scripts) -> ScriptEngine {
 	if s.may_train!=none { hooks |= HOOK_TRAIN }
 	if s.may_cast!=none { hooks |= HOOK_CAST }
 	// ScriptEngine skips scripts/std overrides when deciding which state to serialize.
-	let user = hooks!=0||len(s.handlers)>0||len(s.actions)>0||len(s.conditions)>0||len(s.orders)>0||len(s.vetoes)>0
+	let user = s.declared_user||hooks!=0||len(s.handlers)>0||len(s.actions)>0||len(s.conditions)>0||len(s.orders)>0||len(s.vetoes)>0
 	return ScriptEngine { hooks, standard: 255, user, host: (what, at, n) => 0, rules: s }
 }
 

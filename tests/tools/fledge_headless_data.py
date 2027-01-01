@@ -138,6 +138,26 @@ def exercise(base, source):
     (views / "scene.fdg").write_text('require("view.hud")')
     (views / "hud.lua").write_text("return {}")
     pack(external, True)
+    manifest = external / "game.json"
+    original_game = manifest.read_bytes()
+    actor = json.loads(original_game.split(b"\n", 1)[1])
+    actor["module"] = "actor"
+    manifest.write_text(json.dumps(actor))
+    actor_map = external / "maps/b.json"
+    view_map = actor_map.read_bytes()
+    for mode in ("deterministic", "float"):
+        configure("ON", f"-DNEMI_CONTENT_DIR={external}", f"-DNEMI_NUMERIC_MODE={mode}")
+        verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+        stamp = actor_map.stat().st_mtime_ns
+        actor_map.write_text('{"scripts":["scripts/view/scene.fdg"]}')
+        os.utime(actor_map, ns=(stamp, stamp))
+        stale = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_data_check"],
+                               capture_output=True, timeout=90)
+        if not stale.returncode or b"Project inputs changed" not in stale.stderr:
+            raise AssertionError("actor view admission ignored a simulation script")
+        configure("OFF", f"-DNEMI_CONTENT_DIR={external}")
+        actor_map.write_bytes(view_map)
+    manifest.write_bytes(original_game)
     native = external / "native"
     native.mkdir()
     (native / "project_native.fdg").write_bytes((repo / "tests/fledge/pulse/native/project_native.fdg").read_bytes())

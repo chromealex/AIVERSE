@@ -232,3 +232,19 @@ test "actor CLI workers leave native save and continuation unchanged" {
 		assert back.code==0&&ends_with(back.out,split(first.out," ms\nChecksum: ")[1])
 	}
 }
+
+test "ActorRunner keeps loose views and missing simulation chunks out of shared map JSON" {
+	let files = _files()
+	files["p/map.json"] = match_bytes.letters(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},{""type"":""pawn"",""owner"":2,""pos"":[9,9]}],""spawns"":[[6,0.01,4],[6,0.01,8]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[12,0,12]}]}")
+	let base = @"{""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128},""types"":{""character"":{""health"":{""max"":100}},""pawn"":{""health"":{""max"":40}}},""victory"":{""mode"":""survive"",""seconds"":600}"
+	let args = ["--seed","7","--max-seconds","1"]
+	files["p/rules.json"] = match_bytes.letters(base+@",""viewScripts"":[""scripts/view/main.lua""]}")
+	let view = _play(files,args)?
+	assert ends_with(view,num.FLOAT ? "18228577992136597985" : "9074496246277048313")
+	files["p/scripts/view/main.lua"] = match_bytes.letters("error('never runs')")
+	assert ends_with(_play(files,args)?,split(view,"Checksum: ")[1])
+	files["p/rules.json"] = match_bytes.letters(base+@",""scripts"":[""scripts/tick.lua""]}")
+	files["p/scripts/tick.lua"] = match_bytes.letters("on('tick',function(t) game.log('tick',t) end)")
+	let script = _play(files,args)?
+	assert ends_with(script,num.FLOAT ? "8251407604373878063" : "6320791823382133615")
+}
