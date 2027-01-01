@@ -1,5 +1,7 @@
 # Fledge: people, actors and the regions they own
 
+Give the threaded cell fixture a distinct result type so unrelated fallible ECS integer factories remain local in combined tests. See [checks](../agent-handoffs/fledge-actors-cell-worker-test.md).
+
 Earlier stages of this part are in [world.md](world.md). Times are microseconds with gcc on Linux, the C++ before and now.
 
 - [Voxel mobs](../agent-handoffs/fledge-actors-voxel-mobs.md) use the player motor with their own height and speed. Spawn checks and best-first paths read resident blocks and light. The roster owns all saved state.

@@ -3,6 +3,8 @@
   "id": "fledge-actors",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/cell_loads.fdg",
+    "docs/agent-handoffs/fledge-actors-cell-worker-test.md",
     "engine/fledge/game/voxel_player.fdg",
     "engine/fledge/game/voxel_nav.fdg",
     "engine/fledge/game/voxel_mobs.fdg",
