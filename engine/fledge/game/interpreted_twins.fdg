@@ -2,6 +2,7 @@
 // The same ECS system slot runs on the same tick as its compiled peer.
 // GPU-TWIN and SIMD exempt for serial external script calls.
 use game/match_run as sim
+use game/native
 use game/twin_hook
 use game/headless_twins as twins
 use game/interpreted_tick as runtime
@@ -25,6 +26,26 @@ fn find(project,id:str,registered:bool) -> str! {
 		return nested
 	}
 	return direct ? flat : ""
+}
+
+// argv selects modules, but the project's registration order determines the
+// tick-zero edit sequence in the replay. Never probe an unrequested file.
+fn install(a:cli.Args,r:sim.Run,read:fn(str)->str!) -> ! {
+	let me=r.g.core.native
+	for id in a.fledge_twins {
+		if !native.loaded(me,id)||!has(me.projections,id) { fail("invalid Fledge twin module "+id) }
+	}
+	for entry in me.entries {
+		let id=entry.id
+		if !contains(a.fledge_twins,id) { continue }
+		let file=find(a.project,id,true)?
+		if file=="" { fail("missing Fledge twin for "+id) }
+		let source=read(file)?
+		if source=="static" { fail("expected Fledge source") }
+		if sim.apply_data(r,native.twin_target(id),data.bytes_of(source))!=sim.EditResult.Ok {
+			fail(r.why=="" ? "cannot install Fledge twin "+id : r.why)
+		}
+	}
 }
 
 if feature("interpreter") {

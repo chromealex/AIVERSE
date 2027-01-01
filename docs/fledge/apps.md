@@ -81,10 +81,12 @@ Let project installers register interpreted tick adapters and test user-defined 
 
 Build standalone headless with `NEMI_FLEDGE_INTERPRETER=ON` to run a local
 `native/pulse.twin.fdg` or `native/income.twin.fdg` in a new match.
-Pass `--fledge-twin pulse` or `--fledge-twin income` with the matching installed
-module. The source is part of the recorded edit from tick zero. Omit the
-option on load and replay. Use `--fledge-twin-parity` to compare with the
-compiled tick. Interpreter builds select a single `fledge:<id>` owner and
+Pass `--fledge-twin pulse --fledge-twin income` to interpret both installed modules.
+Specify each ID once. The engine installs them in module registration order.
+Unselected modules keep their compiled handlers. Each recorded edit carries
+its source from tick zero. Omit these options on load and replay.
+Use `--fledge-twin-parity` to compare with the compiled ticks.
+Interpreter builds select one `fledge:<id>` owner per module and
 cannot read legacy twin edits. The default build still uses the former
 owner while projects migrate. See [checks](../agent-handoffs/fledge-apps-live-interpreter.md).
 

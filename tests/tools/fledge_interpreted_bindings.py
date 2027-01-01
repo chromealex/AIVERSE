@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from fledge_interpreted_live import LIVE, check_counter, check_record, run
+from fledge_interpreted_live import LIVE, check_counter, check_record, check_records, run
 from fledge_interpreted_twins import INCOME, PULSE, SOURCES, run as parity
 
 
@@ -63,16 +63,15 @@ def exercise(exe, plain, project, floats):
 
     # The recording carries source, never native code. A host without
     # the matching binding must reject the restored script before use.
-    if not floats:
-        for option, name in (("--load", "live.sav"), ("--replay", "live.rpl")):
-            refused = subprocess.run([plain, "--project", ".", "--seed", "5", "--max-seconds", "4", option, name],
-                                     cwd=project, capture_output=True, text=True, timeout=60)
-            assert refused.returncode == 2, refused
-            if option == "--load":
-                assert "Load failed: invalid native configuration record" in refused.stdout, refused
-            else:
-                assert "replay:" in refused.stderr and "bonus" in refused.stderr, refused
-                assert "DESYNC" not in refused.stdout and "Replay OK" not in refused.stdout, refused
+    for option, name in (("--load", "live.sav"), ("--replay", "live.rpl")):
+        refused = subprocess.run([plain, "--project", ".", "--seed", "5", "--max-seconds", "4", option, name],
+                                 cwd=project, capture_output=True, text=True, timeout=60)
+        assert refused.returncode == 2, refused
+        if option == "--load":
+            assert "Load failed: invalid native configuration record" in refused.stdout, refused
+        else:
+            assert "replay:" in refused.stderr and "bonus" in refused.stderr, refused
+            assert "DESYNC" not in refused.stdout and "Replay OK" not in refused.stdout, refused
 
     bind("-amount")
     rejected(exe, project, "pulse", "invalid Pulse bonus")
@@ -91,11 +90,50 @@ def exercise(exe, plain, project, floats):
     income.write_text(base.replace("return amount", "return bonus(amount)"), encoding="utf-8")
     rejected(exe, project, "income", "bonus")
 
+    both = ("--fledge-twin", "income") + LIVE
+
+    def refuse(host, options):
+        why = run(host, project, *options, "--record", "refused.rpl", "--save-at", "1",
+                  "--save", "refused.sav", "--checksum-log", "refused.log", error=True)
+        assert "bonus" in why, why
+        for name in ("refused.rpl", "refused.sav", "refused.sav.ai", "refused.log"):
+            assert not (project / name).exists(), name
+
+    # Even when Pulse has already been prepared, its provider is private.
+    refuse(exe, both)
+    refuse(exe, LIVE + ("--fledge-twin", "income"))
+    target.write_text(original, encoding="utf-8")
+    refuse(plain, both)
+    assert base.count("give(player,resource,amount)") == 1
+    income.write_text(base.replace("give(player,resource,amount)", "give(player,resource,2*amount)"),
+                      encoding="utf-8")
+
+    def match(host, case, multiplier):
+        save, replay = case + ".sav", case + ".rpl"
+        out = run(host, project, *both, "--record", replay, "--save-at", "1", "--save", save)
+        check_counter(project / save, 20, multiplier)
+        assert re.findall(r" gold=([0-9]+)", out) == ["40", "40"], out
+        edits = [(b"fledge:pulse", target.read_bytes()), (b"fledge:income", income.read_bytes())]
+        assert check_records(project / replay, edits) == 2
+        checksum, = re.findall(r"^Checksum: ([a-f0-9]{16})$", out, re.M)
+        loaded = run(host, project, "--load", save)
+        assert "Checksum: " + checksum in loaded, loaded
+        assert run(host, project, "--replay", replay).strip() == "Replay OK: 80 ticks, 2 commands, 4 checkpoints"
+        return checksum
+
+    # Merely linking the provider cannot change an unextended match.
+    control = match(plain, "plain", 1)
+    assert match(exe, "unused", 1) == control
+    bind("amount")
+    refuse(plain, both)
+    match(exe, "extended", 2)
+    refuse(plain, both)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", type=Path, help="Pulse v1 interpreter with pulse.c or pulse.cpp")
-    parser.add_argument("--plain", required=True, type=Path, help="Pulse v1 interpreter without a provider")
+    parser.add_argument("--plain", required=True, type=Path, help="Pulse v1 interpreter in the same numeric mode without a provider")
     parser.add_argument("--float", action="store_true", help="expect a float replay")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:

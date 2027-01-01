@@ -21,7 +21,6 @@ use game/headless_desync as diagnose
 use game/headless_twins as twins
 use game/interpreted_twins
 use game/twin_hook
-use game/native
 use game/twin_profile as sampling
 use game/headless_save as saves
 use game/headless_sums as sums
@@ -50,18 +49,32 @@ fn _generated(lines:[str],stdout:(fn(str))?,line:str) -> bool {
 	return true
 }
 
+fn _hold(pending:[[u8]],bytes:[u8]) -> bool {
+	push(pending,bytes)
+	return true
+}
+
+fn _read_stage(a:options.Args,pending:[[u8]],read:fn(str)->str!,path:str) -> str! {
+	if len(pending)>0&&path==a.generated_path { return str(pending[0]) }
+	return read(path)?
+}
+
 fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?, profiler:sampling.Profile?, stdout:(fn(str))?) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
 	let actor = options.needs_project(a)&&data.text_in(headless_json.parse_file(a.project+"/game.json",read)?, "module", "game")=="actor"
 	let mode = options.mode(a, actor)
-	if actor&&a.fledge_twin!="" { fail("--fledge-twin requires a game module") }
-	if mode=="fledge-twin-parity" {
-		let reply=interpreted_twins.compare(a,text)?
-		return Reply {code:reply.code,out:reply.out,error:""}
-	}
-	if mode=="lua-twin-parity" {
-		let reply = twins.compare_logging(a,text,twins.find(a.project),stderr)?
-		return Reply { code: reply.code, out: reply.out, error: reply.error }
+	let live=len(a.fledge_twins)>0
+	if actor&&live { fail("--fledge-twin requires a game module") }
+	if feature("interpreter") {
+		if mode=="fledge-twin-parity" {
+			let reply=interpreted_twins.compare(a,text)?
+			return Reply {code:reply.code,out:reply.out,error:""}
+		}
+	} else {
+		if mode=="lua-twin-parity" {
+			let reply = twins.compare_logging(a,text,twins.find(a.project),stderr)?
+			return Reply { code: reply.code, out: reply.out, error: reply.error }
+		}
 	}
 	if mode=="actor" { return Reply { code: 0, out: actors.play_with_files(a,read,write,sources)?, error: "" } }
 	if mode=="desync-diff"||mode=="replay"&&a.desync_report!="" {
@@ -75,19 +88,29 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		} else _ { return Reply { code: 2, out: "", error: "replay: cannot open "+a.replay } }
 	}
 	let part = options.play_mode(a)
-	if mode=="play" { projects.stage(a, read, write)? }
+	// Defer even the replay's .map.json until every requested script loads.
+	let pending:[[u8]]=[]
+	if mode=="play" {
+		if live&&a.generate!="" { projects.stage(a,read,(path,bytes)=>_hold(pending,bytes))? }
+		else { projects.stage(a, read, write)? }
+	}
 	if mode=="playtest-report"||mode=="play"&&(part=="playtest"||part=="softlock") {
 		let reply = observed.run(a, build, read, write)?
 		return Reply { code: reply.code, out: reply.out, error: reply.error }
 	}
 	if mode!="play" { fail("unknown headless mode "+mode) }
 	let setup = time.monotonic()
-	let prepared = projects.prepare(a, text)?
+	let prepared = projects.prepare(a, path=>_read_stage(a,pending,text,path))?
 	let project = projects.open_prepared(a, prepared, text)?
 	let lines: [str] = []
 	let r = project.run
 	twin_hook.diagnostics(r,stderr)
 	script_log.attach(r,a.quiet,lines)
+	if let p = profiler { twin_hook.profiling(r,p) }
+	if live {
+		interpreted_twins.install(a,r,text)?
+		if len(pending)>0&&!write(a.generated_path,pop(pending)) { fail("cannot write "+a.generated_path) }
+	}
 	if !a.quiet&&(a.bench_paths>0||data.member(data.parse(text(project.map_path)?)?, "world").kind==data.OBJECT) {
 		let cost = places.fixed(f64(time.monotonic()-setup)/1000000.0, 0)
 		push(lines, $"Setup: {cost} ms")
@@ -101,20 +124,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		return Reply { code: reply.code, out: join(lines, "\n"), error: reply.error }
 	}
 	if a.profile { r.clock = [time.monotonic] }
-	if let p = profiler { twin_hook.profiling(r,p) }
 	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
-	if a.fledge_twin!="" {
-		if !native.loaded(r.g.core.native,a.fledge_twin)||!has(r.g.core.native.projections,a.fledge_twin) {
-			fail("invalid Fledge twin module "+a.fledge_twin)
-		}
-		let file=interpreted_twins.find(a.project,a.fledge_twin,true)?
-		if file=="" { fail("missing Fledge twin for "+a.fledge_twin) }
-		let source=text(file)?
-		if source=="static" { fail("expected Fledge source") }
-		if sim.apply_data(r,native.twin_target(a.fledge_twin),data.bytes_of(source))!=sim.EditResult.Ok {
-			fail(r.why=="" ? "cannot install Fledge twin "+a.fledge_twin : r.why)
-		}
-	}
 	if a.load_file!="" {
 		let loaded = saves.load_report(r, a.load_file, read)
 		if !a.quiet&&loaded.note!="" { push(lines, loaded.note) }
