@@ -227,3 +227,45 @@ test "lab sessions reuse the falling fuel hook and consume native chain heal onc
 		assert g.unit.data[slot].hp==num.of(42)&&len(s.effects)==0&&s.errors==0
 	}
 }
+
+test "lab keeps the host blob until first state access and drops local edits on reattach" {
+	let plan = host.plan("{}",@"{""fledgeRules"":[""lab""]}")
+	assert plan[0]==""&&plan[3]=="17"
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+	wish.rules = @"{""types"":{""tree"":{""health"":{""max"":10}}},""fields"":{""fuel"":{""type"":""int"",""min"":0,""max"":100}}}"
+	let g = setup.begin(wish)?.g
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+	let original = tables.table()
+	tables.set_whole(original,"marker",19)
+	let blob = tables.as_bytes(original)
+	assert blob!=""
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,blob)
+	push(words,1)
+	wire.give_list_int(words,array(17,0))
+	assert host.attach(g,wire.Row {w:words,at:0})
+	let s = pairs.the(rules.of(g))
+	assert s.deferred_state==blob
+	for pass in 0..2 {
+		if pass==1 { host.flush(g) }
+		assert s.deferred_state==blob
+		let out:[long] = []
+		host.save(g,out)
+		assert wire.take_str(wire.Row {w:out,at:0})==blob&&s.deferred_state==blob
+	}
+	let local_state = rules.state(g)
+	assert s.deferred_state==""&&tables.whole(local_state,"marker")==19
+	tables.set_whole(local_state,"marker",23)
+	tables.set_text(local_state,"local_only","edit")
+	host.flush(g)
+	let changed:[long] = []
+	host.save(g,changed)
+	let published = tables.table_of(wire.take_str(wire.Row {w:changed,at:0}))
+	assert tables.whole(published,"marker")==23&&tables.text(published,"local_only")=="edit"
+	assert host.attach(g,wire.Row {w:words,at:0})
+	assert pairs.the(rules.of(g)).deferred_state==blob
+	let restored = rules.state(g)
+	assert tables.whole(restored,"marker")==19&&!has(restored.by_name,"local_only")
+	assert pairs.the(rules.of(g)).deferred_state==""
+}

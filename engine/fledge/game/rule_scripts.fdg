@@ -160,6 +160,7 @@ struct Scripts {
 	data_seen:[long] // indexed by live entity slot, generation + one or zero
 	// what is saved and goes into the checksum
 	state: tables.Table
+	deferred_state: str // canonical host bytes until the first state(g) call
 	data: pools.Pool[tables.Table]
 	started: bool
 	disabled: [int] // a flag for each handler: a save has them since handlers in Lua could fail
@@ -176,7 +177,7 @@ fn scripts() -> Scripts {
 		script_limit:1000000, command_limit:200000, budget_tick:-1,
 		shared_budget:budget.Budget {remaining:0}, player_budgets:{}, active_command:none,
 		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
-		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], errors: 0, missing_command_logged: false, listen: none, state_dirty:false, data_dirty:[], data_seen:[], state: tables.table(),
+		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], errors: 0, missing_command_logged: false, listen: none, state_dirty:false, data_dirty:[], data_seen:[], state: tables.table(), deferred_state:"",
 		data: pools.pool(() => tables.table()), started: false, disabled: [], unknown: [], inside: [], timers: [], next_seq: 0, ready: []
 	}
 }
@@ -281,7 +282,27 @@ fn of(g: game.Game) -> Scripts? {
 	return none
 }
 fn _of(g: game.Game) -> Scripts = pairs.the(of(g))
-fn state(g: game.Game) -> tables.Table = _of(g).state
+// Short native loans frequently finish without a callback touching state.
+// Discard the previous loan's table and pass untouched bytes back verbatim.
+fn defer_state(s:Scripts,blob:str) {
+	if s.deferred_state=="" { s.state = tables.table() }
+	s.deferred_state = blob
+	s.state_dirty = false
+}
+
+fn state_bytes(s:Scripts) -> str {
+	if s.deferred_state!="" { return s.deferred_state }
+	return tables.as_bytes(s.state)
+}
+
+fn state(g: game.Game) -> tables.Table {
+	let s = _of(g)
+	if s.deferred_state!="" {
+		s.state = tables.table_of(s.deferred_state)
+		s.deferred_state = ""
+	}
+	return s.state
+}
 
 // The table of a unit, made when it is first asked for.
 fn data(g: game.Game, e: pools.Entity) -> tables.Table {
@@ -440,7 +461,7 @@ fn restored(g:game.Game) {
 fn flush(g:game.Game) {
 	if let s = of(g) {
 		if !pairs.the(g.core.script).user { return }
-		if s.state_dirty {
+		if s.state_dirty&&s.deferred_state=="" {
 			let path = tables.omission(s.state)
 			if path!="" {
 				_say(s,true,g.tick,"state"+path+" can't be kept in state (integers, fx, strings, booleans, tables with integer/string keys only): left out of the saved state")
@@ -908,7 +929,7 @@ fn give(g: game.Game, s: Scripts, from: command.Command) {
 
 fn hash(h: digest.Hasher, s: Scripts, user: bool) {
 	if user {
-		digest.text(h, tables.as_bytes(s.state))
+		digest.text(h, state_bytes(s))
 		digest.narrow(h, s.started ? 1 : 0)
 		for d in s.disabled { digest.narrow(h, d) }
 		for n in s.unknown { digest.text(h, n) }
@@ -964,8 +985,11 @@ fn io(a: archive.Archive, s: Scripts, seats: int, own: bool) {
 		_io_ready(a, s, seats)
 		return
 	}
-	let bytes = archive.text(a, a.writing ? tables.as_bytes(s.state) : "")
-	if !a.writing { tables.restore(s.state,tables.table_of(bytes)) }
+	let bytes = archive.text(a, a.writing ? state_bytes(s) : "")
+	if !a.writing {
+		if s.deferred_state!="" { defer_state(s,bytes) }
+		else { tables.restore(s.state,tables.table_of(bytes)) }
+	}
 	s.started = archive.flag(a, s.started)
 	s.disabled = _list(a, s.disabled, 1, () => 0, x => archive.small(a, x, 1))
 	s.unknown = _list(a, s.unknown, 8, () => "", x => archive.text(a, x))

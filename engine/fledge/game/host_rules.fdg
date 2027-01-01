@@ -87,7 +87,12 @@ fn attach(g:game.Game,row:crossing.Row) -> bool {
 			pools.put(s.data,e,tables.table_of(blob))
 		}
 	}
-	s.state = tables.table_of(state)
+	// Lab's rewind history can span twelve snapshots. Only decode it on a handler's first access.
+	if token=="fledge:lab" {
+		rules.defer_state(s,state)
+	} else {
+		s.state = tables.table_of(state)
+	}
 	s.started = started
 	s.disabled = disabled
 	return true
@@ -109,7 +114,7 @@ fn save(g:game.Game,out:[long]) {
 		// generations, so a second transfer only includes new accesses.
 		rules.flush(g)
 	}
-	crossing.give_str(out,tables.as_bytes(s.state))
+	crossing.give_str(out,rules.state_bytes(s))
 	push(out,s.started ? 1 : 0)
 	crossing.give_list_int(out,s.disabled)
 	push(out,len(s.said))
