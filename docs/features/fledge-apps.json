@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tools/agent_bridge/store.py",
+    "tools/agent_bridge/pack_logic.py",
+    "tools/agent_bridge/server.py",
+    "tests/agent_bridge/test_carry_over.py",
+    "tests/agent_bridge/test_logic_patch.py",
+    "docs/agent-handoffs/fledge-apps-fledge-receipts.md",
     "docs/native-modules.md",
     "tools/agent_bridge/native_module.py",
     "tools/agent_bridge/carry_over.py",

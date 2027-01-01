@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Carry accepted Fledge edits into the matching project source and require Fledge parity before declaring the build current. See [checks](../agent-handoffs/fledge-apps-fledge-receipts.md).
+
 Generate interpreted Fledge twins for native projects and resolve both project layouts for live and parity runs. Preserve C++ logic and explicit script edits. See [checks](../agent-handoffs/fledge-apps-generated-twins.md).
 
 A live script can declare `fn hooks() -> long` to replace any combination
