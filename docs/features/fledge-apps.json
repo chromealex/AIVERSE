@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tools/agent_bridge/fledge_module.py",
+    "tests/tools/fledge_module_generator.py",
+    "docs/agent-handoffs/fledge-apps-generated-installer.md",
     "tests/tools/fledge_project_twins.py",
     "docs/agent-handoffs/fledge-apps-project-twins.md",
     "apps/headless/fledge/Interpreter.cmake",

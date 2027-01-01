@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Generate a standalone project installer and interpreted tick together, so custom counters can leave the C++ host while existing native bindings remain available. See [checks](../agent-handoffs/fledge-apps-generated-installer.md).
+
 Select standalone Fledge headless for external game projects with an installer and local interpreted scripts. Validate flat and nested module files before each build. See [checks](../agent-handoffs/fledge-apps-project-twins.md).
 
 Build interpreted headless from an explicit source kit with a separately provisioned pinned Fledge runtime and no compiler. See [checks](../agent-handoffs/fledge-apps-interpreter-kit.md).
