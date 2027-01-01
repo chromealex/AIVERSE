@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/headless_clock.fdg",
+    "engine/game/fledge/generated/nemi_game_fdg.c",
+    "engine/game/fledge/generated/nemi_game_fdg.h",
+    "tests/fledge/modules/headless_clock_test.fdg",
+    "tests/tools/fledge_headless_clock.py",
+    "docs/agent-handoffs/fledge-apps-match-clock.md",
     "engine/fledge/game/direct_rules.fdg",
     "tests/tools/fledge_direct_rules.py",
     "tools/fledge/migrate_rules.py",
