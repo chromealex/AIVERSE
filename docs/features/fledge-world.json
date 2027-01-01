@@ -566,6 +566,7 @@
     "tests/fledge/modules/project_ai_test.fdg",
     "tests/fledge/modules/registered_bots_test.fdg",
     "docs/agent-handoffs/fledge-world-host-data.md",
+    "docs/agent-handoffs/fledge-world-host-bench-data.md",
     "tests/fledge/modules/native_legacy_load_test.fdg",
     "docs/agent-handoffs/fledge-world-native-legacy-load.md",
     "engine/fledge/game/outside.fdg",

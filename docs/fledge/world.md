@@ -1,6 +1,6 @@
 # Fledge in the engine: world
 
-Bind entity script tables to the native ECS for bench and verify data hashes, save, rollback and performance against Lua. See [checks](../agent-handoffs/fledge-world-host-data.md).
+Bind entity script tables to the native ECS for bench and verify data hashes, save, rollback and performance against Lua. See [checks](../agent-handoffs/fledge-world-host-bench-data.md).
 
 Run validated scripted orders in the Fledge match, keep native command extensions and verify pricing, cooldowns and long timers against Lua. See [checks](../agent-handoffs/fledge-world-host-orders.md).
 

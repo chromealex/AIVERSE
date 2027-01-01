@@ -1,22 +1,66 @@
-# Entity script tables in mixed bench matches
+# Host registration, commands and game data
 
-Base `e8e6570f2c`, target `6.0.0`. Plan `8dcbf6b7ed`, implementation `fcba05c8db`, generated game library `1fdd0c57d8`, ECS audit `c771ce88e3`.
+Implementation 422ca63d4e.
 
-## Contract
+Starting revision `59bdc53484`. Before this stage the progress report
+showed 31.3% switched and 57.1% written. The report counts committed
+revisions. Recheck after landing.
 
-`engine/fledge/game/host_rules.fdg` admits the standalone bench registration to native GameCore. A bench session receives entity handles and canonical script table bytes from the ECS. Bind rejects dead or duplicate entities. Before the native host takes back the match, snapshot the list of touched entities before flushing script diagnostics. Emit surviving rows once, in first-access order. This preserves preexisting table keys, the dense ScriptData order used by saves and each blob's hash. Other hosts retain the previous wire format.
+## Standalone owners
 
-`engine/game/fledge/MatchSession.cpp` uses the native hash and only requests a COW write for changed blobs. The little-endian fast path compares bytes in the transfer buffer. Serial is a Lua cache stamp and is excluded from save and hash. The current path still decodes every existing table when borrowing a bench match.
+* `engine/game/HostSystems.h` and `HostSystems.cpp` map to
+  `game/headless_hosts.fdg`, `game/headless_project.fdg` and
+  `game/headless_actor.fdg`. A project's registry replaces a matching
+  name in place, skips incomplete entries and takes the first match.
+  World-space actors take precedence, including the disabled-host error.
+  Voxel registration follows both VoxelHostRegistration.cpp and
+  VoxelHostDisabled.cpp. Each call creates an independent simulation.
+  Started retains the optional typed actor and host() enforces its presence.
+  The dedicated actor runner reads the world-space rate. An explicit replay
+  rate remains authoritative and the actor checks it against its rules.
+* `Prompts.cpp` uses town_setup for enabled sides and core_access for the
+  ordered command declaration. The menus in game/prompts now own copies of
+  both arrays just as showPrompt takes a value. The existing picks, tick
+  filtering, hashes, side count and 100000-pick archive limit are retained.
+* `MatchChat.h` maps to game/match_chat and game/command. The sender and
+  live edits share byte packing. The receiver masks each byte before
+  narrowing the signed argument word and tolerates unused high bytes.
+  GameCore still emits the chat event. Invalid input carries no payload.
+* `GameData.cpp` uses game/game_data for lookups, tags, damage and target
+  checks. Unknown stats now preserve both the failure flag and Damage
+  fallback. rules_game and rules_read own presets, AI players, victory
+  and flow. rules_ready handles inheritance, designs, character insertion
+  and alias validation before object diagnostics. match_setup reads
+  deformation, progression and raids in native order. Policy.validate
+  handles the map-free controller pass. Bunker Wars uses its existing
+  config reader and creates a factory only in the match loader. Project
+  policies without a validation hook use `validate:none`.
+* `GridFieldData.h` maps to game/grid_field_data and rules_data for
+  enums, effects, emitters, fuel, kernels and defaults. game/outside
+  owns fuel tests and raw conversions. rules_fields applies map overrides.
+  game/grid_field_setup copies definitions and keeps the resolved rules
+  view unless a map supplies its own. Row numbers from the rules document
+  were previously interpreted in the combined match document. The actual
+  view value is the GridFieldDef JSON member. The unused C++ FieldViewDef
+  wrapper has no separate consumer. field_start and map_fields own rounded
+  dimensions, fills and RLE.
 
 ## Checks
 
-- `tests/fledge/modules/host_rules_test.fdg` compiled and interpreted, fixed and float, 365 checks each. Covers extra keys, duplicate rejection and empty second transfer.
-- `tests/game/script_data.cpp` compares mode 6 with real Lua on existing units, including a pre-seeded second entity, health changes, individual blob bytes, FNV, whole-match checksum, deep/COW rewind, fresh load and access audit. Release CTest passed script_data, script_query_access, native_system and livepatch_lua_twin. Feature manifest passed. Client linked and bundled without an interactive run.
-- `tests/tools/fledge_direct_rules.py RUNNER --bench-only --compare REFERENCE` ran all 21 original bench maps including 5000 units. Both mixed and standalone builds agreed with their respective Lua references on logs and replay. The 100-unit data map also passed snapshot, serialized and fresh serialized restore, load and replay at 200 ticks with final checksum `ab8ea07c17c48b2c`.
-- Mac arm64 deterministic Release, one worker, medians of 11 alternating pairs in ms. The first mixed run overlapped compilation (791.677 → 785.312 ticks, 958.717 → 961.036 wall). A separate run after compilation compared the mixed host at `e8e6570f2c` with the new mixed bench path (789.897 → 773.232 ticks, 954.539 → 936.586 wall). Original native `257968fad3` versus standalone Fledge measured 22.349 → 4.080 ticks, 45.691 → 16.005 wall. The native session transfer still dominates the mixed path.
+Pinned `fledge test --interpret --filter "host data"` passed 6/6 in
+fixed and 6/6 with `--feature float`. The real actor test first exposed
+the intentional ActorModule.cpp refusal for tick rate 20 versus 30.
+It now asserts that refusal and then launches at 30. The remaining cases
+exercise optional host registration from tests/build/optional_host_factory.cpp,
+UTF-8 boundaries and signed words, menu isolation and malformed archives,
+view inheritance and overrides, Q16/RLE and rules diagnostic precedence.
 
-- Full standalone checksum output matched the saved native reference byte for byte (108/108).
+Fixed filters passed for project AI (5), registered bots (6), wave rules
+(3), prompt decisions (1), a default headless project (1), actor map
+override (1), both live edit packing checks (2), project aliases (1)
+and composed rules (1). Staged Bunker Wars passed `fledge check` for
+project_native and bw_ai_controller_test with its real project_ai.
 
-## Next
-
-Lab needs grid threshold binding across session refresh, pending effects and preservation of script arguments. Verify those before accepting lab. Existing Lua projects still select Lua. This stage does not migrate client presentation or remove the native interpreter. Progress is 31.4% switched and 59.8% written.
+The six Ready entries cover standalone behavior. No C++ files were
+removed. Check packaged builds and remaining C++ callers before switching.
+No native build, full test run or regeneration was performed in this stage.
