@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Let a trusted build link C or C++ functions into interpreted Fledge modules by ID for both live matches and parity. Keep default interpreter builds isolated. See [checks](../agent-handoffs/fledge-apps-live-script-bindings.md).
+
 Package the pinned Bunker Wars AI with the generic Fledge headless kit and select it offline for Shroom Wars. Verify the decision sources and both installers on each architecture. See [checks](../agent-handoffs/fledge-apps-bw-source-kit.md).
 
 Supply the pinned planet-demo Fledge factory alongside generic source kits so offline headless builds can use the existing planet selector. See [checks](../agent-handoffs/fledge-apps-planet-source-kit.md).

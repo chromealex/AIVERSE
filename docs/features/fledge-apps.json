@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_interpreted_bindings.py",
+    "tests/fledge/script_bindings/pulse.c",
+    "tests/fledge/script_bindings/pulse.cpp",
+    "docs/agent-handoffs/fledge-apps-live-script-bindings.md",
     "docs/agent-handoffs/fledge-apps-bw-source-kit.md",
     "docs/agent-handoffs/fledge-apps-planet-source-kit.md",
     "docs/agent-handoffs/fledge-apps-shared-game-rules.md",
