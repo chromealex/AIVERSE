@@ -34,37 +34,47 @@ struct _Turn {
 	past4: [int]
 }
 
+// Keep the native match_people strides, including zero padding. Ending
+// reads only the clock, character and team state, never the grid.
+struct GridColumns { unit:[num.Num], unit1:[u8], units:[int] }
+
+fn grid_columns(h:host.Host,what:int) -> GridColumns {
+	let bodies = h.g.grid_body
+	let count = what==m.DO_ENDING ? 0 : len(bodies.owner)
+	let unit = array(count*m.UNIT,num.zero())
+	let unit1:[u8] = array(count*m.UNIT1,0)
+	let units = array(count*2,0)
+	for i in 0..count {
+		let u = pools.at(bodies,i)
+		let at = i*m.UNIT
+		unit[at+1] = u.radius
+		unit[at+m.U_LOW] = u.min_.x
+		unit[at+m.U_LOW+1] = u.min_.y
+		unit[at+m.U_LOW+2] = u.min_.z
+		unit[at+m.U_HIGH] = u.max_.x
+		unit[at+m.U_HIGH+1] = u.max_.y
+		unit[at+m.U_HIGH+2] = u.max_.z
+		unit1[i*m.UNIT1] = u.team
+		unit1[i*m.UNIT1+m.U_BUILT] = u.structure ? 1 : 0
+		units[2*i] = int(bodies.owner[i].index)
+		units[2*i+1] = int(bodies.owner[i].gen)
+	}
+	return GridColumns {unit,unit1,units}
+}
+
 // Runs a part of match_people.fdg; `much` is the first word of the question, `fly` the shot that flies.
 fn _run(h: host.Host, what, a, b, c: int, much: long, fly: host.Shot) -> bool {
 	let p = h.people
 	let r = h.rules
 	let every = what==m.DO_PEOPLE
-	let bodies = h.g.grid_body
-	let unit: [num.Num] = []
-	let unit1: [u8] = []
-	let units: [int] = []
-	for i in 0..len(bodies.owner) {
-		let u = pools.at(bodies, i)
-		push(unit, num.zero())
-		push(unit, u.radius)
-		for x in [u.min_, u.max_] {
-			push(unit, x.x)
-			push(unit, x.y)
-			push(unit, x.z)
-		}
-		push(unit1, u.team)
-		push(unit1, u.structure ? 1 : 0)
-		for _ in 2..m.UNIT1 { push(unit1, 0) }
-		push(units, int(bodies.owner[i].index))
-		push(units, int(bodies.owner[i].gen))
-	}
+	let grid = grid_columns(h,what)
 	let t = _Turn { h, q: array(12, num.zero()), w: array(8, long(0)), near: [], things: [], clouds: [], past: array(every ? 3*p.count : 0, num.zero()), past4: array(every ? 4*p.count : 0, 0) }
 	t.w[0] = much
 	return m.run(m.Match {
 		tick: h.g.tick, c: h.whole, r: h.numbers, guns: h.guns, gun: h.gun, ladders: h.ladders, sites: h.sites, spawns: h.spawns, bots: h.rides.race!=none ? h.nobody : h.bots, at: p.at,
 		id4: p.id4, id1: p.id1, body: p.body, body4: p.body4, body1: p.body1, health: p.health, health1: p.health1, arms: p.arms, arms4: p.arms4, arms1: p.arms1,
 		money: p.money, keys: p.keys, keys4: p.keys4, keys1: p.keys1, act: p.act, act4: p.act4, act1: p.act1, blade: p.blade, blade4: p.blade4, blade1: p.blade1,
-		cars: host.rows_of_cars(h), car: h.cars.n, car4: h.cars.w, car1: h.cars.b, unit, unit1, units, round: h.round, round4: h.round4, round1: h.round1, state: h.state,
+		cars: host.rows_of_cars(h), car: h.cars.n, car4: h.cars.w, car1: h.cars.b, unit:grid.unit, unit1:grid.unit1, units:grid.units, round: h.round, round4: h.round4, round1: h.round1, state: h.state,
 		hurt_by: h.hurt_by, hurt_with: h.hurt_with, fly: fly.n, fly4: fly.w, fly1: fly.b, past: t.past, past4: t.past4, q: t.q, w: t.w,
 		ask: (kind, x, y) => _answer(t, kind, x, y), part: h.numbers[0]
 		}, what, a, b, c)

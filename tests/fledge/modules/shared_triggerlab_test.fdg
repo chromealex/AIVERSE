@@ -2,6 +2,7 @@
 use actor_project
 use fs
 use game/actor_host
+use game/actor_play as play
 use game/actor_people as people
 use game/actor_wire as wire
 use game/command
@@ -304,4 +305,57 @@ test "shared triggerlab road_race grid cars have a single drive owner" {
 	if !num.FLOAT { assert count==4&&len(bytes)==60941&&unchecked(u64(run.checksum(a.r)))==6136651973690677807 }
 	_typed(c)?
 	if let _ = _make(c) { assert false } else why { assert contains(why,"driving") }
+}
+
+// The original actor_play._run wire layout, checked by fixed offsets rather
+// than the packing loop. Only the ending pass never consults these bodies.
+fn _check_grid_columns(h:actor_host.Host) {
+	let bodies = h.g.grid_body
+	let n = len(bodies.owner)
+	assert n>=3&&buttons.UNIT==8&&buttons.UNIT1==64
+	let empty = play.grid_columns(h,buttons.DO_ENDING)
+	assert len(empty.unit)==0&&len(empty.unit1)==0&&len(empty.units)==0
+	for what in [buttons.DO_PEOPLE,buttons.DO_DAMAGE,buttons.DO_CAR,buttons.DO_FLIGHT,buttons.DO_ROUNDS,buttons.DO_UNIT] {
+		let cols = play.grid_columns(h,what)
+		assert len(cols.unit)==8*n&&len(cols.unit1)==64*n&&len(cols.units)==2*n
+		var built = 0
+		var moving = 0
+		var teams = 0
+		for i in 0..n {
+			let e = bodies.owner[i]
+			let b = pools.get(bodies,e)
+			assert cols.units[2*i]==int(e.index)&&cols.units[2*i+1]==int(e.gen)
+			assert cols.unit1[64*i]==b.team&&cols.unit1[64*i+1]==(b.structure ? 1 : 0)
+			for k in 2..64 { assert cols.unit1[64*i+k]==0 }
+			assert cols.unit[8*i]==num.zero()&&cols.unit[8*i+1]==b.radius
+			assert cols.unit[8*i+2]==b.min_.x&&cols.unit[8*i+3]==b.min_.y&&cols.unit[8*i+4]==b.min_.z
+			assert cols.unit[8*i+5]==b.max_.x&&cols.unit[8*i+6]==b.max_.y&&cols.unit[8*i+7]==b.max_.z
+			if b.structure { built++ } else { moving++ }
+			if b.team==1 { teams |= 1 }
+			if b.team==2 { teams |= 2 }
+		}
+		assert built>0&&moving>0&&teams==3
+	}
+}
+
+test "shared triggerlab packs live grid rows and recycled generations for every actor operation except ending" {
+	let a = _make(_content("deathmatch")?)?
+	let r = a.r
+	let worker = _worker(r,1)
+	let from = pools.get(r.g.transform,worker).pos
+	run.inject(r,_move(r,1,from+_at(4,4)))
+	_act(r,1000,0,0)
+	_check_grid_columns(a.h)
+	let before = pools.get(r.g.grid_body,worker).min_
+	for _ in 1..30 { _act(r,1000,0,0) }
+	let body = pools.get(r.g.grid_body,worker)
+	assert vec.length(body.min_-before)>num.one()
+	// Fresh match IDs mostly have generation zero. Reuse an empty slot and
+	// attach a copy of the moving body so a missing generation cannot pass.
+	let spare = pools.born(r.g.living)
+	pools.gone(r.g.living,spare)
+	let recycled = pools.born(r.g.living)
+	assert recycled.index==spare.index&&recycled.gen!=spare.gen
+	pools.put(r.g.grid_body,recycled,body)
+	_check_grid_columns(a.h)
 }
