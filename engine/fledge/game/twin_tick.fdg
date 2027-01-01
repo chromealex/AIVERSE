@@ -1081,6 +1081,7 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
+		if name=="game.grid_path"||name=="game.grid_sample_segment" { return [twin_grid.call(h,name,args)?] }
 		if starts_with(name,"driving.") { return [twin_units.driving_query(g,name,args)?] }
 		if starts_with(name,"services.") { return twin_services.call(g,name,args)? }
 		if starts_with(name,"prompt.") { return twin_prompts.call(h,g,name,args)? }
@@ -1089,7 +1090,6 @@ fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 		if starts_with(name,"progression.") { return twin_progression.call(h,g,name,args)? }
 		if starts_with(name,"raid.") { return [twin_raid.call(h,g,name,args)?] }
 		if starts_with(name,"encounters.") { return [twin_encounters.call(h,g,name,args)?] }
-		if name=="game.grid_path"||name=="game.grid_sample_segment" { return [twin_grid.call(h,name,args)?] }
 		if syntax.spatial(name) { return twin_spatial.call(h,g,name,args)? }
 		if name=="game.after" { return project_calls.after(h,g,args)? }
 		if name=="game.data" { return [project_state.data(h,g,_at(args,0))?] }
@@ -1125,7 +1125,13 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 		let n = nodes[i]
 		let previous = h.line
 		if n.line>0 { h.line = n.line }
-		if i==len(nodes)-1&&n.op=="rest" {
+		// Literal arguments have exactly one result. Preserve the same
+		// instruction charge and active source line without re-entering
+		// the full expression dispatcher for each coordinate.
+		if n.op=="int" {
+			_spend(h)?
+			push(values,_literal_integer(n.text))
+		} else if i==len(nodes)-1&&n.op=="rest" {
 			_slots(h,1+len(h.extra))?
 			for v in h.extra { push(values,v) }
 		} else if i==len(nodes)-1&&n.op=="query" {
@@ -1483,10 +1489,19 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	return result
 }
 
+fn _literal_integer(s:str) -> Value {
+	if len(s)==1&&s[0]>='0'&&s[0]<='9' { return _number(s[0]-'0') }
+	return _number(long(s))
+}
+
 fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
+	if op=="int" { return _literal_integer(name) }
+	if op=="string" { return _text(name) }
+	if op=="nil" { return _nil() }
+	if op=="project_state" { return project_state.state(h,g)? }
 	if op=="project_require" {
 		if !h.project||!has(h.session.modules,name) { fail("missing project module "+name) }
 		return _module(h,g,h.session.modules[name])?
@@ -1520,9 +1535,6 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		if let c = h.cmd { return _command(h,g,node,c)? }
 		fail("command unavailable")
 	}
-	if op=="int" { return _number(long(name)) }
-	if op=="string" { return _text(name) }
-	if op=="nil" { return _nil() }
 	if op=="length"||op=="index" {
 		let table = _expr(h,g,node.args[0])?
 		if op=="length" { return _number(_length(h,table)?) }
@@ -1547,7 +1559,6 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="project_arg" {
 		return _at(h.project_args,name=="" ? 0 : int(name))
 	}
-	if op=="project_state" { return project_state.state(h,g)? }
 	if op=="query" { return _at(_query(h,g,name,_values(h,g,node.args,0)?)?,0) }
 	if op=="list" {
 		let values = _values(h,g,node.args,0)?
@@ -1596,12 +1607,12 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			i--
 			if h.locals[i].name==name { return h.locals[i].value }
 		}
-		if syntax.iterator(name) { return twin_pairs.factory(name) }
-		if syntax.builtin(name) { return Value {kind:FUNCTION,n:-5,text:name,items:none} }
 		if name=="assert" { return Value {kind:FUNCTION,n:-4,text:"",items:none} }
 		if name=="print" { return Value {kind:FUNCTION,n:-3,text:"",items:none} }
 		if name=="select" { return Value {kind:FUNCTION,n:-1,text:"",items:none} }
 		if name=="tostring" { return Value {kind:FUNCTION,n:-2,text:"",items:none} }
+		if syntax.iterator(name) { return twin_pairs.factory(name) }
+		if syntax.builtin(name) { return Value {kind:FUNCTION,n:-5,text:name,items:none} }
 		fail("unknown local "+name)
 	}
 	if op=="rest" { return _at(h.extra,0) }

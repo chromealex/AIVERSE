@@ -75,6 +75,23 @@ fn checked_line(w,h:int,x,z,to_x,to_z,margin:num.Num,density:int,open:fn(int)->b
 	let dz = to_z-z
 	let steps = num.floored(num.times(num.root(dx*dx+dz*dz), density))+1
 	if steps>65536 { return none }
+	// Between integer endpoints on one axis, an unpadded line with at
+	// least two samples per cell cannot skip a cell. Q16 truncation adds
+	// at most 4096/65536 cells to a half-cell step. The first probe is
+	// after the origin, which matters when travelling left or upwards.
+	if margin==num.zero()&&density>=2&&(dx==num.zero()||dz==num.zero())&&
+		num.is_whole(x)&&num.is_whole(z)&&num.is_whole(to_x)&&num.is_whole(to_z) {
+		let first=num.one()/num.of(steps)
+		let start=int(num.floored(z+dz*first))*w+int(num.floored(x+dx*first))
+		let end=int(num.floored(to_z))*w+int(num.floored(to_x))
+		let stride=(start<end ? 1 : -1)*(dx==num.zero() ? w : 1)
+		var c=start
+		while c!=end {
+			if !open(c) { return false }
+			c+=stride
+		}
+		return open(end)
+	}
 	var last = -1
 	for i in 1..int(steps)+1 {
 		let part = num.of(i)/num.of(steps)
@@ -115,4 +132,17 @@ test "straight paths in reverse, wall detours and probes near margins" {
 	assert len(detour)==5&&detour[0]==1&&detour[4]==3
 	let half=num.ratio(1,2)
 	assert !line_open(3,1,half,half,num.ratio(7,8),half,num.ratio(1,4),16,c=>c==0)
+}
+
+test "whole-cell segment probes exclude a reverse start and include the goal" {
+	let a=num.zero()
+	let b=num.of(3)
+	for rate in [2,8,16] {
+		assert line_open(4,4,b,a,a,a,a,rate,c=>c!=3)
+		assert line_open(4,4,a,b,a,a,a,rate,c=>c!=12)
+		assert !line_open(4,4,a,a,a,b,a,rate,c=>c!=4)
+		assert !line_open(4,4,a,a,b,a,a,rate,c=>c!=0)
+		assert !line_open(4,4,b,a,a,a,a,rate,c=>c!=0)
+		assert !line_open(4,4,b,b,b,b,a,rate,c=>c!=15)
+	}
 }
