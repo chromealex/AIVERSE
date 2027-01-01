@@ -1,0 +1,5 @@
+// v2/PulseModule.cpp tick. The caller retains NativeState across edits.
+fn tick(now,period,amount,pulse:long) -> long {
+	if now%period==0 { return pulse+2*amount }
+	return pulse
+}

@@ -8,6 +8,7 @@
     "tests/livepatch/fledge_pulse.h",
     "tests/livepatch/fledge_pulse.c",
     "tests/livepatch/fledge_twin.cpp",
+    "tests/tools/fledge_pulse_embed.py",
     "docs/agent-handoffs/fledge-clients-pulse-embed.md",
     "engine/fledge/locomotion_states.fdg",
     "engine/fledge/game/library_settings.fdg",
