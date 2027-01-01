@@ -9,6 +9,7 @@
 #include "engine/sim/HostSystems.h"
 #include "engine/world/nereid/NereidSphereInteractions.h"
 #include "engine/sim/Simulation.h"
+#include <algorithm>
 #include <bit>
 #include <exception>
 #include <memory>
@@ -58,7 +59,14 @@ Command sentFrom(MatchReader& in) {
 class Session {
 public:
     explicit Session(Simulation& s) : sim(s), core(s.module().as<GameCore>()) {
+        // Adjacent loans usually transfer the same pools. Keep only a size
+        // hint per thread, never the state of a prior match or a borrowed pointer.
+        static thread_local size_t words = 0, sections = 0;
+        had.w.reserve(words);
+        had.cuts.reserve(sections);
         giveMatch(had, sim);
+        words = std::min<size_t>(had.w.size() + had.w.size() / 8, 131072);
+        sections = had.cuts.size();
         memory = nemi_game_fdg_memory_new(int64_t(had.w.size()) * 32);
         const auto* scripts = core.scripts();
         Inside in(memory);
@@ -134,7 +142,9 @@ private:
             bring();
             const int64_t answer = asked(what, w, in, n);
             sim.settle();   // what they asked of the game layer in turn
-            had = {}; giveMatch(had, sim);
+            had.w.clear();
+            had.cuts.clear();
+            giveMatch(had, sim);
             call(Refresh, 0, had.w.data(), int64_t(had.w.size()));
             sim.lend(me, back);
             return answer;

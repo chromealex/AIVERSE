@@ -386,25 +386,26 @@ static int play(const Args& a, const std::string& module, const std::string& rul
         }
     }
     std::map<uint16_t, int> ev;
-    const uint32_t maxTicks = a.maxSeconds * sim.tickRate();
-    if (a.verifyRestore) {
-        const auto problem = nemi_game_fdg_restore_interval(a.restoreAt, a.restoreTicks, a.maxSeconds, sim.tickRate(), sim.tick());
-        if (problem.len) { std::fprintf(stderr, "%.*s\n", int(problem.len), problem.ptr); return 2; }
-    }
     SimSnapshot restoreSnapshot;
     std::vector<std::string> restoreBots;
     std::vector<int64_t> restoreChecks;
     std::string restoreBytes;
     uint64_t restoreHash=0;
-    bool restoreSaved=false,restoreVerified=false;
     std::vector<std::pair<uint32_t, int64_t>> stepTimes;   // --tick-times
-    auto t0 = std::chrono::steady_clock::now();
-    if (!a.quiet) std::printf("Match: %s  seed=%llu\n", mapPath.c_str(), (unsigned long long)a.seed);
-    while (sim.result() == 0 && sim.tick() < maxTicks) {
-        if (a.verifyRestore && !restoreSaved && sim.tick()==uint64_t(a.restoreAt)*sim.tickRate()) {
-            sim.saveState(restoreSnapshot);restoreBytes=sim.serialize();restoreHash=sim.checksum();restoreSaved=true;
-            for (const auto& bot : bots) restoreBots.push_back(bot.saveState(sim));
-        }
+    std::chrono::steady_clock::time_point t0;
+    const auto begin = [&] {
+        t0 = std::chrono::steady_clock::now();
+        if (!a.quiet) std::printf("Match: %s  seed=%llu\n", mapPath.c_str(), (unsigned long long)a.seed);
+        return true;
+    };
+    const auto capture = [&] {
+        sim.saveState(restoreSnapshot);
+        restoreBytes = sim.serialize();
+        restoreHash = sim.checksum();
+        for (const auto& bot : bots) restoreBots.push_back(bot.saveState(sim));
+        return true;
+    };
+    const auto step = [&] {
         for (auto& b : bots) b.update(sim);
         if (!a.tickTimes.empty() || game::luaProfileEnabled()) {
             game::luaProfileTickBegin();
@@ -415,33 +416,42 @@ static int play(const Args& a, const std::string& module, const std::string& rul
             if (!a.tickTimes.empty()) stepTimes.emplace_back(sim.tick(), us);
         } else sim.step();
         for (auto& e : sim.events()) ev[e.type]++;
-        if (restoreSaved && !restoreVerified) {
-            restoreChecks.push_back(std::bit_cast<int64_t>(sim.checksum()));
-            if (restoreChecks.size()>=a.restoreTicks || sim.result()!=0) {
-                if (!verifyRestore(sim,bots,restoreSnapshot,restoreBytes,restoreBots,restoreHash,restoreChecks,cfg,rulesJson,mapJson)) return 1;
-                restoreVerified=true;
-            }
-        }
-        if (sim.tick() % rep.checksumInterval == 0) rep.checksums.emplace_back(sim.tick(), sim.checksum());
-        if (!a.quiet && sim.tick() % (sim.tickRate() * 60) == 0) printMatchReport(sim, game::MatchArgs{}.add(1).add(0));
-        if (a.saveAt && sim.tick() == a.saveAt * sim.tickRate() && !a.saveFile.empty()) {
-            std::string bytes = sim.serialize();
-            std::ofstream(a.saveFile, std::ios::binary) << bytes;
-            std::vector<std::string> states;
-            for (const auto& bot : bots) states.push_back(bot.saveState(sim));
-            std::vector<fl_str> raw;
-            for (const auto& state : states) raw.push_back({state.data(), int64_t(state.size())});
-            const auto ai = nemi_game_fdg_bot_save(seats, {raw.data(), int64_t(raw.size())});
-            if (!ai.ptr) throw std::runtime_error(nemi_game_fdg_error());
-            std::ofstream(a.saveFile + ".ai", std::ios::binary).write(ai.ptr, ai.len);
-            std::printf("Saved %s: t=%us, %zu bytes, checksum %016llx\n", a.saveFile.c_str(), a.saveAt, bytes.size(), (unsigned long long)sim.checksum());
-        }
-    }
-    if (a.verifyRestore) {
-        int64_t code = 2;
-        const auto problem = nemi_game_fdg_restore_end(restoreVerified, restoreVerified && scriptErrors(sim), {&code, 1});
-        if (code) { std::fprintf(stderr, "%.*s\n", int(problem.len), problem.ptr); return int(code); }
-    }
+        // A streaming stall keeps the tick unchanged and the match running.
+        return ReplayMark{sim.tick(), sim.result() == 0 ? 1 : 0};
+    };
+    const auto sample = [&](bool last) {
+        restoreChecks.push_back(std::bit_cast<int64_t>(sim.checksum()));
+        return !last || verifyRestore(sim, bots, restoreSnapshot, restoreBytes, restoreBots,
+                                      restoreHash, restoreChecks, cfg, rulesJson, mapJson);
+    };
+    const auto writeSave = [&] {
+        std::string bytes = sim.serialize();
+        std::ofstream(a.saveFile, std::ios::binary) << bytes;
+        std::vector<std::string> states;
+        for (const auto& bot : bots) states.push_back(bot.saveState(sim));
+        std::vector<fl_str> raw;
+        for (const auto& state : states) raw.push_back({state.data(), int64_t(state.size())});
+        const auto ai = nemi_game_fdg_bot_save(seats, {raw.data(), int64_t(raw.size())});
+        if (const char* why = nemi_game_fdg_error()) throw std::runtime_error(why);
+        if (!ai.ptr || ai.len < 0) throw std::runtime_error("invalid Fledge bot save result");
+        std::ofstream(a.saveFile + ".ai", std::ios::binary).write(ai.ptr, ai.len);
+        std::printf("Saved %s: t=%us, %zu bytes, checksum %016llx\n", a.saveFile.c_str(), a.saveAt, bytes.size(), (unsigned long long)sim.checksum());
+        return true;
+    };
+    std::exception_ptr error;
+    int64_t code = -1;
+    const auto problem = nemi_game_fdg_match_clock(a, sim.tick(), sim.tickRate(), rep.checksumInterval,
+        sim.result() != 0, !a.saveFile.empty(), MatchCallback{error, begin}, MatchCallback{error, capture},
+        MatchCallback{error, step}, MatchCallback{error, sample},
+        MatchCallback{error, [&] { rep.checksums.emplace_back(sim.tick(), sim.checksum()); return true; }},
+        MatchCallback{error, [&] { printMatchReport(sim, game::MatchArgs{}.add(1).add(0)); return true; }},
+        MatchCallback{error, writeSave}, MatchCallback{error, [&] { return scriptErrors(sim); }}, {&code, 1});
+    if (error) std::rethrow_exception(error);
+    if (const char* why = nemi_game_fdg_error()) throw std::runtime_error(why);
+    if (code < 0 || code > 2 || !problem.ptr || problem.len < 0 || problem.len > INT32_MAX)
+        throw std::runtime_error("invalid Fledge match clock result");
+    if (problem.len) std::fprintf(stderr, "%.*s\n", int(problem.len), problem.ptr);
+    if (code) return int(code);
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     rep.endTick = sim.tick();
     rep.finalChecksum = sim.checksum();

@@ -4,6 +4,7 @@
 use game/command
 use game/match_run
 use game/replay
+use headless_clock
 use match_bytes
 use relaunch
 use replay_checks as checks
@@ -20,7 +21,7 @@ fn begin(r: match_run.Run, build: str) -> replay.Replay {
 // The interval is in ticks and is independent of the tick rate.
 fn observe(rep: replay.Replay, r: match_run.Run) {
 	let tick = r.g.tick
-	if rep.sums_every>0&&tick>0&&tick%rep.sums_every==0 {
+	if tick>0&&headless_clock.checkpoint_due(tick,rep.sums_every) {
 		push(rep.sums, replay.Sum { tick, value: match_run.checksum(r) })
 	}
 }

@@ -4,6 +4,7 @@ use game/headless_roster as roster
 use game/headless_script_log as script_log
 use game/vision
 use headless_report
+use headless_clock
 use places
 use game/headless_generate as generate
 use game/headless_project as projects
@@ -122,7 +123,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		ok(value) => value
 		err(why) => return Reply { code: 2, out: join(lines, "\n"), error: why }
 	}
-	let limit = (a.max_seconds*r.g.tick_rate)&4294967295
+	let limit = headless_clock.limit(a.max_seconds,r.g.tick_rate)
 	let seats = sim.seats(r)
 	let events: {int: int} = {}
 	let times: [str] = []
@@ -145,8 +146,8 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		for e in r.g.events { events[e.type_] = get(events, e.type_, 0)+1 }
 		if !restore.after(verification, r, lines) { return Reply { code: 1, out: join(lines, "\n"), error: "" } }
 		sums.observe(rep, r)
-		if !a.quiet&&r.g.tick%(r.g.tick_rate*60)==0 { roster.status(lines, r.g) }
-		if a.save_at>0&&r.g.tick==a.save_at*r.g.tick_rate&&a.save_file!="" {
+		if headless_clock.report_due(r.g.tick,r.g.tick_rate,a.quiet) { roster.status(lines, r.g) }
+		if headless_clock.save_due(r.g.tick,a.save_at,r.g.tick_rate,a.save_file!="") {
 			_deliver(lines,stdout)
 			push(lines, saves.save(r, a.save_file, write)?)
 		}
