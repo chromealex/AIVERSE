@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Dispatch direct and scripted orders and command filters through the Fledge interpreter. Retain the registered native handler whenever a script omits that hook. See [checks](../agent-handoffs/fledge-apps-interpreted-commands.md).
+
 Let project installers register interpreted tick adapters and test user-defined module identifiers, command routing and runtime cost. See [checks](../agent-handoffs/fledge-apps-script-projection.md).
 
 Build standalone headless with `NEMI_FLEDGE_INTERPRETER=ON` to run a local
