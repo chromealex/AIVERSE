@@ -335,20 +335,20 @@ function(nemi_headless_default result)
         set(${ARGV1} OFF PARENT_SCOPE)
     endif()
     set(${result} OFF PARENT_SCOPE)
-    # The desktop client owns the loader. main.cpp never loads shared
-    # code. With no native project, Build.cmake has no module to export
-    # from headless. Keep rejecting a C-only build that requests a loader.
+    # Only the desktop client loads the shared module. Build.cmake still
+    # builds it for the client. A standalone runner needs either a pinned
+    # static equivalent or a build-time check that no registry appeared.
+    set(factory OFF)
     if(NEMI_NATIVE_HOT_RELOAD)
         if(CMAKE_SCRIPT_MODE_FILE OR NEMI_HEADLESS_ONLY OR NOT TARGET nemi_native_hot
-           OR NEMI_NATIVE_DIR OR NOT _native_dir OR NEMI_PLUGIN_SOURCES OR NEMI_PLUGIN_FRAMEWORKS)
+           OR NOT _native_dir OR NEMI_PLUGIN_SOURCES OR NEMI_PLUGIN_FRAMEWORKS)
             return()
         endif()
         # Directory.cmake also looks beside the engine for exported builds.
         # Watch creation and removal even when a template skips data checks.
         file(GLOB native_reload_inputs CONFIGURE_DEPENDS
             "${_native_dir}" "${PROJECT_SOURCE_DIR}/native/CMakeLists.txt")
-        if(native_reload_inputs OR EXISTS "${_native_dir}" OR IS_SYMLINK "${_native_dir}"
-           OR EXISTS "${PROJECT_SOURCE_DIR}/native/CMakeLists.txt"
+        if(IS_SYMLINK "${_native_dir}" OR EXISTS "${PROJECT_SOURCE_DIR}/native/CMakeLists.txt"
            OR IS_SYMLINK "${PROJECT_SOURCE_DIR}/native/CMakeLists.txt")
             return()
         endif()
@@ -413,9 +413,7 @@ function(nemi_headless_default result)
         return()
     elseif(sample STREQUAL "ON")
         set(supported ON)
-        if(ARGC GREATER 1)
-            set(${ARGV1} sample PARENT_SCOPE)
-        endif()
+        set(factory sample)
     elseif(NEMI_CONTENT_DIR IN_LIST data_projects
            AND NOT NEMI_NATIVE_DIR
            AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native" AND NOT EXISTS "${_native_dir}")
@@ -439,8 +437,8 @@ function(nemi_headless_default result)
                 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                     "${_native_dir}/CMakeLists.txt" "${_native_dir}/Income.cpp")
                 nemi_headless_income_factory(supported "${_native_dir}")
-                if(ARGC GREATER 1 AND supported)
-                    set(${ARGV1} income PARENT_SCOPE)
+                if(supported)
+                    set(factory income)
                 endif()
             endif()
         elseif(name STREQUAL "shroomwars"
@@ -448,7 +446,12 @@ function(nemi_headless_default result)
                AND NEMI_NATIVE_DIR STREQUAL _native_dir
                AND EXISTS "${_native_dir}/project_native.fdg"
                AND EXISTS "${_native_dir}/project_ai.fdg")
-            set(supported ON)
+            nemi_headless_sample_factory(supported "${_native_dir}")
+            if(supported STREQUAL "ON")
+                set(factory sample)
+            else()
+                set(supported OFF)
+            endif()
         endif()
     endif()
     # A user project can supply its own Fledge installer if all its simulation
@@ -537,8 +540,8 @@ function(nemi_headless_default result)
                     list(APPEND binding "--wizard-digest=${CMAKE_MATCH_1}")
                     list(REMOVE_AT inputs 0)
                 endif()
-                if(sample MATCHES "^copy_" AND ARGC GREATER 1)
-                    set(${ARGV1} "${sample}" PARENT_SCOPE)
+                if(sample MATCHES "^copy_")
+                    set(factory "${sample}")
                 endif()
                 set_property(DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT TRUE)
                 set_property(DIRECTORY PROPERTY NEMI_HEADLESS_BOUND "${binding}")
@@ -558,8 +561,14 @@ function(nemi_headless_default result)
     if(NEMI_DESKTOP AND (NEMI_FLEDGE_SOURCE OR _kit_candidate) AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC
        AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$" AND arch_supported
        AND supported)
-        if(NEMI_NATIVE_HOT_RELOAD)
+        if(NEMI_NATIVE_HOT_RELOAD AND NOT factory)
+            if(NEMI_NATIVE_DIR OR native_reload_inputs OR EXISTS "${_native_dir}")
+                return()
+            endif()
             set_property(DIRECTORY PROPERTY NEMI_HEADLESS_CHECK_NO_FACTORY TRUE)
+        endif()
+        if(ARGC GREATER 1)
+            set(${ARGV1} "${factory}" PARENT_SCOPE)
         endif()
         set(${result} ON PARENT_SCOPE)
     endif()

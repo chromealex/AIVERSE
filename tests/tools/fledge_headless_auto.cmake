@@ -50,13 +50,30 @@ configure(OFF -DNEMI_FLEDGE_HEADLESS:STRING=AUTO "-DNEMI_FLEDGE_SOURCE:PATH=${BU
 configure(ERROR -DNEMI_FLEDGE_HEADLESS=ON)
 configure(ON -DNEMI_FLEDGE_HEADLESS=AUTO "-DNEMI_FLEDGE_SOURCE:PATH=${SOURCE}")
 
-# The full desktop loader is independent until a native project appears.
+# The desktop loader requires a verified factory when a native project appears.
 configure(ON -DTEST_CLIENT_LOADER=ON -DNEMI_NATIVE_HOT_RELOAD=ON)
 configure(ON -DNEMI_NUMERIC_MODE=deterministic)
 configure(OFF -DNEMI_HEADLESS_ONLY=ON)
 configure(OFF -DNEMI_HEADLESS_ONLY=OFF -DNEMI_PLUGIN_SOURCES=plugin.cpp)
 configure(OFF -DNEMI_PLUGIN_SOURCES= -DNEMI_PROTECT_CONTENT=ON)
-configure(OFF -DNEMI_PROTECT_CONTENT=OFF "-DNEMI_NATIVE_DIR=${income}")
+configure(ON -DNEMI_PROTECT_CONTENT=OFF "-DNEMI_NATIVE_DIR=${income}")
+execute_process(COMMAND "${CMAKE_COMMAND}" --build "${BUILD}" --target nemi_headless_factory_check
+    COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+configure(OFF -DNEMI_FLEDGE_HEADLESS=OFF)
+configure(OFF -DNEMI_FLEDGE_HEADLESS=AUTO "-DNEMI_NATIVE_DIR=${root}/tests/fledge/pulse/native")
+foreach(mode deterministic float)
+    foreach(project libraries strategy world_processes)
+        configure(ON "-DNEMI_NATIVE_DIR=${root}/examples/native/${project}" "-DNEMI_NUMERIC_MODE=${mode}")
+        execute_process(COMMAND "${CMAKE_COMMAND}" --build "${BUILD}" --target nemi_headless_factory_check
+            COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+    endforeach()
+    configure(ON -DNEMI_CONTENT_DIR=templates/shroomwars "-DNEMI_NATIVE_DIR=${root}/games/bunker-wars/native")
+    execute_process(COMMAND "${CMAKE_COMMAND}" --build "${BUILD}" --target nemi_headless_factory_check
+        COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+    configure(ON "-DNEMI_CONTENT_DIR=${root}/demos/fog-memory" -DNEMI_NATIVE_DIR=)
+    configure(OFF "-DNEMI_CONTENT_DIR=${root}/tests/fledge/pulse")
+    configure(ON -DNEMI_CONTENT_DIR=templates/skirmish)
+endforeach()
 string(RANDOM LENGTH 12 token)
 set(pack "${BUILD}/hot-${token}")
 file(MAKE_DIRECTORY "${pack}/skirmish")
