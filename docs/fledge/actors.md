@@ -2,6 +2,8 @@
 
 Store the queue, ledger and cold payloads in the ECS registry. Exercise shared snapshots, retries and idle ticks. See [checks](../agent-handoffs/fledge-actors-region-snapshots.md).
 
+Capture grouped ownership changes in the same transaction journal as individual moves. Verify actor restart frames against native matches. See [checks](../agent-handoffs/fledge-actors-region-reconcile.md).
+
 Stage ledger decoding, deliver bounded revision pages and capture changes through explicit reversible transactions. See [checks](../agent-handoffs/fledge-actors-region-mutations.md).
 
 Process saved activation requests through the shared controller at a structural barrier, with reference admission and ordered retries. See [checks](../agent-handoffs/fledge-actors-region-lifecycle.md).
