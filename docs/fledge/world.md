@@ -7,7 +7,7 @@ Expose traffic services to project Lua through ServiceLedger and direct control.
 Run project Lua prompt menus and their named command callbacks on the shared prompt store. Compare choices, menu replacement, clipping and failures with native Lua. See [checks](../agent-handoffs/fledge-world-project-prompts.md).
 
 Expose the shared commerce system to Lua projects. Compare banking, properties, private storage, accounts, deals and fines against native Lua. See [checks](../agent-handoffs/fledge-world-project-commerce.md).
-Share [race respawn candidates](../agent-handoffs/fledge-world-race-positions.md) across hosts. Check canonical order, current and possible next gates, stale controllers and resource reads against VehicleRace.cpp.
+Share [race respawn candidates](../agent-handoffs/fledge-world-race-positions.md) across hosts. Check canonical order, current and possible next gates, stale controllers, archive phase validation and resource reads against VehicleRace.cpp.
 
 Retain [authored vehicle zones and tracks](../agent-handoffs/fledge-world-match-vehicle-damage.md) in the shared loader. Check damage, repairs, penalties, checkpoints and the library example against C++.
 

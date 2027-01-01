@@ -4,6 +4,7 @@
   "owner": "engine",
   "changed_paths": [
     "engine/fledge/game/vehicle_race.fdg",
+    "engine/fledge/game/vehicle_persistence.fdg",
     "engine/fledge/game/race_files.fdg",
     "tests/fledge/modules/race_positions_test.fdg",
     "tests/fledge/compare/old_sums/race_positions.cpp",
