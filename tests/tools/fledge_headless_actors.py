@@ -108,7 +108,12 @@ def compare_direct(native, fledge, root):
 
 
 def compare_game_direct(native, fledge, root):
-    from fledge_headless_files import replay_payload
+    from fledge_headless_files import playtest, replay_payload
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from tools.importers.unity_vfx.images import read_png
+    finally:
+        sys.path.pop(0)
     from fledge_project_hooks import checksum
 
     programs = (native, fledge)
@@ -158,6 +163,20 @@ def compare_game_direct(native, fledge, root):
             assert read(f"{i}.resume") == rows[0] + b"".join(rows[3:]), (registration, i, "continuation")
             replay, _ = invoke(i, "--replay", f"{peer}.rpl")
             assert re.search(r"^Replay OK: 100 ticks, \d+ commands, 5 checkpoints$", replay, re.M), replay
+
+        def observed(label, *flags, cwd):
+            cmd = [programs[int(label)], "--project", "game", "--workers", "0", "--seed", "7",
+                   "--max-seconds", "3", *flags]
+            p = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=120, check=True)
+            return p.stdout.splitlines(), p.stderr
+
+        before, after = [playtest(folder, (folder / "game").resolve(), str(i), observed) for i in range(2)]
+        assert before[0] == after[0] and before[2:] == after[2:], (registration, "playtest")
+        assert before[1].keys() == after[1].keys(), (registration, "frames")
+        for name in before[1]:
+            # Fledge can omit the alpha channel for opaque frames. Compare all decoded channels.
+            a, b = read_png(before[1][name]), read_png(after[1][name])
+            assert (a.w, a.h, a.rgba) == (b.w, b.h, b.rgba), (registration, name)
 
         # Discard one warm pair. No save, recording, profiling or verification in the timed runs.
         samples = ([], [])
