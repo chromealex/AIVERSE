@@ -26,8 +26,8 @@ FILES = ("CMakeLists.txt", "platform/cmake", "apps/headless/fledge",
          "tools/release/*.py", "tests/tools/fledge_headless_test.py")
 
 
-def extract(work, kit, planet=None):
-    kits = [kit] if planet is None else [kit, planet]
+def extract(work, kit, planet=None, intel=()):
+    kits = [kit] if planet is None else [kit, planet, *intel]
     args = SimpleNamespace(headless_kit=kits, bin=kit.parent.parent, mac_arch="universal",
                            platform="macos" if sys.platform == "darwin" else "linux")
     src = work / "source.tar"
@@ -56,7 +56,7 @@ def extract(work, kit, planet=None):
     return work / "Nemi"
 
 
-def consume(work, source, name):
+def consume(work, source, name, universal=False):
     planet = name.endswith("-planet")
     build = work / ("consumer-planet" if planet else "consumer")
     env = {k: v for k, v in os.environ.items()
@@ -75,7 +75,7 @@ def consume(work, source, name):
     # CMake may itself be translated on macOS. Match the producer's CPU.
     arch = []
     if sys.platform == "darwin" and name.startswith("darwin-"):
-        arch = ["-DCMAKE_OSX_ARCHITECTURES=" + name.split("-")[1]]
+        arch = ["-DCMAKE_OSX_ARCHITECTURES=" + ("arm64;x86_64" if universal else name.split("-")[1])]
     if planet:
         arch.append(f"-DNEMI_CONTENT_DIR:PATH={source / PLANET}")
     run(cmake, "-S", source, "-B", build, *arch, "-DNEMI_HEADLESS_ONLY=ON",
@@ -85,13 +85,25 @@ def consume(work, source, name):
     kit = source / package_headless.DEST / name
     commands = json.loads((build / "compile_commands.json").read_text())
     actual = sorted(Path(row["file"]).resolve() for row in commands)
-    expected = [kit / "program.c", source / "engine/fledge/gpu.c"]
+    program = kit / "program.c"
+    if universal:
+        program = build / "headless-fledge/deterministic/universal-kit/headless/program.c"
+    expected = [program, source / "engine/fledge/gpu.c"]
     expected.extend(kit / "std/lib" / f"{codec}.c" for codec in ("deflate", "jpeg", "png", "stb"))
     if actual != sorted(expected) or "CMAKE_CXX_COMPILER" in package_engine.cmake_cache(build):
         raise SystemExit("Expected only the six distributed C sources")
     run(cmake, "--build", build, "--target", "nemi_headless")
     if planet:
-        run(sys.executable, "-B", source / "tests/tools/fledge_headless_planet.py", build / "nemi_headless")
+        runner = build / "nemi_headless"
+        check = source / "tests/tools/fledge_headless_planet.py"
+        if universal:
+            run("lipo", runner, "-verify_arch", "arm64", "x86_64")
+            for cpu in ("arm64", "x86_64"):
+                thin = build / ("planet-" + cpu)
+                run("lipo", runner, "-thin", cpu, "-output", thin)
+                run(sys.executable, "-B", check, thin)
+        else:
+            run(sys.executable, "-B", check, runner)
         binding = source / PLANET / "native/project_native.fdg"
         saved = binding.read_bytes()
         stamp = binding.stat()
@@ -124,12 +136,17 @@ if __name__ == "__main__":
     parser.add_argument("kit", type=Path, help="host deterministic kit from nemi_headless_distribution")
     parser.add_argument("--headless-planet", "--planet", type=Path,
                         help="matching deterministic kit from nemi_planet_distribution")
+    parser.add_argument("--intel-pair", nargs=2, type=Path, metavar=("GENERIC", "PLANET"),
+                        help="also build a universal macOS planet host from these x86_64 kits and the arm64 pair")
     args = parser.parse_args()
     kit = args.kit.resolve(strict=True)
     planet = args.headless_planet.resolve(strict=True) if args.headless_planet else None
+    intel = [p.resolve(strict=True) for p in args.intel_pair or ()]
+    if intel and (sys.platform != "darwin" or kit.name != "darwin-arm64-deterministic" or not planet):
+        parser.error("--intel-pair requires a macOS arm64 generic and planet pair")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
-        source = extract(work, kit, planet)
+        source = extract(work, kit, planet, intel)
         if planet:
-            consume(work, source, kit.name + "-planet")
+            consume(work, source, kit.name + "-planet", universal=bool(intel))
         consume(work, source, kit.name)
