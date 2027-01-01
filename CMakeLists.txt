@@ -3805,6 +3805,8 @@ if(NEMI_BUILD_HEADLESS)
     nemi_select_headless(_use_fledge_headless _community_checkout)
     if(_use_fledge_headless)
         include(apps/headless/fledge/Program.cmake)
+    elseif(NEMI_FLEDGE_INTERPRETER)
+        message(FATAL_ERROR "NEMI_FLEDGE_INTERPRETER requires standalone Fledge headless. Check the project, compiler pin and NEMI_FLEDGE_HEADLESS setting.")
     else()
         add_executable(nemi_headless apps/headless/main.cpp)
         target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
