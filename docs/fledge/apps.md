@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Run direct Fledge handlers in shared game projects with replay, save, restoration and scoped AUTO selection while keeping unrelated network hosts guarded. See [checks](../agent-handoffs/fledge-apps-shared-game-rules.md).
+
 Share FPS advancement, streaming waits, save and verification control in Fledge while keeping the registered native simulation and content reader available. See [checks](../agent-handoffs/fledge-apps-actor-clock.md).
 
 Allow direct Fledge handlers on shared grid and actor matches with native save parity while keeping pure actor arenas and unsupported servers guarded. See [checks](../agent-handoffs/fledge-apps-actor-direct.md).
