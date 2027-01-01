@@ -244,7 +244,7 @@ struct Legacy {
 };
 std::unique_ptr<g::NativeModule> legacy() { return g::NativeModule::bind<Legacy<>>(); }
 
-std::unique_ptr<Simulation> match(bool cow, bool mixed, bool lua, uint32_t version = 1, bool zone = false) {
+std::unique_ptr<Simulation> match(bool cow, bool mixed, bool lua, uint32_t version = 1, bool zone = false, bool compiled = false) {
     auto rules = Json::parse(R"({"victory":{"mode":"survive","seconds":600},"movement":{"avoidance":"none"},
         "types":{"pawn":{"move":{"speed":1}}},"resources":{"gold":{"kind":"stock","start":17}},
         "commands":{"accept":{"native":"balance","cooldown":2,"cost":{"gold":3}},
@@ -252,6 +252,7 @@ std::unique_ptr<Simulation> match(bool cow, bool mixed, bool lua, uint32_t versi
     rules.set("nativeModules", Json::parse(mixed
         ? R"([{"id":"balance","command":32768,"config":{"initial":7}},{"id":"old"}])"
         : R"([{"id":"balance","command":32768,"config":{"initial":7}}])"));
+    if (compiled) rules.set("fledgeRules", Json::parse(R"(["perk_arena"])"));
     if (lua) {
         rules.set("scripts", Json::parse(R"(["scripts/test.lua"])"));
         rules.set("$scriptSources", Json::parse(R"lua({"scripts/test.lua":"function on_tick(t) state.tick=t end"})lua"));
@@ -268,8 +269,8 @@ std::unique_ptr<Simulation> match(bool cow, bool mixed, bool lua, uint32_t versi
 }
 
 const Ledger& ledger(const Simulation& sim) { return *sim.world().resourceConst<Ledger>(); }
-void exercise(bool cow, bool mixed, bool lua, bool zone) {
-    auto s = match(cow, mixed, lua, 1, zone);
+void exercise(bool cow, bool mixed, bool lua, bool zone, bool compiled = false) {
+    auto s = match(cow, mixed, lua, 1, zone, compiled);
     auto& host = s->module().as<g::GameCore>();
     const World& world = s->world();
     NEMI_TEST_CHECK(bool(world.resourceConst<g::NativeStore>()) == mixed);
@@ -317,11 +318,11 @@ void exercise(bool cow, bool mixed, bool lua, bool zone) {
     const auto bytes = s->serialize();
     NEMI_TEST_CHECK(bytes.size() > 8 && (zone ? uint8_t(bytes[4]) == 20 : (uint8_t(bytes[4]) == 19) == !lua));
     std::string reason;
-    auto loaded = match(cow, mixed, lua, 1, zone);
+    auto loaded = match(cow, mixed, lua, 1, zone, compiled);
     NEMI_TEST_CHECK(loaded->deserialize(bytes, &reason));
     NEMI_TEST_CHECK(loaded->checksum() == hash && loaded->serialize() == bytes);
     NEMI_TEST_CHECK(loaded->world().countExisting<g::ScriptCooldowns>() == 2);
-    auto incompatible = match(cow, mixed, lua, 2, zone);
+    auto incompatible = match(cow, mixed, lua, 2, zone, compiled);
     NEMI_TEST_CHECK(!incompatible->deserialize(bytes, &reason));
     const auto before = loaded->serialize();
     auto corrupt = bytes;
@@ -375,5 +376,6 @@ int main() {
         for (bool mixed : {false, true})
             for (bool lua : {false, true})
                 for (bool zone : {false, true}) exercise(cow, mixed, lua, zone);
+    for (bool cow : {false, true}) exercise(cow, false, false, true, true);
     std::puts("native_system: typed and mixed modules, direct and rules commands, v19, v20 and Lua saves, validator, deep/COW rewind passed");
 }

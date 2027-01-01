@@ -868,9 +868,35 @@ void requiredFiles(std::string& text, std::vector<std::string>& todo) {
 }
 } // namespace
 
+script::HostRules script::hostRules(const Json& rules, const Json& map) {
+    if (!rules.has("fledgeRules") && !map.has("fledgeRules")) return {};
+    if (rules.has("wizardData") || map.has("wizardData"))
+        throw std::runtime_error("wizardData requires standalone Fledge headless");
+    auto selection = [](const Json& doc) {
+        Json fields = Json::object();
+        for (const auto& [key, value] : doc.members()) {
+            if (key != "scripts" && key != "fledgeRules") continue;
+            if (fields.has(key)) throw std::runtime_error("duplicate script declaration: " + key);
+            fields.set(key, value);
+        }
+        return fields.dump(-1);
+    };
+    const auto r = selection(rules), m = selection(map);
+    const auto result = nemi_game_fdg_host_rules({r.data(), int64_t(r.size())}, {m.data(), int64_t(m.size())});
+    if (const char* error = nemi_game_fdg_error()) throw std::runtime_error(error);
+    auto text = [&](int64_t i) { return std::string(result.ptr[i].ptr, size_t(result.ptr[i].len)); };
+    if (result.len == 1) throw std::runtime_error(text(0));
+    if (result.len < 4 || result.ptr[0].len || !result.ptr[1].len)
+        throw std::runtime_error("invalid Fledge registration");
+    HostRules registration{text(1), text(2), size_t(std::stoul(text(3))), {}};
+    for (int64_t i = 4; i < result.len; ++i) registration.functions.push_back(text(i));
+    return registration;
+}
+
 bool embedScripts(Json& rules, const Json& map, const ScriptReader& read, std::string* err) {
-    if (rules.has("fledgeRules") || map.has("fledgeRules")) {
-        if (err) *err = "fledgeRules requires standalone Fledge headless. Use the original project for this host.";
+    try { (void)script::hostRules(rules, map); }
+    catch (const std::runtime_error& error) {
+        if (err) *err = error.what();
         return false;
     }
     if (rules.has("wizardData") || map.has("wizardData")) {

@@ -748,8 +748,14 @@ fn script_engine_allow_command(g: game.Game, me: script.ScriptEngine, c: command
 	if let s = me.rules { return rule_scripts.may_command(g, s, c) }
 	return script.ask(me, script.ORDER, script.order(c))!=0
 }
+// High bit outside the StdFn mask: compiled template handlers share
+// GameCore's command host, including prices and native cooldowns.
+const HOST_COMMANDS = 1<<29
 fn script_engine_run_command(g: game.Game, me: script.ScriptEngine, in_: command.Command) {
-	if let s = me.rules { rule_scripts.give(g, s, in_) } else { script.ask(me, script.RUN, script.order(in_)) }
+	if let s = me.rules {
+		if me.standard&HOST_COMMANDS==0 { rule_scripts.give(g, s, in_); return }
+	}
+	script.ask(me, script.RUN, script.order(in_))
 }
 fn script_engine_allow_build(g: game.Game, me: script.ScriptEngine, player: int, type_: int, at: vec.V3, builder: pools.Entity) -> bool {
 	if let s = me.rules { return rule_scripts.may_build(g, s, player, type_, at, builder) }

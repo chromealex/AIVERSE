@@ -152,6 +152,16 @@ struct ScriptLogEntry {
     std::string text;                           // "scripts/x.lua:12: message" for errors
 };
 
+// Compiled handlers selected from the project documents. The mutable state lives in ScriptStore.
+namespace script {
+struct HostRules {
+    std::string token, initial;
+    size_t handlers = 0;
+    std::vector<std::string> functions;
+};
+HostRules hostRules(const Json& rules, const Json& map);
+}
+
 // Script files of a game: rules "scripts" + map "scripts" (view: rules "viewScripts" + map "viewScripts").
 std::vector<std::string> scriptFiles(const Json& rules, const Json& map, bool view = false);
 // Reads every script file (and the files they require()) with `read` into rules["$scriptSources"]
@@ -186,6 +196,8 @@ public:
     // Extra integer arguments follow the tick (entities as packed handles).
     void callStd(Simulation& sim, StdFn fn, std::initializer_list<int64_t> args = {});
     bool hasSimulationVm() const;
+    const std::string& fledgeRules() const;
+    void fledgeLog(bool wrong, uint32_t tick, const std::string& text);
     bool hasUserScripts() const { return userScripts_; }
     // Writes the VM's `state` and changed entity data into the world (ScriptStore / ScriptData). Runs as the system
     // "scripts.flush" at the end of every tick (ECS-only E4.3) and before checksums, rollback snapshots and saves;

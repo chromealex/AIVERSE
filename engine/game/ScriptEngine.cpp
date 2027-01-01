@@ -59,6 +59,7 @@ struct ScriptEngine::Impl {
     ScriptEngine& self;
     GameCore& m;
     Vm vm;
+    HostRules direct;
     std::vector<Handler> handlers;
     uint32_t evMask = 0;
     uint64_t epochCounter = 0, lastEpoch = 0;
@@ -81,11 +82,7 @@ struct ScriptEngine::Impl {
     Impl(ScriptEngine& s, GameCore& mod) : self(s), m(mod) { for (int& r : stdRefs) r = LUA_NOREF; }
 
     void logLine(bool error, const std::string& text) {
-        ScriptLogEntry e{error, vm.sim ? vm.sim->tick() : 0, text};
-        if (error) ++self.errors_;
-        if (self.log_.size() > 500) self.log_.erase(self.log_.begin());
-        self.log_.push_back(e);
-        if (self.onLog) self.onLog(e);
+        self.fledgeLog(error, vm.sim ? vm.sim->tick() : 0, text);
     }
     ScriptStore& store(Simulation& sim) { return *sim.world().resource<ScriptStore>(); }
 
@@ -582,6 +579,15 @@ ScriptEngine::ScriptEngine(GameCore& module) : impl_(std::make_unique<Impl>(*thi
 ScriptEngine::~ScriptEngine() = default;
 
 bool ScriptEngine::hasSimulationVm() const { return impl_->vm.L != nullptr; }
+const std::string& ScriptEngine::fledgeRules() const { return impl_->direct.token; }
+
+void ScriptEngine::fledgeLog(bool wrong, uint32_t tick, const std::string& text) {
+    ScriptLogEntry entry{wrong, tick, text};
+    if (wrong) ++errors_;
+    if (log_.size() > 500) log_.erase(log_.begin());
+    log_.push_back(entry);
+    if (onLog) onLog(entry);
+}
 
 void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
     Impl& im = *impl_;
@@ -610,10 +616,12 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
         for (auto& e : errs) im.logLine(true, "rules " + e);
     }
 
+    im.direct = hostRules(rules, map);
+    const bool direct = !im.direct.token.empty();
     const auto files = scriptFiles(rules, map);
     const auto& sources = rules["$scriptSources"].members();
     // Keep the original scheduler component layout even for view-only sources.
-    if (!files.empty() || (kUserScriptDispatch && !sources.empty())) {
+    if (direct || !files.empty() || (kUserScriptDispatch && !sources.empty())) {
         st.scheduleSeat = sim.playerEntity(1);
         if (st.scheduleSeat.valid()) {
             sim.world().add<ScriptTimers>(st.scheduleSeat);
@@ -637,7 +645,11 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
     }
     // A native factory can provide a global handler without a source file.
     const auto libraries = nativeLuaLibraries(rules, im.m.nativeDefinitions());
-    if ((needsVm || !libraries.empty()) && !loadSimulationVm(rules, files, libraries)) return;
+    if (direct) {
+        if (needsVm) throw std::runtime_error("cannot mix fledgeRules with simulation script overrides");
+        userScripts_ = true;
+        st.state = std::move(im.direct.initial);
+    } else if ((needsVm || !libraries.empty()) && !loadSimulationVm(rules, files, libraries)) return;
 
     // references from data
     const Rules& r = im.m.rules();
@@ -651,13 +663,13 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
             if (a.kind == TrigAction::Script && !hasFunction(a.name)) im.logLine(true, "trigger '" + d.id + "': script function '" + a.name + "' is not defined");
     }
     st.userScripts = userScripts_;
-    st.disabled.assign(im.handlers.size(), 0);
-    if (userScripts_) scriptPart<ScriptAreaMembership>(sim.world(), st).inside.resize(im.handlers.size());
+    st.disabled.assign(direct ? im.direct.handlers : im.handlers.size(), 0);
+    if (userScripts_) scriptPart<ScriptAreaMembership>(sim.world(), st).inside.resize(st.disabled.size());
     if (hasSimulationVm()) {
         im.stateDirty = true;
         im.flushState(sim);
         im.flushData(sim);
-    } else {
+    } else if (!direct) {
         // script::serialize of an empty table (tag and zero uint64 count).
         st.state.assign(9, char(0));
         st.state[0] = '{';
@@ -818,6 +830,10 @@ bool ScriptEngine::peekData(Simulation& sim, Entity e, std::string& blob) {
 }
 
 bool ScriptEngine::hasFunction(const std::string& name) const {
+    if (!fledgeRules().empty()) {
+        const auto& names = impl_->direct.functions;
+        return std::find(names.begin(), names.end(), name) != names.end();
+    }
     lua_State* L = impl_->vm.L;
     if (!L) return false;
     lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
@@ -955,6 +971,13 @@ bool ScriptEngine::callCondition(Simulation& sim, const std::string& fn, const J
 }
 
 void ScriptEngine::callAction(Simulation& sim, const std::string& fn, const Json& args, uint8_t player, Entity unit, Vec3 at, const std::string& trigger) {
+    if (!fledgeRules().empty()) {
+        MatchArgs input;
+        input.text(fn).text(args.dump(-1)).add(int64_t(player)).add(unit).add(at).text(trigger);
+        callMatch(sim, MatchCall::ScriptAction, input);
+        sim.settle(); // Native callers can observe the updated world and log immediately.
+        return;
+    }
     if constexpr (!kUserScriptDispatch) return;
     Impl& im = *impl_;
     if (!im.vm.L) return;
@@ -1045,6 +1068,14 @@ bool ScriptEngine::allowTrain(Simulation& sim, uint8_t player, uint16_t type, En
 }
 
 bool ScriptEngine::allowNamed(Simulation& sim, const std::string& fn, uint8_t player, const std::string& arg) {
+    if (!fledgeRules().empty()) {
+        if (!hasFunction(fn)) return true;
+        MatchArgs input;
+        input.text(fn).add(int64_t(player)).text(arg);
+        const bool allowed = callMatch(sim, MatchCall::ScriptVeto, input) != 0;
+        sim.settle(); // A veto can emit a reason even when it rejects the action.
+        return allowed;
+    }
     if constexpr (!kUserScriptDispatch) return true;
     Impl& im = *impl_;
     if (!im.vm.L || !userScripts_ || im.hookDepth > 0 || !hasFunction(fn)) return true;

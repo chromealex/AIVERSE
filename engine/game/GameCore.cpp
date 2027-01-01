@@ -226,7 +226,10 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (modes_->any) run("modes", MatchSystem::Modes);   // Modes.cpp: match modes decide before victory
     run("victory", MatchSystem::Victory);   // StdRules.cpp
     run("triggers", MatchSystem::Triggers);   // last: sees every event of the tick
-    if (script_->hasUserScripts()) {
+    if (!script_->fledgeRules().empty()) {
+        run("scripts", MatchSystem::ScriptTick);
+        run("scripts.flush", MatchSystem::ScriptFlush);
+    } else if (script_->hasUserScripts()) {
         sim.addSystem(coreSystemAccess("scripts"), sysScripts); // after triggers: same events
         // ECS-only E4.3: the tick's Lua state and entity tables land in ScriptStore / ScriptData every tick, so the
         // components are the authority after each tick and the VM's tables are only a cache of them

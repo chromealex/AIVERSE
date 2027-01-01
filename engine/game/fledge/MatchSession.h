@@ -15,7 +15,7 @@ enum class MatchSystem : int {
     Economy, Fields, Production, Construction, Settlers, Lanes, Garrison, Waves, Neutrals, Orders, Mech, Abilities,
     Effects, Originals, Targeting, Fieldops, WeaponCadence, Movement, Weapons, Projectiles, Encounters, Commerce, Raid,
     Progression, Environment, Death, Capture, Creep, Gridfields, Vision, Environment3, Modes, Victory, Triggers,
-    Traffic, Dungeon, Fidelity, Transit, HeatWalls, Outcome, GameplayClock,
+    Traffic, Dungeon, Fidelity, Transit, HeatWalls, Outcome, GameplayClock, ScriptTick, ScriptFlush,
 };
 // Number of searches submitted to Fledge batches during this call.
 uint64_t runMatchSystem(Simulation& sim, MatchSystem system);
@@ -27,11 +27,13 @@ enum class MatchCall : int {
     CastPlayerAbilityFree, OrderUnits, ProgressionGrantXp, ProgressionGrantPerk, ProgressionChoose, ProgressionReroll,
     ProgressionOpen, RaidExtract, VictoryRules, WaveRules, AutoBuild, SellStructure, SpawnOnCell, MoveTo, Steer,
     OrbRange, PickupGoal, Reachable, EscapeBudget, EscapeAllowed, AimCandidates, GridBenchmark, GroupBenchmark, HeadlessReport, TriggerRules,
+    ScriptAction, ScriptVeto,
 };
 struct MatchArgs {
     std::vector<int64_t> w;
     MatchArgs& add(int64_t v) { w.push_back(v); return *this; }
     MatchArgs& add(Real v);
+    MatchArgs& text(const std::string& v);
     MatchArgs& add(const Vec3& v) { return add(v.x).add(v.y).add(v.z); }
     MatchArgs& add(Entity e) { return add(int64_t(e.packed())); }
 };

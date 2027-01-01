@@ -498,6 +498,114 @@ void simulationVmAdmission() {
     NEMI_TEST_CHECK(diagnostics->log().back().text == "trigger 'broken': script function 'absent' is not defined");
 }
 
+void directRegistrations() {
+    const auto base = Json::parse(R"({"types":{"pawn":{"health":{"max":40},"inventory":2}},
+        "victory":{"mode":"survive","seconds":600}})");
+    const auto level = Json::parse(R"({"size":[8,8],"players":[{"team":1},{"team":2}],
+        "entities":[{"type":"pawn","owner":1,"pos":[1,1]},{"type":"pawn","owner":2,"pos":[6,6]}]})");
+    int reads = 0;
+    auto read = [&](const std::string&, std::string&) { ++reads; return false; };
+    auto reject = [&](const char* gameJson, const char* mapJson) {
+        auto rules = Json::parse(gameJson);
+        std::string error;
+        NEMI_TEST_CHECK(!game::embedScripts(rules, Json::parse(mapJson), read, &error));
+        NEMI_TEST_CHECK(!error.empty() && !reads && !rules.has("$scriptSources"));
+    };
+    const char* direct = R"({"fledgeRules":["extraction"]})";
+    const char* scripts = R"({"scripts":["scripts/raid.lua"]})";
+    reject(direct, scripts);
+    reject(scripts, direct);
+    reject(direct, direct);
+    reject(R"({"fledgeRules":["perk_arena","perk_arena"]})", "{}");
+    reject(R"({"fledgeRules":"boss_arena"})", "{}");
+    reject(R"({"fledgeRules":[]})", "{}");
+    reject(direct, R"({"wizardData":["scripts/wizard/meta_config.json"]})");
+
+    auto setup = [&](const char* common, const char* local) {
+        Json rules = base, map = level;
+        if (common) rules.set("fledgeRules", Json::parse(common));
+        if (local) map.set("fledgeRules", Json::parse(local));
+        std::string error;
+        NEMI_TEST_CHECK(game::embedScripts(rules, map, read, &error));
+        NEMI_TEST_CHECK(!reads && error.empty() && !rules.has("$scriptSources"));
+        auto sim = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
+        sim->setup(rules, map);
+        auto* engine = game::hostOf(*sim).scripts();
+        NEMI_TEST_CHECK(engine && engine->hasUserScripts() && !engine->hasSimulationVm());
+        NEMI_TEST_CHECK(!engine->fledgeRules().empty() && !engine->errorCount());
+        NEMI_TEST_CHECK(!engine->hasFunction("not_registered"));
+        return sim;
+    };
+    auto both = setup(R"(["boss_arena"])", R"(["perk_arena"])");
+    auto* combined = game::hostOf(*both).scripts();
+    NEMI_TEST_CHECK(combined->hasFunction("on_burning_hits") && combined->hasFunction("progression_can_offer"));
+    NEMI_TEST_CHECK(!combined->hasFunction("raid_can_extract"));
+    const auto* store = both->world().resourceConst<game::ScriptStore>();
+    NEMI_TEST_CHECK(store && store->disabled.size() == 10 && game::script::blobHasKey(store->state, "burning"));
+
+    const auto initialBurning = store->state;
+    const auto entries = combined->log().size();
+    combined->callAction(*both, "on_burning_hits", Json::parse(R"({"perk":"burning_hits","level":7})"),
+                         2, kNullEntity, {}, "progression");
+    both->settle();
+    NEMI_TEST_CHECK(combined->log().size() == entries + 1);
+    const auto& line = combined->log().back();
+    NEMI_TEST_CHECK(!line.error && line.tick == both->tick() && line.text == "player 2 took burning_hits at level 7");
+    NEMI_TEST_CHECK(both->world().resourceConst<game::ScriptStore>()->state != initialBurning);
+    NEMI_TEST_CHECK(!combined->hasSimulationVm() && !combined->errorCount());
+
+    // Independent canonical encoding of the two assignments in raid.lua's start callback.
+    Json lua = base;
+    lua.set("scripts", Json::parse(R"(["scripts/start.lua"])"));
+    Json source = Json::object();
+    source.set("scripts/start.lua", Json::string("function on_start() state.freed=0 state.extracted={} end"));
+    lua.set("$scriptSources", source);
+    Simulation reference(SimConfig{}, std::make_unique<game::GameCore>());
+    reference.setup(lua, level);
+    reference.step();
+    NEMI_TEST_CHECK(game::hostOf(reference).scripts()->hasSimulationVm());
+    const auto state = reference.world().resourceConst<game::ScriptStore>()->state;
+    NEMI_TEST_CHECK(game::script::blobHasKey(state, "freed") && game::script::blobHasKey(state, "extracted"));
+
+    const char* raid = R"(["extraction"])";
+    auto live = setup(nullptr, raid);
+    auto* engine = game::hostOf(*live).scripts();
+    NEMI_TEST_CHECK(engine->hasFunction("on_robot_freed") && engine->hasFunction("raid_can_extract"));
+    NEMI_TEST_CHECK(!engine->hasFunction("on_burning_hits"));
+    const auto before = live->serialize();
+    NEMI_TEST_CHECK(!before.empty() && !live->world().resourceConst<game::ScriptStore>()->started);
+    live->step();
+    const auto* first = live->world().resourceConst<game::ScriptStore>();
+    NEMI_TEST_CHECK(first && first->started && first->state == state);
+    const auto bytes = live->serialize();
+    const auto hash = live->checksum();
+    NEMI_TEST_CHECK(!bytes.empty() && live->deserialize(before));
+    NEMI_TEST_CHECK(!live->world().resourceConst<game::ScriptStore>()->started);
+    live->step();
+    NEMI_TEST_CHECK(live->checksum() == hash && live->serialize() == bytes);
+
+    auto fresh = setup(raid, nullptr);
+    NEMI_TEST_CHECK(fresh->deserialize(bytes) && fresh->checksum() == hash);
+    NEMI_TEST_CHECK(fresh->world().resourceConst<game::ScriptStore>()->state == state);
+    live->step();
+    fresh->step();
+    NEMI_TEST_CHECK(fresh->serialize() == live->serialize());
+    // With no explicit raid definitions, inventory-bearing units are the raiders.
+    auto* restored = game::hostOf(*fresh).scripts();
+    NEMI_TEST_CHECK(restored->allowNamed(*fresh, "raid_can_extract", 1, "other"));
+    NEMI_TEST_CHECK(!restored->allowNamed(*fresh, "raid_can_extract", 1, "lz"));
+    fresh->settle();
+    NEMI_TEST_CHECK(!fresh->events().empty());
+    const auto& refusal = fresh->events().back();
+    NEMI_TEST_CHECK(refusal.type == game::kEvMessage && refusal.player == 1);
+    NEMI_TEST_CHECK(game::triggerState(fresh->world()).messages.at(size_t(refusal.value)) == "Bring something back!");
+    for (auto* sim : {live.get(), fresh.get()}) {
+        auto* handler = game::hostOf(*sim).scripts();
+        NEMI_TEST_CHECK(!handler->errorCount() && !handler->hasSimulationVm());
+        NEMI_TEST_CHECK(handler->hasFunction("raid_can_extract"));
+    }
+}
+
 void scriptSourceQueries() {
     Json rules = Json::parse(R"({"scripts":["scripts/root.lua","scripts/root.lua"]})");
     const auto map = Json::parse(R"({"viewScripts":["scripts/view.lua"]})");
@@ -514,12 +622,14 @@ void scriptSourceQueries() {
     };
     std::string error;
     for (bool inRules : {true, false}) {
-        Json direct = rules, level = map;
-        (inRules ? direct : level).set("fledgeRules", Json::parse(R"(["lab"])"));
-        std::string diagnostic;
-        NEMI_TEST_CHECK(!game::embedScripts(direct, level, read, &diagnostic));
-        NEMI_TEST_CHECK(diagnostic.find("fledgeRules requires standalone Fledge headless") != std::string::npos);
-        NEMI_TEST_CHECK(files.empty() && !direct.has("$scriptSources"));
+        for (const char* id : {"lab", "bench", "scripted"}) {
+            Json direct = Json::object(), level = Json::object();
+            (inRules ? direct : level).set("fledgeRules", Json::parse(std::string("[\"") + id + "\"]"));
+            std::string diagnostic;
+            NEMI_TEST_CHECK(!game::embedScripts(direct, level, read, &diagnostic));
+            NEMI_TEST_CHECK(diagnostic.find("fledgeRules requires standalone Fledge headless") != std::string::npos);
+            NEMI_TEST_CHECK(files.empty() && !direct.has("$scriptSources"));
+        }
 
         Json input = rules, scene = map;
         if (inRules) input.set("wizardData", Json::parse(R"(["scripts/wizard/meta_config.json"])"));
@@ -548,6 +658,7 @@ void scriptSourceQueries() {
 
 int main() {
     simulationVmAdmission();
+    directRegistrations();
     scriptSourceQueries();
     queryBindings();
     auto paused = match(false);

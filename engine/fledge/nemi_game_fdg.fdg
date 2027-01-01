@@ -20,6 +20,8 @@ use game/game
 use game/game_core
 use game/grid_fields
 use game/headless_bench
+use game/host_rules as host_templates
+use game/rule_scripts
 use group_clock
 use time
 use game/offline_reports as offline
@@ -63,6 +65,8 @@ use playtest_clock as observed
 use game_data as data
 
 let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
+
+@export(nemi_game_fdg_host_rules) fn host_rules(rules:str,map_:str) -> [str] = host_templates.plan(rules,map_)
 
 // A match lies in a memory of its own; C++ holds the function and calls it with an operation.
 struct Match { saved: transfer.Saved?, g: game.Game, out, scratch: [long], names: [str] }
@@ -115,9 +119,20 @@ fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
 		return transfer.size(saved)
 	}
 	if what==7 { // something else that C++ asks for; what it gives is behind the result
+		// Native callbacks can reenter Save and CopyOut before Call returns.
+		let out:[long] = [0]
+		out[0] = calls.call(g, int(a), crossing.Row { w: _taken(at, n), at: 0 }, out)
 		m.saved = none
-		m.out = [0]
-		m.out[0] = calls.call(g, int(a), crossing.Row { w: _taken(at, n), at: 0 }, m.out)
+		m.out = out
+		return len(out)
+	}
+	if what==8 {
+		return host_templates.attach(g,crossing.Row { w:_taken(at,n), at:0 }) ? 1 : 0
+	}
+	if what==9 {
+		m.saved = none
+		m.out = []
+		host_templates.save(g,m.out)
 		return len(m.out)
 	}
 	if what==5 {
@@ -199,6 +214,8 @@ fn _run_at(g: game.Game, i: int) {
 	if i==38 { heat_map.update_walls(g) }
 	if i==39 { game_core.freeze_outcome(g) }
 	if i==40 { game_core.gameplay_clock(g) }
+	if i==41 { rule_scripts.tick(g,pairs.the(rule_scripts.of(g))) }
+	if i==42 { rule_scripts.flush(g) }
 }
 
 // Native project factories still need a C++ host. Numbers cross by value,

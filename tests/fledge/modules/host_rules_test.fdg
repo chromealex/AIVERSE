@@ -1,0 +1,63 @@
+use c as std_c
+use game/host_rules as host
+use game/crossing as wire
+use game/match_setup as setup
+use game/pairs
+use game/script
+use game/rule_scripts as rules
+use game/tables
+
+test "mixed host selects event handlers from both documents and rejects incompatible sources" {
+	let boss = @"{""fledgeRules"":[""boss_arena""]}"
+	let perk = @"{""fledgeRules"":[""perk_arena""]}"
+	let both = host.plan(boss,perk)
+	assert both[0]==""&&both[1]!=""
+	assert contains(both,"on_burning_hits")&&contains(both,"progression_can_offer")
+	assert host.plan(boss,boss)[0]!=""
+	assert host.plan(perk,@"{""scripts"":[""legacy.lua""]}")[0]!=""
+	for name in ["lab","bench","scripted","missing"] {
+		assert host.plan("{\"fledgeRules\":[\""+name+"\"]}","{}")[0]!=""
+	}
+}
+
+test "mixed host retains the native callback and saves event state and log entries once" {
+	let plan = host.plan("{}",@"{""fledgeRules"":[""extraction""]}")
+	assert plan[0]==""&&plan[3]=="2"
+	let g = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}"))?.g
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(what+17))
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,plan[2])
+	push(words,0)
+	wire.give_list_int(words,[0,0])
+	assert host.attach(g,wire.Row {w:words,at:0})
+	let engine = pairs.the(g.core.script)
+	let fn_ = engine.host
+	assert fn_(3, std_c.null(), 0)==20
+	let s = pairs.the(rules.of(g))
+	rules.tick(g,s)
+	assert s.started
+	tables.set_whole(s.state,"freed",7)
+	rules.say(g,"one")
+	let saved:[long] = []
+	host.save(g,saved)
+	let r = wire.Row {w:saved,at:0}
+	let blob = wire.take_str(r)
+	assert tables.whole(tables.table_of(blob),"freed")==7
+	assert wire.next(r)==1&&len(wire.take_list_int(r))==2
+	assert wire.next(r)==1&&wire.next(r)==0&&wire.next(r)==g.tick&&wire.take_str(r)=="one"
+	assert r.at==len(saved)
+	let again:[long] = []
+	host.save(g,again)
+	assert len(again)>0&&again[len(again)-1]==0
+	let restored:[long] = []
+	wire.give_str(restored,plan[1])
+	wire.give_str(restored,blob)
+	push(restored,1)
+	wire.give_list_int(restored,[0,1])
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+	assert host.attach(g,wire.Row {w:restored,at:0})
+	let second = pairs.the(rules.of(g))
+	rules.tick(g,second)
+	assert second.started&&second.disabled[1]==1&&tables.whole(second.state,"freed")==7
+}

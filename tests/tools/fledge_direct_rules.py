@@ -1,4 +1,4 @@
-"""Migrate both Lua Lab projects, verify the standalone matches and time paired runs."""
+"""Compare migrated Lab or native-host template projects and time paired runs."""
 import argparse
 import json
 from pathlib import Path
@@ -90,6 +90,8 @@ def compare(folder, runner, native, source, direct, scene):
                         "--verify-restore-at", "5", "--verify-restore-ticks", "20")
         for method in ("snapshot", "serialized", "fresh serialized"):
             assert f"Restore OK ({method}): 20 per-tick checks, from tick 100" in out, out
+        assert (folder / (label + ".sav")).stat().st_size > 0
+        assert (folder / (label + ".rpl")).stat().st_size > 0
         rows = (folder / (label + ".log")).read_text().splitlines()
         assert rows[0] == "# tickRate 20"
         assert [int(r.split()[0]) for r in rows[1:]] == list(range(20, 201, 20)) + [200]
@@ -144,21 +146,29 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", type=Path)
     parser.add_argument("--compare", type=Path, metavar="NATIVE")
-    parser.add_argument("--templates", type=Path, help="also check four installed stock templates")
+    parser.add_argument("--templates", type=Path, help="installed stock templates directory")
+    parser.add_argument("--mixed", action="store_true",
+                        help="compare only the three registrations supported by the native GameCore host")
     args = parser.parse_args()
+    if args.mixed and not (args.templates and args.compare):
+        parser.error("--mixed requires --templates TEMPLATES and --compare NATIVE")
     with tempfile.TemporaryDirectory() as work:
         folder = Path(work)
-        prepare(folder)
         runner = args.runner.resolve()
         native = args.compare.resolve() if args.compare else None
-        source, direct = folder / "lab source", folder / "direct lab"
-        compare(folder, runner, native, source, direct, "maps/valley.json")
-        compare(folder, runner, native, source / "bench", direct / "bench", "maps/n100_order.json")
-        if native:
-            all_bench_maps(folder, source / "bench", direct / "bench", native, runner)
+        if not args.mixed:
+            prepare(folder)
+            source, direct = folder / "lab source", folder / "direct lab"
+            compare(folder, runner, native, source, direct, "maps/valley.json")
+            compare(folder, runner, native, source / "bench", direct / "bench", "maps/n100_order.json")
+            if native:
+                all_bench_maps(folder, source / "bench", direct / "bench", native, runner)
         if args.templates:
-            for name in ("boss_arena", "perk_arena", "extraction", "scripted"):
-                source, direct = folder / name, folder / (name + " direct")
+            names = ("boss_arena", "perk_arena", "extraction")
+            for name in names if args.mixed else (*names, "scripted"):
+                case = folder / (name + " comparison")
+                case.mkdir()
+                source, direct = case / name, case / (name + " direct")
                 shutil.copytree(args.templates / name, source)
                 if name in ("scripted", "perk_arena"):
                     try:
@@ -170,4 +180,4 @@ if __name__ == "__main__":
                 migrate(source, direct, omit_stock_views=True)
                 assert not list(direct.rglob("*.lua"))
                 assert _document(direct / "rules.json")["fledgeRules"] == [name]
-                compare(folder, runner, native, source, direct, _document(source / "game.json")["maps"][0]["file"])
+                compare(case, runner, native, source, direct, _document(source / "game.json")["maps"][0]["file"])

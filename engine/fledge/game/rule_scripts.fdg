@@ -457,7 +457,7 @@ fn flush(g:game.Game) {
 	}
 }
 
-fn begin(g: game.Game, s: Scripts) {
+fn bind_handlers(g: game.Game, s: Scripts) {
 	let known = game_core.trigger_set(g)
 	for h in s.handlers {
 		if h.when==When.Every { h.period = max(1, num.cut(num.times(h.value, g.tick_rate))) }
@@ -470,6 +470,10 @@ fn begin(g: game.Game, s: Scripts) {
 		push(s.disabled, 0)
 		push(s.inside, [])
 	}
+}
+
+fn begin(g: game.Game, s: Scripts) {
+	bind_handlers(g, s)
 	let r = pairs.the(g.core.rules)
 	for list in r.payloads {
 		for e in list {

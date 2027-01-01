@@ -22,6 +22,8 @@ use game/pairs
 use game/pools
 use game/progression
 use game/raid
+use game/rule_scripts
+use json_tree
 use game/skills
 use game/std_rules
 use game/traffic
@@ -177,6 +179,28 @@ fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		return reply.code
 	}
 	if what==32 { triggers.run_at(g,crossing.next(r)); return 1 }
+	if what==33 {
+		let name = crossing.take_str(r)
+		let args = crossing.take_str(r)
+		let player = _int(r)
+		let unit = _entity(r)
+		let at = _point(r)
+		let trigger = crossing.take_str(r)
+		if let s = rule_scripts.of(g) {
+			if let tree = json_tree.read(args) {
+				rule_scripts.run(g, s, name, rule_scripts.call_with(g, tree, player, unit, at, trigger))
+				return 1
+			} else why { rule_scripts.mistake(g, why) }
+		}
+		return 0
+	}
+	if what==34 {
+		let name = crossing.take_str(r)
+		let player = _int(r)
+		let arg = crossing.take_str(r)
+		if let s = rule_scripts.of(g) { return _long(rule_scripts.may(g, s, name, player, arg)) }
+		return 1
+	}
 	if what==31 {
 		let lines: [str] = []
 		if _yes(r) { roster.status(lines, g) }

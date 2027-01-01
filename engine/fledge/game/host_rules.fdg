@@ -1,0 +1,81 @@
+// Compiled event, action and veto handlers for a match owned by GameCore.
+// The host retains the command definitions, cooldowns and serialized store.
+use game_data as data
+use game/crossing
+use game/direct_rules as direct
+use game/game
+use game/outside
+use game/pairs
+use game/rule_scripts as rules
+use game/tables
+
+const STANDALONE = "fledgeRules requires standalone Fledge headless"
+
+fn _scripts(names:[str]) -> rules.Scripts! {
+	if len(names)==0 { fail("missing fledgeRules") }
+	for name in names {
+		if name!="fledge:boss_arena"&&name!="fledge:perk_arena"&&name!="fledge:extraction" {
+			fail(STANDALONE+": "+name)
+		}
+	}
+	let s = rules.scripts()
+	direct.install(direct.resolve(names)?,s)
+	return s
+}
+
+fn _plan(doc,m:data.Node) -> [str]! {
+	if data.has_name(doc,"wizardData")||data.has_name(m,"wizardData") { fail(STANDALONE) }
+	let names:[str] = []
+	direct.append(names,doc,m)?
+	let s = _scripts(names)?
+	let rows = ["",join(names,"|"),tables.as_bytes(s.state),str(len(s.handlers))]
+	for name in keys(s.actions) { push(rows,name) }
+	for name in keys(s.vetoes) { push(rows,name) }
+	return rows
+}
+
+fn _documents(doc,m:str) -> [str]! = _plan(data.parse(doc)?,data.parse(m)?)?
+fn plan(doc,m:str) -> [str] = match _documents(doc,m) {
+	ok(rows) => rows
+	err(why) => [why]
+}
+
+// A native session has one immutable plan. On refresh only its persistent
+// fields move back, leaving any pending effects and log entries in place.
+fn attach(g:game.Game,row:crossing.Row) -> bool {
+	let token = crossing.take_str(row)
+	let state = crossing.take_str(row)
+	let started = crossing.next(row)!=0
+	let disabled = crossing.take_list_int(row)
+	let me = pairs.the(g.core.script)
+	if me.rules==none {
+		if let made = _scripts(split(token,"|")) {
+			if len(disabled)!=len(made.handlers) { return false }
+			me.rules = made
+			me.user = true
+			me.standard |= outside.HOST_COMMANDS
+			// ScriptEngine::load already validated the project references.
+			rules.bind_handlers(g,made)
+		} else { return false }
+	}
+	let s = pairs.the(me.rules)
+	if len(disabled)!=len(s.handlers) { return false }
+	s.state = tables.table_of(state)
+	s.started = started
+	s.disabled = disabled
+	return true
+}
+
+fn save(g:game.Game,out:[long]) {
+	let s = pairs.the(rules.of(g))
+	crossing.give_str(out,tables.as_bytes(s.state))
+	push(out,s.started ? 1 : 0)
+	crossing.give_list_int(out,s.disabled)
+	push(out,len(s.said))
+	for item in s.said {
+		push(out,item.wrong ? 1 : 0)
+		push(out,item.tick)
+		crossing.give_str(out,item.text)
+	}
+	pairs.clear(s.said)
+}
