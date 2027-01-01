@@ -150,53 +150,72 @@ static int benchGroup(Simulation& sim, const Args& a) {
     return 0;
 }
 
-// Snapshots include seat memory. Disk continuations also need the host sidecar.
+// Bind a synchronous native operation. Exceptions stay on this side of
+// the ABI, and subsequent callbacks do no work until the host rethrows.
+template<class F> struct MatchCallback {
+    std::exception_ptr& error;
+    F call;
+    template<class R, class... A> static R invoke(void* ctx, A... args) noexcept {
+        auto& self = *static_cast<MatchCallback*>(ctx);
+        if (!self.error) {
+            try { return self.call(args...); }
+            catch (...) { self.error = std::current_exception(); }
+        }
+        return {};
+    }
+    template<class Callback> operator Callback() { return {invoke, this}; }
+};
+
+static bool scriptErrors(Simulation& sim) {
+    auto* game = sim.module().getIf<game::GameCore>();
+    return game && game->scripts() && game->scripts()->errorCount() > 0;
+}
+
+// Native extensions own the simulation objects. Fledge runs the same
+// verification passes as standalone, including the first-failure policy.
 static bool verifyRestore(Simulation& sim, const std::vector<game::ComputerPlayer>& bots,
                           const SimSnapshot& snapshot, const std::string& bytes,
                           const std::vector<std::string>& savedBots, uint64_t initialHash,
-                          const std::vector<uint64_t>& expected, const SimConfig& cfg,
+                          std::vector<int64_t>& expected, const SimConfig& cfg,
                           const Json& rules, const Json& map) {
     const auto commands = sim.executedCommands();
     std::vector<std::string> finalBots;
     for (const auto& bot : bots) finalBots.push_back(bot.saveState(sim));
-    for (int mode=0;mode<3;++mode) {
-        const char* name=mode==0 ? "snapshot" : mode==1 ? "serialized" : "fresh serialized";
-        std::unique_ptr<Simulation> fresh;
-        Simulation* target=&sim;
-        if (mode==2) {
-            fresh=std::make_unique<Simulation>(cfg,makeModule(sim.module().name()));
-            fresh->setup(rules,map);attachScriptLog(*fresh,true);target=fresh.get();
-        }
-        if (mode==0) target->loadState(snapshot);
-        else {
-            std::string error;
-            if (!target->deserialize(bytes,&error)) { std::printf("Restore FAILED (%s): %s\n",name,error.c_str());return false; }
-            for (size_t i = 0; i < bots.size(); ++i)
-                if (!bots[i].loadState(*target, savedBots[i])) {
-                    std::printf("Restore FAILED (%s): bot %u state\n",name,unsigned(bots[i].player()));
-                    return false;
-                }
-        }
-        if (target->checksum()!=initialHash) { std::printf("Restore FAILED (%s): initial checksum\n",name);return false; }
-        for (uint64_t checksum:expected) {
-            for (auto& bot:bots) bot.update(*target);
-            target->step();
-            if (target->checksum()!=checksum) { std::printf("Restore DESYNC (%s) at tick %u\n",name,target->tick());return false; }
-        }
-        if (target->executedCommands() != commands) {
-            std::printf("Restore DESYNC (%s): command stream\n",name);
-            return false;
-        }
-        for (size_t i = 0; i < bots.size(); ++i)
-            if (bots[i].saveState(*target) != finalBots[i]) {
-                std::printf("Restore DESYNC (%s): bot %u state\n",name,unsigned(bots[i].player()));
-                return false;
+    std::unique_ptr<Simulation> fresh;
+    Simulation* target = &sim;
+    std::exception_ptr error;
+    std::string why;
+    const bool ok = nemi_game_fdg_restore_verify(snapshot.tick, std::bit_cast<int64_t>(initialHash),
+        {expected.data(), int64_t(expected.size())},
+        MatchCallback{error, [&](int32_t mode) {
+            if (mode == 2) {
+                fresh = std::make_unique<Simulation>(cfg, makeModule(sim.module().name()));
+                fresh->setup(rules, map);
+                attachScriptLog(*fresh, true);
             }
-        auto* rm=target->module().getIf<game::GameCore>();
-        if (rm && rm->scripts() && rm->scripts()->errorCount()>0) { std::printf("Restore FAILED (%s): script errors\n",name);return false; }
-        std::printf("Restore OK (%s): %zu per-tick checks, from tick %u\n",name,expected.size(),snapshot.tick);
-    }
-    return true;
+            target = fresh ? fresh.get() : &sim;
+            if (mode == 0) target->loadState(snapshot);
+            else if (!target->deserialize(bytes, &why)) return fl_cstr(why.c_str());
+            return fl_cstr("");
+        }},
+        MatchCallback{error, [&](bool load) -> int64_t {
+            for (size_t i = 0; i < bots.size(); ++i)
+                if (load ? !bots[i].loadState(*target, savedBots[i]) : bots[i].saveState(*target) != finalBots[i])
+                    return bots[i].player();
+            return -1;
+        }},
+        MatchCallback{error, [&](bool advance) {
+            if (advance) {
+                for (auto& bot : bots) bot.update(*target);
+                target->step();
+            }
+            return ReplayMark{target->tick(), std::bit_cast<int64_t>(target->checksum())};
+        }},
+        MatchCallback{error, [&] { return target->executedCommands() == commands; }},
+        MatchCallback{error, [&] { return scriptErrors(*target); }},
+        MatchCallback{error, [](fl_str line) { std::printf("%.*s\n", int(line.len), line.ptr); return true; }});
+    if (error) std::rethrow_exception(error);
+    return ok;
 }
 
 // ---------------------------------------------------------------- agent playtest (docs/playtest.md)
@@ -368,12 +387,13 @@ static int play(const Args& a, const std::string& module, const std::string& rul
     }
     std::map<uint16_t, int> ev;
     const uint32_t maxTicks = a.maxSeconds * sim.tickRate();
-    if (a.verifyRestore && (a.restoreTicks==0 || a.restoreTicks>100000 || uint64_t(a.restoreAt)*sim.tickRate()+a.restoreTicks>maxTicks || uint64_t(a.restoreAt)*sim.tickRate()<sim.tick())) {
-        std::fprintf(stderr,"restore verification requires 1..100000 ticks within the match interval\n");return 2;
+    if (a.verifyRestore) {
+        const auto problem = nemi_game_fdg_restore_interval(a.restoreAt, a.restoreTicks, a.maxSeconds, sim.tickRate(), sim.tick());
+        if (problem.len) { std::fprintf(stderr, "%.*s\n", int(problem.len), problem.ptr); return 2; }
     }
     SimSnapshot restoreSnapshot;
     std::vector<std::string> restoreBots;
-    std::vector<uint64_t> restoreChecks;
+    std::vector<int64_t> restoreChecks;
     std::string restoreBytes;
     uint64_t restoreHash=0;
     bool restoreSaved=false,restoreVerified=false;
@@ -396,7 +416,7 @@ static int play(const Args& a, const std::string& module, const std::string& rul
         } else sim.step();
         for (auto& e : sim.events()) ev[e.type]++;
         if (restoreSaved && !restoreVerified) {
-            restoreChecks.push_back(sim.checksum());
+            restoreChecks.push_back(std::bit_cast<int64_t>(sim.checksum()));
             if (restoreChecks.size()>=a.restoreTicks || sim.result()!=0) {
                 if (!verifyRestore(sim,bots,restoreSnapshot,restoreBytes,restoreBots,restoreHash,restoreChecks,cfg,rulesJson,mapJson)) return 1;
                 restoreVerified=true;
@@ -418,9 +438,9 @@ static int play(const Args& a, const std::string& module, const std::string& rul
         }
     }
     if (a.verifyRestore) {
-        if (!restoreVerified) { std::fprintf(stderr,"restore verification interval was not reached\n");return 2; }
-        auto* rm=sim.module().getIf<game::GameCore>();
-        if (rm && rm->scripts() && rm->scripts()->errorCount()>0) { std::fprintf(stderr,"restore verification encountered script errors\n");return 1; }
+        int64_t code = 2;
+        const auto problem = nemi_game_fdg_restore_end(restoreVerified, restoreVerified && scriptErrors(sim), {&code, 1});
+        if (code) { std::fprintf(stderr, "%.*s\n", int(problem.len), problem.ptr); return int(code); }
     }
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     rep.endTick = sim.tick();
@@ -488,18 +508,15 @@ static int replay(const Args& a) {
     auto sim = replaySimulation(rep);
     for (auto& c : rep.commands) sim->submit(c);
     // Keep exceptions inside the C++ host while Fledge owns the checkpoint cursor.
-    struct Playback { Simulation& sim; std::exception_ptr error; } host{*sim, {}};
-    auto advance = [](void* context, int64_t tick) -> ReplayMark {
-        auto& h = *static_cast<Playback*>(context);
-        try {
-            while (h.sim.tick() < tick) h.sim.step();
-            return {h.sim.tick(), std::bit_cast<int64_t>(h.sim.checksum())};
-        } catch (...) { h.error = std::current_exception(); return {-1, 0}; }
+    std::exception_ptr error;
+    const auto advance = [&](int64_t tick) {
+        while (sim->tick() < tick) sim->step();
+        return ReplayMark{sim->tick(), std::bit_cast<int64_t>(sim->checksum())};
     };
     int64_t code = 2;
     const auto text = nemi_game_fdg_play_recording(sim->tick(), replayMark(&rep, -1), rep.commands.size(),
-        int32_t(rep.checksums.size()), {replayMark, &rep}, {advance, &host}, {&code, 1});
-    if (host.error) std::rethrow_exception(host.error);
+        int32_t(rep.checksums.size()), {replayMark, &rep}, MatchCallback{error, advance}, {&code, 1});
+    if (error) std::rethrow_exception(error);
     std::fprintf(code == 2 ? stderr : stdout, "%.*s\n", int(text.len), text.ptr);
     return int(code);
 }

@@ -1,0 +1,58 @@
+// Ordered replay and first-failure reporting for both headless hosts.
+// No independent lanes or GPU twin for this serial CLI control flow.
+use replay_checks as checks
+
+const SNAPSHOT=0
+const SERIALIZED=1
+const FRESH=2
+
+fn interval(at,ticks,seconds,rate,current:long) -> str {
+	let start=u64(at)*u64(rate)
+	let limit=(u64(seconds)*u64(rate))&0xFFFFFFFF
+	if ticks==0||ticks>100000||start+u64(ticks)>limit||start<u64(current) {
+		return "restore verification requires 1..100000 ticks within the match interval"
+	}
+	return ""
+}
+
+struct End { code:int, error:str }
+
+fn finish(done,errors:bool) -> End {
+	if !done { return End{code:2,error:"restore verification interval was not reached"} }
+	if errors { return End{code:1,error:"restore verification encountered script errors"} }
+	return End{code:0,error:""}
+}
+
+// A snapshot includes seat memory. Serialized states require the sidecar.
+// A negative seat means all bots matched. Emit each line before starting
+// the next pass so that script diagnostics retain their original order.
+fn verify(at,initial:long,expected:[long],load:fn(int)->str,bots:fn(bool)->long,
+	sample:fn(bool)->checks.ReplayMark,commands:fn()->bool,errors:fn()->bool,emit:fn(str)->bool) -> bool {
+	let names=["snapshot","serialized","fresh serialized"]
+	for mode in SNAPSHOT..FRESH+1 {
+		let name=names[mode]
+		let failure=$"Restore FAILED ({name}): "
+		let desync=$"Restore DESYNC ({name})"
+		let why=load(mode)
+		if why!="" { emit(failure+why); return false }
+		if mode!=SNAPSHOT {
+			let seat=bots(true)
+			if seat>=0 { emit(failure+$"bot {seat} state"); return false }
+		}
+		if sample(false).value!=initial { emit(failure+"initial checksum"); return false }
+		for sum in expected {
+			let mark=sample(true)
+			if mark.tick<0||mark.value!=sum {
+				let tick=mark.tick<0 ? -mark.tick-1 : mark.tick
+				emit(desync+$" at tick {tick}")
+				return false
+			}
+		}
+		if !commands() { emit(desync+": command stream"); return false }
+		let seat=bots(false)
+		if seat>=0 { emit(desync+$": bot {seat} state"); return false }
+		if errors() { emit(failure+"script errors"); return false }
+		if !emit($"Restore OK ({name}): {len(expected)} per-tick checks, from tick {at}") { return false }
+	}
+	return true
+}

@@ -1,5 +1,7 @@
 // apps/headless/main.cpp verifyRestore. GPU-TWIN and SIMD exempt for serial replay and comparison.
 use game/headless_script_log as script_log
+use restore_checks as proof
+use replay_checks as checks
 use game/command
 use game/computer_player_host as host
 use game/headless_save as disk
@@ -17,7 +19,7 @@ struct Check {
 	saved, extra: [str]
 	expected: [long]
 }
-struct End { code: int, error: str }
+
 
 fn begin(a: options.Args, r: run.Run, fresh: fn() -> run.Run!) -> Check! {
 	options.validate_restore(a, r.g.tick_rate, r.g.tick)?
@@ -43,61 +45,74 @@ fn _errors(r:run.Run) -> bool {
 	return false
 }
 
-fn _verify(c:Check, r:run.Run, name:str, commands:[command.Command], final_bots,final_extra,lines:[str]) -> ! {
-	let failure=$"Restore FAILED ({name}): "
-	let desync=$"Restore DESYNC ({name})"
-	var target=r
-	if name=="snapshot" { run.go_back(r,c.snapshot) }
-	else {
-		if name=="fresh serialized" {
-			if let other=c.fresh() { target=other; script_log.attach(target,true,lines) } else why { fail(failure+why) }
-		}
-		let why=run.read(target,c.bytes)
-		if why!="" { fail(failure+why) }
-		for i in 0..len(c.players) {
-			let p=c.players[i]
-			if !host.load_with_continuation(target.g,disk._bot(target,p),c.saved[i],c.extra[i]) { fail(failure+$"bot {p} state") }
-		}
-	}
-	if run.checksum(target)!=c.initial { fail(failure+"initial checksum") }
-	for sum in c.expected {
-		for p in c.players { run.update_bot(target,p,unchecked(long(target.seed))) }
-		if !run.step(target)||run.checksum(target)!=sum { fail(desync+$" at tick {target.g.tick}") }
-	}
-	if len(target.executed)!=len(commands) { fail(desync+": command stream") }
-	for i in 0..len(commands) {
-		let a=target.executed[i]
-		let b=commands[i]
-		if a.tick!=b.tick||a.seq!=b.seq||!run._same_edit(a,b) { fail(desync+": command stream") }
-	}
-	for i in 0..len(c.players) {
-		let p=c.players[i]
-		if _memory(target,p)!=final_bots[i]||host.continuation(target.g,disk._bot(target,p))?!=final_extra[i] { fail(desync+$": bot {p} state") }
-	}
-	if _errors(target) { fail(failure+"script errors") }
+struct Pass {
+	c:Check
+	current,target:run.Run
+	commands:[command.Command]
+	final_bots,final_extra,lines:[str]
 }
+
+fn _load(p:Pass,mode:int) -> str {
+	p.target=p.current
+	if mode==proof.SNAPSHOT { run.go_back(p.target,p.c.snapshot); return "" }
+	if mode==proof.FRESH {
+		if let other=p.c.fresh() {
+			p.target=other
+			script_log.attach(other,true,p.lines)
+		} else why { return why }
+	}
+	return run.read(p.target,p.c.bytes)
+}
+
+fn _bots(p:Pass,loading:bool) -> long {
+	let r=p.target
+	for i in 0..len(p.c.players) {
+		let seat=p.c.players[i]
+		let bot=disk._bot(r,seat)
+		if loading {
+			if !host.load_with_continuation(r.g,bot,p.c.saved[i],p.c.extra[i]) { return long(seat) }
+		} else {
+			if host.save_state(r.g,bot)!=p.final_bots[i] { return long(seat) }
+			if let extra=host.continuation(r.g,bot) {
+				if extra!=p.final_extra[i] { return long(seat) }
+			} else { return long(seat) }
+		}
+	}
+	return -1
+}
+
+fn _sample(p:Pass,advance:bool) -> checks.ReplayMark {
+	let r=p.target
+	if advance {
+		for seat in p.c.players { run.update_bot(r,seat,unchecked(long(r.seed))) }
+		if !run.step(r) { return checks.ReplayMark {tick:-r.g.tick-1,value:0} }
+	}
+	return checks.ReplayMark {tick:r.g.tick,value:run.checksum(r)}
+}
+
+fn _commands(p:Pass) -> bool {
+	if len(p.target.executed)!=len(p.commands) { return false }
+	for i in 0..len(p.commands) {
+		let a=p.target.executed[i]
+		let b=p.commands[i]
+		if a.tick!=b.tick||a.seq!=b.seq||!run._same_edit(a,b) { return false }
+	}
+	return true
+}
+
+fn _line(lines:[str],text:str) -> bool { push(lines,text); return true }
 
 fn after(c:Check,r:run.Run,lines:[str]) -> bool {
 	if !c.started||c.done { return true }
 	push(c.expected,run.checksum(r))
 	if len(c.expected)<c.ticks&&run.result(r)==0 { return true }
-	let commands=map(r.executed,x=>command.clone_command(x))
-	let final_bots=map(c.players,p=>_memory(r,p))
-	let final_extra=map(c.players,p=>host.continuation(r.g,disk._bot(r,p))??"")
-	for name in ["snapshot","serialized","fresh serialized"] {
-		if let _=_verify(c,r,name,commands,final_bots,final_extra,lines) {
-			push(lines,$"Restore OK ({name}): {len(c.expected)} per-tick checks, from tick {c.at}")
-		} else why {
-			push(lines,why)
-			return false
-		}
-	}
-	c.done=true
-	return true
+	let p=Pass {c,current:r,target:r,lines,
+		commands:map(r.executed,x=>command.clone_command(x)),
+		final_bots:map(c.players,seat=>_memory(r,seat)),
+		final_extra:map(c.players,seat=>host.continuation(r.g,disk._bot(r,seat))??"")}
+	c.done=proof.verify(c.at,c.initial,c.expected,mode=>_load(p,mode),load=>_bots(p,load),
+		step=>_sample(p,step),()=>_commands(p),()=>_errors(p.target),text=>_line(lines,text))
+	return c.done
 }
 
-fn finish(c:Check,r:run.Run) -> End {
-	if c.enabled&&!c.done { return End{code:2,error:"restore verification interval was not reached"} }
-	if c.enabled&&_errors(r) { return End{code:1,error:"restore verification encountered script errors"} }
-	return End{code:0,error:""}
-}
+fn finish(c:Check,r:run.Run) -> proof.End = proof.finish(!c.enabled||c.done,c.enabled&&c.done&&_errors(r))

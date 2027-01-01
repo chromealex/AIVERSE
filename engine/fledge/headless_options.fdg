@@ -1,6 +1,7 @@
 // apps/headless/main.cpp. No argv[0]. The host resolves the default skirmish
 // directory and passes the NEMI_PLANET_HPA default before parsing CLI overrides.
 use game/num
+use restore_checks
 use game_data
 use real
 
@@ -230,11 +231,8 @@ fn validate_grid(a: Args, grid: bool) -> ! {
 // Only after loading a normal match: tick can already be past zero.
 fn validate_restore(a: Args, rate, tick: long) -> ! {
 	if !a.verify_restore { return }
-	let start = u64(a.restore_at)*u64(rate)
-	let limit = (u64(a.max_seconds)*u64(rate))&0xFFFFFFFF
-	if a.restore_ticks==0||a.restore_ticks>100000||start+u64(a.restore_ticks)>limit||start<u64(tick) {
-		fail("restore verification requires 1..100000 ticks within the match interval")
-	}
+	let reason=restore_checks.interval(a.restore_at,a.restore_ticks,a.max_seconds,rate,tick)
+	if reason!="" { fail(reason) }
 }
 
 // ActorRunner.h: validate only after reading the project and any explicit map.
