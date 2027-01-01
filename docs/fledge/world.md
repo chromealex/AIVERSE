@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Run validated scripted orders in the Fledge match, keep native command extensions and verify pricing, cooldowns and long timers against Lua. See [checks](../agent-handoffs/fledge-world-host-orders.md).
+
 Exercise direct C++ action and veto calls, command costs and cooldowns with compiled templates. Avoid repeated handler validation during session restore. See [checks](../agent-handoffs/fledge-world-host-rules.md).
 
 Bind compiled template handlers to native GameCore sessions and persist their state through the existing ECS store. Check native extensions, snapshots, replay and mixed host timing. See [checks](../agent-handoffs/fledge-world-host-rules.md).
