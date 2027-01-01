@@ -32,7 +32,8 @@ class Distribution(unittest.TestCase):
         self.source = kit.repo
         self.kit = kit.kit
         self.work = kit.root
-        self.args = SimpleNamespace(headless_kit=[kit.kit], headless_planet=False, bin=kit.root / "build", mac_arch="universal",
+        self.args = SimpleNamespace(headless_kit=[kit.kit], headless_planet=False, headless_bw=False,
+                                    bin=kit.root / "build", mac_arch="universal",
                                     platform="macos" if sys.platform == "darwin" else "linux")
         (kit.repo / "CMakeLists.txt").write_text("project(NEMI VERSION 1.2.3 LANGUAGES C)")
         self.archive()
@@ -85,6 +86,7 @@ elseif(NOT EXPECT_NATIVE)
     message(FATAL_ERROR "expected standalone runner")
 endif()
 """)
+        bw = fixture.bw_sources(self.source)
         native = self.planet_sources()
         build = self.args.bin
         env = os.environ.copy()
@@ -115,6 +117,18 @@ endif()
             self.assertEqual(json.loads((variant / "manifest.json").read_bytes())["project"],
                              {"project_native.fdg": hashlib.sha256((native / "project_native.fdg").read_bytes()).hexdigest()})
         args.headless_planet = False
+        args.headless_bw = True
+        pair = produce()
+        self.assertEqual(len(pair), count * 2)
+        expected = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in bw.glob("project_*.fdg")}
+        expected.update({"fledge/" + p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                         for p in (bw.parent / "fledge").glob("*.fdg")})
+        for generic in self.args.headless_kit:
+            variant = generic.with_name(generic.name + "-bw")
+            self.assertIn(generic, pair)
+            self.assertIn(variant, pair)
+            self.assertEqual(json.loads((variant / "manifest.json").read_bytes())["project"], expected)
+        args.headless_bw = False
         args.headless_producer = build
         args.bin = self.work / "other"
         self.assertEqual(produce(), self.args.headless_kit)
@@ -173,25 +187,87 @@ endif()
             self.assertEqual(build.call_count, 1)
 
     def test_planet_producer_scope(self):
-        args = SimpleNamespace(**vars(self.args))
-        args.headless_kit, args.headless_producer = [], None
-        args.no_headless_kits = args.headless_community = False
-        args.headless_planet = True
+        self._producer_scope("planet")
+
+    def test_bw_producer_scope(self):
+        self._producer_scope("bw")
+
+    def _producer_scope(self, variant):
+        # Parse the release CLI, stopping before SDK binary discovery.
+        parser = package_engine.argparse.ArgumentParser
+        parse = parser.parse_args
+
+        def capture(cli):
+            raise StopIteration(parse(cli, ["--platform", self.args.platform, "--bin",
+                                            str(self.args.bin), "--headless-" + variant]))
+
+        with patch.object(parser, "parse_args", capture), self.assertRaises(StopIteration) as parsed:
+            package_engine.main()
+        args = parsed.exception.value
+        self.assertTrue(getattr(args, "headless_" + variant))
         slices = "arm64;x86_64" if sys.platform == "darwin" else "x86_64"
         config = {"CMAKE_HOME_DIRECTORY": str(self.source), "CMAKE_CACHEFILE_DIR": str(args.bin),
                   "NEMI_NUMERIC_MODE": "float", "NEMI_HEADLESS_DISTRIBUTION_ARCHES": slices}
         with patch.object(package_headless.subprocess, "run") as build:
             kits = package_headless.produce(args, self.source, lambda _: config)
             self.assertEqual(build.call_args.args[0][-2:],
-                             ["nemi_headless_distribution", "nemi_planet_distribution"])
+                             ["nemi_headless_distribution", f"nemi_{variant}_distribution"])
             self.assertEqual([p.name for p in kits], [f"{sys.platform}-{cpu}-float{suffix}"
-                             for cpu in slices.split(";") for suffix in ("", "-planet")])
+                             for cpu in slices.split(";") for suffix in ("", "-" + variant)])
             with self.assertRaises(SystemExit):
                 package_headless.produce(args, self.source, lambda _: {})
             args.headless_kit = [self.kit]
             with self.assertRaises(SystemExit):
                 package_headless.produce(args, self.source, lambda _: config)
             self.assertEqual(build.call_count, 1)
+
+    @unittest.skipUnless(shutil.which("cmake"), "desktop CMake")
+    def test_bw_pair(self):
+        native = fixture.bw_sources(self.source)
+        self.archive()
+        self.fixture.kit = bw = self.work / "bound"
+        self.fixture.call("create", flags=["--native-dir", native])
+        self.args.headless_kit = [bw]
+        with self.assertRaises(SystemExit):
+            self.package()
+        self.fixture.kit = wrong_cpu = self.work / "other-cpu"
+        self.fixture.call("create", arch="arm64")
+        self.args.headless_kit = [bw, wrong_cpu]
+        with self.assertRaises(SystemExit):
+            self.package()
+        self.args.headless_kit = [bw, self.kit]
+        inputs = (native / "project_ai.fdg", native / "project_native.fdg",
+                  native.parent / "fledge/bishop.fdg", native / "bw-ai/BwAI.cpp")
+        with zipfile.ZipFile(self.package()) as z:
+            self.assertEqual(len(set(z.namelist())), len(z.namelist()))
+            for path in inputs:
+                self.assertEqual(z.read("Nemi/" + path.relative_to(self.source).as_posix()), path.read_bytes())
+            z.extractall(self.work)
+        root = self.work / "Nemi"
+        generic = root / package_headless.DEST / f"{sys.platform}-x86_64-float"
+        bound = generic.with_name(generic.name + "-bw")
+        self.assertTrue((generic / "program.c").is_file())
+        pin = bound.with_suffix(".sha256").read_text().strip()
+        self.assertEqual(pin, hashlib.sha256((bound / "manifest.json").read_bytes()).hexdigest())
+        self.assertNotEqual(pin, generic.with_suffix(".sha256").read_text().strip())
+        subprocess.run([sys.executable, "-B", root / "tools/fledge/headless_kit.py",
+                        "verify", bound, "--arch", "x86_64", "--mode", "float",
+                        "--native-dir", root / "games/bunker-wars/native", "--manifest-sha256", pin], check=True)
+
+        for path in inputs:
+            with self.subTest(source=path.name):
+                original = path.read_bytes()
+                path.write_bytes(original + b" ")
+                with self.assertRaises(SystemExit):
+                    self.package()
+                self.archive()
+                # Both trees now agree but the pinned kit still describes the original.
+                with self.assertRaises(SystemExit):
+                    self.package()
+                path.write_bytes(original)
+                with self.assertRaises(SystemExit):
+                    self.package()
+                self.archive()
 
     @unittest.skipUnless(shutil.which("cmake"), "desktop CMake")
     def test_planet_pair(self):

@@ -13,6 +13,18 @@ REPO = Path(__file__).resolve().parents[2]
 INCOME_LUA = REPO / "tests/livepatch/twins/income.twin.lua"
 
 
+def bw_sources(repo):
+    owner = Path("games/bunker-wars")
+    native = repo / owner / "native"
+    shutil.copytree(REPO / owner / "native", native)
+    shared = native.parent / "fledge"
+    shared.mkdir()
+    for path in (REPO / owner / "fledge").glob("*.fdg"):
+        if path.name != "real.fdg" and not path.name.endswith("_fdg.fdg"):
+            shutil.copyfile(path, shared / path.name)
+    return native
+
+
 @unittest.skipUnless(os.name == "posix", "the compiler double is an executable script")
 class Kit(unittest.TestCase):
     def setUp(self):
@@ -510,6 +522,10 @@ endif()
     def test_planet_distribution(self):
         self.distribution("planet")
 
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_bw_distribution(self):
+        self.distribution("bw")
+
     def distribution(self, factories=None):
         fixture = "tests/tools/fledge_headless_targets"
         shutil.copytree(REPO / fixture, self.repo / fixture)
@@ -522,15 +538,18 @@ endif()
         manifest = kit / "manifest.json"
         original = manifest.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
-        if factories == "planet":
-            path = Path("examples/native/world_processes/planet-demo")
-            native = self.repo / path / "native"
-            shutil.copytree(REPO / path / "native", native)
+        if factories in ("planet", "bw"):
+            if factories == "bw":
+                native = bw_sources(self.repo)
+            else:
+                path = Path("examples/native/world_processes/planet-demo")
+                native = self.repo / path / "native"
+                shutil.copytree(REPO / path / "native", native)
             generic = self.kit
-            planet = kit.with_name(kit.name + "-planet")
-            bases = [planet]
+            bound = kit.with_name(kit.name + "-" + factories)
+            bases = [bound]
             if sys.platform == "darwin":
-                bases.append(planet.with_name(planet.name.replace("x86_64", "arm64")))
+                bases.append(bound.with_name(bound.name.replace("x86_64", "arm64")))
             for variant in bases:
                 self.kit = variant
                 self.call("create", arch=variant.name.split("-")[1], flags=["--native-dir", native])
@@ -578,7 +597,51 @@ endif()
                 if not ok:
                     self.assertIn(expected, output)
 
+            if factories == "bw":
+                content = "-DNEMI_CONTENT_DIR:STRING=templates/shroomwars"
+                factory = f"-DNEMI_NATIVE_DIR:PATH={native}"
+                configure("ON", content, factory)
+                check(True)
+                configure("OFF", "-DNEMI_CONTENT_DIR:STRING=templates/skirmish")
+                configure("OFF", content, f"-DNEMI_FLEDGE_HEADLESS_KIT={generic}")
+                configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT={bound}")
+                configure("ON", "-DNEMI_FLEDGE_HEADLESS_KIT=")
+                copy = self.root / "other native"
+                shutil.copytree(native, copy)
+                configure("OFF", f"-DNEMI_NATIVE_DIR:PATH={copy}")
+                configure("ON", factory)
+                for variant in bases:
+                    if variant != bound:
+                        configure("ON", "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64")
+                    check(True)
+                    for source in (native / "project_ai.fdg", native / "bw-ai/BwAI.cpp",
+                                   native.parent / "fledge/bishop.fdg"):
+                        saved, stamp = source.read_bytes(), source.stat()
+                        source.write_bytes(saved + b" ")
+                        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                        check(False, "stale or incompatible project" if source.name == "bishop.fdg"
+                              else "Sample factory changed")
+                        configure("OFF")
+                        source.write_bytes(saved)
+                        configure("ON")
+                    # An ordinary kit for this exact CPU cannot fill a missing slice.
+                    moved = variant.rename(self.root / ("saved-" + variant.name))
+                    configure("OFF")
+                    if variant == bound:
+                        shutil.copytree(generic, variant)
+                        sidecar = variant.with_suffix(".sha256")
+                        saved = sidecar.read_bytes()
+                        sidecar.write_text(digest)
+                        configure("OFF")
+                        variant.rename(self.root / "generic as bw")
+                        sidecar.write_bytes(saved)
+                    moved.rename(variant)
+                    configure("ON")
+                    check(True)
+                return
+
             if factories == "planet":
+                planet = bound
                 configure("ON", f"-DNEMI_CONTENT_DIR:PATH={native.parent}", "-DTEST_PHYSICS_TARGET=ON")
                 check(True)
                 configure("OFF", f"-DNEMI_FLEDGE_HEADLESS_KIT={generic}")
