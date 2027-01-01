@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select standalone for the verified Income interpreter example and reject an explicit interpreter request when only the legacy host is available. See [checks](../agent-handoffs/fledge-apps-income-auto.md).
+
 Integrate the port into 6.0.0, preserve release startup behavior and measure against the last unported release revision. See [checks](../agent-handoffs/fledge-apps-release600.md).
 
 Remove Lua from the target scripting architecture, including the Lua language VM and generated or packaged scripts. Migrate every script to interpreted Fledge and retain explicit C and C++ host registrations. Start with live headless Income and Pulse comparisons using libfledge. See [checks](../agent-handoffs/fledge-apps-interpreted-twins.md).

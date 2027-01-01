@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_income_interpreter_auto.py",
     "tools/fledge/progress.py",
     "tools/fledge/land.sh",
     "engine/fledge/packed_rows.fdg",
