@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/vehicle_rules.fdg",
+    "tests/fledge/modules/vehicle_rules_test.fdg",
+    "tests/fledge/compare/old_sums/vehicle_rules.cpp",
+    "docs/agent-handoffs/fledge-world-vehicle-rules.md",
     "tests/fledge/modules/project_standard_test.fdg",
     "docs/agent-handoffs/fledge-world-project-standard.md",
     "engine/fledge/game/vehicle_drive.fdg",
