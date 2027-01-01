@@ -2,6 +2,7 @@
 
 Finish the [shared driving rules](../agent-handoffs/fledge-world-vehicle-rules.md) with direct document reads, type lookup, surface overrides and controller validation. Check duplicates and diagnostics against the native parser.
 Expose the [wave and entity primitives](../agent-handoffs/fledge-world-project-core-waves.md) to standard project Lua. Compare route assignment, events, spawning, RNG and wave snapshots against ScriptStd.cpp.
+Bind [trigger event queries](../agent-handoffs/fledge-world-project-core-events.md), area changes and campaign actions in project scripts. Verify native Lua order, return values and checksums.
 
 Expose the [standard Lua core API](../agent-handoffs/fledge-world-project-core.md) for player, victory, trigger action and command rules through the existing typed match owners. Compare results with ScriptStd.cpp.
 
