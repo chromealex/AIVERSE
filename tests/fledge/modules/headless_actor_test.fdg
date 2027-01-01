@@ -5,6 +5,8 @@ use game/pairs
 use game/headless_actor as fps
 use game/headless_cli as cli
 use game/match_run as run
+use game/rule_scripts as callbacks
+use game/tables
 use game_data as data
 use headless_options as options
 use match_bytes
@@ -247,4 +249,66 @@ test "ActorRunner keeps loose views and missing simulation chunks out of shared 
 	files["p/scripts/tick.lua"] = match_bytes.letters("on('tick',function(t) game.log('tick',t) end)")
 	let script = _play(files,args)?
 	assert ends_with(script,num.FLOAT ? "8251407604373878063" : "6320791823382133615")
+}
+
+fn _bench_registration(files:{str:[u8]},path,key,value:str) -> ! {
+	let doc = data.parse(str(files[path]))?
+	data.put(doc,key,data.parse(value)?)
+	files[path] = match_bytes.letters(data.write(doc))
+}
+
+test "shared actor runs bench from either document and resumes its handler after load" {
+	for path in ["p/rules.json","p/mixed.json"] {
+		let files = _mixed()
+		_bench_registration(files,path,"fledgeRules",@"[""bench""]")?
+		// The stock benchmark configures its mode through a start trigger.
+		_bench_registration(files,"p/mixed.json","triggers",@"[{""id"":""cfg"",""once"":true,
+			""event"":{""type"":""start""},""actions"":[{""type"":""setVariable"",""name"":""bench_mode"",""value"":1}]}]")?
+		let args = ["--map","mixed.json","--seed","7","--max-seconds","1"]
+		let checked = _cli(files,["--map","mixed.json","--seed","7","--max-seconds","1",
+			"--save","first","--verify-restore-at","0","--verify-restore-ticks","3"])
+		assert checked.code==0&&starts_with(checked.out,"Result: winner=0 ticks=20 sim=")
+		let read:fn(str)->str! = name=>str(files["p/"+name])
+		let p = actor_project.read_project(read,0)?
+		p.map_ = read("mixed.json")?
+		let m = fps._open(p,7,read)?
+		let g = m.r.g
+		assert g.core.grid&&m.h.shared!=none&&run.read(m.r,files["first"])==""
+		let s = pairs.the(callbacks.of(g))
+		assert g.tick==1&&s.started&&s.errors==0&&len(s.handlers)==2
+		let state = callbacks.state(g)
+		assert tables.whole(state,"mode")==1&&tables.number(state,"sum")>num.zero()
+		// Only the tick handler can repopulate this accumulator after restore.
+		tables.set_number(state,"sum",num.zero())
+		assert run.step(m.r)&&tables.number(callbacks.state(g),"sum")>num.zero()
+		for _ in 2..20 { assert run.step(m.r) }
+		let final = "Checksum: "+str(unchecked(u64(run.checksum(m.r))))
+		assert ends_with(checked.out,final)
+		push(args,"--load")
+		push(args,"first")
+		let resumed = _cli(files,args)
+		assert resumed.code==0&&ends_with(resumed.out,final)
+	}
+}
+
+test "actor rejects bench in a pure arena and mixed or repeated shared registrations" {
+	for path in ["p/rules.json","p/map.json"] {
+		let arena = _files()
+		_bench_registration(arena,path,"fledgeRules",@"[""bench""]")?
+		let denied = _cli(arena,["--max-seconds","0"])
+		assert denied.code==2&&contains(denied.error,"fledgeRules")
+	}
+	for path in ["p/rules.json","p/mixed.json"] {
+		let other = path=="p/rules.json" ? "p/mixed.json" : "p/rules.json"
+		let files = _mixed()
+		let args = ["--map","mixed.json","--max-seconds","0"]
+		_bench_registration(files,path,"fledgeRules",@"[""bench""]")?
+		_bench_registration(files,other,"fledgeRules",@"[""bench""]")?
+		let duplicate = _cli(files,args)
+		assert duplicate.code==2&&contains(duplicate.error,"duplicate fledgeRules")
+		files[other] = _mixed()[other]
+		_bench_registration(files,other,"scripts",@"[""scripts/bench.lua""]")?
+		let mixed = _cli(files,args)
+		assert mixed.code==2&&contains(mixed.error,"cannot mix fledgeRules and scripts")
+	}
 }

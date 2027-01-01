@@ -279,6 +279,10 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     game_map = manifest.get("module", "game") == "game"
     if sample and (not game_map or sum("nativeModules" in doc for doc in docs) not in ((0, 1) if bw else (1,))):
         raise ValueError("missing or ambiguous sample registration")
+    # ActorRunner runs game handlers only in matches with a grid. Mirror
+    # match_setup.world_space and grid_content for every registered map.
+    actor_map = manifest.get("module") == "actor"
+    grid_types = next((part["types"] for part in docs if "types" in part), None)
     has_direct = False
     for entry in maps:
         if not isinstance(entry, dict):
@@ -290,9 +294,11 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         ids = direct + doc.get("fledgeRules", [])
         if ids:
             has_direct = True
-            if (not game_map or all(isinstance(doc.get(k), list) for k in ("spawns", "colliders"))
+            world = all(isinstance(doc.get(k), list) for k in ("spawns", "colliders"))
+            shared = actor_map and world and isinstance(doc.get("size"), list) and isinstance(grid_types, (dict, list))
+            if (not (shared or (game_map and not world))
                     or any(part.get("scripts", []) != [] for part in (*docs, doc))):
-                raise ValueError("Fledge rules require a game without simulation scripts")
+                raise ValueError("Fledge rules require a game grid without simulation scripts")
             scripts_in_order = _direct_names(ids)
         # Wizard data follows all scripts. Never deduplicate a repeated layer,
         # including one split between an included rules fragment and a map.
@@ -306,8 +312,9 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         # sources for voxel projects, but a gridless host skips script setup.
         # Check the whole catalog for both, including maps with grid state.
         host_catalog = catalog and not lab and not native.exists()
-        if not game_map and not ((view_only or host_catalog) and not sample
-                                 and manifest.get("module") in ("voxel", "actor")):
+        direct_actor = actor_map and has_direct and not native.exists()
+        scripted_host = (view_only or host_catalog) and not sample and manifest.get("module") in ("voxel", "actor")
+        if not (game_map or direct_actor or scripted_host):
             raise ValueError("unexpected scripted module")
         # game.json need not list every CLI map. Check any extra map before
         # selecting the built-in registration and again at build time.

@@ -3,6 +3,7 @@ import argparse
 import json
 import sys
 import re
+import statistics
 import subprocess
 import tempfile
 from pathlib import Path
@@ -31,32 +32,83 @@ def shared_documents():
             "map.json": grid, "rules.json": rules}
 
 
-def compare(native, fledge, templates, root, shared=False):
-    def run(program, project, seconds, *args):
-        process = subprocess.run(
-            [program, "--project", project, "--seed", "7", "--max-seconds", str(seconds), *args],
-            cwd=root, text=True, capture_output=True, timeout=120, check=True,
-        )
-        result = re.fullmatch(r"Result: winner=(-?\d+) ticks=(\d+) sim=\d+ ms\nChecksum: (\d+)\n", process.stdout)
-        assert result, (project.name, process.stdout, process.stderr)
-        return result.groups()
+def run(root, program, project, seconds, *args):
+    process = subprocess.run(
+        [program, "--project", project, "--seed", "7", "--max-seconds", str(seconds), *args],
+        cwd=root, text=True, capture_output=True, timeout=120, check=True,
+    )
+    result = re.fullmatch(r"Result: winner=(-?\d+) ticks=(\d+) sim=(\d+) ms\nChecksum: (\d+)\n", process.stdout)
+    assert result, (project.name, process.stdout, process.stderr)
+    winner, ticks, ms, checksum = result.groups()
+    return (winner, ticks, checksum), int(ms)
 
+
+def write_project(project, docs):
+    project.mkdir()
+    for name, doc in docs.items():
+        (project / name).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    return project
+
+
+def compare_direct(native, fledge, root):
+    programs = (native, fledge)
+    docs = shared_documents()
+    for name in ("rules.json", "map.json"):
+        docs[name].pop("scripts", None)
+    # Mode 1 reads the existing troops every tick, without spawning dummy units.
+    docs["map.json"].setdefault("initialVars", {}).update(bench_n=0, bench_mode=1)
+    plain = write_project(root / "plain", docs)
+    control, _ = run(root, native, plain, 1)
+    for registration in ("rules", "map"):
+        doc = docs[registration + ".json"]
+        doc["fledgeRules"] = ["bench"]
+        project = write_project(root / registration, docs)
+        del doc["fledgeRules"]
+        saves = [project / name for name in ("native.save", "fledge.save")]
+        first = [run(root, exe, project, 1, "--verify-restore-at", "0", "--verify-restore-ticks", "3",
+                     "--save", save, "--save-at", "1")[0] for exe, save in zip(programs, saves)]
+        assert first[0] == first[1] and first[0][1] == "20", (registration, first)
+        assert first[0][2] != control[2], (registration, "registration had no effect")
+        saved = saves[0].read_bytes()
+        assert saved and saved == saves[1].read_bytes(), registration
+        # The actor checksum includes both documents, so moving a registration
+        # changes the checksum. Confirm actual bench execution in the canonical
+        # state, where mode is 1 and sum is a nonzero fixed or float value.
+        prefix = (b"{" + (3).to_bytes(8, "little") + b"s" + (4).to_bytes(8, "little") + b"modei"
+                  + (1).to_bytes(8, "little") + b"s" + (3).to_bytes(8, "little") + b"sumx")
+        _, marker, rest = saved.partition(prefix)
+        assert marker and len(rest) >= 8 and any(rest[:8]), (registration, "missing bench state")
+
+        resumed = [run(root, exe, project, 5, "--load", save)[0]
+                   for exe, save in zip(programs, reversed(saves))]
+        assert resumed[0] == resumed[1] and resumed[0][1] == "100", (registration, resumed)
+
+        # Compare uninterrupted results before timing. Use the same CLI without file I/O for all pairs.
+        for exe in programs:
+            assert run(root, exe, project, 5)[0] == resumed[0], registration
+        samples = ([], [])
+        for pair in range(7):
+            for i in ((0, 1) if pair % 2 == 0 else (1, 0)):
+                actual, ms = run(root, programs[i], project, 5)
+                assert actual == resumed[0], (registration, pair, i, actual, resumed[0])
+                samples[i].append(ms)
+        print(f"direct {registration} ticks=20/100 checksum={first[0][2]}/{resumed[0][2]} "
+              f"median sim native={statistics.median(samples[0])} ms fledge={statistics.median(samples[1])} ms")
+
+
+def compare(native, fledge, templates, root, shared=False):
     projects = [templates / n for n in ("fps_training", "fps_arena", "fps_tactical", "fps_survival", "racing")]
     if shared:
-        project = root / "shared_triggerlab"
-        project.mkdir()
-        for name, doc in shared_documents().items():
-            (project / name).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-        projects.append(project)
+        projects.append(write_project(root / "shared_triggerlab", shared_documents()))
     for project in projects:
         name = project.name
         saves = [root / (name + ext) for ext in (".native", ".fledge")]
-        before = [run(exe, project, 1, "--verify-restore-at", "0", "--verify-restore-ticks", "3",
-                      "--save", save, "--save-at", "1")
+        before = [run(root, exe, project, 1, "--verify-restore-at", "0", "--verify-restore-ticks", "3",
+                      "--save", save, "--save-at", "1")[0]
                   for exe, save in zip((native, fledge), saves)]
         assert before[0] == before[1], (name, before)
         assert saves[0].stat().st_size and saves[0].read_bytes() == saves[1].read_bytes(), name
-        after = [run(exe, project, 2, "--load", save)
+        after = [run(root, exe, project, 2, "--load", save)[0]
                  for exe, save in zip((native, fledge), reversed(saves))]
         assert after[0] == after[1] and int(after[0][1]) == 2 * int(before[0][1]), (name, after)
         print(name, before[0][2], after[0][2])
@@ -64,9 +116,16 @@ def compare(native, fledge, templates, root, shared=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("native", "fledge", "templates"):
+    for key in ("native", "fledge"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("templates", type=Path, nargs="?")
+    parser.add_argument("--direct", action="store_true", help="check direct bench registrations without templates")
     parser.add_argument("--shared", action="store_true", help="also check a grid with two actors")
     args = parser.parse_args()
+    if not args.templates and (not args.direct or args.shared):
+        parser.error("templates are required except for --direct alone")
     with tempfile.TemporaryDirectory() as tmp:
-        compare(args.native.resolve(), args.fledge.resolve(), args.templates.resolve(), Path(tmp), args.shared)
+        if args.templates:
+            compare(args.native.resolve(), args.fledge.resolve(), args.templates.resolve(), Path(tmp), args.shared)
+        if args.direct:
+            compare_direct(args.native.resolve(), args.fledge.resolve(), Path(tmp))

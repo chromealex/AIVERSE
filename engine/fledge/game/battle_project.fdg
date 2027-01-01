@@ -45,6 +45,20 @@ fn script_files(rules,map_:data.Node,key:str) -> [str] {
 	return files
 }
 
+// Script.cpp hostRules selects only the declarations. ActorRunner passes
+// the original documents unchanged to both hosts for the content checksum.
+fn actor_declarations(doc:data.Node) -> data.Node! {
+	if data.has_name(doc,"wizardData") { fail("wizardData requires standalone Fledge headless") }
+	let selected = data.new_object()
+	for i in 0..len(doc.names) {
+		let key = doc.names[i]
+		if key!="scripts"&&key!="fledgeRules" { continue }
+		if data.has_name(selected,key) { fail("duplicate script declaration: "+key) }
+		data.put(selected,key,doc.items[i])
+	}
+	return selected
+}
+
 fn entries(rules,map_:data.Node) -> [str]! {
 	let names = script_files(rules,map_,"scripts")
 	if direct_rules.requested(rules,map_)&&match_setup.world_space(map_) { fail("actor: fledgeRules are not supported") }
