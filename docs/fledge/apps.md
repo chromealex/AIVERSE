@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Verify compiled territory, formations and routes with and without optional content. See [checks](../agent-handoffs/fledge-apps-spatial-catalog.md).
+
 Use rule_grid for project script paths and fixed or float mask sampling with native diagnostics. See [checks](../agent-handoffs/fledge-apps-grid-queries.md).
 
 Enable validated project scripts for actor and voxel hosts with native save and replay comparisons. See [checks](../agent-handoffs/fledge-apps-host-catalog.md).

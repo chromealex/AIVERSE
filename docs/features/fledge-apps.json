@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-spatial-catalog.md",
     "engine/fledge/game/rule_grid.fdg",
     "engine/fledge/game/twin_grid.fdg",
     "tests/fledge/modules/project_grid_test.fdg",
