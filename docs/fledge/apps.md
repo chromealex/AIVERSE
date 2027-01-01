@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Reduce scratch allocation and repeated cell lookups in project grid queries while preserving script aliasing, masks and argument order. See [checks](../agent-handoffs/fledge-apps-grid-calls.md).
+
 Dispatch named trigger conditions and actions from standard project Lua, sharing script state and preserving nested callback arguments. See [checks](../agent-handoffs/fledge-apps-core-dispatch.md).
 
 Select generic Fledge headless for explicitly separated, pinned sample factories and recheck both inputs on every build. See [checks](../agent-handoffs/fledge-apps-external-factories.md).
