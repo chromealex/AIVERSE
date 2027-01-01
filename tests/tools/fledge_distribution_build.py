@@ -111,8 +111,11 @@ def consume(work, source, name, universal=False):
         os.utime(binding, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         guard = [cmake, "--build", build, "--target", "nemi_headless_kit_check"]
         bad = subprocess.run(guard, cwd=work, env=env, capture_output=True)
-        if not bad.returncode or b"Headless kit:" not in bad.stderr + bad.stdout:
+        if not bad.returncode:
             raise SystemExit("Modified planet binding passed the configured check")
+        # The factory guard runs before the kit verifier and checks all five files.
+        if b"Sample factory changed since headless selection" not in bad.stderr + bad.stdout:
+            raise SystemExit("Expected the pinned planet factory to reject the modified installer")
         binding.write_bytes(saved)
         os.utime(binding, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         run(*guard)
