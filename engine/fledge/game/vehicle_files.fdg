@@ -137,7 +137,11 @@ fn _wheel(r: rule_rows.Row) -> cars.VehicleWheelDef {
 
 // The "wheeled" object of a vehicle alone, for rules that keep a list of vehicles of their own; `c` has the usual values.
 fn wheeled(text, path: str, c: cars.VehicleControllerDef) -> ! {
-	_wheeled(actor_rules.row_of(text, 6, path)?, c.wheeled)
+	wheeled_row(actor_rules.row_of(text, 6, path)?, path, c)?
+}
+
+fn wheeled_row(r: rule_rows.Row, path: str, c: cars.VehicleControllerDef) -> ! {
+	_wheeled(r, c.wheeled)
 	if !cars.sound_wheeled(c.wheeled) { fail(path+": inconsistent wheeled parameters (rpm order idle <= shiftDown < shiftUp <= redline)") }
 }
 
@@ -276,8 +280,11 @@ fn surface_overlay(text, path: str, base: surfaces.VehicleSurfaceTable) -> surfa
 }
 
 fn read_surfaces(text, path: str, t: surfaces.VehicleSurfaceTable) -> ! {
+	surface_row(actor_rules.row_of(text, 4, path)?, path, t)?
+}
+
+fn surface_row(r: rule_rows.Row, path: str, t: surfaces.VehicleSurfaceTable) -> ! {
 	if len(t.surfaces)==0 { fail(path+": invalid surface table") }
-	let r = actor_rules.row_of(text, 4, path)?
 	for _ in 0..int(rule_rows.taken(r)) {
 		let name = rule_rows.taken_text(r)
 		if surface_id(t, name)<0 {

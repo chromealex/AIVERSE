@@ -558,6 +558,8 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `engine/vehicles/VehicleRules.cpp`: `game/vehicle_rules.fdg` reads driving settings and resolves types. Grid matches and actor files share the surface and wheel readers. [Native checks](../agent-handoffs/fledge-world-vehicle-rules.md).
+- `engine/vehicles/Vehicles.h`: `game/vehicles.fdg` owns the types, defaults, seating and control API. The common host, step, rules and persistence modules below supply the remaining operations.
 - `engine/vehicles/VehicleSystems.h`: `game/vehicle_host.fdg` owns the shared traversal and race lifecycle. Grid and actor matches supply bindings. [Native checks](../agent-handoffs/fledge-world-vehicle-host.md).
 - `engine/vehicles/Vehicles.cpp`: `game/vehicles.fdg` owns ordered queries, vehicle creation, seats, locks and pilots. `game/vehicle_drive.fdg` uses the common stick solver.
 - `engine/vehicles/VehicleStep.cpp`: `game/vehicle_step.fdg` handles settling, motion, impact attribution and occupant poses in both hosts.

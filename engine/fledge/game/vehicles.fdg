@@ -90,6 +90,13 @@ struct VehicleDamage {
 	owner: int
 }
 
+fn new_vehicle_type() -> VehicleType = VehicleType {
+	type_: 0, length: num.one(), width: num.ratio(1,2), def: vehicle_controllers.usual_vehicle(),
+	seats: vehicle_seats.VehicleSeatsDef { seats: [], max_enter_speed: num.of(2), max_exit_speed: num.of(3) }
+}
+
+fn new_vehicle_hit() -> VehicleHit = VehicleHit { kind: CRASH, victim: pools.nobody(), speed: num.zero() }
+
 fn new_vehicle_sweep() -> VehicleSweep {
 	return VehicleSweep {
 		hit: false,

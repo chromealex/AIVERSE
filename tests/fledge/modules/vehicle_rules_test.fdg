@@ -1,0 +1,125 @@
+// Inputs and exact cumulative checksums from compare/old_sums/vehicle_rules.cpp.
+use game/digest
+use game/num
+use game/pairs
+use game/pools
+use game/rule_book as book
+use game/vehicle_rules as rules
+use game/vehicles as v
+use game_rows as doc
+use rules_doc
+
+fn _fields(h:digest.Hasher,r:v.DriveRules) {
+	digest.narrow(h,r.enabled ? 1 : 0)
+	digest.narrow(h,v.ordinal_drive_controls(r.controls))
+	for x in [r.meters_per_cell,r.enter_range,r.exit_speed,r.wreck_damage,r.door_seconds,
+			r.crash_min_speed,r.crash_damage,r.restitution,r.run_over_min_speed,r.run_over_damage] {
+		digest.number(h,x)
+	}
+	digest.narrow(h,r.door_ticks)
+	digest.narrow(h,len(r.surfaces.surfaces))
+	for s in r.surfaces.surfaces {
+		digest.signed_wide(h,s.id)
+		digest.text(h,s.name)
+		digest.number(h,s.grip)
+		digest.number(h,s.rolling)
+	}
+	digest.narrow(h,len(r.vehicles))
+	for car in r.vehicles {
+		assert pairs.the(rules.type_(r,car.type_)).length==car.length
+		digest.signed_wide(h,car.type_)
+		let w=car.def.wheeled
+		for x in [car.length,car.width,car.seats.max_enter_speed,car.seats.max_exit_speed,
+				w.mass,w.cg_height,w.idle_rpm,w.redline_rpm,w.shift_up_rpm,w.shift_down_rpm,
+				w.friction,w.suspension.stiffness,w.suspension.damping,w.suspension.travel] {
+			digest.number(h,x)
+		}
+		digest.narrow(h,w.automatic ? 1 : 0)
+		digest.narrow(h,w.shift_ticks)
+		digest.narrow(h,len(w.gears))
+		for f in w.gears { digest.number(h,f) }
+	}
+	assert rules.type_(r,-1)==none&&rules.type_(r,0)==none&&rules.type_(r,9223372036854775807)==none
+}
+
+struct Reads { walked:int, lookups,defaults:[str] }
+
+fn _record(x:Reads,what:int,key,value:str) {
+	if what==rules_doc._WALK { x.walked+=1 }
+	if what==rules_doc._KEY { push(x.lookups,key) }
+	if what==rules_doc._USUAL {
+		push(x.defaults,key)
+		push(x.defaults,value)
+	}
+}
+
+test "vehicle rules match native input order defaults errors and editor access" {
+	let cases=[
+		@"null",
+		@"[]",
+		@"{}",
+		@"{""vehicles"":{""sedan"":{},""bus"":{""length"":8,""width"":8},""sedan"":{""length"":4}}}",
+		@"{""vehicles"":{""sedan"":{},""sedan"":{""length"":9}}}",
+		@"{""vehicles"":{""sedan"":{""width"":""wide"",""length"":false,""wheeled"":false}},""controls"":1}",
+		@"{""controls"":""stick"",""metersPerCell"":2.5,""enterRange"":0,""exitSpeed"":9,""wreckDamage"":17,""doorTime"":0.75,""crash"":{""damage"":6,""restitution"":1,""minSpeed"":0},""runOver"":{""minSpeed"":2,""damage"":4},""surfaces"":{""ice"":{""gripMilli"":321},""brick"":{""rollingMilli"":2750}},""vehicles"":{""sedan"":{""wheeled"":{""massMilli"":1250000,""gearsMilli"":[3200,2100,850],""automatic"":false,""shiftTicks"":21,""suspension"":{""stiffness"":35000,""dampingMilli"":4500000,""travelMilli"":350}}}}}",
+		@"{""vehicles"":{""bus"":{""wheeled"":{""gearsMilli"":[1,1]}}}}",
+		@"{""vehicles"":{""bus"":{""wheeled"":{""fake"":[{""key"":1}]}}}}",
+		@"{""vehicles"":{""unknown"":{}}}",
+		@"{""vehicles"":{""sedan"":{""width"":2}}}",
+		@"{""vehicles"":{""bus"":{""length"":0}}}",
+		@"{""vehicles"":{""sedan"":{""width"":-1}}}",
+		@"{""vehicles"":{""sedan"":{""wheeled"":{""massMilli"":0}}}}",
+		@"{""vehicles"":{""sedan"":{""wheeled"":{""idleRpm"":5000}}}}",
+		@"{""vehicles"":{""bus"":null}}",
+		@"{""vehicles"":[]}",
+		@"{""controls"":""hover""}",
+		@"{""surfaces"":[]}",
+		@"{""surfaces"":{""ice"":{""gripMilli"":4001}}}",
+		@"{""crash"":{""restitution"":1.1}}",
+		@"{""crash"":{""restitution"":-1}}",
+		@"{""runOver"":{""damage"":-1}}",
+		@"{""metersPerCell"":0}",
+		@"{""enterRange"":-1}",
+		@"{""doorTime"":-2}",
+		@"{""exitSpeed"":-1}",
+		@"{""wreckDamage"":-1}",
+		@"{""metersPerCell"":1e3}"
+	]
+	let results=digest.new_hasher()
+	let reads=digest.new_hasher()
+	for i in 0..len(cases) {
+		let ids=["sedan","bus","sedan"]
+		let r=book.over(cases[i],ids)?
+		let seen=Reads {walked:0,lookups:[],defaults:[]}
+		r.b.hears=true
+		r.b.tell=(what,at,key,value)=>_record(seen,what,key,value)
+		if let drive=rules.parse_driving(r,doc.At {row:0},ids) {
+			_fields(results,drive)
+			if i==3 {
+				assert len(drive.vehicles)==2&&drive.vehicles[0].type_==1&&drive.vehicles[1].type_==2
+				assert pairs.the(rules.type_(drive,2)).length==num.one()
+			}
+		} else why { digest.text(results,why) }
+		digest.narrow(reads,seen.walked)
+		for k in seen.lookups { digest.text(reads,k) }
+		for k in seen.defaults { digest.text(reads,k) }
+		if i==6 {
+			assert results.at==(num.FLOAT ? 1321818234914691420 : 2618734213078538950)
+			assert reads.at==1479709285445973589
+		}
+	}
+	assert results.at==(num.FLOAT ? 8369884306618712784 : 9106163203466689728)
+	assert reads.at== -7597645977950521446
+}
+
+test "vehicle rules defaults match the native header before installation" {
+	let car=v.new_vehicle_type()
+	let drive=v.new_vehicle_drive()
+	let hit=v.new_vehicle_hit()
+	let frame=v.new_vehicle_frame()
+	assert car.type_==0&&car.length==num.one()&&car.width==num.ratio(1,2)
+	assert car.seats.max_enter_speed==num.of(2)&&car.seats.max_exit_speed==num.of(3)
+	assert drive.deck== -1&&drive.driver==pools.nobody()&&!drive.locked&&!drive.autopilot
+	assert hit.kind==v.CRASH&&hit.victim==pools.nobody()&&hit.speed==num.zero()
+	assert frame.contacts.grip==num.one()&&frame.contacts.grounded&&frame.input.throttle==num.zero()
+}
