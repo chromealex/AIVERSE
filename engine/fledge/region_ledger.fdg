@@ -33,19 +33,35 @@ fn same(a, b: owners.Book) -> bool {
 
 fn _alike(a, b: book.Owned) -> bool = a.id==b.id&&a.x==b.x&&a.y==b.y&&a.z==b.z&&a.revision==b.revision&&a.live==b.live
 
-fn compact(b: owners.Book, through: u64, limit: long) -> int = book.compact(b.rows, b.notes, b.book, through, limit)
+fn compact(b: owners.Book, through: u64, limit: long) -> int {
+	if through>last(b)||limit<=0 { return 0 }
+	return book.compact(b.rows,b.notes,b.book,through,min(limit,long(book.MOST)))
+}
 
 fn bytes(a: archive.Archive, b: owners.Book) {
+	if !a.ok { return }
+	if a.writing { _through(a,b); return }
+	let next = empty()
+	_through(a,next)
+	if !a.ok { return }
+	b.rows = next.rows
+	b.live = next.live
+	b.notes = next.notes
+	b.book = next.book
+	b.before = []
+}
+
+fn _through(a: archive.Archive, b: owners.Book) {
 	let k = b.book
 	let layout = archive.wide(a, 2, 4)
-	if layout!=1&&layout!=2 { a.ok = false }
+	if layout!=1&&layout!=2 { a.ok = false; return }
 	k[book.LAST] = archive.unsigned(a, k[book.LAST])
 	if layout==2 {
 		k[book.RETIRED] = archive.unsigned(a, k[book.RETIRED])
 		k[book.HISTORY] = archive.unsigned(a, k[book.HISTORY])
 	}
 	let n = archive.count(a, int(k[book.ROWS]), _ROW)
-	if n>book.MOST { a.ok = false }
+	if !a.ok||n>book.MOST { a.ok = false; return }
 	if !a.writing { b.rows = [] }
 	for i in 0..n {
 		if !a.ok { return }

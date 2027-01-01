@@ -1,0 +1,156 @@
+// RegionEntityLedger.h. Explicit owner-local observation, outside snapshots.
+// GPU-TWIN and SIMD exempt for serial revision ordering and callbacks.
+use region_book as book
+use region_ledger as ledger
+use region_owners as owners
+
+fn retired(b:owners.Book,id:u64)->bool {
+	let i = ledger.row(b,id)
+	return i>=0 ? b.rows[i].live==0 : id!=0&&id<=b.book[book.RETIRED]
+}
+fn next_identity(b:owners.Book)->u64 {
+	let n = int(b.book[book.ROWS])
+	var high = b.book[book.RETIRED]
+	if n>0&&b.rows[n-1].id>high { high = b.rows[n-1].id }
+	return high==0xffffffffffffffff ? u64(0) : high+1
+}
+fn tombstones(b:owners.Book)->int = int(b.book[book.ROWS]-b.book[book.LIVE])
+fn active_in(b:owners.Book,x,y,z:int)->[u64] {
+	let ids:[u64] = []
+	for i in 0..int(b.book[book.LIVE]) {
+		let row = b.rows[ledger.row(b,b.live[i])]
+		if row.x==x&&row.y==y&&row.z==z { push(ids,row.id) }
+	}
+	return ids
+}
+
+struct Page { changes:[book.Owned], next:u64, more,reset:bool }
+struct Cursor { last:u64 }
+fn bootstrap(b:owners.Book,after:u64)->bool = after<b.book[book.HISTORY]||after>ledger.last(b)
+fn page(b:owners.Book,after:u64,limit:int)->Page {
+	let p = Page {changes:[],next:after,more:false,reset:bootstrap(b,after)}
+	if p.reset||limit<=0||after==ledger.last(b) { return p }
+	let n = int(b.book[book.ROWS])
+	var size = min(n,limit)
+	if ledger.last(b)-after<u64(size) { size = int(ledger.last(b)-after) }
+	p.changes = array(size,book.Owned {id:0,x:0,y:0,z:0,revision:0,live:0})
+	let found = book.since_in(b.rows,n,b.notes,int(b.book[book.NOTES]),after,p.changes)
+	p.more = found>size
+	while len(p.changes)>found { pop(p.changes) }
+	if len(p.changes)>0 { p.next = p.changes[len(p.changes)-1].revision }
+	return p
+}
+fn since(b:owners.Book,after:u64)->[book.Owned]! {
+	if after<b.book[book.HISTORY] { fail("region history compacted: bootstrap required") }
+	return page(b,after,book.MOST).changes
+}
+fn consume(c:Cursor,b:owners.Book,budget:int,deliver:fn(book.Owned)->bool!)->bool! {
+	if budget<=0 { return false }
+	let p = page(b,c.last,budget)
+	if p.reset { return false }
+	for item in p.changes {
+		if !deliver(item)? { return false }
+		c.last = item.revision
+	}
+	return !p.more
+}
+
+// A lane belongs to one quiescent simulation owner. Share the lane between
+// the owner's ledgers, never the transient observers between worlds.
+struct Lane { observing:bool, transactions:int }
+fn lane()->Lane = Lane {observing:false,transactions:0}
+struct Capture { initial:u64,limit:int,records:[book.Owned],ok:bool }
+struct Transaction { initial:u64,recording,committed:bool,mutations:[book.Owned],before:[book.Owned],overflow:bool }
+struct Writer { b:owners.Book,owner:Lane,observer:Capture?,tx:Transaction? }
+fn writer(b:owners.Book,owner:Lane)->Writer = Writer {b,owner,observer:none,tx:none}
+fn capture(w:Writer,limit:int)->Capture {
+	let o = Capture {initial:ledger.last(w.b),limit:min(ledger.MOST_CHANGES,max(0,limit)),records:[],ok:!w.owner.observing}
+	if o.ok { w.owner.observing = true; w.observer = o }
+	return o
+}
+fn stop(w:Writer) {
+	if w.observer!=none { w.observer = none; w.owner.observing = false }
+}
+fn compact(w:Writer,through:u64,limit:long)->int {
+	if w.owner.transactions>0||w.observer!=none { return 0 }
+	return ledger.compact(w.b,through,limit)
+}
+
+fn _before(w:Writer,count:int)->[book.Owned] {
+	if let t = w.tx {
+		while len(t.before)<int(w.b.book[book.BEFORE])+count {
+			push(t.before,book.Owned {id:0,x:0,y:0,z:0,revision:0,live:0})
+		}
+		return t.before
+	}
+	return []
+}
+fn _tell(w:Writer,first:int)->bool {
+	let b = w.b
+	let end = int(b.book[book.NOTES])
+	if let o = w.observer {
+		for i in first..end {
+			if !o.ok||len(o.records)>=o.limit { o.ok = false; break }
+			push(o.records,b.rows[ledger.row(b,b.notes[i].id)])
+		}
+	}
+	if let t = w.tx {
+		if t.recording {
+			if end-first>ledger.MOST_CHANGES-len(t.mutations) { t.overflow = true; return false }
+			for i in first..end { push(t.mutations,b.rows[ledger.row(b,b.notes[i].id)]) }
+		}
+	}
+	if w.owner.transactions==0 { book.sweep(b.rows,b.notes,b.book) }
+	return true
+}
+fn spawn_id(w:Writer,r:book.Owned)->bool {
+	let b = w.b
+	ledger.room(b,1)
+	let first = int(b.book[book.NOTES])
+	return book.spawn(b.rows,b.live,b.notes,_before(w,1),b.book,r,book.MOST)&&_tell(w,first)
+}
+fn despawn(w:Writer,r:book.Owned)->bool {
+	let b = w.b
+	ledger.room(b,0)
+	let first = int(b.book[book.NOTES])
+	return book.despawn(b.rows,b.live,b.notes,_before(w,1),b.book,r)&&_tell(w,first)
+}
+fn transfer(w:Writer,members:[book.Owned],x,y,z:int,each:bool)->bool {
+	if len(members)==0||len(members)>book.MOST { return false }
+	let b = w.b
+	ledger.room(b,0)
+	let first = int(b.book[book.NOTES])
+	return book.transfer(b.rows,b.notes,_before(w,len(members)),b.book,members[..],x,y,z,each)&&_tell(w,first)
+}
+
+fn _finish(w:Writer,t:Transaction,commit:bool) {
+	let b = w.b
+	if !commit {
+		book.undo(b.rows,b.live,b.notes,t.before,b.book,t.initial)
+		if let o = w.observer {
+			while len(o.records)>0&&o.records[len(o.records)-1].revision>t.initial { pop(o.records) }
+		}
+	}
+	b.book[book.BEFORE] = 0
+	w.tx = none
+	w.owner.transactions -= 1
+}
+
+// False or a raised error rolls back the entire group, including the
+// observer's tail. Successful callers get every intermediate mutation.
+fn transaction(w:Writer,recording:bool,run:fn(Writer)->bool!)->Transaction! {
+	if w.tx!=none { fail("region ledger transaction already active") }
+	let t = Transaction {initial:ledger.last(w.b),recording,committed:false,mutations:[],before:[],overflow:false}
+	w.tx = t
+	w.owner.transactions += 1
+	if let commit = run(w) {
+		_finish(w,t,commit&&!t.overflow)
+		if t.overflow { fail("region WAL transaction exceeds frame budget") }
+		t.committed = commit
+		t.before = []
+		return t
+	} else why {
+		_finish(w,t,false)
+		fail(why)
+	}
+}
