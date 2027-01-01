@@ -3,6 +3,7 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-host-lab.md",
     "docs/agent-handoffs/fledge-world-host-orders.md",
     "engine/fledge/game/calls.fdg",
     "engine/fledge/game/host_rules.fdg",
