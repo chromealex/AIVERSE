@@ -29,6 +29,7 @@ use game/units
 use game/vec
 use game/vehicle_controllers
 use game/vehicles
+use traffic as engine_traffic
 
 fn unit__traffic() -> num.Num = num.of(1)
 const TASK_NONE = 0
@@ -61,7 +62,9 @@ const CITIZEN_WORK = 2
 const LEG_TO_STOP = 1
 const LEG_AT_STOP = 2
 const COMMUTE_WALK = 0
+const TRAFFIC_WEST: int = 0
 const TRAFFIC_EAST: int = 1
+const TRAFFIC_NORTH: int = 2
 const TRAFFIC_SOUTH: int = 3
 const GANG_NONE = 0
 const GANG_DRIVE = 2
@@ -1288,8 +1291,9 @@ fn ticks_of__traffic(seconds: num.Num, rate: long) -> long {
 
 fn traffic_walk_route(w: int, h: int, walk: [u8], start: int, goal: int, s: TrafficWalkSearch, out: [int], max_nodes: int) -> bool {
 	pairs.clear(out)
-	let n = w*h
-	if start<0||goal<0||start>=n||goal>=n||len(walk)!=n||walk[start]==0||walk[goal]==0 {
+	if w<=0||h<=0||long(w)*h!=len(walk) { return false }
+	let n = len(walk)
+	if start<0||goal<0||start>=n||goal>=n||walk[start]==0||walk[goal]==0 {
 		return false
 	}
 	if start==goal {
@@ -1448,6 +1452,18 @@ fn tr_sync_lights(g: game.Game, st: TrafficStore, foci: [vec.V2]) {
 	}
 }
 
+fn traffic_arms(j: TrafficJunction) -> int {
+	var count_ = 0
+	for id in j.piece { if id>=0 { count_++ } }
+	return count_
+}
+
+fn traffic_side_of(p: TrafficPiece, end: int) -> int {
+	if curved(p) { return p.side[end] }
+	if p.axis==TrafficAxis.X { return end==0 ? TRAFFIC_EAST : TRAFFIC_WEST }
+	return end==0 ? TRAFFIC_SOUTH : TRAFFIC_NORTH
+}
+
 fn traffic_junction_centre(me: TrafficJunction) -> vec.V2 {
 	return vec.V2 { x: num.ratio(me.x0+me.x1+1, 2), y: num.ratio(me.z0+me.z1+1, 2) }
 }
@@ -1531,6 +1547,21 @@ fn traffic_approach_axis(p: TrafficPiece, end: int) -> TrafficAxis {
 	}
 	return p.side[end]>=0&&p.side[end]<2 ? TrafficAxis.X : TrafficAxis.Z
 }
+
+fn traffic_piece_start(p: TrafficPiece, dir: int) -> num.Num = traffic_piece_end(p, dir>0 ? -1 : 1)
+fn traffic_piece_length(p: TrafficPiece) -> num.Num = curved(p) ? p.len_ : num.of(length(p))
+
+fn traffic_kerb_across(n: TrafficNet, p: TrafficPiece, side: int) -> num.Num {
+	let half = num.ratio(1,2)
+	if !curved(p) { return side>0 ? num.of(p.across1+1)+half : num.of(p.across0)-half }
+	let lane = p.lane_w>num.zero() ? p.lane_w : n.cfg.lane_width
+	let dir = (side>0)!=n.cfg.left_hand ? 1 : -1
+	let edge = num.part(p.median,2)+num.times(lane,traffic_lanes(p,dir))+half
+	return side>0 ? edge : -edge
+}
+
+fn traffic_kerb_point(n: TrafficNet, p: TrafficPiece, along: num.Num, side: int) -> vec.V2 =
+	at(p,along,traffic_kerb_across(n,p,side))
 
 fn traffic_piece_end(p: TrafficPiece, dir: int) -> num.Num {
 	if curved(p) {
@@ -2579,6 +2610,12 @@ fn traffic_stop_speed(metres: num.Num, decel: num.Num) -> num.Num {
 // back onto it within about `ahead` cells.
 fn traffic_pursuit(pos: vec.V2, pts: [vec.V2], ahead: num.Num) -> vec.V2 {
 	return outside.traffic_pursue(pos, pts, ahead)
+}
+
+// Append the bend without discarding the route already built by the caller.
+fn traffic_curve(a, b, c: vec.V2, steps: int, out: [vec.V2]) {
+	let xy = engine_traffic.bend(outside._flat(a),outside._flat(b),outside._flat(c),steps)
+	for i in 0..len(xy)/2 { push(out,vec.V2 { x: xy[2*i], y: xy[2*i+1] }) }
 }
 
 fn wide_roads(me: TrafficRules, type_: int) -> bool {
@@ -3765,17 +3802,22 @@ fn traffic_walk_allowed(g: game.Game, strip: int) -> bool {
 fn traffic_walk(t: TrafficSignalTiming, offset: long, tick: long, road_axis: TrafficAxis, margin: long) -> bool {
 	let other = road_axis==TrafficAxis.X ? TrafficAxis.Z : TrafficAxis.X
 	let window = min(t.walk, t.green)
-	return traffic_phase_time(t, offset, tick, other)+margin<window
+	return ((traffic_phase_time(t, offset, tick, other)+margin)&0xffffffff)<window
 }
 
 // Phase time of `axis` in its own half-cycle: [0, green) green, then yellow, then red until its next green.
 fn traffic_phase_time(t: TrafficSignalTiming, offset: long, tick: long, axis: TrafficAxis) -> long {
 	let c = max(cycle(t), 1)
-	var ph = long((u64(tick)+u64(offset))%u64(c))
+	var ph = ((tick&0xffffffff)+(offset&0xffffffff))%c
 	if axis==TrafficAxis.Z {
 		ph = (ph+c-(t.green+t.yellow+t.all_red)&4294967295)%c
 	}
 	return ph
+}
+
+fn traffic_until_green(t: TrafficSignalTiming, offset, tick: long, axis: TrafficAxis) -> long {
+	let ph = traffic_phase_time(t,offset,tick,axis)
+	return ph<t.green ? 0 : cycle(t)-ph
 }
 
 fn cycle(me: TrafficSignalTiming) -> long {
@@ -4030,7 +4072,7 @@ fn traffic_light(g: game.Game, j: int, axis: TrafficAxis) -> TrafficLight {
 
 fn traffic_light2(t: TrafficSignalTiming, offset: long, tick: long, axis: TrafficAxis) -> TrafficLight {
 	let ph = traffic_phase_time(t, offset, tick, axis)
-	return ph<t.green ? TrafficLight.Green : (ph<t.green+t.yellow ? TrafficLight.Yellow : TrafficLight.Red)
+	return ph<t.green ? TrafficLight.Green : (ph<((t.green+t.yellow)&0xffffffff) ? TrafficLight.Yellow : TrafficLight.Red)
 }
 
 fn v3(p: vec.V2) -> vec.V3 {
