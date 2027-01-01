@@ -403,8 +403,12 @@ function(nemi_headless_default result)
            AND NEMI_NATIVE_DIR STREQUAL _native_dir)
         nemi_headless_sample_factory(sample "${_native_dir}")
     endif()
-    # A generic source kit has no project policy or BW installer.
-    if(sample MATCHES "^copy_(bw_ai|typed_income)$" AND (_kit_candidate OR NEMI_FLEDGE_RULES))
+    # Only a catalog-bound kit can contain the static Income owner.
+    # The offline verifier checks the registration and project bytes.
+    if(sample STREQUAL "copy_typed_income" AND (NEMI_FLEDGE_RULES OR (_kit_candidate AND NOT _kit_catalog_digest)))
+        return()
+    endif()
+    if(sample STREQUAL "copy_bw_ai" AND (_kit_candidate OR NEMI_FLEDGE_RULES))
         return()
     endif()
     if(sample STREQUAL "changed")

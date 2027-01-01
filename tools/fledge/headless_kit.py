@@ -163,11 +163,21 @@ def income_catalog(root, mode, compiler, info):
 
     native = root / "native"
     inputs(root, sample="income")
+    policy = ROOT / "apps/headless/fledge/Default.cmake"
+    # The static factory has no Lua owner. Its optional shipped twin is an
+    # input to discovery, but is never admitted as a replacement callback.
+    typed = subprocess.run(["cmake", f"-DSAMPLE_NATIVE={native}", "-DEXPECT_FACTORY=copy_typed_income",
+                            "-P", policy], capture_output=True, timeout=30)
+    if typed.returncode == 0:
+        installer = ENGINE / "game/income_typed.fdg"
+        sources = {p.name: digest(p) for p in sorted(native.iterdir())}
+        info["catalog"] = hashlib.sha256(b"typed-income-v1\0" + json.dumps(sources, sort_keys=True).encode()).hexdigest()
+        info["project"] = {"project_native.fdg": digest(installer)}
+        return ["--native", installer]
     twin = native / "income.twin.lua"
     if twin.is_symlink() or not twin.is_file() or twin.stat().st_size > 16384:
         raise KitError("expected a regular Income tick")
     raw = digest(twin)
-    policy = ROOT / "apps/headless/fledge/Default.cmake"
     subprocess.run(["cmake", f"-DSAMPLE_NATIVE={native}", f"-DEXPECT_FACTORY=copy_income_{raw}",
                     "-P", policy], check=True, capture_output=True, timeout=30)
     checker = ENGINE / "tools/income_catalog.fdg"
@@ -180,6 +190,7 @@ def income_catalog(root, mode, compiler, info):
         if accepted.strip() != raw.encode("ascii"):
             raise KitError("Income source changed during validation")
     info["catalog"] = raw
+    return []
 
 
 def identity(arch, mode, options, *, compiler=None, pin=None):
@@ -200,8 +211,8 @@ def identity(arch, mode, options, *, compiler=None, pin=None):
                                      stderr=subprocess.DEVNULL).strip() != info["fledge"]:
             raise KitError("catalog validation requires the pinned compiler")
         if not options.native_dir and (native / "CMakeLists.txt").is_file():
-            income_catalog(root, mode, compiler, info)
-            return info, []
+            flags = income_catalog(root, mode, compiler, info)
+            return info, flags
         if (native.exists() != bool(options.native_dir)
                 or options.native_dir and options.native_dir.resolve(strict=True) != native):
             raise KitError("include only the catalog project installers")
@@ -322,7 +333,7 @@ def main():
     parser.add_argument("--mode", required=True, choices=("deterministic", "float"))
     parser.add_argument("--native-dir", type=Path, help="project native folder with Fledge installers")
     parser.add_argument("--pulse-v2", action="store_true", help="use the alternate Pulse test logic")
-    parser.add_argument("--catalog-project", type=Path, help="project validated by the Lua catalog checker")
+    parser.add_argument("--catalog-project", type=Path, help="project with validated scripts or a pinned Income factory")
     parser.add_argument("--rules-project", type=Path, help="project with the original simulation scripts")
     parser.add_argument("--rules", type=Path, help="Fledge registration module or JSON map index")
     parser.add_argument("--rules-map", help="relative map adding script entries")

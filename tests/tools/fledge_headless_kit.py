@@ -67,6 +67,8 @@ else:
     assert sys.argv[6] in os.getenv("TEST_KIT_ARCH","x86_64").split(";") and sys.argv[7] == "main.fdg"
     assert Path("locked").exists() and Path("main.fdg").read_text() == "test entry"
     assert "nemi-1.2.3|test_pin|" in Path("standalone_build.fdg").read_text()
+    if Path("game/income_typed.fdg").exists():
+        assert Path("project_native.fdg").read_text() == "static Income"
     if Path("project_ai.fdg").read_text() == "policy":
         assert Path("project_native.fdg").read_text() == "install"
         assert Path("decision.fdg").read_text() == "plan"
@@ -95,7 +97,15 @@ else:
     def test_universal_income(self):
         self._universal_catalog(True)
 
-    def _universal_catalog(self, income):
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
+    def test_universal_typed_income(self):
+        self._universal_catalog(True, typed=True)
+
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
+    def test_universal_typed_income_missing_twin(self):
+        self._universal_catalog(True, typed=True, missing=True)
+
+    def _universal_catalog(self, income, typed=False, missing=False):
         app = self.repo / "apps/headless/fledge"
         for script in (REPO / "apps/headless/fledge").glob("*.cmake"):
             shutil.copyfile(script, app / script.name)
@@ -114,7 +124,16 @@ else:
             shutil.copytree(REPO / "examples/native/income", game / "native")
             (game / "rules.json").write_text('{"nativeModules":[{"id":"income"}]}')
             script = game / "native/income.twin.lua"
-            script.write_text("function tick(s) s.v.amount=1 end")
+            if typed:
+                installer = self.engine / "game/income_typed.fdg"
+                installer.write_text("static Income")
+                declaration = game / "native/CMakeLists.txt"
+                declaration.write_text(declaration.read_text().replace("createIncomeModule", "createTypedIncomeModule"))
+                if missing:
+                    script.unlink()
+                script = declaration
+            else:
+                script.write_text("function tick(s) s.v.amount=1 end")
         else:
             (game / "scripts").mkdir()
             (game / "rules.json").write_text('{"scripts":["scripts/hooks.lua"]}')
@@ -179,13 +198,27 @@ endif()
         check(True)
         old = script.stat()
         original = script.read_bytes()
-        script.write_bytes(original.replace(b"=1", b"=2"))
+        script.write_bytes(original.replace(b"createTypedIncomeModule", b"createIncomeModule")
+                           if typed else original.replace(b"=1", b"=2"))
         os.utime(script, ns=(old.st_atime_ns, old.st_mtime_ns))
         check(False)
         configure()
         script.write_bytes(original)
         if income:
-            for path in (game / "rules.json", game / "native/Income.cpp", self.engine / "tools/income_catalog.fdg"):
+            if typed:
+                self.assertIn("project_native.fdg", json.loads((kits[0] / "manifest.json").read_bytes())["project"])
+                twin = game / "native/income.twin.lua"
+                if missing:
+                    shutil.copyfile(REPO / "examples/native/income/income.twin.lua", twin)
+                else:
+                    twin.unlink()
+                configure()
+                if missing:
+                    twin.unlink()
+                else:
+                    shutil.copyfile(REPO / "examples/native/income/income.twin.lua", twin)
+            for path in (game / "rules.json", game / "native/Income.cpp",
+                         installer if typed else self.engine / "tools/income_catalog.fdg"):
                 configure(expected)
                 before = path.read_bytes()
                 path.write_bytes(before.replace(b"income", b"unknown") if path.name == "rules.json" else before + b" ")
