@@ -3,6 +3,7 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/world_saves.fdg",
     "tests/fledge/modules/ecs_packed_test.fdg",
     "tests/fledge/compare/old_sums/ecs_packed.cpp",
     "docs/agent-handoffs/fledge-core-ecs-packed.md",
