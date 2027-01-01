@@ -1226,10 +1226,7 @@ fn _sound_seats(s: vehicle_seats.VehicleSeatState) -> bool {
 const MOST_SEATS = 32
 
 fn vehicles_valid(d: vehicles.VehicleDrive) -> bool {
-	let s = d.controller
-	let state = [s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel, s.track_left, s.track_right]
-	let words: [long] = [long(s.gear), s.shift_until, s.slip_mask, s.last_tick, s.grounded ? 1 : 0, s.drifting ? 1 : 0, s.stalled ? 1 : 0, s.initialized ? 1 : 0]
-	return engine_vehicle.sound_state(state, words)&&_sound_seats(d.seats)&&vehicle_controllers.valid(d.pilot)&&d.deck>=-1
+	return vehicle_controllers.sound_state(d.controller)&&_sound_seats(d.seats)&&vehicle_controllers.valid(d.pilot)&&d.deck>=-1
 }
 
 fn _bits(flags: [bool]) -> int {

@@ -696,6 +696,18 @@ fn vehicle_body(s: VehicleState) -> VehicleBodyMotion {
 	return VehicleBodyMotion { heave: s.sink, heave_rate: s.airspeed, pitch: s.pitch, pitch_rate: s.track_left, roll: s.roll, roll_rate: s.track_right }
 }
 
+// The secondary slots belong to different controllers in shared saves.
+fn set_vehicle_body(s: VehicleState, b: VehicleBodyMotion) {
+	s.sink = b.heave
+	s.airspeed = b.heave_rate
+	s.pitch = b.pitch
+	s.track_left = b.pitch_rate
+	s.roll = b.roll
+	s.track_right = b.roll_rate
+}
+
+fn sound_state(s: VehicleState) -> bool = engine_vehicle._sound_ride(ride(s))
+
 fn enabled(me: VehicleSuspensionConfig) -> bool {
 	return me.stiffness>num.zero()
 }
@@ -722,29 +734,39 @@ fn _curve_rows(n: [num.Num], at: int, curve: [VehicleCurvePoint]) -> int {
 // The solver still checks the definition and the per-car inputs every time.
 struct ControllerRows { def: VehicleControllerDef, kind: int, numbers: [num.Num], counts: [int] }
 
+fn _tracked(c: VehicleTrackedConfig) -> [num.Num] = [c.mass, c.gravity, c.max_speed, c.reverse_speed, c.acceleration, c.braking, c.track_width, c.lateral_grip, c.drag, c.pivot_speed]
+fn _hover(c: VehicleHoverConfig) -> [num.Num] = [c.mass, c.gravity, c.height, c.stiffness, c.damping, c.thrust, c.reverse_thrust, c.drag, c.lateral_damping, c.turn_rate, c.yaw_response]
+fn _flight(c: VehicleFlightConfig) -> [num.Num] = [c.mass, c.gravity, c.thrust, c.drag, c.stall_speed, c.recover_speed, c.pitch_rate, c.roll_rate, c.yaw_rate, c.max_pitch, c.max_roll, c.bank_turn_rate, c.level_rate, c.stall_authority, c.stall_pitch_drop, c.sink_recovery, c.ground_friction]
+
 // VehicleControllers.h::Rows. Allocate the exact two spans consumed by the
 // solver. The variable lists follow the fixed header in the same order.
 fn prepare(d: VehicleControllerDef) -> ControllerRows {
 	if d.kind==VehicleKind.Tracked {
-		let c = d.tracked
-		return ControllerRows { def:d, kind:engine_vehicle.TRACKS, numbers:[c.mass, c.gravity, c.max_speed, c.reverse_speed, c.acceleration, c.braking, c.track_width, c.lateral_grip, c.drag, c.pivot_speed], counts:[] }
+		return ControllerRows { def:d, kind:engine_vehicle.TRACKS, numbers:_tracked(d.tracked), counts:[] }
 	}
 	if d.kind==VehicleKind.Hover {
-		let c = d.hover
-		return ControllerRows { def:d, kind:engine_vehicle.HOVER, numbers:[c.mass, c.gravity, c.height, c.stiffness, c.damping, c.thrust, c.reverse_thrust, c.drag, c.lateral_damping, c.turn_rate, c.yaw_response], counts:[] }
+		return ControllerRows { def:d, kind:engine_vehicle.HOVER, numbers:_hover(d.hover), counts:[] }
 	}
 	if d.kind==VehicleKind.Flight {
-		let c = d.flight
-		return ControllerRows { def:d, kind:engine_vehicle.FLIGHT, numbers:[c.mass, c.gravity, c.thrust, c.drag, c.stall_speed, c.recover_speed, c.pitch_rate, c.roll_rate, c.yaw_rate, c.max_pitch, c.max_roll, c.bank_turn_rate, c.level_rate, c.stall_authority, c.stall_pitch_drop, c.sink_recovery, c.ground_friction], counts:[] }
+		return ControllerRows { def:d, kind:engine_vehicle.FLIGHT, numbers:_flight(d.flight), counts:[] }
 	}
-	let c = d.wheeled
+	let counts = _wheel_counts(d.wheeled)
+	let numbers = _wheeled(d.wheeled, counts)
+	if len(numbers)==0 { return ControllerRows { def:d, kind:-1, numbers, counts:[] } }
+	return ControllerRows { def:d, kind:engine_vehicle.WHEELS, numbers, counts }
+}
+
+fn _wheel_counts(c: VehicleWheeledConfig) -> [int] =
+	array(engine_vehicle.COUNTS+min(len(c.wheels),engine_vehicle.MOST_WHEELS),0)
+
+fn _wheeled(c: VehicleWheeledConfig, counts: [int]) -> [num.Num] {
 	let gears = len(c.gears)
 	let torque = len(c.torque)
 	let along = len(c.longitudinal_grip)
 	let across = len(c.lateral_grip)
 	let wheels = len(c.wheels)
 	if gears>engine_vehicle.MOST_GEARS||torque>engine_vehicle.MOST_POINTS||along>engine_vehicle.MOST_POINTS||across>engine_vehicle.MOST_POINTS||wheels>engine_vehicle.MOST_WHEELS {
-		return ControllerRows { def:d, kind:-1, numbers:[], counts:[] }
+		return []
 	}
 	let n = array(engine_vehicle.LISTS+gears+2*(torque+along+across)+4*wheels,num.zero())
 	let sp = c.suspension
@@ -779,7 +801,6 @@ fn prepare(d: VehicleControllerDef) -> ControllerRows {
 	let first = _curve_rows(n,engine_vehicle.LISTS+gears,c.torque)
 	let second = _curve_rows(n,first,c.longitudinal_grip)
 	let base = _curve_rows(n,second,c.lateral_grip)
-	let counts = array(engine_vehicle.COUNTS+wheels,0)
 	counts[0] = gears
 	counts[1] = torque
 	counts[2] = along
@@ -797,7 +818,7 @@ fn prepare(d: VehicleControllerDef) -> ControllerRows {
 		counts[engine_vehicle.COUNTS+i] = (w.driven ? engine_vehicle.DRIVEN : 0)|(w.steered ? engine_vehicle.STEERED : 0)|
 			(w.braked ? engine_vehicle.BRAKED : 0)|(w.handbrake ? engine_vehicle.HAND : 0)
 	}
-	return ControllerRows { def:d, kind:engine_vehicle.WHEELS, numbers:n, counts }
+	return n
 }
 
 fn car_rows(d: VehicleControllerDef, numbers: [num.Num], counts: [int]) -> int {
@@ -905,6 +926,17 @@ fn step_with_health(rows: ControllerRows, s: VehicleState, tick: long, dt: num.N
 	}
 	return out
 }
+
+// The standalone config checks share the exact rows used for stepping.
+fn sound_wheeled(c: VehicleWheeledConfig) -> bool {
+	let counts = _wheel_counts(c)
+	let n = _wheeled(c, counts)
+	return len(n)>0&&engine_vehicle.sound(engine_vehicle.WHEELS, n, counts)
+}
+
+fn sound_tracked(c: VehicleTrackedConfig) -> bool = engine_vehicle.sound(engine_vehicle.TRACKS, _tracked(c), [])
+fn sound_hover(c: VehicleHoverConfig) -> bool = engine_vehicle.sound(engine_vehicle.HOVER, _hover(c), [])
+fn sound_flight(c: VehicleFlightConfig) -> bool = engine_vehicle.sound(engine_vehicle.FLIGHT, _flight(c), [])
 
 // Whether the numbers of a vehicle can be driven at all.
 fn sound(d: VehicleControllerDef) -> bool {

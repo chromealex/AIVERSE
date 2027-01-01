@@ -386,7 +386,7 @@ fn interact(h: host.Host, k: int) -> bool {
 	return true
 }
 
-fn sound_state(s: cars.VehicleState) -> bool = engine_vehicle._sound_ride(cars.ride(s))
+fn sound_state(s: cars.VehicleState) -> bool = cars.sound_state(s)
 
 fn _free(h: host.Host, point: [num.Num]) -> bool {
 	let at = actor_people.three(point, 0)

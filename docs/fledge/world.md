@@ -539,6 +539,7 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `engine/mechanics/VehicleControllers.h`: `vehicle.fdg` and `game/vehicle_controllers.fdg` cover four controller types, state and configuration checks, suspension access, reports, respawn and collision response. [Mac float differences and independent traces](../agent-handoffs/fledge-world-match-vehicles.md)
 - `engine/mechanics/Traffic.h`: `traffic.fdg`, `game/traffic_setup.fdg` and `game/traffic.fdg` cover road networks, lane and kerb queries, lights, steering and walking. [Comparisons and separate vehicle results](../agent-handoffs/fledge-world-match-traffic.md)
 - `engine/mechanics/Senses.h`: `senses.fdg` and `game/senses.fdg` own step, validation, perception queries, search and despawn cleanup. `game/dungeon.fdg` uses the campaign defaults. [Comparisons](../agent-handoffs/fledge-world-match-senses.md)
 - `engine/buildings/BuildingAgentNavigation.h`: `game/building_agents.fdg`, `game/building_agent_systems.fdg`
