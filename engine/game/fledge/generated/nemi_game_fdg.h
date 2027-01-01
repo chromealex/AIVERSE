@@ -82,12 +82,6 @@ FL_STATIC_ASSERT(sizeof(ReplayMark) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(ReplayMark) == 8);
 FL_STATIC_ASSERT(offsetof(ReplayMark, tick) == 0);
 FL_STATIC_ASSERT(offsetof(ReplayMark, value) == 8);
-typedef struct ActorBoundary { int64_t tick; bool verify; bool save; } ActorBoundary; /* fields: in the order of the Fledge struct (@c) */
-FL_STATIC_ASSERT(sizeof(ActorBoundary) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(ActorBoundary) == 8);
-FL_STATIC_ASSERT(offsetof(ActorBoundary, tick) == 0);
-FL_STATIC_ASSERT(offsetof(ActorBoundary, verify) == 8);
-FL_STATIC_ASSERT(offsetof(ActorBoundary, save) == 9);
 typedef struct OutcomeRow { int32_t slot; int32_t team; int32_t alive; int64_t units; int64_t structures; int64_t score; } OutcomeRow; /* fields: in the order of the Fledge struct (@c) */
 FL_STATIC_ASSERT(sizeof(OutcomeRow) == 40);
 FL_STATIC_ASSERT(FL_ALIGNOF(OutcomeRow) == 8);
@@ -187,10 +181,25 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__ReplayMark) == FL_ALIGNOF(void *));
 typedef struct { ReplayMark (*fn)(void *ctx, int64_t); void *ctx; } fl_fn_long__ReplayMark;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long__ReplayMark) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_arr_ActorBoundary
-#define FL_TYPE_fl_arr_ActorBoundary
-typedef struct { ActorBoundary *ptr; int64_t len; } fl_arr_ActorBoundary;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ActorBoundary) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_fn_str__long
+#define FL_TYPE_fl_fn_str__long
+typedef struct { int64_t (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__str
+#define FL_TYPE_fl_fn_void__str
+typedef struct { fl_str (*fn)(void *ctx); void *ctx; } fl_fn_void__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__str) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__int
+#define FL_TYPE_fl_fn_void__int
+typedef struct { int32_t (*fn)(void *ctx); void *ctx; } fl_fn_void__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_bool__u64
+#define FL_TYPE_fl_fn_bool__u64
+typedef struct { uint64_t (*fn)(void *ctx, bool); void *ctx; } fl_fn_bool__u64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_bool__u64) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
@@ -272,12 +281,8 @@ int32_t nemi_game_fdg_finish_match(fl_str timing, fl_str log, fl_str record, fl_
 fl_str nemi_game_fdg_play_recording(int64_t start, ReplayMark last, int64_t commands, int32_t count, fl_fn_int__ReplayMark get_mark, fl_fn_long__ReplayMark advance, fl_arr_long code);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_actor_mode(bool record, bool generate);
-/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
-fl_arr_ActorBoundary nemi_game_fdg_actor_plan(int64_t tick, int64_t rate, int64_t seconds, bool verify, int64_t restore_at, bool save, int64_t save_at);
-/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
-fl_str nemi_game_fdg_actor_stall(int64_t elapsed_ns);
-/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
-fl_str nemi_game_fdg_actor_result(int32_t winner, int64_t tick, int64_t ms, uint64_t sum);
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_actor_run(HeadlessFlags flags, int64_t rate, fl_str load, fl_str save, fl_fn_str__long restore, fl_fn_void__bool prepare, fl_fn_bool__long advance, fl_fn_void__bool rewind, fl_fn_void__str serialize, fl_fn_void__int winner, fl_fn_bool__u64 sum, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_arr_str nemi_game_fdg_twin_plan(fl_str project, fl_str override_, fl_str manifest);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */

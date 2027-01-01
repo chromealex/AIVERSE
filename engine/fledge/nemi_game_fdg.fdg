@@ -306,17 +306,37 @@ fn _group_sample(n:int,tick,rate:long,mean,histogram:bool,words:[long],emit:fn(s
 	return result.line
 }
 
-// The native host retains its own simulation, snapshots and file handles.
-// Plan once after loading. No call across the ABI for a successful tick.
+// Native projects own both simulations and the rewind snapshot.
 @export(nemi_game_fdg_actor_mode) fn actor_mode(record,generate:bool) -> str = cli.actor_mode(record,generate)
 
-@export(nemi_game_fdg_actor_plan) fn actor_plan(tick,rate,seconds:long,verify:bool,restore_at:long,save:bool,save_at:long) -> [cli.ActorBoundary] =
-	cli.actor_plan(tick,rate,seconds,verify,restore_at,save,save_at)
+fn _actor_check(tick,ticks:long,prepare:fn()->bool,advance:fn(bool)->long,sum:fn(bool)->u64,rewind:fn()->bool) -> bool! {
+	if !prepare() { return false }
+	if !headless_clock.actor_verify(tick,ticks,advance,sum)? { return false }
+	return rewind()
+}
 
-@export(nemi_game_fdg_actor_stall) fn actor_stall(elapsed_ns:long) -> str = cli.actor_stall(elapsed_ns)
+fn _actor_write(path:str,serialize:fn()->str) -> bool! {
+	let bytes=serialize()
+	return bytes!=""&&files.write(path,bytes)
+}
 
-@export(nemi_game_fdg_actor_result) fn actor_result(winner:int,tick,ms:long,sum:u64) -> str =
-	cli.actor_result(winner,tick,ms,sum)
+@export(nemi_game_fdg_actor_run) fn actor_run(flags:HeadlessFlags,rate:long,load,save:str,
+	restore:fn(str)->long,prepare:fn()->bool,advance:fn(bool)->long,rewind:fn()->bool,
+	serialize:fn()->str,winner:fn()->int,sum:fn(bool)->u64) -> str! {
+	var tick=long(0)
+	if load!="" {
+		if let bytes=files.read(load) { tick=restore(bytes) } else _ { fail("cannot read FPS save") }
+		if tick<0 { fail("cannot read FPS save") }
+	}
+	let start=time.monotonic()
+	// actor_plan verifies only on an exact boundary, even for an overdue load.
+	let at=max(tick+1,long(flags.restoreAt)*rate)
+	let last=headless_clock.actor(tick,rate,long(flags.maxSeconds),flags.verifyRestore,long(flags.restoreAt),
+		save!="",long(flags.saveAt),winner,()=>advance(false),
+		()=>_actor_check(at,long(flags.restoreTicks),prepare,advance,sum,rewind)?,()=>_actor_write(save,serialize)?)?
+	let ms=(time.monotonic()-start)/1000000
+	return cli.actor_result(winner(),last,ms,sum(false))
+}
 
 // Native projects still construct Simulation instances and run their C++
 // factories. The host copies every returned string before another call.

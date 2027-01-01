@@ -96,6 +96,42 @@ def compare_direct(native, fledge, root):
               f"median sim native={statistics.median(samples[0])} ms fledge={statistics.median(samples[1])} ms")
 
 
+def compare_timeline(native, fledge, root):
+    project = write_project(root / "timeline", shared_documents())
+    programs = (native, fledge)
+    reference = run(root, native, project, 2)[0]
+    assert reference[1] == "40", reference
+    previous = None
+    for save_at, verify_at, ticks in ((1, 1, 7), (0, 0, 0), (2, 1, 3), (3, 0, 2)):
+        # After loading tick 20, both zero-time actions run on the next step.
+        inputs = ("--load", previous) if save_at == 0 else ()
+        saves = [root / f"{save_at}-{i}.fps" for i in range(2)]
+        for exe, dest in zip(programs, saves):
+            result, _ = run(root, exe, project, 2, *inputs, "--save", dest, "--save-at", str(save_at),
+                            "--verify-restore-at", str(verify_at), "--verify-restore-ticks", str(ticks))
+            assert result == reference, (save_at, result, reference)
+        if save_at > 2:
+            assert not any(path.exists() for path in saves)
+            continue
+        assert saves[0].read_bytes() == saves[1].read_bytes()
+        for exe, saved in zip(programs, reversed(saves)):
+            loaded, _ = run(root, exe, project, 0, "--load", saved)
+            assert int(loaded[1]) == (save_at * 20 if save_at else 21), loaded
+            assert run(root, exe, project, 2, "--load", saved)[0] == reference
+        previous = saves[0]
+    (root / "broken.fps").write_bytes(b"bad")
+    for args in (("--load", "missing.fps"), ("--load", "broken.fps"),
+                 ("--save", "missing/absent.fps"), ("--record", "refused.rpl")):
+        errors = []
+        for exe in programs:
+            proc = subprocess.run([exe, "--project", project, "--max-seconds", "1", *args],
+                                  cwd=root, capture_output=True, timeout=60)
+            assert proc.returncode == 2 and not proc.stdout and proc.stderr, (args, proc)
+            errors.append(proc.stderr)
+        assert errors[0] == errors[1], (args, errors)
+    print("actor timeline, cross-load, terminal boundaries and failed files passed")
+
+
 def compare(native, fledge, templates, root, shared=False):
     projects = [templates / n for n in ("fps_training", "fps_arena", "fps_tactical", "fps_survival", "racing")]
     if shared:
@@ -119,13 +155,16 @@ if __name__ == "__main__":
     for key in ("native", "fledge"):
         parser.add_argument(key, type=Path)
     parser.add_argument("templates", type=Path, nargs="?")
+    parser.add_argument("--timeline", action="store_true", help="check the FPS clock without templates")
     parser.add_argument("--direct", action="store_true", help="check direct bench registrations without templates")
     parser.add_argument("--shared", action="store_true", help="also check a grid with two actors")
     args = parser.parse_args()
-    if not args.templates and (not args.direct or args.shared):
-        parser.error("templates are required except for --direct alone")
+    if not args.templates and (not (args.direct or args.timeline) or args.shared):
+        parser.error("templates are required unless using --direct or --timeline")
     with tempfile.TemporaryDirectory() as tmp:
         if args.templates:
             compare(args.native.resolve(), args.fledge.resolve(), args.templates.resolve(), Path(tmp), args.shared)
+        if args.timeline:
+            compare_timeline(args.native.resolve(), args.fledge.resolve(), Path(tmp))
         if args.direct:
             compare_direct(args.native.resolve(), args.fledge.resolve(), Path(tmp))
