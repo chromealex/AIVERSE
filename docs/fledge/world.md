@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Run project Lua career ladders through the shared career owner. Compare script-only joins, rank changes, status tables and perk checks with native Lua. See [checks](../agent-handoffs/fledge-world-project-career.md).
+
 Complete [traffic queries for matches](../agent-handoffs/fledge-world-match-traffic.md). Verify grid and curved roads, signals, vehicle input and walking against the public native API.
 Run customized Perk Arena scripts with the shared progression ECS and file-level state defaults. Compare cards, hero stats, vetoes and pickups with native Lua. See [checks](../agent-handoffs/fledge-world-project-progression.md).
 

@@ -15,6 +15,7 @@ use game/project_calls
 use game/twin_api as api
 use game/twin_encounters
 use game/twin_raid
+use game/twin_career
 use game/twin_progression
 use game/twin_map as map_queries
 use game/twin_actions as unit_actions
@@ -145,6 +146,7 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 	if node.op=="query" {
 		if starts_with(node.text,"raid.") { library="raid" }
 		else if starts_with(node.text,"encounters.") { library="encounters" }
+		else if starts_with(node.text,"career.") { library="career" }
 		else if starts_with(node.text,"progression.") { library="progression" }
 	}
 	if library!=""&&_resolve(names,library)!="" {
@@ -1069,6 +1071,7 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
+		if starts_with(name,"career.") { return [twin_career.call(h,g,name,args)?] }
 		if starts_with(name,"progression.") { return twin_progression.call(h,g,name,args)? }
 		if starts_with(name,"raid.") { return [twin_raid.call(h,g,name,args)?] }
 		if starts_with(name,"encounters.") { return [twin_encounters.call(h,g,name,args)?] }

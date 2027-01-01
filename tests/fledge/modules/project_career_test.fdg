@@ -1,0 +1,64 @@
+use game/headless_cli as cli
+use game/num
+use match_bytes as bytes
+
+// Adapted from tests/tests_career.inc, including a script-only career.
+const MAP=@"{""size"":[32,16],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""dummy"",""owner"":1,""pos"":[3,3]},{""type"":""dummy"",""owner"":2,""pos"":[28,12]}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""types"":{""dummy"":{""health"":{""max"":100},""move"":{""speed"":0,""radius"":0.4},""sight"":2}},""victory"":""noUnits"",""resources"":{""cash"":{""start"":100}},""commerce"":{""currency"":""cash"",""dayMinutes"":1},""careers"":{""police"":{""name"":""Police"",""open"":true,""office"":""station"",""ranks"":[{""name"":""Cadet"",""points"":0},{""name"":""Officer"",""points"":10,""perks"":[""siren""]},{""name"":""Detective"",""points"":50,""perks"":[""records""]}]},""gang"":{""name"":""Gang"",""ranks"":[{""name"":""Newcomer"",""points"":0},{""name"":""Trusted"",""points"":5,""perks"":[""hotwire""]}]}}}"
+const SOURCE=@"function on_start()
+  local function log(a,b,c) game.log(a,tostring(b),tostring(c)) end
+  local list=career.list()
+  assert(career.active() and #list==2 and list[2].ranks[3].name==""Detective"")
+  game.log(list[1].id,list[1].name,list[1].open,list[2].office,list[2].ranks[2].perks[1])
+  list[2].ranks[2].perks[1]=""forged""
+  assert(career.status(1,""police"")==nil and not career.has_perk(1,""siren""))
+  assert(career.join(1,""police"") and career.add(1,""police"",10)==1)
+  local s=career.status(1,""police"")
+  assert(s.rank==2 and s.rank_name==""Officer"" and s.points==fx(10) and s.next_points==fx(50))
+  assert(career.has_perk(1,""siren"") and career.join(1,""gang"") and career.leave(1,""gang""))
+  assert(career.join(1,""gang"") and not career.join(1,""gang""))
+  log(career.add(1,""gang"",fx(11,2)),career.status(1,""gang"").points,career.has_perk(1,""hotwire""))
+  log(career.add(1,""police"",60),career.status(1,""police"").next_points==nil,career.has_perk(1,""records""))
+  log(career.add(1,""police"",-90),career.status(1,""police"").points,career.has_perk(1,""siren""))
+  log(tostring(career.has_perk(1,""hotwire"")),career.has_perk(2,""hotwire""),career.join(257,""gang""))
+end"
+const BAD=@"on(""start"",function() career.join(1,""missing"") end)
+on(""start"",function() career.status(""1"",0) end)
+on(""start"",function() career.add(1,""police"",false) end)
+on(""start"",function() career.has_perk(nil,""hotwire"") end)"
+
+fn _run(rules,source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(rules),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(source)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "career handles simultaneous ladders and loses multiple ranks" {
+	let out=_run(RULES,SOURCE)?
+	for line in ["gang Gang boolean station siren","1 5.5 true","1 true true","-2 0 false","true false false"] {
+		if !contains(out,"[script t=0] "+line) { fail(out[..min(len(out),700)]) }
+	}
+	assert contains(out,num.FLOAT ? "7f6ea74f989cfd1b" : "ba25cd90cf02009f")
+}
+
+test "career failures disable the individual handler" {
+	let out=_run(RULES,BAD)?
+	for message in ["1: career: unknown career","2: player: integer expected","3: points: number expected, got boolean","4: player: integer expected"] {
+		if !contains(out,"scripts/custom.lua:"+message) { fail(out[..min(len(out),700)]) }
+	}
+	assert contains(out,num.FLOAT ? "ec02fd55b9e7bccd" : "de7de69572f7b232")
+}
+
+test "career absence and shadowing" {
+	let rules=split(RULES,",\"careers\"")[0]+"}"
+	let out=_run(rules,@"on('start',function()
+		assert(not career.active() and #career.list()==0 and not career.has_perk(1,'hotwire'))
+		local career={active=function() return 'local' end}
+		game.log(career.active())
+	end)
+	on('start',function() career.status(false,42) end)")?
+	assert contains(out,"[script t=0] local")
+	assert contains(out,"the game has no careers (rules \"careers\")")
+}
