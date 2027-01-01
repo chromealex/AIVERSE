@@ -2,6 +2,14 @@
 
 Load Wizard bonus and tutorial JSON through Fledge handlers in headless, independent of Lua files. Validate the ordered wizardData list and preserve old projects and saves. See [checks](../agent-handoffs/fledge-apps-wizard-json.md).
 
+For a standalone headless copy of an existing Wizard game, run
+`python3 -m tools.fledge.wizard_export PROJECT NEW_DIRECTORY` with the pinned
+compiler. The export replaces the two stock Wizard registrations with
+`wizardData` lists naming `scripts/wizard/meta_config.json` in rules and
+`scripts/wizard/tutorial_steps.json` on tutorial maps. Other template scripts
+remain unchanged. Use the original project for the legacy desktop client
+and existing replay files. The exported project has different data hashes.
+
 Ship the Fledge twin in the Income example and keep its Lua oracle under tests. Select the built-in Fledge Income factory for exact copies with a Fledge twin in ordinary AUTO and offline kits. Keep interpretation explicit and verify native parity. See [checks](../agent-handoffs/fledge-apps-income-fdg-auto.md).
 
 Carry accepted Fledge edits into the matching project source and require Fledge parity before declaring the build current. See [checks](../agent-handoffs/fledge-apps-fledge-receipts.md).
