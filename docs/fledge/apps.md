@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Build interpreted headless from an explicit source kit with a separately provisioned pinned Fledge runtime and no compiler. See [checks](../agent-handoffs/fledge-apps-interpreter-kit.md).
+
 Allow several interpreted Fledge modules in one match, preserving module order, independent helpers, saves and replays. See [checks](../agent-handoffs/fledge-apps-multi-live.md).
 
 Wizard JSON passed save and command checks in an experimental GameCore build. The mixed host missed the speed target, so the client default remains unchanged. See [checks](../agent-handoffs/fledge-apps-wizard-host.md).

@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/fledge/Interpreter.cmake",
+    "docs/agent-handoffs/fledge-apps-interpreter-kit.md",
     "docs/agent-handoffs/fledge-apps-multi-live.md",
     "engine/fledge/game/host_rules.fdg",
     "engine/view/game/GameViewScriptFledge.inl",
