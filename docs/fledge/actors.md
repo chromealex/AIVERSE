@@ -1,5 +1,7 @@
 # Fledge: people, actors and the regions they own
 
+Share the bounded RegionColdStore archive with actor saves and validate versioned payloads before replacing sleepers. See [checks](../agent-handoffs/fledge-actors-region-cold.md).
+
 Preflight dirty region groups and publish decoded marks and move requests only after validation. See [checks](../agent-handoffs/fledge-actors-region-pending.md).
 
 Give the threaded cell fixture a distinct result type so unrelated fallible ECS integer factories remain local in combined tests. See [checks](../agent-handoffs/fledge-actors-cell-worker-test.md).
