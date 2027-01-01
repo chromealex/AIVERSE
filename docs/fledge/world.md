@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Complete [map hydration](../agent-handoffs/fledge-world-process-hydration.md) with native component counts, quotas, stable entity resolution and validation order. Check actual opt-in installation and empty maps.
+
 Expose [trigger records and flags](../agent-handoffs/fledge-world-project-core-defs.md) to project callbacks through script_triggers. Compare nested fields, omission, detached tables and runtime writes against native Lua.
 
 Finish the [shared driving rules](../agent-handoffs/fledge-world-vehicle-rules.md) with direct document reads, type lookup, surface overrides and controller validation. Check duplicates and diagnostics against the native parser.

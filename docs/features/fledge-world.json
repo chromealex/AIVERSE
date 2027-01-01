@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/process_map_test.fdg",
+    "tests/fledge/modules/process_hydration_test.fdg",
+    "tests/fledge/compare/old_sums/process_hydration.cpp",
+    "docs/agent-handoffs/fledge-world-process-hydration.md",
     "engine/fledge/game/twin_core_defs.fdg",
     "tests/fledge/modules/project_core_defs_test.fdg",
     "docs/agent-handoffs/fledge-world-project-core-defs.md",
