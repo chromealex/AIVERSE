@@ -1,0 +1,82 @@
+use game/num as n
+use game/vec
+use game/pairs
+use game/voxel_content as content
+use game/voxel_stream as stream
+use game/voxel_turns as turns
+use game/voxel_world as v
+use game_data as data
+use voxel_ticks as ticks
+
+fn _rules() -> content.Content! = content.read(data.parse(@"{""blocks"":[{""name"":""stone""},
+	{""name"":""soil"",""opacity"":0,""growInto"":""stone"",""growChance"":4096}],
+	""voxelGen"":{""stone"":""stone"",""biomes"":[{""surface"":""stone"",""filler"":""stone""}]},
+	""voxelGame"":{""simRadius"":2,""keepRadius"":3,""columnsPerTick"":1,""world"":{""minChunkY"":0,""maxChunkY"":0}},
+	""voxelTicks"":{""randomTicksPerChunk"":192}}")?)?
+
+test "selection settles only after completing partial batches and invalidates on replacement, unloading and restore" {
+	let c=_rules()?
+	let s=stream.stream(c)
+	let w=v.world(c.low,c.high,len(c.solid))?
+	let start=stream.spawn(s,w,-1,0)
+	assert !stream.step(s,w,[start])&&w.settled!=none
+	let before=v.save(w)
+	assert !stream.step(s,w,[vec.V3 {x:n.of(-15),y:n.of(60),z:n.of(15)}])
+	let after=v.save(w)
+	assert len(before)==len(after)
+	for i in 0..len(after) { assert before[i]==after[i] }
+	let far=vec.V3 {x:n.of(160),y:start.y,z:n.of(160)}
+	for i in 0..13 {
+		assert !stream.step(s,w,[start,far,far])
+		assert len(w.chunks)==14+i
+	}
+	assert !stream.step(s,w,[start,far,far])&&w.settled!=none
+	assert v.set(w,160,1,160,1,7)>=0
+	assert stream.step(s,w,[start])&&len(w.parked)==1
+	assert !stream.step(s,w,[start])&&w.settled!=none
+	let old=v.resident_order(w)
+	assert v.insert(w,v.empty(-1,0,0))&&w.settled==none
+	assert v.set(w,-1,1,0,1,9)==0
+	assert len(old)==13&&len(v.resident_order(w))==13
+	assert v.unload(w,-1,0,0)
+	assert !stream.step(s,w,[start])&&v.meta(w,-1,1,0)==9
+	assert !stream.step(s,w,[start])&&w.settled!=none
+	let saved=v.save(w)
+	let restored=stream.restore(s,saved)?
+	assert restored.settled==none&&v.hash(restored)==v.hash(w)
+	assert !stream.step(s,restored,[start,far])
+	assert v.meta(restored,160,1,160)==7&&len(restored.parked)==0
+}
+
+fn _layer(x,y,z:int) -> v.Chunk {
+	let chunk=v.empty(x,y,z)
+	chunk.blocks=array(4096,y<0 ? 2 : 1)
+	return chunk
+}
+
+test "growth uses the live chunk, probes adjacent faces and retains native random draw order" {
+	let c=_rules()?
+	let w=v.world(-1,0,len(c.solid))?
+	for x in [0,-1] {
+		for y in [0,-1] {
+			assert v.insert(w,_layer(x,y,0))
+		}
+	}
+	let other=v.load(v.save(w),len(c.solid),_layer)?
+	let rng:[long]=[123,17]
+	let oracle=rng[..]
+	let now:u64=1
+	let got=pairs.the(turns.step(turns.state(),w,c,now,rng))
+	let expected=turns._report()
+	let work=turns._work(turns.state(),other,c,now,expected)
+	for chunk in v.ordered(other) {
+		ticks.grow(work,chunk.x*16,chunk.y*16,chunk.z*16,c.random_ticks,oracle)
+	}
+	assert len(got.changed)>0&&len(got.changed)==len(expected.changed)
+	for i in 0..len(got.changed) {
+		let p=got.changed[i]
+		let q=expected.changed[i]
+		assert p.x==q.x&&p.y==q.y&&p.z==q.z&&p.y< -1
+	}
+	assert rng[0]==oracle[0]&&rng[1]==oracle[1]&&v.hash(w)==v.hash(other)
+}

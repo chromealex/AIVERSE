@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Reuse stable voxel stream selections, ordered resident chunks and the current growth chunk. Check invalidation, restoration and random draws against existing native fixtures. See [checks](../agent-handoffs/fledge-world-voxel-resident.md).
+
 Run project Lua territory brushes, formation placement, authored routes and screen queries through shared match systems. Compare ordered frontiers, movement cancellation, clamping and validation against native Lua. See [checks](../agent-handoffs/fledge-world-project-spatial.md).
 
 Expose traffic services to project Lua through ServiceLedger and direct control. Compare claims, walking requests, vehicle signals, citizen state and empty queries against native Lua. See [checks](../agent-handoffs/fledge-world-project-services.md).

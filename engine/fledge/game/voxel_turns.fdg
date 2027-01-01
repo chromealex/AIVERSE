@@ -48,8 +48,22 @@ fn schedule(s:State,x,y,z:int,at:u64)->bool {
 fn _current(s:State,t:Turn)->bool = has(s.pending,t.key)&&s.pending[t.key].number==t.number
 
 fn _what(w:world.World,x,y,z:int)->int {
-	let id=world.block(w,x,y,z)
-	return id<0 ? -1 : (id<<8)|world.meta(w,x,y,z)
+	if let chunk=world.chunk(w,x>>4,y>>4,z>>4) { return _read(chunk,x,y,z) }
+	return -1
+}
+
+fn _read(chunk:world.Chunk,x,y,z:int)->int {
+	let i=world._at(x,y,z)
+	return (int(chunk.blocks[i])<<8)|int(chunk.meta[i])
+}
+
+// Growth draws its first block from this chunk. Above and notification
+// probes can cross any face and must still see the live adjacent chunk.
+struct Cursor { current:world.Chunk }
+fn _probe(w:world.World,c:Cursor,x,y,z:int)->int {
+	let chunk=c.current
+	if x>>4==chunk.x&&y>>4==chunk.y&&z>>4==chunk.z { return _read(chunk,x,y,z) }
+	return _what(w,x,y,z)
 }
 fn _change(w:world.World,out:Report,x,y,z,id,carried:int)->bool {
 	let old=world.set(w,x,y,z,id,carried)
@@ -89,9 +103,14 @@ fn step_active(s:State,w:world.World,c:rules.Content,now:u64,rng:[long],active:{
 	}
 	_compact(s)
 	if c.random_ticks>0 {
-		for chunk in world.ordered(w) {
+		let resident=world.resident_order(w)
+		if len(resident)==0 { return out }
+		let cursor=Cursor {current:resident[0]}
+		work.what=(x,y,z)=>_probe(w,cursor,x,y,z)
+		for chunk in resident {
 			if chunk.non_air==0 {continue}
 			if let keys=active { if !has(keys,world.key_of(w,chunk.x,chunk.y,chunk.z)) {continue} }
+			cursor.current=chunk
 			ticks.grow(work,chunk.x*16,chunk.y*16,chunk.z*16,c.random_ticks,rng)
 			out.random_ticks+=c.random_ticks
 		}

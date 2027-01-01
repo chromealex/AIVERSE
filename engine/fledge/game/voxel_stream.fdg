@@ -87,7 +87,20 @@ fn _nearest(x,z:int,centres:[vec.V3]) -> long {
 }
 fn _before(a,b:Column) -> bool = a.distance!=b.distance ? a.distance<b.distance : a.x!=b.x ? a.x<b.x : a.z<b.z
 
+// Both the disk and the keep test depend only on floored XZ chunk
+// coordinates. A partial batch must still run at the next tick.
+fn _same(s:Stream,w:v.World,centres:[vec.V3],last:v.Selection) -> bool {
+	if last.radius!=s.c.radius||last.keep!=s.c.keep||last.edge!=w.edge||last.low!=w.low||last.high!=w.high||len(last.centres)!=2*len(centres) { return false }
+	for i in 0..len(centres) {
+		if last.centres[i*2]!=(n.floored(centres[i].x)>>4)||last.centres[i*2+1]!=(n.floored(centres[i].z)>>4) { return false }
+	}
+	return true
+}
 fn step(s:Stream,w:v.World,centres:[vec.V3]) -> bool {
+	if let last=w.settled {
+		if _same(s,w,centres,last) { return false }
+		w.settled=none
+	}
 	let r = s.c.radius
 	let seen:{long:bool} = {}
 	let wanted:[Column] = []
@@ -106,11 +119,19 @@ fn step(s:Stream,w:v.World,centres:[vec.V3]) -> bool {
 	pairs.sort_with(wanted,_before)
 	for i in 0..min(len(wanted),s.c.per_tick) { column(s,w,wanted[i].x,wanted[i].z) }
 	var dropped = false
-	for p in v.ordered(w) {
+	for p in v.resident_order(w) {
 		if _nearest(p.x,p.z,centres)>s.c.keep*s.c.keep {
 			v.unload(w,p.x,p.y,p.z)
 			dropped = true
 		}
+	}
+	if len(wanted)==0&&!dropped {
+		let cells:[long]=[]
+		for p in centres {
+			push(cells,n.floored(p.x)>>4)
+			push(cells,n.floored(p.z)>>4)
+		}
+		w.settled=v.Selection {radius:r,keep:s.c.keep,edge:w.edge,low:w.low,high:w.high,centres:cells}
 	}
 	return dropped
 }
