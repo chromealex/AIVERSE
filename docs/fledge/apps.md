@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Exclude the old project, Wizard and twin parsers before generating interpreter headless C. Exercise the actual staged inputs and recheck extension and parity behavior. See [checks](../agent-handoffs/fledge-apps-interpreter-sources.md).
+
 Run the full opening and restore catalogs through migrated template copies for interpreter builds, retaining the native hashes and all three restoration checks. See [checks](../agent-handoffs/fledge-apps-interpreter-rules.md).
 
 Remove legacy project source execution from standalone interpreter builds. Accept direct Fledge registrations, Fledge views and Wizard JSON and verify admission, restores, extensions and speed. See [checks](../agent-handoffs/fledge-apps-interpreter-rules.md).
