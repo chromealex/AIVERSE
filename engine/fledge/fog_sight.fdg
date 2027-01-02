@@ -1,4 +1,4 @@
-// What units see on a flat map (engine/game/Vision.cpp): the cells of an ellipse around them that no ground, rock, building or smoke hides. Heights are
+// What units see on a flat map (engine/fledge/game/vision.fdg): the cells of an ellipse around them that no ground, rock, building or smoke hides. Heights are
 // whole numbers in 1/64 of a unit, so every machine sees the same. `ground` is the height of each cell, `tops` the same with what stands on it.
 
 // The highest thing at each distance or nearer.

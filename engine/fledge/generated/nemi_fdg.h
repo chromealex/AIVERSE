@@ -34612,17 +34612,6 @@ fl_arr_int nemi_fdg_sight_seen(fl_arr_long tops, fl_arr_long ground, int32_t w, 
 fl_arr_int nemi_fdg_sight_below(fl_arr_i8 levels, int32_t w, int32_t h, int32_t x, int32_t y, int32_t r, int32_t flat, int32_t level);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_sight_square(fl_arr_int cells, int32_t w, int32_t x, int32_t y, int32_t r);
-void nemi_fdg_sight_build(int32_t w, int32_t h, fl_arr_i16 corner, fl_arr_i8 level, int64_t step, fl_arr_u8 dig, int64_t rock, fl_arr_long stands, fl_arr_long ground, fl_arr_long tops);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_int nemi_fdg_sight_renew(int32_t w, int32_t h, bool sees, fl_arr_i16 corner, fl_arr_i16 was_corner, fl_arr_i8 level, fl_arr_i8 was_level, int64_t step, fl_arr_u8 dig, fl_arr_u8 was_dig, int64_t rock, fl_arr_long stands, fl_arr_long was_stands, fl_arr_long ground, fl_arr_long tops, fl_arr_u8 marks);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_int nemi_fdg_planet_sight_seen(int32_t w, int32_t base, int32_t side, fl_arr_Fix edges, fl_arr_i16 corner, Fix middle, Fix radius, Fix size, fl_arr_Fix ways, fl_arr_Fix places, fl_arr_Fix walls, fl_arr_Fix squares, fl_arr_Fix at, fl_arr_Fix eye, Fix sight, Fix up, bool hides, fl_arr_u8 lit, bool tiles);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_int nemi_fdg_planet_sight_renew(int32_t w, fl_arr_u8 dig, fl_arr_u8 was_dig, Fix rock, fl_arr_int cells, fl_arr_Fix highs, fl_arr_int was_cells, fl_arr_Fix was_highs, fl_arr_Fix walls, fl_arr_Fix squares, fl_arr_u8 marks);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_int nemi_fdg_planet_sight_seen_float(int32_t w, int32_t base, int32_t side, fl_arr_Float edges, fl_arr_i16 corner, Float middle, Float radius, Float size, fl_arr_Float ways, fl_arr_Float places, fl_arr_Float walls, fl_arr_Float squares, fl_arr_Float at, fl_arr_Float eye, Float sight, Float up, bool hides, fl_arr_u8 lit, bool tiles);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_int nemi_fdg_planet_sight_renew_float(int32_t w, fl_arr_u8 dig, fl_arr_u8 was_dig, Float rock, fl_arr_int cells, fl_arr_Float highs, fl_arr_int was_cells, fl_arr_Float was_highs, fl_arr_Float walls, fl_arr_Float squares, fl_arr_u8 marks);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Fix nemi_fdg_road_streets(fl_arr_Fix net, fl_arr_str kinds, int32_t wide, int32_t high, Fix lane, int32_t parking, fl_arr_Fix decks, fl_arr_int way_at, fl_arr_int box_at, fl_arr_u8 walk);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

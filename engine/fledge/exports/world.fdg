@@ -15,7 +15,6 @@ use cave_rim
 use cave_seam
 use campaign
 use campaign_treaties
-use cube_sphere
 use dead_wood
 use dressed_body
 use earthworks
@@ -75,7 +74,6 @@ use people_look
 use people_motion
 use people_rig
 use people_surfaces
-use planet_sight
 use plant_far
 use plant_macro
 use plant_soil
@@ -873,43 +871,6 @@ fn _cave_probe(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [c
 	return fog_sight.seen_below(levels, w, h, x, y, r, flat, level)
 }
 @export(nemi_fdg_sight_square) fn sight_square(cells: [int], w, x, y, r: int) -> [u8] = fog_sight.square(cells, w, x, y, r)
-@export(nemi_fdg_sight_build) fn sight_build(
-	w, h: int, corner: [i16], level: [i8], step: long, dig: [u8], rock: long, stands, ground, tops: [long]
-) {
-	fog_sight.build(w, h, corner, level, step, dig, rock, stands, ground, tops)
-}
-@export(nemi_fdg_sight_renew) fn sight_renew(
-	w, h: int, sees: bool, corner, was_corner: [i16], level, was_level: [i8], step: long, dig, was_dig: [u8], rock: long, stands, was_stands, ground, tops: [long],
-	marks: [u8]
-) -> [int] {
-	return fog_sight.renew(w, h, sees, corner, was_corner, level, was_level, step, dig, was_dig, rock, stands, was_stands, ground, tops, marks)
-}
-@export(nemi_fdg_planet_sight_seen) fn planet_sight_seen(
-	w, base, side: int, edges: [real.Fix], corner: [i16], middle, radius, size: real.Fix, ways, places, walls, squares, at, eye: [real.Fix], sight, up: real.Fix,
-	hides: bool, lit: [u8], tiles: bool
-) -> [int] {
-	let ball = cube_sphere.CubeSphere { side, edges }
-	let p = planet_sight.SightPlanet { w, base, ball, corner, middle, radius, size, ways, places, walls, squares }
-	return planet_sight.seen(p, at, eye, sight, up, hides, lit, tiles)
-}
-@export(nemi_fdg_planet_sight_renew) fn planet_sight_renew(
-	w: int, dig, was_dig: [u8], rock: real.Fix, cells: [int], highs: [real.Fix], was_cells: [int], was_highs, walls, squares: [real.Fix], marks: [u8]
-) -> [int] {
-	return planet_sight.renew(w, dig, was_dig, rock, cells, highs, was_cells, was_highs, walls, squares, marks)
-}
-@export(nemi_fdg_planet_sight_seen_float) fn planet_sight_seen_float(
-	w, base, side: int, edges: [real.Float], corner: [i16], middle, radius, size: real.Float, ways, places, walls, squares, at, eye: [real.Float], sight, up: real.Float,
-	hides: bool, lit: [u8], tiles: bool
-) -> [int] {
-	let ball = cube_sphere.CubeSphere { side, edges }
-	let p = planet_sight.SightPlanet { w, base, ball, corner, middle, radius, size, ways, places, walls, squares }
-	return planet_sight.seen(p, at, eye, sight, up, hides, lit, tiles)
-}
-@export(nemi_fdg_planet_sight_renew_float) fn planet_sight_renew_float(
-	w: int, dig, was_dig: [u8], rock: real.Float, cells: [int], highs: [real.Float], was_cells: [int], was_highs, walls, squares: [real.Float], marks: [u8]
-) -> [int] {
-	return planet_sight.renew(w, dig, was_dig, rock, cells, highs, was_cells, was_highs, walls, squares, marks)
-}
 fn _no_issue(issue: str) {}
 @export(nemi_fdg_road_streets) fn road_streets(
 	net: [real.Fix], kinds: [str], wide, high: int, lane: real.Fix, parking: int, decks: [real.Fix], way_at, box_at: [int], walk: [u8]

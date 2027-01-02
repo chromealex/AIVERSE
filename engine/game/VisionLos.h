@@ -1,4 +1,4 @@
-// Flat-map line of sight of the vision reference (Vision.cpp visionFlatRef; engine/fledge/fog_sight.fdg) for tools and the
+// Flat-map line of sight of the vision reference (engine/fledge/game/vision.fdg, vision_flat_ref) for tools and the
 // GPU twin (engine/game/GpuVision.h). Heights are integers in 1/64 units (corner sums); occ = ground + dynamic blockers per
 // cell, x fastest.
 #pragma once

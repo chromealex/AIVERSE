@@ -1134,6 +1134,8 @@ int mapRegionAt(const GameState& state, Vec3 p) {
     return grid.inside(x, y) ? grid.region[size_t(grid.index(x, y))] : -1;
 }
 
+void GameCore::setVisionReference(bool on) { visionRef_ = on; }
+
 bool GameCore::isVisible(Simulation& sim, uint8_t player, Vec3 p) const {
     const World& w = sim.world();   // const reads: also called from worker lanes (sysTargeting)
     const auto* gs = w.resourceConst<GameState>();

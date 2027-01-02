@@ -221,7 +221,7 @@ static tn_arr * f_orb_plants(int32_t v0, int32_t v1, float v2, tn_arr * v3, tn_a
 S_view_planet_Orb * v7;
 tn_arr * t_1 = tn_arr_new(0, sizeof(S_vec3), 49408901126);
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_vec3), 49408901126);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5181, 49408901126);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5179, 49408901126);
 S_view_planet_Orb * t_4 = tn_alloc(sizeof(S_view_planet_Orb));
 t_4->f0 = v0;
 t_4->f1 = v1;
@@ -869,7 +869,7 @@ t_5 = (-1);
 break;
 }
 default: {
-tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5181, 17632854075);
+tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5179, 17632854075);
 uint64_t t_9 = f_mix_trees((v9 ^ UINT64_C(6173645484463755247)));
 int32_t t_10 = f_pick_land(v7, t_8, v8, v3, v4, t_9);
 t_5 = t_10;
@@ -1210,15 +1210,15 @@ int64_t v2;
 int64_t v3;
 int64_t v4;
 int64_t t_1 = ((int64_t)v1);
-if (__builtin_expect(t_1 == 0, 0)) tn_panic(2, 19243466776, 0, 0);
-if (__builtin_expect(t_1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 19243466776, 0, 0);
+if (__builtin_expect(t_1 == 0, 0)) tn_panic(2, 19226689560, 0, 0);
+if (__builtin_expect(t_1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 19226689560, 0, 0);
 v2 = (v0 / t_1);
 v3 = (v0 - (v2 * ((int64_t)v1)));
 v4 = (v3 >> (63 & 63));
 int64_t t_2 = ((v3 + (v4 & ((int64_t)v1))) * INT64_C(65536));
 int64_t t_3 = ((int64_t)v1);
-if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 19243466779, 0, 0);
-if (__builtin_expect(t_3 == -1 && t_2 == INT64_MIN, 0)) tn_panic(3, 19243466779, 0, 0);
+if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 19226689563, 0, 0);
+if (__builtin_expect(t_3 == -1 && t_2 == INT64_MIN, 0)) tn_panic(3, 19226689563, 0, 0);
 return ((S_lattice2_Spot){ .f0 = (v2 + v4), .f1 = (t_2 / t_3) });
 }
 static inline S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2) {

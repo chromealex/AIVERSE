@@ -386,7 +386,7 @@ int64_t t_5 = f_yes_gpu(t_4);
 uint8_t t_6 = v2->f9;
 int64_t t_7 = f_yes_gpu(t_6);
 int32_t t_8 = v2->f10;
-tn_arr * t_9 = tn_del_arr_new(0, 5, 8, 5185, 95126815054);
+tn_arr * t_9 = tn_del_arr_new(0, 5, 8, 5183, 95126815054);
 ((int64_t *)t_9->p)[0] = ((int64_t)t_2);
 ((int64_t *)t_9->p)[1] = ((int64_t)t_3);
 ((int64_t *)t_9->p)[2] = t_5;
@@ -410,7 +410,7 @@ int32_t t_3 = ((int32_t)t_2);
 tn_release(mark); tn_del_out(dr_1); return t_3;
 }
 static inline S_gpu_draw_PipelineDesc * f_pipeline_desc(int32_t v0, tn_arr * v1, int32_t v2, tn_str * v3) {
-tn_arr * t_1 = tn_del_arr_new(0, 1, 4, 5181, 95126815137);
+tn_arr * t_1 = tn_del_arr_new(0, 1, 4, 5179, 95126815137);
 ((int32_t *)t_1->p)[0] = 0;
 S_gpu_draw_PipelineDesc * t_2 = tn_alloc(sizeof(S_gpu_draw_PipelineDesc));
 t_2->f0 = v0;
@@ -476,7 +476,7 @@ tn_arr * t_31 = v2->f17;
 int32_t t_32 = t_31->len;
 tn_arr * t_33 = v2->f1;
 int32_t t_34 = t_33->len;
-tn_arr * t_35 = tn_del_arr_new(0, 18, 8, 5185, 95126815142);
+tn_arr * t_35 = tn_del_arr_new(0, 18, 8, 5183, 95126815142);
 ((int64_t *)t_35->p)[0] = ((int64_t)t_6);
 ((int64_t *)t_35->p)[1] = ((int64_t)t_7);
 ((int64_t *)t_35->p)[2] = ((int64_t)t_8);
@@ -983,7 +983,7 @@ uint8_t t_16 = v0.f4;
 uint8_t t_17 = v0.f5;
 uint8_t t_18 = v0.f6;
 uint8_t t_19 = v0.f7;
-tn_arr * t_20 = tn_del_arr_new(0, 5, 1, 5188, 15233712183);
+tn_arr * t_20 = tn_del_arr_new(0, 5, 1, 5186, 15233712183);
 ((tn_u8 *)t_20->p)[0] = t_15;
 ((tn_u8 *)t_20->p)[1] = t_16;
 ((tn_u8 *)t_20->p)[2] = t_17;
@@ -1474,7 +1474,7 @@ switch (t_28) {
 case INT64_C(1):
 {
 int32_t t_29 = v6.f2;
-tn_arr * t_30 = tn_del_arr_new(0, 2, 4, 5181, 15233712261);
+tn_arr * t_30 = tn_del_arr_new(0, 2, 4, 5179, 15233712261);
 ((int32_t *)t_30->p)[0] = t_29;
 ((int32_t *)t_30->p)[1] = 3;
 t_26 = t_30;
@@ -1482,7 +1482,7 @@ break;
 }
 default: {
 int32_t t_31 = v6.f2;
-tn_arr * t_32 = tn_del_arr_new(0, 1, 4, 5181, 15233712261);
+tn_arr * t_32 = tn_del_arr_new(0, 1, 4, 5179, 15233712261);
 ((int32_t *)t_32->p)[0] = t_31;
 t_26 = t_32;
 break;
@@ -2474,7 +2474,7 @@ int32_t t_31 = v3->len;
 int32_t t_32 = v4->len;
 int32_t t_33 = v5->len;
 int32_t t_34 = v6->len;
-tn_arr * t_35 = tn_del_arr_new(0, 5, 4, 5181, 15233712449);
+tn_arr * t_35 = tn_del_arr_new(0, 5, 4, 5179, 15233712449);
 ((int32_t *)t_35->p)[0] = t_30;
 ((int32_t *)t_35->p)[1] = (t_31 / 2);
 ((int32_t *)t_35->p)[2] = t_32;

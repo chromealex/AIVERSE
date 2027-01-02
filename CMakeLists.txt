@@ -634,7 +634,6 @@ add_library(nemi_game STATIC
     engine/game/ProjectilePrograms.cpp
     engine/game/Combat.cpp
     engine/game/SharedMatch.cpp
-    engine/game/Vision.cpp
     engine/game/FogMemory.cpp
     engine/game/Triggers.cpp
     engine/game/Dungeon.cpp

@@ -1,4 +1,4 @@
-// What units see on planets (engine/game/Vision.cpp): cells near enough that no hill, rock, building or the planet itself hides. Cells are those of the
+// What units see on planets (engine/fledge/game/vision.fdg): cells near enough that no hill, rock, building or the planet itself hides. Cells are those of the
 // map: row by row, `w` wide, a planet has six squares of `side` rows from the row `base` on. Points and directions lie as x, y, z one after another.
 use cube_sphere
 use fog_sight

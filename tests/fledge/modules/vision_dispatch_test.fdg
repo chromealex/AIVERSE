@@ -1,0 +1,67 @@
+use game/clones
+use game/game_state as state
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/vision
+
+fn _match(reference:bool) -> setup.Played! {
+	let w = setup._small(@"{""size"":[24,16],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[4,4]},
+			{""type"":""scout"",""owner"":1,""pos"":[17,5]},
+			{""type"":""scout"",""owner"":2,""pos"":[20,12]}]}")
+	w.rules = @"{""types"":{""scout"":{""sight"":3,""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""fogOfWar"":{""mode"":""full"",""lineOfSight"":true,""shareAllies"":false}}"
+	let m = setup.begin(w)?
+	vision.set_vision_reference(m.run.g,reference)
+	return m
+}
+
+fn _compare(fast,reference:setup.Played) {
+	let a = fast.run.g
+	let b = reference.run.g
+	assert clones.same_list_list_int(state.gather_sides2(a,it=>it.cells),state.gather_sides2(b,it=>it.cells))
+	assert clones.same_list_list_u8(state.gather_sides(a,it=>it.cells),state.gather_sides(b,it=>it.cells))
+	assert b.vision_scratch==none
+}
+
+test "match dispatch updates cached and reference vision only on ticks zero and five" {
+	let fast = _match(false)?
+	let reference = _match(true)?
+	let g = fast.run.g
+	let scout = fast.placed[0]
+	assert g.tick==0&&g.vision_scratch==none
+	// Drive the registered sys_vision, including its cadence guard.
+	assert run.step(fast.run)&&run.step(reference.run)
+	_compare(fast,reference)
+	let cache = pairs.the(pairs.the(g.vision_scratch).cache)
+	let token = cache.token
+	assert token!=0&&pools.has(cache.entries,scout)
+	let order = state.gather_sides2(g,it=>it.cells)
+	let fog = state.gather_sides(g,it=>it.cells)
+	let old = 4*24+4
+	let next = 4*24+13
+	assert len(order)==3&&len(order[1])>0&&len(order[2])>0
+	assert fog[1][old]==2&&fog[1][next]==0
+	// Move into partial overlap with the other friendly scout.
+	for m in [fast,reference] {
+		let transforms = m.run.g.transform
+		transforms.data[pools.row(transforms,m.placed[0])].pos.x = num.of(13)
+	}
+	for tick in 1..5 {
+		assert g.tick==tick&&run.step(fast.run)&&run.step(reference.run)
+		_compare(fast,reference)
+		assert pairs.the(pairs.the(g.vision_scratch).cache).token==token
+		assert clones.same_list_list_int(order,state.gather_sides2(g,it=>it.cells))
+		assert clones.same_list_list_u8(fog,state.gather_sides(g,it=>it.cells))
+	}
+	assert g.tick==5&&run.step(fast.run)&&run.step(reference.run)
+	_compare(fast,reference)
+	let refreshed = pairs.the(pairs.the(g.vision_scratch).cache)
+	assert refreshed.token==token+1&&pools.of_index(refreshed.entries,scout.index).cx==13
+	let after = state.gather_sides(g,it=>it.cells)
+	assert after[1][old]==1&&after[1][next]==2
+	assert !clones.same_list_list_int(order,state.gather_sides2(g,it=>it.cells))
+}
