@@ -35000,6 +35000,26 @@ bool nemi_fdg_bot_mind_think_float(fl_arr_long w, fl_arr_Float n, fl_arr_long wh
 bool nemi_fdg_bot_points_sound_float(fl_arr_Float points, fl_arr_int from, fl_arr_long links);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Float nemi_fdg_bot_floors_float(fl_arr_Float a, int32_t wide, int32_t deep, int64_t most, fl_arr_Float box, fl_arr_Float near, fl_arr_int count, fl_fn_int__int ask);
+float nemi_fdg_script_f32_add(float a, float b);
+float nemi_fdg_script_f32_sub(float a, float b);
+float nemi_fdg_script_f32_mul(float a, float b);
+float nemi_fdg_script_f32_div(float a, float b);
+float nemi_fdg_script_f32_sqrt(float a);
+bool nemi_fdg_script_f32_lt(float a, float b);
+bool nemi_fdg_script_f32_le(float a, float b);
+bool nemi_fdg_script_f32_eq(float a, float b);
+float nemi_fdg_script_f32_fromint(int64_t a);
+double nemi_fdg_script_f32_tof64(float a);
+double nemi_fdg_script_f64_add(double a, double b);
+double nemi_fdg_script_f64_sub(double a, double b);
+double nemi_fdg_script_f64_mul(double a, double b);
+double nemi_fdg_script_f64_div(double a, double b);
+double nemi_fdg_script_f64_sqrt(double a);
+bool nemi_fdg_script_f64_lt(double a, double b);
+bool nemi_fdg_script_f64_le(double a, double b);
+bool nemi_fdg_script_f64_eq(double a, double b);
+double nemi_fdg_script_f64_fromint(int64_t a);
+float nemi_fdg_script_f64_tof32(double a);
 float nemi_fdg_script_products(float a, float b, float c, float d);
 int64_t nemi_fdg_script_bearing(int64_t y, int64_t x);
 uint64_t nemi_fdg_script_waves(int64_t angle);

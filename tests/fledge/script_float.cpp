@@ -2,11 +2,14 @@
 // With an argument: times.
 #include "by_order.h"
 #include "engine/game/ScriptIeee.h"
+#include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <type_traits>
 
 extern "C" {
 #include "lauxlib.h"
@@ -45,6 +48,108 @@ struct Script {
         lua_pushinteger(L, bits(y)); lua_setfield(L, -2, "y");
     }
 };
+
+// Reference: pre-switch ScriptIeee.cpp, one IEEE operation followed by
+// NaN canonicalization. Keep both the Lua result type and every signed bit.
+int64_t word(float value) { return std::isnan(value) ? 0x7fc00000 : int64_t(bits(value)); }
+int64_t word(double value) { return std::isnan(value) ? INT64_C(0x7ff8000000000000) : std::bit_cast<int64_t>(value); }
+
+template<class Result, class... Args>
+bool scalar(lua_State* L, const char* op, Result expected, Args... args) {
+    lua_getfield(L, 2, op);
+    (lua_pushinteger(L, lua_Integer(args)), ...);
+    const int status = lua_pcall(L, int(sizeof...(args)), LUA_MULTRET, 0);
+    const bool match = status == LUA_OK && lua_gettop(L) == 3 &&
+        (std::is_same_v<Result, bool> ? lua_isboolean(L, 3) && lua_toboolean(L, 3) == expected
+                                      : lua_isinteger(L, 3) && lua_tointeger(L, 3) == expected);
+    if (!match) {
+        std::fprintf(stderr, "%s(", op);
+        (std::fprintf(stderr, " %016llx", (unsigned long long)args), ...);
+        std::fprintf(stderr, " ): expected %016llx, got %s %016llx\n", (unsigned long long)expected,
+                     luaL_typename(L, 3), (unsigned long long)lua_tointeger(L, 3));
+    }
+    lua_settop(L, 2);
+    return match;
+}
+
+template<class T, class U>
+bool pairOf(lua_State* L, U left, U right) {
+    const T a = std::bit_cast<T>(left), b = std::bit_cast<T>(right);
+    const auto x = std::bit_cast<int64_t>(uint64_t(left)), y = std::bit_cast<int64_t>(uint64_t(right));
+    if (!scalar(L, "add", word(a + b), x, y) || !scalar(L, "sub", word(a - b), x, y) ||
+        !scalar(L, "mul", word(a * b), x, y) || !scalar(L, "div", word(a / b), x, y) ||
+        !scalar(L, "lt", a < b, x, y) || !scalar(L, "le", a <= b, x, y) ||
+        !scalar(L, "eq", a == b, x, y) || !scalar(L, "sqrt", word(std::sqrt(a)), x))
+        return false;
+    if constexpr (sizeof(T) == 4) return scalar(L, "tof64", word(double(a)), x);
+    else return scalar(L, "tof32", word(float(a)), x);
+}
+
+template<class T, class U, size_t N>
+bool scalars(lua_State* L, const char* table, const U (&special)[N]) {
+    lua_getglobal(L, table);
+    for (U a : special) for (U b : special) if (!pairOf<T>(L, a, b)) return false;
+    const int64_t integers[] = {INT64_MIN, -9007199254740993LL, -16777217, -1, 0, 1, 16777217,
+                                16777219, 9007199254740993LL, 9007199254740995LL, INT64_MAX};
+    for (int64_t i : integers) if (!scalar(L, "fromint", word(T(i)), i)) return false;
+    std::mt19937_64 random{137};
+    for (int i = 0; i < 8192; ++i) {
+        const U a = U(random()), b = U(random());
+        const int64_t integer = std::bit_cast<int64_t>(random());
+        if (!pairOf<T>(L, a, b) || !scalar(L, "fromint", word(T(integer)), integer)) return false;
+    }
+    lua_pop(L, 1);
+    return true;
+}
+
+// Leave exactly one bad argument so the expected index is independent
+// of C++ operand evaluation order. A missing argument is beyond the stack.
+bool invalidScalars(lua_State* L, const char* table, bool single) {
+    lua_getglobal(L, table);
+    for (const char* op : {"add", "eq", "sqrt", "fromint"}) {
+        const bool integer = std::strcmp(op, "fromint") == 0;
+        const int arity = integer || std::strcmp(op, "sqrt") == 0 ? 1 : 2;
+        for (int bad = 1; bad <= arity; ++bad) {
+            char expected[128];
+            if (integer) std::snprintf(expected, sizeof expected, "%s.fromint: argument 1 is not an integer", table);
+            else std::snprintf(expected, sizeof expected, "%s: argument %d is not a %s", table, bad,
+                               single ? "binary32 bit pattern (integer 0..0xffffffff)" : "binary64 bit pattern (integer)");
+            for (int kind = 0; kind < (single && !integer ? 6 : 4); ++kind) {
+                lua_getfield(L, 2, op);
+                const int given = kind == 0 ? bad - 1 : arity;
+                for (int i = 1; i <= given; ++i) {
+                    if (i != bad) lua_pushinteger(L, 0);
+                    else if (kind == 1) lua_pushnil(L);
+                    else if (kind == 2) lua_pushstring(L, "1");
+                    else if (kind == 3) lua_pushnumber(L, 1.0);
+                    else lua_pushinteger(L, kind == 4 ? -1 : INT64_C(4294967296));
+                }
+                if (lua_pcall(L, given, 1, 0) != LUA_ERRRUN || lua_type(L, -1) != LUA_TSTRING ||
+                    std::strcmp(lua_tostring(L, -1), expected) != 0) {
+                    std::fprintf(stderr, "%s.%s invalid case %d: expected %s\n", table, op, kind, expected);
+                    return false;
+                }
+                lua_pop(L, 1);
+            }
+        }
+    }
+    lua_pop(L, 1);
+    return true;
+}
+
+bool scalarTables(lua_State* L) {
+    // Both signs of zero, subnormal and normal boundaries, half ulps, infinities,
+    // NaN payloads, and binary64 values on and around a binary32 midpoint.
+    const uint32_t single[] = {0, 0x80000000, 1, 0x80000001, 0x007fffff, 0x00800000, 0x33800000,
+        0x3f800000, 0xbf800000, 0x3f800001, 0x40000000, 0x7f7fffff, 0x7f800000, 0xff800000, 0x7f800001, 0xffc12345};
+    const uint64_t wide[] = {0, 0x8000000000000000ULL, 1, 0x8000000000000001ULL, 0x000fffffffffffffULL,
+        0x0010000000000000ULL, 0x3ca0000000000000ULL, 0x3ff0000000000000ULL, 0xbff0000000000000ULL,
+        0x3ff0000000000001ULL, 0x3ff000000fffffffULL, 0x3ff0000010000000ULL, 0x3ff0000010000001ULL,
+        0x4000000000000000ULL, 0x7fefffffffffffffULL, 0x7ff0000000000000ULL, 0xfff0000000000000ULL,
+        0x7ff0000000000001ULL, 0xfff8123456789abcULL};
+    return scalars<float>(L, "f32", single) && scalars<double>(L, "f64", wide) &&
+           invalidScalars(L, "f32", true) && invalidScalars(L, "f64", false);
+}
 
 struct Numbers {
     std::mt19937_64 dice{77};
@@ -121,6 +226,7 @@ int main(int argc, char**) {
         }));
         return 0;
     }
+    if (!scalarTables(s.L)) return 1;
     for (int i = 0; i < 400000; ++i) {
         s.call(products, "dot2", 1, n.mixed(), n.mixed(), n.mixed(), n.mixed());
         // sums near the middle of two floats

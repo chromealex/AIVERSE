@@ -149,7 +149,7 @@ static inline int32_t f_create_buffer(S_gpu_Gpu * v0, int32_t v1, int64_t v2, in
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
-tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 5183, 92073361553);
+tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 5184, 92073361553);
 ((int64_t *)t_3->p)[0] = ((int64_t)((int64_t)v1));
 ((int64_t *)t_3->p)[1] = ((int64_t)((int64_t)v3));
 ((int64_t *)t_3->p)[2] = v2;
@@ -176,7 +176,7 @@ char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
 int64_t t_3 = f_address_gpu(v1);
-tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 5183, 92073361656);
+tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 5184, 92073361656);
 ((int64_t *)t_4->p)[0] = ((int64_t)((int64_t)v2));
 void * t_5 = f_nothing_gpu();
 int64_t t_6 = f_make_gpu(t_2, 9, t_3, t_4, t_5, INT64_C(0), v3);
@@ -679,7 +679,7 @@ if (__builtin_expect((uint64_t)t_81 >= (uint64_t)l_72, 0)) tn_panic(1, 169617654
 }
 
 f__place_gas_gpu(v7, 24, v12);
-tn_arr * t_85 = tn_del_arr_fill(12, &(float){ (0.0f) }, 4, 5182, 16961765480);
+tn_arr * t_85 = tn_del_arr_fill(12, &(float){ (0.0f) }, 4, 5183, 16961765480);
 v14 = t_85;
 int32_t t_86 = v8;
 int64_t l_87 = v14->len; void *d_87 = (void *)v14->p;

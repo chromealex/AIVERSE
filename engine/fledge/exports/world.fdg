@@ -90,6 +90,7 @@ use rules_read
 use road_rows
 use rocks
 use script_float
+use script_ieee
 use shore
 use tile_maps
 use skin_pick
@@ -1833,6 +1834,29 @@ fn _face_fits[T: real.Real](v: [T]) -> bool = world_solids.bounds(world_solids.F
 @export(nemi_fdg_bot_floors_float) fn bot_floors_float(a: [real.Float], wide, deep: int, most: long, box, near: [real.Float], count: [int], ask: fn(int) -> int) -> [real.Float] {
 	return bot_ways.floors(bot_ways.Agent { x: a[0], z: a[1], low: a[2], high: a[3], cell: a[4], radius: a[5], height: a[6], step: a[7] }, wide, deep, most, box, near, count, ask)
 }
+
+// Scalar script operations. Bit patterns and NaNs are handled at the VM boundary.
+@export(nemi_fdg_script_f32_add) fn script_f32_add(a, b: f32) -> f32 = script_ieee.f32_add(a, b)
+@export(nemi_fdg_script_f32_sub) fn script_f32_sub(a, b: f32) -> f32 = script_ieee.f32_sub(a, b)
+@export(nemi_fdg_script_f32_mul) fn script_f32_mul(a, b: f32) -> f32 = script_ieee.f32_mul(a, b)
+@export(nemi_fdg_script_f32_div) fn script_f32_div(a, b: f32) -> f32 = script_ieee.f32_div(a, b)
+@export(nemi_fdg_script_f32_sqrt) fn script_f32_sqrt(a: f32) -> f32 = script_ieee.f32_sqrt(a)
+@export(nemi_fdg_script_f32_lt) fn script_f32_lt(a, b: f32) -> bool = script_ieee.f32_lt(a, b)
+@export(nemi_fdg_script_f32_le) fn script_f32_le(a, b: f32) -> bool = script_ieee.f32_le(a, b)
+@export(nemi_fdg_script_f32_eq) fn script_f32_eq(a, b: f32) -> bool = script_ieee.f32_eq(a, b)
+@export(nemi_fdg_script_f32_fromint) fn script_f32_fromint(a: long) -> f32 = script_ieee.f32_fromint(a)
+@export(nemi_fdg_script_f32_tof64) fn script_f32_tof64(a: f32) -> f64 = script_ieee.f32_tof64(a)
+
+@export(nemi_fdg_script_f64_add) fn script_f64_add(a, b: f64) -> f64 = script_ieee.f64_add(a, b)
+@export(nemi_fdg_script_f64_sub) fn script_f64_sub(a, b: f64) -> f64 = script_ieee.f64_sub(a, b)
+@export(nemi_fdg_script_f64_mul) fn script_f64_mul(a, b: f64) -> f64 = script_ieee.f64_mul(a, b)
+@export(nemi_fdg_script_f64_div) fn script_f64_div(a, b: f64) -> f64 = script_ieee.f64_div(a, b)
+@export(nemi_fdg_script_f64_sqrt) fn script_f64_sqrt(a: f64) -> f64 = script_ieee.f64_sqrt(a)
+@export(nemi_fdg_script_f64_lt) fn script_f64_lt(a, b: f64) -> bool = script_ieee.f64_lt(a, b)
+@export(nemi_fdg_script_f64_le) fn script_f64_le(a, b: f64) -> bool = script_ieee.f64_le(a, b)
+@export(nemi_fdg_script_f64_eq) fn script_f64_eq(a, b: f64) -> bool = script_ieee.f64_eq(a, b)
+@export(nemi_fdg_script_f64_fromint) fn script_f64_fromint(a: long) -> f64 = script_ieee.f64_fromint(a)
+@export(nemi_fdg_script_f64_tof32) fn script_f64_tof32(a: f64) -> f32 = script_ieee.f64_tof32(a)
 
 // What scripts calculate in 32-bit floats
 @export(nemi_fdg_script_products) fn script_products(a, b, c, d: f32) -> f32 = script_float.products(a, b, c, d)

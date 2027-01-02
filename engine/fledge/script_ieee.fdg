@@ -22,26 +22,50 @@ fn _double(bits:long) -> f64 = encoding.f64_from_bits(unchecked(u64(bits)))
 fn _narrow(n:f32) -> long = n!=n ? 0x7fc00000 : kernel._bits(n)
 fn _wide(n:f64) -> long = n!=n ? 0x7ff8000000000000 : unchecked(long(encoding.f64_bits(n)))
 
-fn from_int32(a:long) -> long = _narrow(f32(a))
-fn from_int64(a:long) -> long = _wide(f64(a))
-fn widen(a:long) -> long! = _wide(f64(_single(a,1)?))
-fn narrow(a:long) -> long = _narrow(f32(_double(a)))
-fn add32(a,b:long) -> long! = _narrow(_single(a,1)?+_single(b,2)?)
-fn sub32(a,b:long) -> long! = _narrow(_single(a,1)?-_single(b,2)?)
-fn mul32(a,b:long) -> long! = _narrow(_single(a,1)?*_single(b,2)?)
-fn div32(a,b:long) -> long! = _narrow(_single(a,1)?/_single(b,2)?)
-fn sqrt32(a:long) -> long! = _narrow(f32(math.sqrt(f64(_single(a,1)?))))
-fn lt32(a,b:long) -> bool! = _single(a,1)?<_single(b,2)?
-fn le32(a,b:long) -> bool! = _single(a,1)?<=_single(b,2)?
-fn eq32(a,b:long) -> bool! = _single(a,1)?==_single(b,2)?
-fn add64(a,b:long) -> long = _wide(_double(a)+_double(b))
-fn sub64(a,b:long) -> long = _wide(_double(a)-_double(b))
-fn mul64(a,b:long) -> long = _wide(_double(a)*_double(b))
-fn div64(a,b:long) -> long = _wide(_double(a)/_double(b))
-fn sqrt64(a:long) -> long = _wide(math.sqrt(_double(a)))
-fn lt64(a,b:long) -> bool = _double(a)<_double(b)
-fn le64(a,b:long) -> bool = _double(a)<=_double(b)
-fn eq64(a,b:long) -> bool = _double(a)==_double(b)
+// Arithmetic shared by compiled rule modules and the native script host.
+// Each caller validates its own arguments and canonicalizes its NaNs.
+fn f32_add(a, b: f32) -> f32 = a+b
+fn f32_sub(a, b: f32) -> f32 = a-b
+fn f32_mul(a, b: f32) -> f32 = a*b
+fn f32_div(a, b: f32) -> f32 = a/b
+fn f32_sqrt(a: f32) -> f32 = f32(math.sqrt(f64(a)))
+fn f32_lt(a, b: f32) -> bool = a<b
+fn f32_le(a, b: f32) -> bool = a<=b
+fn f32_eq(a, b: f32) -> bool = a==b
+fn f32_fromint(a: long) -> f32 = f32(a)
+fn f32_tof64(a: f32) -> f64 = f64(a)
+
+fn f64_add(a, b: f64) -> f64 = a+b
+fn f64_sub(a, b: f64) -> f64 = a-b
+fn f64_mul(a, b: f64) -> f64 = a*b
+fn f64_div(a, b: f64) -> f64 = a/b
+fn f64_sqrt(a: f64) -> f64 = math.sqrt(a)
+fn f64_lt(a, b: f64) -> bool = a<b
+fn f64_le(a, b: f64) -> bool = a<=b
+fn f64_eq(a, b: f64) -> bool = a==b
+fn f64_fromint(a: long) -> f64 = f64(a)
+fn f64_tof32(a: f64) -> f32 = f32(a)
+
+fn add32(a,b:long) -> long! = _narrow(f32_add(_single(a,1)?,_single(b,2)?))
+fn sub32(a,b:long) -> long! = _narrow(f32_sub(_single(a,1)?,_single(b,2)?))
+fn mul32(a,b:long) -> long! = _narrow(f32_mul(_single(a,1)?,_single(b,2)?))
+fn div32(a,b:long) -> long! = _narrow(f32_div(_single(a,1)?,_single(b,2)?))
+fn sqrt32(a:long) -> long! = _narrow(f32_sqrt(_single(a,1)?))
+fn lt32(a,b:long) -> bool! = f32_lt(_single(a,1)?,_single(b,2)?)
+fn le32(a,b:long) -> bool! = f32_le(_single(a,1)?,_single(b,2)?)
+fn eq32(a,b:long) -> bool! = f32_eq(_single(a,1)?,_single(b,2)?)
+fn from_int32(a:long) -> long = _narrow(f32_fromint(a))
+fn widen(a:long) -> long! = _wide(f32_tof64(_single(a,1)?))
+fn add64(a,b:long) -> long = _wide(f64_add(_double(a),_double(b)))
+fn sub64(a,b:long) -> long = _wide(f64_sub(_double(a),_double(b)))
+fn mul64(a,b:long) -> long = _wide(f64_mul(_double(a),_double(b)))
+fn div64(a,b:long) -> long = _wide(f64_div(_double(a),_double(b)))
+fn sqrt64(a:long) -> long = _wide(f64_sqrt(_double(a)))
+fn lt64(a,b:long) -> bool = f64_lt(_double(a),_double(b))
+fn le64(a,b:long) -> bool = f64_le(_double(a),_double(b))
+fn eq64(a,b:long) -> bool = f64_eq(_double(a),_double(b))
+fn from_int64(a:long) -> long = _wide(f64_fromint(a))
+fn narrow(a:long) -> long = _narrow(f64_tof32(_double(a)))
 
 fn floor_int(a:long) -> long! {
 	let n = _single(a,1)?
