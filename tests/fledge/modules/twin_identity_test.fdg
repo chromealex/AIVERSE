@@ -57,12 +57,12 @@ test "Twin identity bounded source cache retains active hook when full" {
 		assert run.step(r)
 	}
 	let b = r.g.core.native.bindings["income"]
-	assert len(b.cache)==2&&has(b.cache,b.current)
+	assert len(b.old.cache)==2&&has(b.old.cache,b.current)
 	let previous = "function tick(s) error('source15') end"
-	assert has(b.cache,previous)&&b.cache[previous].errors==1
-	assert !has(b.cache,"function tick(s) error('source0') end")
+	assert has(b.old.cache,previous)&&b.old.cache[previous].errors==1
+	assert !has(b.old.cache,"function tick(s) error('source0') end")
 	assert _edit(r,previous)==run.EditResult.Ok&&run.step(r)
-	assert b.cache[previous].errors==2
+	assert b.old.cache[previous].errors==2
 }
 
 test "Twin identity limits reports separately from the total error count" {

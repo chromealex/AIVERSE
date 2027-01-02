@@ -94,7 +94,10 @@ fn _serve(h:Host,s:session.Server,a:Args,l:Listeners) -> bool {
 }
 
 fn _start(h:Host,a:Args) -> ! {
-	let p = read_project(name=>h.read(a.project+"/"+name))?
+	// Only what it needs: the listeners of `h` hold sockets, and a reader of files may run beside the match.
+	let read = h.read
+	let project = a.project
+	let p = read_project(name=>read(project+"/"+name))?
 	// VoxelHostRegistration.cpp selects the host by the rules object.
 	// The manifest alone cannot turn grid content into a default voxel world.
 	if data.member(p.rules,"voxelGame").kind!=data.OBJECT {

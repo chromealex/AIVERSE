@@ -94,9 +94,7 @@ fn active_code(me:NativeModules,id:str) -> str {
 
 struct TwinErrors { count:long,last:str }
 fn lua_twin_errors(me:NativeModules,id:str) -> TwinErrors {
-	if has(me.bindings,id) {
-		if let h = me.bindings[id].active { return TwinErrors {count:h.errors,last:h.last} }
-	}
+	if has(me.bindings,id) { return twin_hook.errors(me.bindings[id]) }
 	return TwinErrors {count:0,last:""}
 }
 

@@ -133,15 +133,58 @@ def stage_ai_modules(folder, ai, installed=()):
         stage(source, folder)
 
 
-def stage_sources(folder, rules=None, native=None, ai=None, server=None):
+# What reads Lua projects, and the modules that import it only where the feature `interpreter` is off. An interpreter build gets
+# neither these readers nor what depends on them: the compiler resolves imports before it drops the other branch.
+LEGACY = ("required_files", "game/headless_twins", "game/income_twin", "game/lua_tokens", "game/project_hooks",
+          "game/twin_tick", "game/wizard_data")
+LEGACY_USERS = ("game/battle_project", "game/headless_cli", "game/headless_rules", "game/twin_hook", "game/wizard_binding")
+IMPORT = re.compile(r"^use ([\w/]+)(?: as \w+)?\n", re.M)
+
+
+def interpreter_sources():
+    """The modules of the engine without the readers of Lua: name -> None, or its text without the imports of them."""
+    texts = {path.relative_to(ENGINE).with_suffix("").as_posix(): path.read_text(encoding="utf-8")
+             for path in [*ENGINE.glob("*.fdg"), *(ENGINE / "game").glob("*.fdg")]}
+    if missing := [name for name in LEGACY + LEGACY_USERS if name not in texts]:
+        raise ValueError("legacy module list is out of date: " + ", ".join(missing))
+    gone = set(LEGACY)
+    imports = {name: set(IMPORT.findall(text)) for name, text in texts.items()}
+    while more := {name for name in texts if name not in gone and name not in LEGACY_USERS and imports[name] & gone}:
+        gone |= more
+    for name in LEGACY_USERS:
+        if not imports[name] & gone:
+            raise ValueError(f"{name} does not import a legacy module any more")
+    return {name: IMPORT.sub(lambda m: "" if m[1] in gone else m[0], text) if name in LEGACY_USERS else None
+            for name, text in texts.items() if name not in gone}
+
+
+def stage_game(folder, sources):
+    """A directory of its own: a link to the one of the engine would put the changed files into the checkout."""
+    game = folder / "game"
+    game.mkdir()
+    for name, text in sources.items():
+        if name.startswith("game/"):
+            if text is None:
+                stage(ENGINE / (name + ".fdg"), game)
+            else:
+                with (folder / (name + ".fdg")).open("x", encoding="utf-8", newline="\n") as out:
+                    out.write(text)
+
+
+def stage_sources(folder, rules=None, native=None, ai=None, server=None, interpreter=False):
     if ai and (ai.parent.is_symlink() or ai.is_symlink()):
         raise ValueError("linked AI installer")
     parts = installer_modules(native.absolute() if native else None)
     overrides = {"project_native.fdg": native, "project_ai.fdg": ai, "project_server.fdg": server}
-    for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
+    kept = interpreter_sources() if interpreter else None
+    if interpreter:
+        stage_game(folder, kept)
+    for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), *([] if interpreter else [ENGINE / "game"])]:
         if source.name.endswith("_test.fdg") or source.match("test_process_*.fdg"):
             continue
         if rules and source.name == "headless_binding.fdg":
+            continue
+        if interpreter and source.suffix == ".fdg" and source.stem not in kept:
             continue
         if replacement := overrides.get(source.name):
             shutil.copyfile(replacement, folder / source.name)
@@ -408,7 +451,7 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     with staging_directory(output.parent) as folder:
         try:
-            stage_sources(folder, args.rules, args.native, args.ai, registry)
+            stage_sources(folder, args.rules, args.native, args.ai, registry, bool(args.interpreter))
         except ValueError as error:
             parser.error(str(error))
         if args.rules:

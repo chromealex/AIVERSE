@@ -160,7 +160,7 @@ test "interpreted command traps preserve filter and scripted defaults but stop t
 
 
 def verify(work, library):
-    stage_sources(work)
+    stage_sources(work, interpreter=True)
     for item in (ENGINE / "fledge.toml", ENGINE / "fledge.lock", library):
         stage(item, work)
     case = "interpreted_commands_test.fdg"

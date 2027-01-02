@@ -41,7 +41,9 @@ function(nemi_add_fledge_executable name program runtime)
         "${_lib}/jpeg.c" "${_lib}/png.c" "${_lib}/stb.c" "${_lib}/deflate.c")
     target_include_directories(${name} PRIVATE "${runtime}/vendor")
     target_compile_features(${name} PRIVATE c_std_11)
-    target_compile_options(${name} PRIVATE -w)
+    # What `fledge build --release` gives to the C compiler (platform/cmake/Fledge.cmake). Without -fwrapv GCC takes the
+    # multiplications of `unchecked` for impossible overflows, and checksums differ between places of one program.
+    target_compile_options(${name} PRIVATE -fwrapv -fno-math-errno -fno-trapping-math -ffp-contract=off -fno-strict-aliasing -w)
     target_link_libraries(${name} PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
     if(WIN32)
         # MinGW retains the small PNG encoder even in unoptimized programs.

@@ -1,6 +1,6 @@
 # Nemi on Fledge — pause at stage 147
 
-**Paused by the owner.** Resume implementation only when requested. Target `6.0.0` in chromealex/AIVERSE. The release already contains the earlier port branch. Start from the latest release tip.
+**Resumed on 2027-01-02 and done:** see the [results of stage 147](fledge-apps-interpreter-sources-results.md). What follows is the plan as it was written. Target `6.0.0` in chromealex/AIVERSE. The release already contains the earlier port branch. Start from the latest release tip.
 
 The last landed engine tree is `971fa45028` (stage 146, implementation `5aac206c5d`). Stage 147 has only the plan `8d9b5b3bff` and this handoff. The working tree was clean after the agents stopped. No stage 147 implementation, benchmark or runtime test has run.
 

@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tools.fledge.build_battle import ENGINE, stage
+from tools.fledge.build_battle import ENGINE, LEGACY, stage, stage_sources
 
 CHECK = r'''
 use game/interpreted_twins as twins
@@ -65,7 +65,6 @@ def project(work, name, source):
 
 
 def verify(work, library, floating):
-    # Shared simulation owners may still support legacy projects transitively.
     # Neither parity layer may delegate to a legacy discovery or Lua VM owner.
     for name in ("headless_parity", "interpreted_twins"):
         source = (ENGINE / "game" / (name + ".fdg")).read_text(encoding="utf-8")
@@ -76,21 +75,15 @@ def verify(work, library, floating):
                         (leaf.startswith("twin_") and leaf not in ("twin_hook", "twin_parity"))), dependency
         assert ".twin.lua" not in source and '"lua:"' not in source
 
-    game = work / "game"
-    game.mkdir()
-    for path in (ENGINE / "game").glob("*.fdg"):
-        if path.name != "headless_twins.fdg":
-            stage(path, game)
-    for path in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "fledge.toml",
-                 ENGINE / "fledge.lock", library]:
-        if not path.name.endswith("_test.fdg"):
-            stage(path, work)
+    stage_sources(work, interpreter=True)
+    for path in (ENGINE / "fledge.toml", ENGINE / "fledge.lock", library):
+        stage(path, work)
     source = (ROOT / "examples/native/income/income.twin.fdg").read_text(encoding="utf-8")
     project(work, "match", source)
     project(work, "absent", None)
     project(work, "field", source.replace("return amount", "return amount+1"))
     project(work, "world", source.replace("now%rate==0", "now==0"))
-    assert not (game / "headless_twins.fdg").exists() and not list(work.rglob("*.lua"))
+    assert not any((work / (name + ".fdg")).exists() for name in LEGACY) and not list(work.rglob("*.lua"))
     (work / "isolation_test.fdg").write_text(CHECK, encoding="utf-8")
     compiler = os.environ.get("FLEDGE", "fledge")
     env = dict(os.environ, TMPDIR=str(work), CPATH=str(ROOT))

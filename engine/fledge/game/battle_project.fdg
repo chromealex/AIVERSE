@@ -28,8 +28,10 @@ fn _control(r: data.Node) -> data.Node! = keys_of.upgrade(r, keys_of.DIRECT_CONT
 
 // The compatibility payload carries the old sources. Execution is supplied
 // separately by each game's compiled rule_scripts.Scripts.
-fn _required(text: str, todo: [str]) {
-	required_files.append_paths(text,todo)
+if !feature("interpreter") {
+	fn _required(text: str, todo: [str]) {
+		required_files.append_paths(text,todo)
+	}
 }
 
 // Script.cpp scriptFiles deduplicates per domain, preserving first use.

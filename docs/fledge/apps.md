@@ -1,6 +1,6 @@
 # Fledge in the engine: apps
 
-Exclude the old project, Wizard and twin parsers before generating interpreter headless C. Exercise the actual staged inputs and recheck extension and parity behavior. See [checks](../agent-handoffs/fledge-apps-interpreter-sources.md).
+Exclude the old project, Wizard and twin parsers before generating interpreter headless C. Exercise the actual staged inputs and recheck extension and parity behavior. Done: `build_battle.py` leaves those modules and every module that needs them out of the staged sources, and a renamed or new one fails the build. See the [plan](../agent-handoffs/fledge-apps-interpreter-sources.md) and the [checks](../agent-handoffs/fledge-apps-interpreter-sources-results.md).
 
 Run the full opening and restore catalogs through migrated template copies for interpreter builds, retaining the native hashes and all three restoration checks. See [checks](../agent-handoffs/fledge-apps-interpreter-rules.md).
 

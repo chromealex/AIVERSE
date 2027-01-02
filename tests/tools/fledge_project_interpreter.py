@@ -448,7 +448,7 @@ def verify(work, library):
 
 
 def run_checks(work, library, installer, checks):
-    stage_sources(work, native=installer)
+    stage_sources(work, native=installer, interpreter=True)
     for item in (ENGINE / "fledge.toml", ENGINE / "fledge.lock", library):
         stage(item, work)
     (work / "project_tick_test.fdg").write_text(checks, encoding="utf-8")

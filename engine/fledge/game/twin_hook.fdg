@@ -17,6 +17,30 @@ use game/match_run as sim
 use game/twin_tick as tick
 use game/twin_profile as profile
 
+// The Lua twin that runs and those kept for a return to them. An interpreter build has neither the
+// reader nor this state: tools/fledge/build_battle.py leaves out the imports of LEGACY there.
+if feature("interpreter") {
+	struct Overlay {}
+	fn _overlay_state() -> Overlay = Overlay {}
+	fn _outputs(b:Binding) {}
+	fn _forget(b:Binding) {}
+	fn errors(b:Binding) -> native.TwinErrors = native.TwinErrors {count:0,last:""}
+} else {
+	struct Overlay {
+		cache:{str:tick.Hook}
+		active:tick.Hook?
+	}
+	fn _overlay_state() -> Overlay = Overlay {cache:{},active:none}
+	fn _outputs(b:Binding) {
+		if let h = b.old.active { h.stderr = b.stderr; h.profiler = b.profiler }
+	}
+	fn _forget(b:Binding) { b.old.active = none }
+	fn errors(b:Binding) -> native.TwinErrors {
+		if let h = b.old.active { return native.TwinErrors {count:h.errors,last:h.last} }
+		return native.TwinErrors {count:0,last:""}
+	}
+}
+
 struct Binding {
 	profiler:profile.Profile?
 	stderr:(fn(str))?
@@ -24,8 +48,7 @@ struct Binding {
 	fields:{str:long}
 	current:str
 	programs:{str:runtime.Script}
-	cache:{str:tick.Hook}
-	active:tick.Hook?
+	old:Overlay
 	base:sim.System?
 	base_command:(fn(command.Command))?
 	base_filter:(fn(command.Command)->bool)?
@@ -39,7 +62,7 @@ fn diagnostics(r:sim.Run,write:(fn(str))?) {
 	for id in keys(bindings) {
 		let b = bindings[id]
 		b.stderr = write
-		if let h = b.active { h.stderr = write }
+		_outputs(b)
 	}
 }
 
@@ -48,7 +71,7 @@ fn profiling(r:sim.Run,p:profile.Profile) {
 	for id in keys(bindings) {
 		let b = bindings[id]
 		b.profiler = p
-		if let h = b.active { h.profiler = p }
+		_outputs(b)
 	}
 }
 
@@ -57,7 +80,7 @@ fn _base(r:sim.Run,id:str,fields:{str:long}) -> Binding! {
 	if !get(me.legacy_ticks,id,false) {
 		fail("legacy twins require NativeState, this system owns typed ECS state")
 	}
-	let b = Binding {profiler:none,stderr:none,id,fields,current:"static",programs:{},cache:{},active:none,base:none,base_command:none,base_filter:none,base_script:none}
+	let b = Binding {profiler:none,stderr:none,id,fields,current:"static",programs:{},old:_overlay_state(),base:none,base_command:none,base_filter:none,base_script:none}
 	for system in r.systems {
 		if system.name!="native."+id { continue }
 		if b.base!=none { fail("ambiguous native tick") }
@@ -141,7 +164,7 @@ fn _reset(r:sim.Run,b:Binding) {
 		for i in 0..len(r.systems) { if r.systems[i].name==base.name { r.systems[i] = base; break } }
 	}
 	_restore_commands(r.g,b)
-	b.active = none
+	_forget(b)
 	b.current = "static"
 }
 
@@ -311,12 +334,12 @@ fn register(r:sim.Run,e:native.Entry,source:str) -> ! {
 if !feature("interpreter") {
 	fn status(g:game.Game,id:str) -> tick.Hook? {
 		let me = g.core.native
-		if has(me.bindings,id) { return me.bindings[id].active }
+		if has(me.bindings,id) { return me.bindings[id].old.active }
 		return none
 	}
 
 	fn _parse(g:game.Game,b:Binding,source:str) -> tick.Hook! {
-		if has(b.cache,source) { return b.cache[source] }
+		if has(b.old.cache,source) { return b.old.cache[source] }
 		let built_in = b.id=="income"&&income_twin.matches(source)
 		let prefix = "lua:"+b.id+": "
 		if !built_in {
@@ -336,11 +359,11 @@ if !feature("interpreter") {
 		// NativeModules::luaTwinFor keeps only the active twin on overflow.
 		// Diagnostics belong to the imported source, outside the world archive.
 		h.module_id = b.id
-		if len(b.cache)>=16 {
-			b.cache = {}
-			if let active = b.active { b.cache[b.current] = active }
+		if len(b.old.cache)>=16 {
+			b.old.cache = {}
+			if let active = b.old.active { b.old.cache[b.current] = active }
 		}
-		b.cache[source] = h
+		b.old.cache[source] = h
 		return h
 	}
 
@@ -357,7 +380,7 @@ if !feature("interpreter") {
 		h.seed = r.seed
 		h.stderr = b.stderr
 		h.profiler = b.profiler
-		if b.active!=none { _reset(r,b) }
+		if b.old.active!=none { _reset(r,b) }
 		if has(me.legacy,id) { h.arrays = me.legacy[id] } else { me.legacy[id] = h.arrays }
 		if let base = b.base {
 			for i in 0..len(r.systems) {
@@ -373,7 +396,7 @@ if !feature("interpreter") {
 			let s = pairs.the(rule_scripts.of(g))
 			s.native_orders[id] = (def,c)=>_call(h,g,id,"script_command",def.id,c)
 		}
-		b.active = h
+		b.old.active = h
 		b.current = source
 		me.bindings[id] = b
 	}
