@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Enable the pinned Strategy and Libraries sample installers with the deterministic Windows x64 generic kit. Verify changed factory inputs and compare against Windows C++ builds with the same registrations. See [checks](../agent-handoffs/fledge-apps-mingw-skirmish-factories.md).
+
 Compile the Windows x64 headless directly from a pinned host Fledge checkout with MinGW. Compare the resulting executable against the Windows C++ runner under Wine. See [checks](../agent-handoffs/fledge-apps-mingw-host-compiler.md).
 
 Build the deterministic Windows x64 headless from an explicitly targeted Fledge source kit with MinGW. Check target identity, codec completeness and the production CMake path. See [checks](../agent-handoffs/fledge-apps-mingw-source-kit.md).
