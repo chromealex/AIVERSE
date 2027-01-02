@@ -13,9 +13,10 @@ int main() {
             ++count;
             std::vector<uint32_t> spirv;
             std::string error;
-            const bool draws = kernel.images || kernel.textures; // another layout, not for OpenGL ES
-            if (!(draws ? nemi::gfx::vk::compileComputeProgram(kernel.glsl, spirv, error)
-                        : nemi::gfx::vk::compileComputeProgram(kernel.glsl, spirv, &error))) {
+            const bool draws = kernel.images || kernel.textures || kernel.rays; // another layout, not for OpenGL ES
+            if (!(kernel.rays ? nemi::gfx::vk::compileRayQueryComputeProgram(kernel.glsl, spirv, error)
+                  : draws ? nemi::gfx::vk::compileComputeProgram(kernel.glsl, spirv, error)
+                          : nemi::gfx::vk::compileComputeProgram(kernel.glsl, spirv, &error))) {
                 ++failures;
                 std::fprintf(stderr, "%s, exact %d: %s\n", name, exact, error.c_str());
             }

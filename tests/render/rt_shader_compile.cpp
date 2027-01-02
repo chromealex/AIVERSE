@@ -6,11 +6,13 @@
 #include "engine/gfx/ColorSpace.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/compute/shaders/generated/ray_view.h"
+#include "engine/render/shaders/generated/ray_asks.h"
 #include "engine/render/shaders/generated/ray_view_draw.h"
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace nemi;
@@ -58,6 +60,14 @@ int main() {
         std::string plainError;
         report(!gfx::vk::compileComputeProgram(kernel.glsl, plain, plainError),
                "rt debug compute is rejected by the non-ray-query compiler");
+    }
+    for (const auto& [name, asks] : {std::pair{"ray query of triangles", compute::ray_asks::triangles()},
+                                     std::pair{"ray query of triangles in a checked scene", compute::ray_asks::trianglesChecked()},
+                                     std::pair{"ray query with materials", compute::withTextures(compute::ray_asks::thingsMet(), 64)},
+                                     std::pair{"ray query of surfaces", compute::withTextures(compute::ray_asks::surfacesMet(), 64)}}) {
+        std::vector<uint32_t> spv;
+        std::string error;
+        report(gfx::vk::compileRayQueryComputeProgram(asks.glsl, spv, error), name, error);
     }
     for (bool es : {true, false}) {
         std::string log;

@@ -2686,7 +2686,11 @@
     "tests/render/subsurface_frame.cpp",
     "tools/renderbench/museum_showcase.py",
     "tools/renderbench/probe_visibility.cpp",
-    "docs/agent-handoffs/fledge-ray-shaders.md"
+    "docs/agent-handoffs/fledge-ray-shaders.md",
+    "tests/fledge/nature_places.cpp",
+    "tests/fledge/planet_snow.cpp",
+    "tests/fledge/ray_passes.cpp",
+    "tests/fledge/seen_weather.cpp"
   ],
   "traits": {
     "editable": false,
