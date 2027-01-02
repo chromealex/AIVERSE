@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Compile the Windows x64 headless directly from a pinned host Fledge checkout with MinGW. Compare the resulting executable against the Windows C++ runner under Wine. See [checks](../agent-handoffs/fledge-apps-mingw-host-compiler.md).
+
 Build the deterministic Windows x64 headless from an explicitly targeted Fledge source kit with MinGW. Check target identity, codec completeness and the production CMake path. See [checks](../agent-handoffs/fledge-apps-mingw-source-kit.md).
 
 Admit verified interpreter-only Income projects with an explicit local native directory in headless AUTO, including offline kits. Recheck the script inventory at build time. See [checks](../agent-handoffs/fledge-apps-explicit-income-twin.md).
