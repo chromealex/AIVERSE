@@ -1,0 +1,144 @@
+// SystemRegistration<false> and Simulation::stepWithInput, including the
+// caller's nested timing scope when a match only appears inside it.
+use game/archive
+use game/command
+use game/crossing
+use game/digest
+use game/match_run as run
+use game/nature_setup
+use game/match_setup as setup
+use game/num
+use game/pools
+
+fn _module(value:[long]) -> run.MatchModule = run.MatchModule {
+	hash:h=>digest.wide(h,value[0]), result:()=>int(value[0]),
+	keep:w=>push(w,value[0]), restore:row=>_restore(row,value)
+}
+
+fn _restore(row:crossing.Row,value:[long]) { value[0] = crossing.next(row) }
+
+fn _archive(a:archive.Archive,value:[long]) -> bool {
+	let x = archive.wide(a,value[0],8)
+	if !a.writing {
+		a.module_hash_version = 12
+		value[0] = x
+	}
+	return a.ok
+}
+
+fn _hash(h:digest.Hasher,version:long,value,versions:[long]) {
+	push(versions,version)
+	digest.wide(h,value[0])
+}
+
+fn _run() -> run.Run = run.new_run(1,20,2,true,run.Role.Offline)
+fn _issue(r:run.Run,t:int) {
+	let c = command.new_command()
+	c.tick = r.g.tick
+	c.player = 1
+	c.seq = t
+	c.type_ = t
+	run.inject(r,c)
+}
+fn _add(value:[long],by:long) { value[0] += by }
+
+test "module callbacks keep shared command priority and use the registered clock and hazards" {
+	let r = _run()
+	let value:[long] = [0]
+	let hooks = run.module_callbacks(c=>_add(value,c.type_))
+	hooks.speed = ()=>2.0
+	let e = pools.Entity {index:3,gen:5}
+	hooks.depth = (x,z)=>x+z
+	hooks.damage = (who,amount,by)=>_add(value,who==e&&by==pools.nobody()&&amount==num.of(4) ? 4 : -1)
+	run.register_module(r,_module(value),none,hooks)?
+	r.shared[3] = c=>_add(value,10)
+	_issue(r,2)
+	_issue(r,3)
+	assert run.advance(r,0.05,4,false)==2&&run.result(r)==12
+	let wind = nature_setup._host(r)
+	assert wind.depth(num.of(2),num.of(3))==num.of(5)
+	wind.hurt(pools.in_world(e),num.of(4),pools.in_world(pools.nobody()))
+	assert run.result(r)==16&&len(run.write(r))==0
+	if let _ = run.register_module(r,_module([99]),none,hooks) { assert false }
+	assert run.result(r)==16
+}
+
+test "module callbacks prepare eager and shared captures at capture time and compare the archived layout" {
+	let r = _run()
+	let value:[long] = [5]
+	let prepared:[long] = []
+	let versions:[long] = []
+	let hooks = run.module_callbacks(c=>_add(value,c.type_))
+	hooks.prepare = ()=>push(prepared,value[0])
+	hooks.archived = (h,v)=>_hash(h,v,value,versions)
+	let files = run.ModuleArchive {minimum:()=>long(13),through:a=>_archive(a,value)}
+	run.register_module(r,_module(value),files,hooks)?
+	run.set_seats(r,[])
+	run.finish_setup(r)
+	let saved = run.write(r)
+	assert len(saved)>0&&len(versions)==0
+	let first = run.share_moment(r)
+	assert len(prepared)==1&&prepared[0]==5
+	run.before_write(r)
+	value[0] = 8
+	let second = run.moment(r)
+	assert len(prepared)==2&&prepared[1]==8
+	run.go_back(r,first)
+	assert value[0]==5
+	run.go_back(r,second)
+	assert value[0]==8
+	assert run.read(r,saved)==""&&value[0]==5
+	assert len(versions)==1&&versions[0]==12
+	hooks.archived = none
+	value[0] = 11
+	assert run.read(r,saved)==""&&value[0]==5&&len(versions)==1
+	assert run.environment_water_depth(r,num.one(),num.one())==num.zero()
+	run.environment_damage(r,pools.nobody(),num.one(),pools.nobody())
+	assert value[0]==5&&run.advance(r,0.05,2,false)==1
+	assert len(prepared)==2
+}
+
+fn _during(scope:run.TimingScope,matches:[run.Run],clock:[long]) -> ! {
+	let b = _run()
+	b.scope = scope
+	push(matches,b)
+	assert run.step_with_input(b,()=>_add(clock,1500000))
+	fail("stop inner")
+}
+
+fn _frame(scope:run.TimingScope,matches:[run.Run],clock:[long],inner:run.StepTiming) -> ! {
+	if let _ = run.with_timing_scope(scope,inner,()=>_during(scope,matches,clock)) { assert false }
+	else why { assert why=="stop inner" }
+	let b = matches[0]
+	assert run.step_with_input(b,()=>_add(clock,2500000))
+	let blocked = _run()
+	blocked.scope = scope
+	push(blocked.gates,()=>false)
+	assert !run.step_with_input(blocked,()=>_add(clock,9000000))
+	assert run.step_with_input(_run(),()=>_add(clock,5000000))
+}
+
+test "module callbacks time new runs in the caller scope without changing unrelated or blocked matches" {
+	let clock:[long] = [0]
+	let outer = run.StepTiming {milliseconds:1.0,now:()=>clock[0]}
+	let inner = run.StepTiming {milliseconds:0.0,now:()=>clock[0]}
+	let scope = run.TimingScope {current:none}
+	let matches:[run.Run] = []
+	run.with_timing_scope(scope,outer,()=>_frame(scope,matches,clock,inner))?
+	assert scope.current==none&&clock[0]==9000000
+	assert run.step_with_input(matches[0],()=>_add(clock,20000000))
+	assert outer.milliseconds==3.5&&inner.milliseconds==1.5
+}
+
+test "module callbacks keep grid environment damage under the normal snapshot barrier" {
+	let p = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]}]}"))?
+	let wind = nature_setup._host(p.run)
+	let before = run.share_moment(p.run)
+	let e = p.placed[0]
+	wind.hurt(pools.in_world(e),num.of(7),pools.in_world(pools.nobody()))
+	assert pools.get(p.g.unit,e).hp==num.of(33)
+	run.go_back(p.run,before)
+	assert pools.get(p.g.unit,e).hp==num.of(40)
+	assert wind.depth(num.of(-1),num.of(-1))==num.zero()
+}

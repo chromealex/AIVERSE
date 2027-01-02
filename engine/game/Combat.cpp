@@ -1,6 +1,5 @@
 #include "DeformationCollision.h"
 #include "engine/game/fledge/MatchSession.h"
-#include "ProjectileEvents.h"
 // Combat: target acquisition, weapons (height advantage, misses, squads), projectiles, damage,
 // abilities (autocast, auras, buffs, stuns, summons, blink), hero experience, death (bounty, score,
 // wrecks, depleted extractors).

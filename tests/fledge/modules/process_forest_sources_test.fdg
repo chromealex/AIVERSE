@@ -1,0 +1,144 @@
+use dead_wood
+use game/game
+use game/match_setup as setup
+use game/match_run as run
+use game/pools
+use game/process_forest as trees
+use fs
+use process
+use game/num
+use game/pairs
+use game/process_consequences as bodies
+use game/process_deadwood as wood
+use game/process_forest_authority as auth
+use game/process_forest_config as policy
+use game/process_forest_sources as sources
+use game/process_frame as frames
+use game/process_roots as roots
+use game/surface
+use game/vec
+use game_data as data
+use nature_falls as terra
+use plant_soil as soil
+
+struct Fixture { s:surface.Surface,r:bodies.Runtime,d:roots.Delivery,v:wood.Resource,cfg:policy.Config,land:terra.Land }
+
+// checkSpentForestPublisher in tests/world_processes_planet_host_test.cpp.
+fn _fixture() -> Fixture! {
+	let body = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let s = surface.Surface {bodies:[body],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	var tree = auth.fresh()
+	tree.id = soil.PlantId {key:77,species:1}
+	tree.fallen = true
+	tree.care.age = 100
+	tree.care.ripe = 100
+	let planted = surface.cell_center(s,surface.grid_cell(s,0,0,3,3))
+	let b = roots.Binding {id:tree.id,body_id:"terra",planted}
+	let d = roots.fresh()
+	push(d.bindings,b)
+	let event = pairs.the(roots._event(game.new_game(),s,tree,b,1,3))
+	assert roots.append(d,[event])
+	let v = pairs.the(wood.init(s,500))
+	assert wood.seed(v,s,tree,b,3)
+	let cfg = policy.parse(data.parse(@"{""species"":[{""id"":1}],""plants"":[]}")?,data.new_object())?
+	cfg.bodies[1] = policy.Capsule {radius:num.ratio(15,100),half_height:num.of(2),density:num.of(600),friction:num.ratio(1,2)}
+	cfg.trunks[1] = policy.Trunk {species:1,height:1000,radius:50}
+	cfg.scales["terra"] = num.one()
+	return Fixture {s,r:bodies.Runtime {value:bodies.fresh()},d,v,cfg,land:terra.Land {plants:[tree],revision:0,ground:0}}
+}
+
+fn _plan(f:Fixture) -> [sources.Scene]? = sources.plan(f.r,f.s,3,20,f.land,f.d,f.v,f.cfg,id=>false)
+
+test "forest sources keep pending capsules until motion delivery and retirement" {
+	let f = _fixture()?
+	let a = pairs.the(_plan(f))
+	assert len(a)==1&&a[0].terrain.id=="terra"&&len(a[0].sources)==1
+	let c = a[0].sources[0]
+	let b = f.d.bindings[0]
+	let frame = pairs.the(frames.frame(f.s,b.planted))
+	assert c.id.key==77&&c.shape.radius==num.ratio(1,2)&&c.shape.half_height+c.shape.radius==num.of(5)
+	assert c.position==b.planted-surface.anchor(0)+frame.up*num.of(5)
+	assert num.size(bodies._norm(c.rotation)-num.one())<num.ratio(1,100)
+	f.land.plants[0].care.age = 0
+	assert pairs.the(_plan(f))[0].sources[0].shape.radius<c.shape.radius
+	let fall = f.d.events[0].fall
+	assert bodies.deliver(pairs.the(f.r.value),f.s,f.d,fall,3,f.cfg.bodies[1])
+	let active = pairs.the(_plan(f))
+	assert len(active)==1&&len(active[0].sources)==0
+	// A live replacement alone hides the standing source. An acknowledged
+	// receipt alone still hides it after the moving body retires.
+	f.d.events[0].acknowledged = false
+	assert len(pairs.the(_plan(f))[0].sources)==0
+	f.d.events[0].acknowledged = true
+	f.r.value = bodies.fresh()
+	assert len(pairs.the(_plan(f)))==0
+}
+
+test "forest sources reject stale binding and shrink with remaining wood" {
+	let f = _fixture()?
+	assert len(pairs.the(sources.plan(f.r,f.s,3,20,f.land,f.d,f.v,f.cfg,id=>id.key==77)))==0
+	let first = f.v.logs[0].left
+	f.v.logs[0].left = first/4
+	f.v.book[dead_wood.AIR] += first-first/4
+	let c = pairs.the(_plan(f))[0].sources[0]
+	assert c.shape.radius<num.ratio(1,2)&&c.shape.radius+c.shape.half_height==num.of(5)
+	f.v.book[dead_wood.AIR] += first/4
+	f.v.logs[0].left = 0
+	assert len(pairs.the(_plan(f)))==0
+	f.d.bindings[0].planted = surface.cell_center(f.s,surface.grid_cell(f.s,0,0,2,2))
+	assert _plan(f)==none
+}
+
+test "forest sources preserve explicit shapes and validate all rooted identities" {
+	let f = _fixture()?
+	f.cfg.trunks = {}
+	let a = pairs.the(_plan(f))[0].sources[0]
+	assert a.shape.radius==num.ratio(15,100)&&a.shape.half_height==num.of(2)
+	f.cfg.bodies = {}
+	assert len(pairs.the(_plan(f)))==0
+	push(f.land.plants,f.land.plants[0])
+	push(f.d.bindings,f.d.bindings[0])
+	assert _plan(f)==none
+	f.land.plants = []
+	f.d.bindings = []
+	assert len(pairs.the(_plan(f)))==0
+}
+
+fn _file(name:str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _trees(r:run.Run,m:data.Node,placed:[pools.Entity],out:[trees.Runtime]) -> ! {
+	let doc = data.parse(@"{""growthInterval"":1,""decayInterval"":1,""nutrientInterval"":4,""naturalFallPermille"":1000,"+
+		@"""species"":[{""id"":1,""matureTicks"":1,""lifespanTicks"":2,""naturalFallBody"":{""radiusCm"":15,""halfHeightCm"":100}}],"+
+		@"""plants"":[{""entity"":""local_slot"",""species"":1,""key"":1}]}")?
+	push(out,trees.install(r,doc,m,placed,none,none)?)
+}
+
+test "forest sources on the planet demo follow live ECS and rollback" {
+	let w = setup._small(_file("maps/planet.json")?)
+	let rules = data.parse(_file("rules.json")?)?
+	data.put(rules,"terrain",data.parse(@"{""model"":""heightfield""}")?)
+	w.rules = data.write(rules)
+	w.seed = 1
+	w.delay = 0
+	let all:[trees.Runtime] = []
+	let m = setup.begin_with(w,(r,s,defs,map_,placed)=>_trees(r,map_,placed,all))?
+	let p = all[0]
+	let s = pairs.the(pairs.the(m.g.state).grid.surf)
+	assert run.step(m.run)
+	let before = run.moment(m.run)
+	assert len(pairs.the(sources.scenes(p,s,1,20,id=>false))[0].sources)==1
+	for _ in 0..5 { assert run.step(m.run) }
+	assert len(pairs.the(sources.scenes(p,s,6,20,id=>false))[0].sources)==0
+	assert len(pairs.the(pairs.the(p.physical).value).bodies)==1
+	run.go_back(m.run,before)
+	let restored = pairs.the(pairs.the(m.g.state).grid.surf)
+	assert len(pairs.the(sources.scenes(p,restored,1,20,id=>false))[0].sources)==1
+}

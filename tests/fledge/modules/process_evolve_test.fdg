@@ -1,0 +1,121 @@
+use archive as ar
+use climate_grid as cells
+use ecs
+use ecs_world as world
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use game/process_evolve as land
+use game_data as data
+use nature_parts
+use processes
+use real
+
+struct Fixture { r:run.Run, s:land.Runtime, placed:[pools.Entity] }
+
+fn _fill(r:run.Run, found:[Fixture]) -> ! {
+	let placed = map(range(0,3),i=>game.create(r.g))
+	let region = "\"EvolveRegion\":{\"durability\":10000,\"fertility\":20000,\"succession\":0,\"pollution\":0,\"enabled\":true}"
+	let m = data.parse("{\"entities\":["+
+		"{\"components\":{\"EvolvePressure\":{\"region\":\"wood\",\"wear\":9,\"recovery\":5,\"enrichment\":4,\"consumption\":7,\"contamination\":8,\"purification\":3,\"growth\":2,\"regression\":1,\"enabled\":true}}},"+
+		"{\"id\":\"wood\",\"pos\":[-10,-10],\"components\":{"+region+",\"EvolveArea\":{\"halfWidthCm\":1000,\"halfDepthCm\":1000,\"enabled\":true}}},"+
+		"{\"pos\":[-0.125,7,0.125],\"components\":{"+region+",\"EvolveArea\":{\"halfWidthCm\":50,\"halfDepthCm\":60,\"offsetXcm\":2,\"offsetZcm\":-2,\"enabled\":true}}}]}")?
+	let plan = doc.prepare(r.g.living,m,data.new_object(),placed,(e,k)=>false)?
+	assert plan.flags["evolve"]
+	let s = land.attach(r,plan.items,m,placed)?
+	push(found,Fixture { r,s,placed })
+}
+
+fn _fixture() -> Fixture! {
+	let found:[Fixture] = []
+	let rows = join(array(12,"\"............\""),",")
+	let p = setup.begin_with(setup.Wish {
+		rules:"{\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed:61,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	},(r,s,rules,map_,placed)=>_fill(r,found))?
+	p.g.tick = 7
+	return found[0]
+}
+
+test "EVOLVE hydrates authored positions and runs succession through rollback and saves" {
+	let f = _fixture()?
+	let systems = f.r.systems
+	assert systems[len(systems)-2].name=="evolve.physis_climate"&&systems[len(systems)-1].name=="evolve.succession"
+	let bounds = land.extents(f.s,f.r.g)
+	// tests/world_processes_linked_test.cpp uses this first area for region work.
+	assert len(bounds)==2&&bounds[0].min_x==-2000&&bounds[0].max_z==0
+	assert bounds[1].min_x==-61&&bounds[1].max_z==71
+	let p = f.s.regions
+	assert p.data[0].tick==processes.NEVER
+	assert run.step(f.r)
+	let first = p.data[0]
+	assert first.durability==9996&&first.fertility==19997&&first.pollution==8&&first.succession==2&&first.tick==7
+	let before = run.share_moment(f.r)
+	assert run.step(f.r)
+	assert p.data[0].pollution==13&&p.data[0].succession==3
+	let sum = run.checksum(f.r)
+	let other = _fixture()?
+	assert run.read(other.r,run.write(f.r))==""&&run.checksum(other.r)==sum
+	run.go_back(f.r,before)
+	assert p.data[0].tick==7&&run.step(f.r)&&run.checksum(f.r)==sum
+	assert !land.advance(f.s,10009)&&p.data[0].tick==8
+	assert land.advance(f.s,18)&&p.data[0].durability==9952
+	f.s.areas.data[0].on=false
+	assert len(land.extents(f.s,f.r.g))==1
+}
+
+test "EVOLVE stages weather and disables only the paired pressure" {
+	let f = _fixture()?
+	let g = f.r.g
+	let s = f.s
+	let n = nature_parts.nature(g.world,num.zero())
+	g.nature = n
+	let cell = pools.in_world(game.create(g))
+	let one = real.bits(num.one())
+	world.put(n.air,cell,cells.ClimateAir { warm:one,damp:0,pressure:0,wind_x:0,wind_z:0,rain:one,snow:0 })
+	world.put(n.ground,cell,cells.ClimateGround { wet:real.bits(num.ratio(1,4)),snow:0,ice:0 })
+	let region = s.regions.owner[0]
+	let link = land.Link { region,weather:cell,rates:[1,1000,1000,1000,1000,1000,1000,1000],on:true }
+	world.put(s.links,s.pressures.owner[0],link)
+	let extra = pools.in_world(game.create(g))
+	world.put(s.links,extra,land.Link { region,weather:ecs.nobody(),rates:link.rates,on:true })
+	assert !land.apply_climate(s,g)&&s.pressures.data[0].wear==9
+	world.put(s.pressures,extra,s.pressures.data[0])
+	assert !land.apply_climate(s,g)&&s.pressures.data[0].wear==9
+	s.links.data[1].on=false
+	assert land.apply_climate(s,g)
+	let p = s.pressures.data[0]
+	assert p.on&&p.wear==651&&p.recovery==5&&p.enrichment==1000&&p.consumption==750
+	assert p.contamination==350&&p.purification==1000&&p.growth==1000&&p.regression==0
+	assert !s.pressures.data[1].on&&s.pressures.data[1].wear==9
+	let a = ar.writer()
+	land._link_io(a,link)
+	assert len(a.data)==81&&a.data[16]==1&&a.data[80]==1
+	a.data[23]=1
+	let b = ar.reader(a.data)
+	land._link_io(b,link)
+	assert !b.ok
+}
+
+test "EVOLVE installs four schemas on empty opt-in and rejects oversized areas" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	land.install(r,[],data.new_object(),[])?
+	assert join(kept.component_ids(r.parts),",")=="evolve.area,evolve.climate_link,evolve.pressure,evolve.region"
+	assert len(r.systems)==2
+	let cfg = data.parse("{\"halfWidthCm\":50,\"halfDepthCm\":50,\"enabled\":true}")?
+	let pos = data.parse("[1000000,0]")?
+	if let _ = land._area(cfg,pos) { assert false } else why { assert why=="EVOLVE area exceeds world limits" }
+	let f = _fixture()?
+	let a = ar.writer()
+	land._region_io(a,f.s.regions.data[0])
+	assert len(a.data)==37&&a.data[32]==1&&a.data[36]==255
+	land._pressure_io(a,f.s.pressures.data[0])
+	assert len(a.data)==110&&a.data[45]==9&&a.data[109]==1
+	land._area_io(a,f.s.areas.data[0])
+	assert len(a.data)==143&&a.data[117]==255&&a.data[142]==1
+}

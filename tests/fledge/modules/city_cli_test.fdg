@@ -1,0 +1,45 @@
+use game/city_cli as app
+use game/city_serve as server
+use city
+
+test "city CLI defaults preserve paired command dispatch and native signed prefixes" {
+	let init=app.parse(["bots"])?
+	let o=init.options
+	let d=init.settings
+	assert init.mirror==0&&o.port==47800&&o.absent_seconds==604800&&o.sweep_seconds==3600
+	assert d.players==8&&d.seats==0&&d.seconds==20&&d.churn==0&&d.seed==1
+	assert d.options.radius==40&&d.options.snapshot_rate==10&&d.replicate=="all"
+	let a=app.parse(["serve","--project","p","--map","m","--players","1","--players"," +9x",
+		"--seats","12","--seconds","4","--radius","7","--rate","8","--port","65536","--seed","-1",
+		"--connect","host:5","--key","01","--player","a","--churn","2","--mirror","-3",
+		"--accounts","accounts","--meta-config","config","--meta-state","state",
+		"--absent-seconds","-9000000000","--sweep-seconds","4294967298x","--replicate","involved",
+		"--rules-patch","{}","--dangling"])?
+	let s=a.settings
+	let extra=a.options
+	assert a.cmd=="serve"&&a.project=="p"&&s.map_file=="m"&&s.players==9&&s.seats==12
+	assert s.seconds==4&&s.options.radius==7&&s.options.snapshot_rate==8&&extra.port==65536
+	assert s.seed==0xffffffffffffffff&&a.connect=="host:5"&&a.player=="a"&&extra.key=="01"
+	assert s.churn==2&&a.mirror== -3&&extra.accounts=="accounts"
+	assert extra.meta_config=="config"&&extra.meta_state=="state"
+	assert extra.absent_seconds== -9000000000&&extra.sweep_seconds==4294967298
+	assert s.replicate=="involved"&&s.patch=="{}"
+	assert app.memory_mb("VmRSS:\t  1280 kB")==1.25&&app.memory_mb("VmSize: 1024 kB")==0.0
+}
+
+fn _no_sleep(ms:int) { assert false }
+fn _no_emit(line:str) { assert false }
+fn _missing(name:str) -> str! { fail("missing "+name) }
+
+test "city CLI ticket uses epoch seconds and never opens a project or UDP" {
+	let h=app.Host {content:dir=>_missing,binding:none,connect:(name,port)=>none,unix:()=>12345,
+		server:server.Host {listen:port=>none,now:()=>30,sleep:_no_sleep,emit:_no_emit,rss_mb:()=>0.0}}
+	let key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	let r=app.run(["ticket","--player","pilot","--key",key,"--seconds","15"],h)
+	assert r.code==0&&r.error==""&&r.out==city.hex(city.ticket(city.from_hex(key),"pilot",12360))
+	assert app.run(["ticket","--key",key],h).error=="nemi_city: ticket --key HEX64 --player ID [--seconds S]"
+	assert app.run(["load","--bad","x"],h).error=="unknown option --bad"
+	assert app.run(["bots"],h).error=="nemi_city: --project DIR"
+	assert app.run(["load","--project","p","--key","x"],h).error=="nemi_city: missing game.json"
+	assert starts_with(app.run(["bogus","--project","p"],h).error,"usage: nemi_city ")
+}

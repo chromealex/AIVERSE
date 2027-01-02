@@ -11,8 +11,16 @@ fn _number[T: real.Real](s: [u8], from, end: int, some: T) -> T! {
 	fail($"number '{str(slice(s, from, end))}' is not a plain decimal (exponents are not allowed in game data)")
 }
 
+// Json::integer uses the configured Real for literals with a point.
+if feature("float") {
+	fn _fraction(s:[u8],from,end:int) -> long! = real.cut(_number(s,from,end,real.Float {v:0.0})?)
+} else {
+	fn _fraction(s:[u8],from,end:int) -> long! = real.cut(_number(s,from,end,real.Fix {raw:0})?)
+}
+
 // Whole numbers are read exactly, others lose what is behind the point.
 fn _whole(s: [u8], from, end: int) -> long! {
+	if from>=end { return _fraction(s,from,end)? }
 	let below = s[from]=='-'
 	var i = below ? from+1 : from
 	while i<end-1&&s[i]=='0' { i++ }
@@ -28,7 +36,7 @@ fn _whole(s: [u8], from, end: int) -> long! {
 		}
 		i++
 	}
-	if i<end||end==(below ? from+1 : from) { return real.cut(_number(s, from, end, real.Fix { raw: 0 })?) }
+	if i<end||end==(below ? from+1 : from) { return _fraction(s,from,end)? }
 	if !fits { fail($"integer '{str(slice(s, from, end))}' is out of range") }
 	return below ? n : -n
 }

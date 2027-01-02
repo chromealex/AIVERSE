@@ -1,0 +1,201 @@
+// VoxelGame.cpp readContent. The same three rule readers feed the native
+// toolkit. Decode their rows once per project, before any chunks are made.
+use game/num
+use game/row_in as take
+use game_data as data
+use game_rows as doc
+use rule_rows as rows
+use rule_worlds as worlds
+use rules_doc as book
+use voxel_maker as gen
+use voxel_ticks as ticks
+
+struct Content {
+	maker: gen.Maker
+	ids: {str: int}
+	solid, fluid, replaceable, unbreakable, drops_self: [bool]
+	kinds, meets, opacity, emission, break_ticks, drop, drop_count: [int]
+	random_ticks, max_updates, fall_wait: int
+	low, high, radius, keep, per_tick, view_radius: int
+	tick_rate, snapshot_rate, max_players, day_ticks: int
+	creative: bool
+	reach, mob_speed: num.Num
+	max_mobs, spawn_every, mob_health, mob_damage, player_health, respawn_ticks, mob_path_nodes: int
+	start_ids, start_counts: [int]
+}
+
+fn _row(d: doc.Doc, write: fn(rows.Sheet, doc.At)) -> rows.Row! {
+	let sheet = rows.sheet(d, !feature("float"))
+	write(sheet, doc.At { row: 0 })
+	return rows.Row { row: rows.done(sheet)?, at: 0, exact: sheet.exact }
+}
+
+fn _next(r: rows.Row) -> int = int(take.next(r))
+
+fn _blocks(c: Content, r: rows.Row) -> ! {
+	let n = _next(r)
+	for i in 1..n+1 {
+		c.ids[take.text(r)] = i
+		let shape = _next(r)
+		take.next(r) // render layer
+		var solid = _next(r)
+		let replace = _next(r)
+		let opacity = _next(r)
+		push(c.opacity, opacity)
+		push(c.emission, _next(r))
+		push(c.break_ticks, _next(r))
+		push(c.unbreakable, _next(r)!=0)
+		push(c.drops_self, _next(r)!=0)
+		push(c.drop_count, _next(r))
+		push(c.drop, 0)
+		var group = 0
+		var spread = 0
+		var wait = 5
+		var endless = 0
+		if _next(r)!=0 {
+			if shape!=3 { fail($"blocks[{i}].shape: a fluid must use shape fluid") }
+			group = _next(r)
+			spread = _next(r)
+			wait = _next(r)
+			endless = _next(r)
+			solid = _next(r)
+		}
+		push(c.solid, solid!=0)
+		push(c.fluid, group!=0)
+		push(c.replaceable, replace!=0)
+		let falls = _next(r)
+		let chance = _next(r)
+		for value in [group, spread, wait, endless, falls, solid, replace, 0, chance, opacity] { push(c.kinds, value) }
+		r.at += 13 // six textures, six colours and alpha
+	}
+	for _ in 0.._next(r) {
+		let i = _next(r)
+		c.drop[i] = _next(r)
+	}
+	for _ in 0.._next(r) {
+		let i = _next(r)
+		c.kinds[i*ticks.KIND+ticks.K_GROWS] = _next(r)
+	}
+}
+
+fn _block(c: Content, r: rows.Row, at, key: str) -> int! {
+	if take.skip(r) { return 0 }
+	let name = take.text(r)
+	if !has(c.ids, name) { fail(at+"."+key+": unknown block '"+name+"'") }
+	return c.ids[name]
+}
+
+fn _world(c: Content, r: rows.Row) -> ! {
+	let m = c.maker
+	let v = m.c
+	for k in [gen.SEED, gen.SEA, gen.BASE, gen.SWING, gen.SCALE, gen.OCTAVES, gen.BOTTOM] { v[k] = take.next(r) }
+	for i in 0..3 { v[gen.STONE+i] = long(_block(c, r, "voxelGen", ["stone","water","bedrock"][i])?) }
+	let caves = _next(r)
+	if caves!=0 { v[gen.CAVES] = take.next(r) }
+	if caves==2 { for k in gen.CAVE_SCALE..gen.CAVE_RARE+1 { v[k] = take.next(r) } }
+	v[gen.LAND_SCALE] = take.next(r)
+	if _next(r)!=0 {
+		v[gen.TREE_LOW] = take.next(r)
+		v[gen.TREE_HIGH] = take.next(r)
+	}
+	for i in 0.._next(r) {
+		let at = $"voxelGen.biomes[{i}]"
+		take.text(r) // name
+		push(m.lands, take.next(r))
+		for key in ["surface","filler","shore"] { push(m.lands, long(_block(c, r, at, key)?)) }
+		push(m.lands, take.next(r))
+		push(m.lands, take.next(r))
+		for key in ["log","leaves"] { push(m.lands, long(_block(c, r, at, key)?)) }
+		push(m.lands, take.next(r))
+		push(m.lands, long(_block(c, r, at, "plant")?))
+		push(m.lands, take.next(r))
+	}
+	for i in 0.._next(r) {
+		let at = $"voxelGen.ores[{i}]"
+		push(m.ores, long(_block(c, r, at, "block")?))
+		if take.skip(r) { push(m.ores, v[gen.STONE]) } else { push(m.ores, long(_block(c, r, at, "replaces")?)) }
+		for _ in 0..4 { push(m.ores, take.next(r)) }
+	}
+	let why = gen.wrong(m, long(len(c.solid)))
+	if why!="" { fail(why) }
+}
+
+fn _ticks(c: Content, r: rows.Row) -> ! {
+	if _next(r)==0 { return }
+	c.random_ticks = _next(r)
+	c.max_updates = _next(r)
+	c.fall_wait = _next(r)
+	for i in 0.._next(r) {
+		let at = $"voxelTicks.reactions[{i}]"
+		for key in ["fluid", "touching"] {
+			let name = take.text(r)
+			let id = get(c.ids, name, 0)
+			if !c.fluid[id] { fail(at+"."+key+": unknown fluid block '"+name+"'") }
+			push(c.meets, c.kinds[id*ticks.KIND+ticks.K_FLUID])
+		}
+		for key in ["source", "flowing"] { push(c.meets, _block(c, r, at, key)?) }
+		if c.meets[i*4]==c.meets[i*4+1] { fail(at+": a fluid cannot react with itself") }
+	}
+}
+
+fn _setting(b: book.Book[num.Num], g: doc.At, key: str, other, low, high: int) -> int! {
+	let v = book.whole(b, g, key, long(other))?
+	if v<low||v>high { fail($"voxelGame.{key}: {low}..{high}") }
+	return int(v)
+}
+
+fn _ignore(a, b: int, k, v: str) {}
+
+fn read(rules: data.Node) -> Content! {
+	let d = doc.read(data.bytes_of(data.write(rules)))?
+	let b = book.Book { doc: d, one: num.one(), hears: false, tell: _ignore, given: len(d.rows) }
+	let g = book.at(b, doc.At { row: 0 }, "voxelGame")
+	// Air is always id zero. Generator defaults here are for omitted
+	// cave and tree sections, scalar defaults come from rule_worlds.
+	let c = Content {
+		maker: gen.Maker { c: [0,0,0,0,0,0,0,0,0,0,1,24,-60,120,40000,0,4,6], lands: [], ores: [] },
+		ids: {"air": 0}, solid: [false], fluid: [false], replaceable: [true], unbreakable: [false], drops_self: [false],
+		kinds: [0,0,5,0,0,0,1,0,0,0], meets: [], opacity: [0], emission: [0], break_ticks: [0], drop: [0], drop_count: [0],
+		random_ticks: 3, max_updates: 4096, fall_wait: 2,
+		low: 0, high: 0, radius: 0, keep: 0, per_tick: 0, view_radius: 0,
+		tick_rate: 0, snapshot_rate: 0, max_players: 0, day_ticks: 0,
+		creative: false, reach: num.zero(), mob_speed: num.zero(),
+		max_mobs: 0, spawn_every: 0, mob_health: 0, mob_damage: 0, player_health: 0, respawn_ticks: 0, mob_path_nodes: 0,
+		start_ids: [], start_counts: []
+	}
+	_blocks(c, _row(d, worlds.blocks)?)?
+	_world(c, _row(d, worlds.world)?)?
+	_ticks(c, _row(d, worlds.steps)?)?
+	c.tick_rate = _setting(b, g, "tickRate", 20, 10, 60)?
+	c.snapshot_rate = _setting(b, g, "snapshotRate", c.tick_rate, 1, c.tick_rate)?
+	c.max_players = _setting(b, g, "maxPlayers", 8, 1, 64)?
+	c.radius = _setting(b, g, "simRadius", 4, 2, 12)?
+	c.keep = _setting(b, g, "keepRadius", c.radius+2, c.radius, 16)?
+	c.view_radius = _setting(b, g, "viewRadius", 6, 2, 16)?
+	c.per_tick = _setting(b, g, "columnsPerTick", 2, 1, 16)?
+	c.creative = book.flag(b, g, "creative", false)
+	c.day_ticks = _setting(b, g, "dayTicks", 12000, 200, 1<<22)?
+	c.reach = book.number(b, g, "reach", num.of(5))?
+	if c.reach<num.one()||c.reach>num.of(16) { fail("voxelGame.reach: 1..16") }
+	c.max_mobs = _setting(b, g, "maxMobs", 10, 0, 256)?
+	c.spawn_every = _setting(b, g, "spawnEvery", 60, 1, 1<<20)?
+	c.mob_health = _setting(b, g, "mobHealth", 20, 1, 1000)?
+	c.mob_damage = _setting(b, g, "mobDamage", 3, 0, 100)?
+	c.player_health = _setting(b, g, "playerHealth", 20, 1, 1000)?
+	c.respawn_ticks = _setting(b, g, "respawnTicks", 60, 1, 1<<20)?
+	c.mob_speed = book.number(b, g, "mobSpeed", num.ratio(26,10))?
+	c.mob_path_nodes = _setting(b, g, "mobPathNodes", 600, 16, 1<<16)?
+	let items = book.at(b, g, "startItems")
+	for i in 0..min(9, book.size(b, items)) {
+		let item = book.item(b, items, i)
+		let name = book.text(b, item, "block", "")
+		if !has(c.ids, name) { fail($"voxelGame.startItems[{i}].block: unknown block '{name}'") }
+		push(c.start_ids, c.ids[name])
+		push(c.start_counts, int(max(1, min(64, book.whole(b, item, "count", 64)?))))
+	}
+	let w = book.at(b, g, "world")
+	c.low = unchecked(int(book.whole(b, w, "minChunkY", -4)?))
+	c.high = unchecked(int(book.whole(b, w, "maxChunkY", 7)?))
+	if c.low>c.high||long(c.high)-c.low>32 { fail("voxelGame.world: minChunkY <= maxChunkY, at most 32 chunks high") }
+	return c
+}

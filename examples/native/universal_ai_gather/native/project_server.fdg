@@ -1,0 +1,5 @@
+// Server-only build. No client, editor or game module installs the provider.
+use game/server_session as session
+use game/community_server
+
+fn factories(read:fn(str)->str!) -> [session.Factory] = [community_server.factory(read)]

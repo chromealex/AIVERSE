@@ -1,0 +1,91 @@
+use campaign_treaties as treaties
+use game/actor_rules
+use game/components
+use game/game
+use game/game_core as core
+use game/game_state as state
+use game/lanes
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/routes
+use game/routes_data as ways
+use game/skill_objects as skills
+use game/vec
+use game_data as data
+use game_rows as doc
+use json_out as json
+use packet
+use routes_data as engine
+
+test "route queries preserve every field in both packet directions and map JSON" {
+	let b = actor_rules.book(@"{""from"":""a"",""to"":""b"",""points"":[[2,3],{""at"":[5,7],""zone"":4294967295,
+		""slowdown"":0.5,""offsets"":[1,2,-1]},[8,3]],""lines"":[[[2,3],[8,3]]],""blockers"":[""lock""],
+		""towersCoverage"":[{""point"":""watch"",""distances"":[1,2.5]}],""flying"":true}")?
+	let root = doc.At { row: 0 }
+	let authored = engine.read_route(b, root, 0)?
+	let p = packet.new_packet()
+	engine.put_route(p, authored)
+	let r = ways.route(p)
+	assert p.at==len(p.n)&&r.flying&&r.blockers[0]=="lock"&&r.coverage[0].a=="watch"
+	assert r.coverage[0].b[1]==num.ratio(5,2)&&long(r.zones[1])==4294967295
+	assert len(r.offsets[1])==8&&r.offsets[1][2]==num.of(-1)&&r.offsets[1][7]==num.zero()
+	let again = ways.packed(r)
+	assert len(ways.numbers(again))==len(p.n)
+	for i in 0..len(p.n) { assert again.n[i]==p.n[i] }
+	let read = engine.take_route(again, num.one())
+	assert again.at==len(again.n)
+	let text = data.write(ways.route_to_json(r))
+	assert text==data.write(json.tree(engine.write_route(authored)))&&text==data.write(json.tree(engine.write_route(read)))
+	let parsed = engine.read_route(actor_rules.book(text)?, root, 0)?
+	let saved = ways.packed(ways.of_route(parsed))
+	assert len(saved.n)==len(p.n)
+	for i in 0..len(p.n) { assert saved.n[i]==p.n[i] }
+}
+
+test "route queries on a live map preserve lane ties and filter unrelated endpoints" {
+	assert game.new_game().core.rules==none
+	let wish = setup._small(@"{""size"":[18,16],""players"":[{""team"":1},{""team"":2}],
+		""screen"":{""size"":[10,8]},""entities"":[
+		{""type"":""house"",""id"":""a"",""pos"":[2,4],""owner"":1,""garrison"":4},
+		{""type"":""house"",""id"":""b"",""pos"":[14,4],""owner"":2,""garrison"":2}],
+		""routes"":[{""from"":""a"",""to"":""b"",""points"":[[2,4],[14,4]],""lines"":[[[2,4],[14,4]]]}]}")
+	wish.rules = @"{""lanes"":{""routes"":{""trim"":0,""smooth"":0}},""types"":{
+		""house"":{""health"":{""max"":100},""structure"":{""footprint"":[2,2]},""garrison"":{""max"":30,""interval"":2,""unit"":""man""}},
+		""man"":{""health"":{""max"":4},""move"":{""speed"":2},""entersGarrison"":true}}}"
+	let g = setup.begin(wish)?.g
+	assert g.core.rules!=none&&core.hostile_sides(g,1,2)&&core.meets_requirements(g,1,[])
+	assert core.can_pay_cost(g,1,[],num.zero(),[])&&!skills.ability_silenced(g,0,1,-1)
+	let center = [vec.new_v3()]
+	let size = [vec.new_v2()]
+	assert routes.match_screen(g,center,size)&&size[0].x==num.of(10)&&center[0].z==num.of(8)
+	assert routes.within_screen(g,center[0])&&!routes.within_screen(g,vec.new_v3())
+	let net = state.lane_network(g)
+	let a = net.lanes[0].a
+	let b = net.lanes[0].b
+	assert routes.may_send(g,a,b)
+	assert routes.lane_length(g,b,a)==num.of(12)
+	net.lanes = []
+	for i in 0..6 {
+		push(net.lanes,components.Lane { a: i%2==0 ? a : b, b: i%2==0 ? b : a, offset: ways.route_line_offset(4-i/2*2+i%2), points: [] })
+	}
+	push(net.lanes,components.Lane { a, b: pools.new_entity(), offset: 0, points: [] })
+	let first = lanes.connecting_lanes(g,a,b)
+	let reverse = lanes.lanes_between(g,b,a)
+	assert len(first)==6&&len(reverse)==6
+	let want = [4,5,2,3,0,1]
+	for i in 0..6 { assert first[i]==want[i]&&reverse[i]==want[i] }
+}
+
+test "route queries validate strategic diplomacy keys and integer bounds" {
+	let root = doc.At { row: 0 }
+	for text in [@"{""turn"":1,""turn"":2}",@"{""turn"":1,""extra"":true}"] {
+		let d = doc.read(data.bytes_of(text))?
+		if let _ = treaties._names(d,root,["turn"]) { assert false } else why { assert starts_with(why,"Unknown or duplicate strategic diplomacy field: ") }
+	}
+	for text in ["1.25","-1","11","true"] {
+		let d = doc.read(data.bytes_of(text))?
+		if let _ = treaties._whole(d,root,0,10) { assert false } else why { assert why=="Invalid strategic diplomacy integer" }
+	}
+	assert treaties._whole(doc.read(data.bytes_of("10"))?,root,0,10)?==10
+}

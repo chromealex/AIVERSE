@@ -1,0 +1,200 @@
+// Typed editor contract from tests/ecs_static_scene_editor_contract_test.cpp.
+use archive
+use config_inspectors as views
+use ecs_world as world
+use game_data as data
+use scene_configs as configs
+use scene_manifest as manifest
+
+struct Weapon { damage, range_: int, modifiers: [int], seen: bool } // identity probe outside the archived fields
+struct Brain { aggression: int }
+
+fn _code(a: archive.Archive, w: Weapon) {
+	w.damage = int(archive.wide(a, w.damage, 4))
+	w.range_ = int(archive.wide(a, w.range_, 4))
+	for i in 0..28 { w.modifiers[i] = archive.signed(a, w.modifiers[i], 4) }
+}
+
+fn _brain(a: archive.Archive, b: Brain) {
+	b.aggression = archive.signed(a, b.aggression, 4)
+}
+
+fn _weapon(j: data.Node) -> Weapon! {
+	if j.kind!=data.OBJECT||len(j.names)!=2||!data.has_name(j, "damage")||!data.has_name(j, "range") {
+		fail("weapon expects exactly damage/range")
+	}
+	let d = data.member(j, "damage")
+	let r = data.member(j, "range")
+	let power = manifest.whole(d.text)
+	let reach = manifest.whole(r.text)
+	if d.kind!=data.NUMBER||r.kind!=data.NUMBER||power<=0||reach<0||power>100000||reach>100000 {
+		fail("weapon damage/range must be exact bounded integers")
+	}
+	return Weapon { damage: int(power), range_: int(reach), modifiers: range(int(power), int(power)+28), seen: false }
+}
+
+const SOLDIER = "{\"id\":\"prefabs/soldier\",\"config\":{\"damage\":60,\"range\":5}}"
+const TURRET = "{\"id\":\"prefabs/turret\",\"config\":{\"damage\":60,\"range\":5}}"
+const ARCHER = "{\"id\":\"prefabs/archer\",\"config\":{\"damage\":30,\"range\":9}}"
+
+fn _doc(rows: [str]) -> str = "{\"version\":1,\"domain\":\"combat/weapon\",\"prefabs\":["+join(rows, ",")+"]}"
+fn _load(text: str) -> configs.Catalog[Weapon]! = configs.read_text(text, "combat/weapon", j => _weapon(j), (a, v) => _code(a, v))?
+
+fn _reject(text, why: str) {
+	if let _ = _load(text) { assert false } else e { assert contains(e, why) }
+}
+
+fn _one(config: str) -> str = _doc(["{\"id\":\"prefabs/soldier\",\"config\":"+config+"}"])
+
+test "prefab authoring keeps exact integers and canonical revisions" {
+	let c = _load(_doc([SOLDIER, TURRET, ARCHER]))?
+	let other = _load(_doc([ARCHER, TURRET, SOLDIER]))?
+	assert c.mark==other.mark&&c.table==other.table
+	assert len(c.values)==2&&len(c.numbers)==3
+	assert configs.number_of(c, "prefabs/soldier")==configs.number_of(c, "prefabs/turret")
+	assert configs.number_of(c, "prefabs/archer")!=configs.number_of(c, "prefabs/turret")
+	_reject("{\"version\":2,\"domain\":\"combat/weapon\",\"prefabs\":[]}", "invalid prefab static v1")
+	_reject("{\"version\":1,\"domain\":\"other\",\"prefabs\":[]}", "invalid prefab static v1")
+	_reject(_doc([]), "document is empty")
+	_reject(_doc([SOLDIER, SOLDIER]), "duplicate")
+	_reject(_doc(["{\"id\":\"../escape\",\"config\":{\"damage\":50,\"range\":3}}"]), "invalid or duplicate")
+	_reject(_one("{\"damage\":50}"), "exactly damage/range")
+	_reject(_one("{\"damage\":50,\"range\":3,\"extra\":0}"), "exactly damage/range")
+	for invalid in ["1.5", "1.0", "1e2", "\"10\"", "true", "-1", "0", "100001"] {
+		_reject(_one("{\"damage\":"+invalid+",\"range\":3}"), "exact bounded integers")
+	}
+	_reject(_one("{\"damage\":1,\"range\":100001}"), "exact bounded integers")
+	let edge = _load(_one("{\"damage\":100000,\"range\":0}"))?
+	assert edge.values[0].range_==0&&edge.values[0].modifiers[27]==100027
+}
+
+fn _describe(w: Weapon) -> data.Node {
+	let o = data.new_object()
+	data.put(o, "damage", data.number_of(w.damage))
+	data.put(o, "range", data.number_of(w.range_))
+	return o
+}
+
+fn _schema(schemas: data.Node, id, title: str) {
+	let schema = data.member(schemas, id)
+	assert data.text_in(schema, "title", "")==title
+	let fields = data.member(schema, "fields")
+	assert fields.kind==data.OBJECT&&len(fields.names)==5
+	for name in ["slot", "uniqueConfigs", "catalogRevision", "tableRevision", "config"] {
+		let meta = data.member(fields, name)
+		let editable = data.member(meta, "editable")
+		assert meta.kind==data.OBJECT&&editable.kind==data.TRUTH&&editable.text=="false"
+		assert data.text_in(meta, "title", "")==name
+		assert data.text_in(meta, "kind", "")==(name=="slot"||name=="uniqueConfigs" ? "number" : "string")
+	}
+}
+
+fn _number(o: data.Node, name: str, expected: int) {
+	let value = data.member(o, name)
+	assert value.kind==data.NUMBER&&value.text==str(expected)
+}
+
+test "prefab inspector shares settings across worlds and returns detached read only fields" {
+	let c = _load(_doc([SOLDIER, TURRET, ARCHER]))?
+	let w = world.world()
+	let preview = world.world()
+	let weapons = configs.configs(w, c)
+	let other = configs.configs(preview, c)
+	assert configs.bind(weapons)&&configs.bind(other)
+	let e = world.create(w.entities)
+	let p = world.create(preview.entities)
+	assert configs.attach(weapons, e, "prefabs/soldier")
+	assert configs.attach(other, p, "prefabs/turret")
+	if let v = configs.of(weapons, e) {
+		assert v.damage==60&&v.range_==5&&v.modifiers[27]==87
+		v.seen = true
+		if let u = configs.of(other, p) {
+			assert u.seen&&u.damage==v.damage&&u.range_==v.range_
+			u.seen = false
+		} else { assert false }
+		assert !v.seen
+	} else { assert false }
+	let title = "Weapon configuration (read-only)"
+	let show = configs.inspector(weapons, "StaticWeapon", title, v => _describe(v))
+	let parts = data.new_object()
+	let schemas = data.new_object()
+	let saved = world.keep(weapons.numbers)
+	assert !show.append(e, data.new_list(), schemas)
+	assert !show.append(e, parts, data.new_list())
+	assert len(parts.names)==0&&len(schemas.names)==0
+	assert show.append(e, parts, schemas)
+	let fields = data.member(parts, "StaticWeapon")
+	_number(fields, "slot", 2)
+	_number(fields, "uniqueConfigs", 2)
+	// Hasher::str/u32/u64, sorted keys, 2 x (damage, range, 28 modifiers).
+	assert data.text_in(fields, "catalogRevision", "")=="6fdc05c8687d867d"
+	assert data.text_in(fields, "tableRevision", "")=="71eb1fe7c371871f"
+	let detail = data.member(fields, "config")
+	_number(detail, "damage", 60)
+	_number(detail, "range", 5)
+	_schema(schemas, "StaticWeapon", title)
+	data.put(detail, "damage", data.number_of(9))
+	assert !show.append(world.create(w.entities), parts, schemas)
+	_number(detail, "damage", 9)
+	assert len(weapons.numbers.data)==1&&weapons.numbers.data[0]==saved.pages[0].rows[0]
+	if let v = configs.of(weapons, e) { assert v.damage==60 } else { assert false }
+	if let u = configs.of(other, p) { assert u.damage==60 } else { assert false }
+	assert configs.is_valid(weapons)&&configs.is_valid(other)
+	world.release(weapons.numbers, saved)
+	let wrapped = configs.inspector(weapons, "BadDetail", "", v => data.number_of(v.damage))
+	assert wrapped.append(e, parts, schemas)
+	_schema(schemas, "BadDetail", "BadDetail")
+	assert data.text_in(data.member(data.member(parts, "BadDetail"), "config"), "description", "")=="60"
+	world.destroy(w, e)
+	assert !show.append(e, parts, schemas)
+}
+
+
+fn _field(key: str, value: int) -> data.Node {
+	let o = data.new_object()
+	data.put(o, key, data.number_of(value))
+	return o
+}
+
+test "prefab inspector registry orders multiple types and seals once" {
+	let w = world.world()
+	let weapons = configs.configs(w, _load(_doc([SOLDIER, TURRET, ARCHER]))?)
+	let defs = configs.catalog(["prefabs/soldier"], [Brain { aggression: 33 }], _brain)?
+	let brains = configs.configs(w, defs)
+	assert configs.bind(weapons)&&configs.bind(brains)
+	let e = world.create(w.entities)
+	assert configs.attach(weapons, e, "prefabs/soldier")
+	let r = views.registry()
+	assert views.add(r, configs.inspector(weapons, "StaticWeapon", "Weapon config (read-only)", v => _field("damage", v.damage)))
+	assert views.add(r, configs.inspector(brains, "StaticBrain", "AI config (read-only)", v => _field("aggression", v.aggression)))
+	assert !views.add(r, configs.inspector(weapons, "StaticWeapon", "Duplicate", none))
+	let partial = data.new_object()
+	views.append(r, e, partial, data.new_object())
+	assert len(partial.names)==1&&partial.names[0]=="StaticWeapon"
+	assert configs.attach(brains, e, "prefabs/soldier")
+	assert views.seal(r)&&!views.seal(r)
+	assert !views.add(r, configs.inspector(brains, "Extra", "Late", none))
+	assert views.size(r)==2
+	let parts = data.new_object()
+	let schemas = data.new_object()
+	views.append(r, e, parts, schemas)
+	assert len(parts.names)==2&&parts.names[0]=="StaticBrain"&&parts.names[1]=="StaticWeapon"
+	assert len(schemas.names)==2
+	_number(data.member(data.member(parts, "StaticBrain"), "config"), "aggression", 33)
+	_number(data.member(data.member(parts, "StaticWeapon"), "config"), "damage", 60)
+	_schema(schemas, "StaticBrain", "AI config (read-only)")
+	_schema(schemas, "StaticWeapon", "Weapon config (read-only)")
+
+	let limit = join(array(128, "x"), "")
+	let empty = views.registry()
+	for invalid in ["", "foo.bar", limit+"x"] {
+		let bad = configs.inspector(brains, invalid, "", none)
+		assert !views.add(empty, bad)
+		if len(invalid)<=128 { assert !bad.append(e, parts, schemas) }
+	}
+	assert views.size(empty)==0&&views.seal(empty)&&!views.seal(empty)
+	assert views.add(views.registry(), configs.inspector(brains, limit, "", none))
+	// The length cap applies to registry keys only in the native API.
+	let standalone = configs.inspector(brains, limit+"x", "", none)
+	assert standalone.append(e, data.new_object(), data.new_object())
+}

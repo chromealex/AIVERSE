@@ -1,4 +1,5 @@
 // The files of a game of people (engine/actor/Project.h): what is in it, its rules with all that they include, and one of its maps.
+use json_compose
 use game_data as data
 
 struct Project {
@@ -9,24 +10,10 @@ struct Project {
 
 fn _within(path: str) -> bool = path!=""&&path[0]!='/'&&!contains(path, "..")&&!contains(path, "\\")&&!contains(path, ":")
 
-// `path` with all that it includes, and what its entries extend put into them.
-fn rules_of(path: str, read: fn(str) -> str!) -> data.Node! {
-	let names: [str] = []
-	let texts: [str] = []
-	let wanted = data.wanted("", "", path)
-	var i = 0
-	while i<len(wanted) {
-		let name = wanted[i]
-		i += 1
-		if contains(names, name) { continue }
-		if let text = read(name) {
-			push(names, name)
-			push(texts, text)
-			for more in data.wanted(name, text, path) { push(wanted, more) }
-		}
-	}
-	return data.resolve(data.compose(path, names, texts)?.doc)
-}
+// Include expansion preserves source bytes for replay and network hashes.
+fn composed(path: str, read: fn(str) -> str!) -> data.Composed! = json_compose.composed(path, read)?
+
+fn rules_of(path: str, read: fn(str) -> str!) -> data.Node! = json_compose.read_composed(path, read)?
 
 // `read` gives the text of a file of the game, or an error if there is none. Without game.json there is one map, map.json.
 fn read_project(read: fn(str) -> str!, map_number: int) -> Project! {

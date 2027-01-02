@@ -1,0 +1,183 @@
+use headless_clock as clock
+use headless_options as options
+
+// Direct model of ActorRunner.h at 57c21db0d6. The checks are made on
+// successful steps only, including the step that produced a winner.
+fn _original(start,rate,seconds,restore_at,save_at,winner:long,verify,save:bool) -> str {
+	var tick = start
+	var verified = false
+	var saved = false
+	var events = ""
+	while tick<seconds*rate&&tick<winner {
+		tick++
+		if verify&&!verified&&tick>=restore_at*rate {
+			events += $"v{tick}"
+			verified = true
+		}
+		if save&&!saved&&tick>=save_at*rate {
+			events += $"s{tick}"
+			saved = true
+		}
+	}
+	return events+$"t{tick}"
+}
+
+test "actor timeline matches native step order before and after restoring" {
+	for start in [0,1,7,9,10] {
+		for restore in [0,1,2,4] {
+			for save in [0,1,2,4] {
+				for mask in 0..4 {
+					let plan = options.actor_plan(start,3,3,mask&1!=0,restore,mask&2!=0,save)
+					assert len(plan)<=3
+					for winner in [0,1,3,4,9,10] {
+						var tick = long(start)
+						var events = ""
+						for at in plan {
+							assert at.tick>tick
+							if winner<at.tick {
+								tick = max(tick,long(winner))
+								break
+							}
+							tick = at.tick
+							if at.verify { events += $"v{tick}" }
+							if at.save { events += $"s{tick}" }
+						}
+						assert events+$"t{tick}"==_original(start,3,3,restore,save,winner,mask&1!=0,mask&2!=0)
+					}
+				}
+			}
+		}
+	}
+}
+
+test "actor timeline keeps wide limits, zero duration and native terminal text" {
+	assert len(options.actor_plan(0,20,0,true,0,true,0))==0
+	let plan = options.actor_plan(4294967295,60,4294967295,true,0,true,4294967295)
+	assert len(plan)==2&&plan[0].verify&&plan[0].tick==4294967296
+	assert plan[1].save&&plan[1].tick==257698037700
+	assert options.actor_mode(false,false)==""
+	for record in [false,true] {
+		assert options.actor_mode(record,!record)=="FPS runner: recording and RTS map generation are not supported"
+	}
+	assert options.actor_stall(30000000000)==""
+	assert starts_with(options.actor_stall(30000000001),"world: collision loading stalled")
+	assert options.actor_result(-1,4,7,18446744073709551615)=="Result: winner=-1 ticks=4 sim=7 ms\nChecksum: 18446744073709551615"
+}
+
+struct ActorTrace {
+	tick,winner:long
+	stalls,attempts:int
+	bad,events:str
+}
+
+fn _trace(start,winner:long,stalls:int,bad:str) -> ActorTrace =
+	ActorTrace {tick:start,winner,stalls,attempts:0,bad,events:""}
+
+fn _advance(t:ActorTrace) -> long {
+	t.attempts++
+	if t.bad=="step" { return -1 }
+	if t.attempts<=t.stalls { return t.tick }
+	t.tick++
+	return t.tick
+}
+
+fn _observe(t:ActorTrace,kind:str) -> bool! {
+	t.events += kind+str(t.tick)
+	if t.bad=="throw"+kind { fail("host "+kind) }
+	return t.bad!=kind
+}
+
+fn _run_actor(t:ActorTrace,rate,seconds,restore_at,save_at:long,verify,save:bool) -> long! =
+	clock.actor(t.tick,rate,seconds,verify,restore_at,save,save_at,
+		()=>t.tick>=t.winner ? -1 : 0,()=>_advance(t),()=>_observe(t,"v")?,()=>_observe(t,"s")?)?
+
+test "actor callback loop matches native order even when a step changes the winner" {
+	for start in [0,1,7,9,10] {
+		for restore in [0,1,2,4] {
+			for save in [0,1,2,4] {
+				for mask in 0..4 {
+					for winner in [0,1,3,4,9,10] {
+						let t = _trace(start,winner,0,"")
+						let end = _run_actor(t,3,3,restore,save,mask&1!=0,mask&2!=0)?
+						assert end==t.tick&&t.attempts==end-start
+						assert t.events+"t"+str(end)==_original(start,3,3,restore,save,winner,mask&1!=0,mask&2!=0)
+					}
+				}
+			}
+		}
+	}
+}
+
+test "actor waits for a successful step before either boundary and keeps a wide resumed clock" {
+	let t = _trace(4294967295,4294967296,2,"")
+	assert _run_actor(t,60,4294967295,0,0,true,true)?==4294967296
+	assert t.events=="v4294967296s4294967296"&&t.attempts==3
+	let zero = _trace(0,7,0,"")
+	assert _run_actor(zero,20,0,0,0,true,true)?==0&&zero.attempts==0&&zero.events==""
+}
+
+test "actor stops at the failing callback and propagates host exceptions" {
+	let messages = {"step":"FPS step failed","v":"FPS restore mismatch","s":"cannot write FPS save",
+		"throwv":"host v","throws":"host s"}
+	for bad in ["step","v","s","throwv","throws"] {
+		let t = _trace(0,8,0,bad)
+		if let _ = _run_actor(t,2,4,0,0,true,true) { assert false } else why { assert why==messages[bad] }
+		assert t.attempts==1
+		assert t.events==(bad=="step" ? "" : ends_with(bad,"v") ? "v1" : "v1s1")
+	}
+}
+
+struct ProofTrace {
+	current:[long]
+	samples,steps:[str]
+	diverge:long
+}
+
+fn _proof(diverge:long) -> ProofTrace = ProofTrace {current:[11,11],samples:[],steps:[],diverge}
+
+fn _proof_step(t:ProofTrace,copy:bool) -> long {
+	let i = copy ? 1 : 0
+	push(t.steps,(copy ? "b" : "a")+str(t.current[i]))
+	// Each copy can wait independently. A stalled attempt is not a sample.
+	if len(t.steps)==1||len(t.steps)==3 { return t.current[i] }
+	t.current[i]++
+	return t.current[i]
+}
+
+fn _proof_sum(t:ProofTrace,copy:bool) -> u64 {
+	let tick = t.current[copy ? 1 : 0]
+	push(t.samples,(copy ? "b" : "a")+str(tick))
+	let value = u64(tick)
+	return copy&&tick==t.diverge ? value|(u64(1)<<63) : value
+}
+
+fn _paired(t:ProofTrace,n:long) -> bool! =
+	clock.actor_verify(11,n,copy=>_proof_step(t,copy),copy=>_proof_sum(t,copy))?
+
+test "actor proof compares initial and subsequent pairs including the high checksum bit" {
+	let zero = _proof(0)
+	assert _paired(zero,0)?&&len(zero.steps)==0&&len(zero.samples)==2
+	let initial = _proof(11)
+	if let _ = _paired(initial,2) { assert false } else why { assert why=="FPS restore mismatch" }
+	assert len(initial.steps)==0&&len(initial.samples)==2
+	let failed = _proof(12)
+	if let _ = _paired(failed,2) { assert false } else why { assert why=="FPS continuation mismatch" }
+	assert join(failed.steps," ")=="a11 a11 b11 b11"&&len(failed.samples)==4
+	let ok = _proof(0)
+	assert _paired(ok,2)?
+	assert join(ok.steps," ")=="a11 a11 b11 b11 a12 b12"
+	assert len(ok.samples)==6
+	for i in 0..3 {
+		let pair = ok.samples[2*i..2*i+2]
+		assert contains(pair,"a"+str(11+i))&&contains(pair,"b"+str(11+i))
+	}
+}
+
+test "actor proof fails on either simulation step before consuming a new checksum" {
+	for broken in [false,true] {
+		let t = _proof(0)
+		if let _ = clock.actor_verify(11,2,copy=>copy==broken ? long(-1) : _proof_step(t,copy),
+			copy=>_proof_sum(t,copy)) { assert false } else why { assert why=="FPS step failed" }
+		assert len(t.samples)==2&&len(t.steps)==(broken ? 2 : 0)
+	}
+}

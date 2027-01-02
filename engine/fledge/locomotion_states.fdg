@@ -51,12 +51,20 @@ fn _switches() -> [str] = [
 	"autoLedgeGrab", "climbEnabled", "dashEnabled", "wallSlideEnabled", "wallRunEnabled", "grappleEnabled", "grappleSwing", "glideEnabled"
 ]
 
-fn _named(row: [long], names: [str]) -> [long] = map(names, name => row[gameplay_settings.place("locomotion", name)])
+fn _named(values:{str:long}, names:[str]) -> [long] = map(names,name=>values[name])
 
-// Of the settings of the mechanics, a row of gameplay_settings.fdg.
-fn of_settings[T: real.Real](row: [long], like: T) -> Settings[T] =
-	_of(like, _named(row, _ground()), _named(row, _lengths()), _named(row, ["coyoteTicks", "bufferTicks", "maxJumps"]), _named(row, _ticks()), _named(row, _switches()),
-	_named(row, ["climbStamina", "climbStaminaDrain", "climbStaminaRegen"]))
+// Only parse the settings table once, even though the simulation stores
+// lengths, timers and switches in a different order than the file.
+fn of_settings[T: real.Real](row: [long], like: T) -> Settings[T] {
+	let defaults:[long] = []
+	let s = gameplay_settings.Settings { row, table:gameplay_settings._table(defaults)??[] }
+	return of_section(gameplay_settings.named(s,"locomotion"),like)
+}
+
+fn of_section[T: real.Real](values:{str:long}, like:T) -> Settings[T] {
+	return _of(like, _named(values, _ground()), _named(values, _lengths()), _named(values, ["coyoteTicks", "bufferTicks", "maxJumps"]),
+		_named(values, _ticks()), _named(values, _switches()), _named(values, ["climbStamina", "climbStaminaDrain", "climbStaminaRegen"]))
+}
 
 fn wrong[T: real.Real](c: Settings[T]) -> str = moves.wrong(c.ground, c.n, c.w)
 

@@ -9,6 +9,10 @@ The zip holds Nemi/ = a snapshot of the sources at HEAD (git archive: engine ass
 everything nemibuild needs to build games) + Nemi/bin/ with the executables. The editor and the
 tools find the engine next to themselves (engine/platform/EngineDir.h), so the folder works anywhere.
 Intermediates go to <out>/.temp; <out> gets only Nemi-<version>-<commit>-<platform>.zip.
+A generic Fledge build supplies matching offline kits automatically through its CMake distribution
+target. Use a trusted build directory. Override with --headless-producer BUILD, --headless-kit DIR
+(repeatable) or --no-headless-kits. Add --headless-community, --headless-planet or --headless-bw for matching
+Gather, planet-demo or Bunker Wars kits.
 Prints the zip path. Publishing: tools/release/publish_builds.py.
 
 The build must be configured with -DNEMI_PORTABLE_PATHS=ON: the packager refuses binaries that contain
@@ -171,11 +175,48 @@ def check_mac_archs(roots, want):
     return seen
 
 
+def add_sources(z, t, a, ver):
+    overrides = {}
+    if a.headless_kit:
+        from package_headless import include
+        overrides = include(z, t, a, ROOT, EXCLUDE, ver)
+    for m in t.getmembers():
+        if m.name.startswith(EXCLUDE):
+            continue
+        info = zipfile.ZipInfo("Nemi/" + m.name + ("/" if m.isdir() else ""))
+        info.date_time = (1980, 1, 1, 0, 0, 0)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        if m.name in overrides:
+            info.external_attr = (stat.S_IFREG | 0o644) << 16
+            z.writestr(info, overrides[m.name])
+        elif m.isdir():
+            info.external_attr = (stat.S_IFDIR | 0o755) << 16
+            z.writestr(info, b"")
+        elif m.issym():
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            z.writestr(info, m.linkname)
+        elif m.isfile():
+            info.external_attr = (stat.S_IFREG | (m.mode & 0o777)) << 16
+            z.writestr(info, t.extractfile(m).read())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", required=True, choices=sorted(BINARIES))
     ap.add_argument("--bin", required=True, help="build dir with the executables")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "dist"))
+    kits = ap.add_mutually_exclusive_group()
+    kits.add_argument("--headless-kit", action="append", default=[], metavar="DIR",
+                      help="include a trusted generic headless kit or a matching community, planet or BW kit (repeatable)")
+    kits.add_argument("--headless-producer", metavar="BUILD",
+                      help="build kits in this trusted CMake tree instead of the generic SDK build")
+    kits.add_argument("--no-headless-kits", action="store_true", help="omit source kits")
+    ap.add_argument("--headless-community", action="store_true",
+                    help="build and include matching Gather host kits with the generic producer")
+    ap.add_argument("--headless-planet", action="store_true",
+                    help="build and include matching planet-demo kits with the generic producer")
+    ap.add_argument("--headless-bw", action="store_true",
+                    help="build and include matching Bunker Wars kits with the generic producer")
     ap.add_argument("--allow-local-paths", action="store_true",
                     help="skip the local path check (private test packages only; never publish them)")
     ap.add_argument("--mac-arch", choices=("universal", "arm64"), default="universal",
@@ -256,6 +297,8 @@ def main():
         print(f"macOS binaries: {check_mac_archs(roots, a.mac_arch)} Mach-O files, all {a.mac_arch}", file=sys.stderr)
     if not a.allow_local_paths:
         check_no_local_paths(roots, path_needles(a.bin))
+    from package_headless import produce
+    a.headless_kit = produce(a, ROOT, cmake_cache)
     ver, commit, date = version()
     name = f"Nemi-{ver}-{commit}-{a.platform}.zip"
     os.makedirs(os.path.join(a.out, ".temp"), exist_ok=True)
@@ -263,21 +306,7 @@ def main():
     src_tar = subprocess.check_output(["git", "-C", ROOT, "archive", "--format=tar", "HEAD"])
     with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         with tarfile.open(fileobj=io.BytesIO(src_tar)) as t:
-            for m in t.getmembers():
-                if m.name.startswith(EXCLUDE):
-                    continue
-                info = zipfile.ZipInfo("Nemi/" + m.name + ("/" if m.isdir() else ""))
-                info.date_time = (1980, 1, 1, 0, 0, 0)
-                info.compress_type = zipfile.ZIP_DEFLATED
-                if m.isdir():
-                    info.external_attr = (stat.S_IFDIR | 0o755) << 16
-                    z.writestr(info, b"")
-                elif m.issym():
-                    info.external_attr = (stat.S_IFLNK | 0o777) << 16
-                    z.writestr(info, m.linkname)
-                elif m.isfile():
-                    info.external_attr = (stat.S_IFREG | (m.mode & 0o777)) << 16
-                    z.writestr(info, t.extractfile(m).read())
+            add_sources(z, t, a, ver)
         for b in binaries:
             p = os.path.join(studio_files.get(b, a.bin), b)
             if not os.path.exists(p) and b.startswith("nemi_fps_"):

@@ -1,0 +1,86 @@
+// Script.cpp safe_tostring, sbPrint and luaL_tolstring via NativeLua's tick.
+use game/headless_twins as twins
+use game/twin_tick as twin
+use game/game
+use headless_options as cli
+use twin_loop_fixture as fixture
+
+const GOOD=@"function tick(s)
+  if game.tick()~=0 then return end
+  for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+  local function render(t)
+    t.calls=t.calls+1
+    return 'label:'..t.label,77
+  end
+  local function integer(t) return t.calls end
+  local mt={__tostring=render}
+  local point=setmetatable({calls=0,label='map'},mt)
+  local convert=tostring
+  print(point,point.calls)
+  print(convert(point),point.calls,select('#',tostring(point)))
+  mt.__tostring=integer
+  print(tostring(point),type(tostring(point)))
+  mt.__metatable='private'
+  print(tostring(point),point.calls)
+  mt.__metatable={__tostring=render}
+  print(tostring(point),point.calls)
+  mt.__metatable=nil
+  setmetatable(point,nil)
+  print(tostring(point),point.calls,tostring({}),tostring(nil))
+end"
+const BAD=@"function tick(s)
+  if game.tick()==0 then
+    for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+  end
+  local function render(t)
+    if game.tick()==0 then return false end
+    if game.tick()==1 then return fx(2) end
+    if game.tick()==2 then return end
+    if game.tick()==3 then error('format failed') end
+    return 'ok'
+  end
+  print(tostring(setmetatable({},{__tostring=render})))
+end"
+
+fn _run(source:str,code:int,expected:[str]) -> ! {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--quiet","--seed","37","--twin-ticks","5"],"p")?
+	let lines:[str]=[]
+	let reply=twins.compare_logging(a,path=>fixture._read(path,source)?,{"income":"income.lua"},line=>push(lines,line))?
+	if reply.code!=code||!contains(reply.out,"\"firstDivergence\":-1") { fail(reply.out) }
+	if code==1&&!contains(reply.out,"\"count\":4") { fail(reply.out) }
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin tostring follows the visible metatable while print keeps the type name" {
+	_run(GOOD,0,["table\t0","label:map\t1\t1","2\tstring","table\t2","2\t2","table\t2\ttable\tnil"])?
+}
+
+test "twin tostring rejects boolean fx and absent results and preserves method error locations" {
+	_run(BAD,1,["tick: prelude:20: '__tostring' must return a string","tick: income.twin.lua:9: format failed","ok"])?
+}
+
+test "twin tostring diagnoses noncallable methods when invoked" {
+	_run(@"function tick(s)
+  if game.tick()==0 then
+    for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+  end
+  local t = game.tick()
+  if t==0 then print(tostring(setmetatable({},{__tostring=false}))) end
+  if t==1 then print(tostring(setmetatable({},{__tostring='s'}))) end
+  if t==2 then print(tostring(setmetatable({},{__tostring=2}))) end
+  if t==3 then print(tostring(setmetatable({},{__tostring={}}))) end
+end",1,["tick: attempt to call a boolean value","tick: attempt to call a string value",
+		"tick: attempt to call a number value","tick: attempt to call a table value"])?
+}
+
+test "twin tostring contains recursive methods and clears their invocation state" {
+	for body in ["local function render(t) return tostring(t) end","local render=tostring"] {
+		let h=twin.prepare_module("function tick(s) "+body+" print(tostring(setmetatable({},{__tostring=render}))) end","income",{})?
+		twin.tick(h,game.new_game())
+		assert h.errors==1&&contains(h.last,"twin call depth exceeded")
+		assert h.depth==0&&len(h.meta)==0
+	}
+}

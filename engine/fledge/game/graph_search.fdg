@@ -97,7 +97,7 @@ fn find_graph_a_star(graph: grid_links.GraphWithLinks, start: long, goal: long, 
 	distance[start] = 0
 	search_frontier.search_frontier_push2(queue, QueueNode { priority: min(heuristic(start, goal), 4294967295), actual: 0, node: start })
 	let edges: [GraphEdge] = []
-	search_frontier.run_best_first_search3(queue, int(max_visits), p1 => _step(distance, goal, p1), (p1, p2) => _step_find_graph_a_star(graph, edges, count_, distance, previous, heuristic, goal, p1, p2))
+	search_frontier.run_best_first_search3(queue, max_visits, p1 => _step(distance, goal, p1), (p1, p2) => _step_find_graph_a_star(graph, edges, count_, distance, previous, heuristic, goal, p1, p2))
 	if distance[goal]==4294967295 {
 		return graph_route_with([])
 	}

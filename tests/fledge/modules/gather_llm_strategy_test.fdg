@@ -1,0 +1,160 @@
+use archive as ar
+use ecs_world as world
+use fs
+use game/ai_experience as xp
+use game/ai_llm_bridge as llm
+use game/gather_community as community
+use game/gather_creativity as creative
+use game/gather_evolution as trials
+use game/gather_llm_strategy as advice
+use game/gather_module as gather
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/pools
+use game_data as data
+use memories
+use mind_turns as turns
+use process
+use society
+
+fn _person() -> society.SocietyPerson = society.SocietyPerson {
+	knowledge:3,credibility:1000,acceptance:250000,on:true,tick:9
+}
+
+test "strategy advice discloses two known slots and only firsthand delivery counts" {
+	let m = xp.memory(xp.profile())
+	m.head[2] = 4
+	m.head[3] = 4
+	m.head[4] = 9
+	m.episodes = [xp.route(1,1,7),xp.route(2,2,7),xp.route(3,1,8),xp.route(4,2,9)]
+	m.episodes[1].topic = 2
+	m.episodes[2].origin = 1
+	m.episodes[3].source = 77
+	m.episodes[3].origin = memories.REPORTED
+	assert advice.facts(10,_person(),1,m,501)==none
+	let q = pairs.the(advice.facts(10,_person(),3,m,501))
+	assert q.scope==10&&q.catalog==advice.CATALOG&&q.purpose==llm.STRATEGY
+	assert len(q.options)==2&&q.options[0]==1&&q.options[1]==2
+	let expected = [501,1,0,0,1]
+	assert len(q.facts)==len(expected)
+	for i in 0..len(expected) {
+		assert q.facts[i].key==i+1&&q.facts[i].value==expected[i]
+	}
+	m.head[3] = 2
+	assert advice.facts(10,_person(),3,m,501)==none
+}
+
+test "strategy cache follows native widths and refuses stale or unauthorized preferences" {
+	let x = advice.Advice { last_trip:3,choice:2,expires:10,request:7,model:11 }
+	let a = ar.writer()
+	advice.part(a,x)
+	assert a.ok&&len(a.data)==28&&a.data[0]==3&&a.data[4]==2&&a.data[8]==10&&a.data[12]==7&&a.data[20]==11
+	let read = ar.reader(a.data)
+	let got = advice.part(read,advice.empty(0))
+	assert read.ok&&ar.left(read)==0
+	assert advice.allowed(got,11,9,_person(),2,false)==2
+	assert advice.allowed(got,11,9,_person(),1,false)==0
+	assert advice.allowed(got,11,9,_person(),3,true)==0
+	assert advice.allowed(got,12,9,_person(),3,false)==0
+	assert advice.allowed(got,11,8,_person(),3,false)==0
+	var person = _person()
+	person.tick = 10
+	assert advice.allowed(got,11,10,person,3,false)==0
+	a.data[4] = 0
+	let bad = ar.reader(a.data)
+	advice.part(bad,advice.empty(0))
+	assert !bad.ok
+}
+
+fn _read(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _connect(l: gather.Lab, found: [advice.Strategy]) -> gather.Hooks! {
+	let c = community.install(l)?
+	let e = trials.setup(l,trials.Facts {
+		worker:c.worker,member:a=>community.member(c.d,a),may_work:a=>community.may(c,a),
+		depot:()=>community.depot(l),board:()=>world.has(c.d.group.boards,c.d.base)
+	})?
+	let q = creative.setup(l,c.worker,a=>community.may(c,a))?
+	let r = llm.install(l.m,l.planner.turns,31234,"test.advice")?
+	llm.attach(r,l.agents[0].actor)
+	push(found,advice.setup(c,q,e,r)?)
+	return gather.hooks()
+}
+fn _install(m: run.Run, cfg: data.Node, found: [advice.Strategy]) -> ! {
+	gather.install(m,m.g.unit.owner[..],cfg,l=>_connect(l,found))?
+}
+
+// Use the actual project and its group, shared planner and disclosure scopes.
+// Start after acceptance to isolate the pending command from navigation.
+fn _fixture() -> advice.Strategy! {
+	let rules = data.parse(_read("rules.json")?)?
+	let cfg = data.member(data.member(rules,"nativeModules").items[0],"config")
+	data.put(data.member(cfg,"community"),"llmStrategyTicks",data.number_of(600))
+	let found: [advice.Strategy] = []
+	let host = setup.Host { characters:false,begin:(s,m)=>_install(m,cfg,found) }
+	let played = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:_read("maps/gather.json")?,seed:29,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	assert len(found)==1&&len(played.placed)==7
+	let s = found[0]
+	let p = pairs.the(gather.progress(s.c.l,0))
+	p.accepted = 1
+	p.in_flight = true
+	p.key = 1
+	p.slot = s.c.l.slots[0].object
+	p.object = p.slot
+	let actor = pools.in_world(s.who)
+	world.put(s.q.trips,actor,creative.Trip { model:s.q.model,revision:p.revision,target:p.object,action:1,accepted_at:1,active:true })
+	world.put(s.c.s.people,actor,_person())
+	s.c.l.m.g.tick = 9
+	return s
+}
+
+fn _turn(s: advice.Strategy) {
+	let t = s.c.l.planner.turns
+	advice.sample(s)
+	turns.give(t,s.c.l.m.g.tick)
+	advice.advance(s)
+}
+
+test "one recorded reply grants expiring advice and a failed budget still consumes the attempt" {
+	let s = _fixture()?
+	let g = s.c.l.m.g
+	_turn(s)
+	assert advice.pending(s)
+	let q = pairs.the(llm.state(s.r,s.who)).request
+	assert q.id==1&&q.issued==9&&q.expires==609
+	g.tick = 10
+	s.c.s.people.data[0].tick = 10
+	let cmd = pairs.the(llm.reply(s.r.type_,s.who,q.id,llm.fingerprint(q),2,g.tick))
+	assert llm.apply(s.r,cmd)
+	_turn(s)
+	assert !advice.pending(s)&&advice.preference(s)==2&&advice.validate(s)==""
+	let x = s.cache.data[0]
+	assert x.expires==3610&&x.request==1&&x.model==s.q.model
+	g.tick = x.expires
+	advice.advance(s)
+	assert s.cache.data[0].last_trip==1&&s.cache.data[0].choice==0
+	let p = pairs.the(gather.progress(s.c.l,0))
+	p.accepted = 2
+	advice.sample(s)
+	advice.advance(s)
+	assert s.cache.data[0].last_trip==2&&!advice.pending(s)
+	g.tick++
+	_turn(s)
+	assert !advice.pending(s)&&pairs.the(llm.state(s.r,s.who)).last_request==1
+}
+
+test "withdrawn disclosure cancels a pending strategy request" {
+	let s = _fixture()?
+	_turn(s)
+	assert advice.pending(s)
+	s.c.l.m.g.tick++
+	s.c.s.scopes.data[0].shares = 1
+	_turn(s)
+	assert !advice.pending(s)&&advice.preference(s)==0
+}

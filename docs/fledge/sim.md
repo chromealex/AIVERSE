@@ -1,9 +1,89 @@
 # Fledge in the engine: sim
 
+Complete last-standing roster admission, team queries and lobby countdown. Preserve transactional native batch rejection and test scoring against the old match owner. See [checks](../agent-handoffs/fledge-sim-last-match.md).
+
+Complete [in-match perk ownership](../agent-handoffs/fledge-sim-perk-match.md). Compare validated player admission, starting events, selection, progress, stat queries and removal against Perks.h.
+
+Reduce repeated capsule and hull queries within a single motor call. Preserve native contact, cast and push results across masks and scene changes. See [measurements](../agent-handoffs/fledge-sim-rigid-probes.md).
+
+Connect the capsule motor to the Fledge Box3D scene and compare motion, support and pushes against Character.cpp. See [checks](../agent-handoffs/fledge-sim-rigid-walker.md).
+
 Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `destruction`, `vehicles`, `neural`, `toolkit`, `animation`, `scene`, `libraries`, `plugins`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Authored AI](../agent-handoffs/fledge-sim-ai-authored.md) | `game/ai_authored.fdg`, `game/authored_plans.fdg` | Read and write BehaviorData planning graphs, profiles, models and samples. Check shared budgets, pacing and query policies against the C++ owner. |
+| [Settings revision range](../agent-handoffs/fledge-sim-staged-value.md) | `staged_value.fdg` | Compare native and Fledge safe commits through the last unsigned revision, including parser and validation failures and stale observers. |
+| [Native offers](../agent-handoffs/fledge-sim-native-hot-offers.md) | `game/native_hot.fdg`, `game/native_code.fdg` | Apply platform gates before dispatch, retain folder diagnostics and revalidate module compatibility before state adoption. |
+| [Native ABI validation](../agent-handoffs/fledge-sim-native-hot-abi.md) | `game/native_hot.fdg` | Check the versioned export, descriptor layout, compiler identity, module id and factory result in native order. Exercise static tables without loading libraries. |
+| [Scenes without swept meshes](../agent-handoffs/fledge-sim-rigid-empty-sweep.md) | `rigid_step.fdg` | Skip per-body sweep preparation when the scene has no sweep components. Check transitions, sensor ends, motion and Release times against Scene.cpp. |
+| [Gather and return dispatch](../agent-handoffs/fledge-sim-orders-workers.md) | `game/units.fdg` | Reduce redundant component reads and temporary storage during order dispatch. Keep queue isolation, ordered target selection and path barriers. Compare fixed, float and Release Skirmish. |
+| [Order dispatch and melee slots](../agent-handoffs/fledge-sim-orders-hot.md) | `game/units.fdg` | Reuse the native direction table, skip unchanged patrol and attack-move orders, and avoid redundant copies while retaining path barriers and isolated queues |
+| [Battle CLI numeric arguments](../agent-handoffs/fledge-sim-battle-numbers.md) | `battle_options.fdg`, `battle_commands.fdg` | Preserve signed decimal prefixes, narrowing and overflow at ticket, address and load boundaries, while keeping match identifiers and seeds unsigned |
+| [Unit movement and ORCA](../agent-handoffs/fledge-sim-movement-hot.md) | `game/avoidance.fdg`, `game/dense_cell_lists.fdg` | Reduce per-agent storage and dispatch in the grid, neighbour ordering and integration while retaining the shared ORCA solver |
+| [GameCore TRANSMUTE map](../agent-handoffs/fledge-sim-core-transmute.md) | `game/transmute_setup.fdg`, `game/transmute_map.fdg`, `game/match_setup.fdg` | Install authored body properties, shared commands, optional action budgets and lease expiry for standalone matches |
+| [View-only demo eligibility](../agent-handoffs/fledge-sim-view-only.md) | `apps/headless/fledge/Default.cmake`, `tools/fledge/headless_data.py` | Select standalone headless for four checked-in projects whose only extension is a named view script, with native save comparisons and a build-time guard |
+| [GameCore map and placement](../agent-handoffs/fledge-sim-core-map.md) | `game/game.fdg`, `game/game_core.fdg`, `game/match_setup.fdg` | Preserve the resolved match document and authored entity indices at setup, expose generated data to project modules and reject planet arrays for shared hosts |
+| [Worker path searches](../agent-handoffs/fledge-sim-path-workers.md) | `game/map_grid.fdg` | Apply the native lane bound to two and three deferred searches, observe actual concurrent path solves and compare the mixed match with serial execution |
+| [Voxel and HeroDuel registration](../agent-handoffs/fledge-sim-voxel-duel-services.md) | `game/voxel_match.fdg`, `game/battle_duel.fdg` | Nested VoxelHost and top-level HeroDuelModule lookup, command dispatch, rollback and save continuity |
+| [Local PHYSIS permissions](../agent-handoffs/fledge-sim-field-permissions.md) | `game/field_permissions.fdg`, `game/nature_setup.fdg`, `field_changes.fdg` | Bind an opt-in module service and verify tick admission, conflicts and rollback against the live edit host. Record and verify the installed module name in scenario timelines |
+| [Simulation owners and frame timing](../agent-handoffs/fledge-sim-module-services.md) | `game/system_registration.fdg`, `game/match_run.fdg`, `game/actor_run.fdg` | Typed module and explicit service lookup, isolation of nested hosts and automatic step capture for standalone main-thread frames |
+| [Module callbacks and timing scopes](../agent-handoffs/fledge-sim-module-callbacks.md) | `game/match_run.fdg`, `game/actor_run.fdg`, `game/nature_setup.fdg` | Standalone actor commands, PHYSIS callbacks, simulation module dispatch, snapshot preparation, archived hash, frame admission and step timing for runs acquired during a frame |
+| [Community host float replay checks](../agent-handoffs/fledge-sim-community-float.md) | `tests/tools/fledge_community_host.py`, `game/community_replay.fdg` | Compare native and Fledge Gather Lab records, enforce same-build float playback and preserve deterministic exchange |
+| [Match write audit](../agent-handoffs/fledge-sim-match-audit.md) | `game/system_access.fdg`, `game/match_audit.fdg`, `game/actor_audit.fdg` | Check declared commands and systems against changes to live columns and resources in the derived and shared match scenarios |
+| [Strategy authority session](../agent-handoffs/fledge-sim-strategy-session.md) | `game/actor_authority.fdg`, `game/actor_wire.fdg` | Deathmatch admission, acknowledged inputs, private character views and reconnect across a server restore |
+| [Strategy demonstration](../agent-handoffs/fledge-sim-strategy-demo.md) | `examples/native/strategy/project_native.fdg`, `game/strategy_demo.fdg`, `game/strategy_state.fdg`, `game/strategy_wire.fdg` | Opt-in strategy_demo v4 typed project combining ten strategy libraries with headless commands and saves |
+| [Script bit-pattern grids](../agent-handoffs/fledge-sim-script-ieee-grid.md) | `game/script_ieee_grid.fdg`, `script_ieee.fdg` | ScriptIeee point fields, walkability, burning and owner checks over the shared segment traversal |
+| [Native code staging](../agent-handoffs/fledge-sim-native-hot-stage.md) | `game/native_hot.fdg` | NativeHotReload proposal validation, platform naming, candidate selection and byte checks before the host loader |
+| [Standalone server and netbot](../agent-handoffs/fledge-sim-server-netbot.md) | `apps/server/fledge/main.fdg`, `tests/tools/fledge_server_netbot.py` | Loopback for ordinary listeners and one mixed UDP/WebSocket room through shutdown |
+| [Lua Lab bench](../agent-handoffs/fledge-sim-lab-bench.md) | `game/lab_bench.fdg` | Start and tick handlers for all eight modes in `lua_lab/bench/scripts/bench.lua` |
+| [Mobile battle test suite](../agent-handoffs/fledge-sim-battle-suite.md) | `tests/tools/fledge_battle_suite.py` | All 21 native battle scenarios, from ticket handling to frozen results |
+| [Shared host access](../agent-handoffs/fledge-sim-registration-access.md) | `game/system_registration.fdg`, `game/actor_run.fdg`, `game/match_setup.fdg` | Command ownership admission, character declarations and result dependencies |
+| [Completed step timing](../agent-handoffs/fledge-sim-step-timing.md) | `game/match_run.fdg` | Nested caller scopes for elapsed milliseconds, independent of bounded profiling |
+| [Server match data and arbiter](../agent-handoffs/fledge-sim-server-arbiter.md) | `game/server_data.fdg`, `game/match_judge.fdg`, `game/battle_project.fdg` | Game directory snapshot, file diagnostics and complete command replay |
+| [Heat and soft ground registration](../agent-handoffs/fledge-sim-matter-setup.md) | `game/matter_setup.fdg`, `heat_world.fdg`, `ground_world.fdg` | Optional map sections, declared access, initial walls and walker loads |
+| [Netbot random stream](../agent-handoffs/fledge-sim-netbot-random.md) | `game/netbot_random.fdg`, `apps/netbot/fledge/main.fdg` | One MT19937-64 stream for the CLI rating identities and AI seat seeds |
+| [Reliable transport and lockstep mode](../agent-handoffs/fledge-sim-lockstep-mode.md) | `lockstep_mode.fdg`, `net_channel.fdg`, `net_link.fdg` | Numeric admission at the server, client, peer and battle host, and ordered packet delivery |
+| [Standalone server and bot parity](../agent-handoffs/fledge-sim-server-parity.md) | `game/server_session.fdg`, `game/match_judge.fdg`, `game/netbot.fdg` | Extension cleanup, default command recording and the registered bot turn |
+| [Opt-in scene hierarchy](../agent-handoffs/fledge-sim-scene-hierarchy.md) | `game/scene_hierarchy.fdg`, `scene_tree.fdg` | ECS parent and transform columns, system registration, dirty updates and rollback |
+| [Headless static module edits](../agent-handoffs/fledge-sim-static-code.md) | `game/twin_hook.fdg`, `game/match_run.fdg` | Native.cpp code owner for linked legacy modules, with replay ordering and save preflight |
+| [Headless twin identity](../agent-handoffs/fledge-sim-twin-identity.md) | `game/twin_syntax.fdg`, `game/twin_tick.fdg`, `game/twin_hook.fdg` | NativeLua module IDs, per-source diagnostics and bounded reuse across live edits |
+| [Simulation command and host contracts](../agent-handoffs/fledge-sim-headers.md) | `game/command.fdg`, `game/host_systems.fdg`, `game/native.fdg` | Live command equality, server seat changes, shared event IDs, grid targets and legacy state |
+| [Headless map grid and fields](../agent-handoffs/fledge-sim-grid-host.md) | `game/map_grid.fdg`, `field_start.fdg`, `game/grid_fields.fdg` | Signed corners, field layer parsing, blocking, hooks and saves |
+| [Gather Lab public snapshot](../agent-handoffs/fledge-sim-gather-presentation.md) | `game/gather_presentation.fdg` | CommunityPresentation spectator data and visibility checks |
+| [Voxel host clock and public helpers](../agent-handoffs/fledge-sim-voxel-host.md) | `game/voxel_match.fdg` and player, action and roster modules | VoxelGame host access, action deadlines, motor step, daylight and archive helpers |
+| [Bunker Wars headless comparison](../agent-handoffs/fledge-sim-headless-bw.md) | `tests/tools/fledge_headless_bw.py` | Twin Valleys bot commands, checksums and exchanged save files |
+| [Bunker Wars battle view](../agent-handoffs/fledge-sim-bw-ai-world.md) | `game/bw_ai_world.fdg` | BwAIWorld route cache, points, players and groups in transit |
+| [Bunker Wars AI profiles](../agent-handoffs/fledge-sim-bw-ai-profile.md) | `game/bw_ai_profile.fdg` | BwAIData profiles, attack timeouts and rank curves |
+| [Project AI selection](../agent-handoffs/fledge-sim-project-ai.md) | `project_ai.fdg` and `game/match_setup.fdg` | GameCore policy selection after map generation, before setupMap |
+| [Shared events and results](../agent-handoffs/fledge-sim-shared-result.md) | `tests/fledge/modules/shared_result_test.fdg` | Shared match death trigger, actor elimination and grid surrender |
+| [Additional snapshot owners](../agent-handoffs/fledge-sim-shared-snapshot.md) | `game/match_run.fdg` | Simulation snapshot support for actor state coexisting with grid rules |
+| [Community host command line](../agent-handoffs/fledge-sim-community-cli.md) | `apps/headless/fledge/community.fdg` | Gather Lab live mode, quoted spool paths and local replay checks |
+| [Script state rollback](../agent-handoffs/fledge-sim-script-moment.md) | `game/script_moment.fdg` | ScriptStore, entity ScriptData, timers and area membership in Simulation snapshots |
+| [Command cooldown rollback](../agent-handoffs/fledge-sim-order-moments.md) | `game/match_run.fdg` | Player ScriptCooldowns rows copied by Simulation snapshots |
+| [Twin command ordering](../agent-handoffs/fledge-sim-twin-orders.md) | `tests/fledge/modules/twin_orders_test.fdg` | NativeLua command routing and ScriptEngine payment |
+| [Legacy module snapshots](../agent-handoffs/fledge-sim-native-moment.md) | `game/match_run.fdg` | `Simulation::saveState` and `loadState` for NativeStore scalar and array maps |
+| [Native configuration reload in saves](../agent-handoffs/fledge-sim-pulse-reload.md) | `game/native.fdg` and `game/match_run.fdg` | `Native.cpp` archive checks and `Simulation::reinstallLiveDataFromLog` for explicitly reloadable module configs |
+| [Pulse project tests](../agent-handoffs/fledge-sim-pulse.md) | `tests/fledge/pulse/native/project_native.fdg` | Tests of both generated `PulseModule.cpp` versions on a project-specific build |
+| [Headless actor and voxel templates](../agent-handoffs/fledge-sim-headless-six.md) | `apps/headless/fledge/Default.cmake` | Fresh supported deterministic builds of five actor templates and `voxel_sandbox` now select the standalone Fledge runner |
+| [Garrison collector allocation](../agent-handoffs/fledge-sim-garrison.md) | `game/economy.fdg` | `sysGarrison` growth and route group cleanup in the former `engine/game/Economy.cpp` |
+| [Network bot](../agent-handoffs/fledge-sim-netbot.md) | `game/netbot.fdg` and `apps/netbot/fledge/main.fdg` | `apps/netbot/main.cpp` lobby, match and computer players |
+| [Forest capsule delivery](../agent-handoffs/fledge-sim-process-forest-delivery.md) | `game/process_forest_falls.fdg` and `game/process_consequences.fdg` | Physical receipt delivery in `WorldProcessesPlanetForestPipeline.h` |
+| [Natural falls and spent wood](../agent-handoffs/fledge-sim-process-forest-falls.md) | `game/process_forest_falls.fdg` | `EvolvePlanetNaturalFalls.h`, `PlanetForestPendingDelivery.h` and `EvolvePlanetForestRetirement.h` |
+| [Planetary forest placement](../agent-handoffs/fledge-sim-process-forest-placement.md) | `game/process_forest_placement.fdg` | `WorldProcessesPlanetForestPipeline.h` from map identity through root binding |
+| [TerraWeave forest authority](../agent-handoffs/fledge-sim-process-forest-authority.md) | `game/process_forest_authority.fdg` and `nature_falls.Land` | `TerraWeaveEcsAuthority.h` v2 resource for planetary forests |
+| [Planetary sediment transport](../agent-handoffs/fledge-sim-process-sediment.md) | `game/process_sediment.fdg` and `shore.leaves` | `NereidPlanetSedimentTransport.h` |
+| [EVOLVE planetary regions](../agent-handoffs/fledge-sim-process-evolve-surface.md) | `game/process_evolve.fdg` and `game/process_frame.fdg` | `EvolveSurfaceRegions.h` and planetary placement in `WorldProcessesNativeModule.h` |
+| [EVOLVE regions, pressures and weather](../agent-handoffs/fledge-sim-process-evolve.md) | `game/process_evolve.fdg` | `EvolveEcs.h`, `EvolvePhysisBridge.h` and flat `EvolveArea.h` |
+| [SOCIETY and NPC reactions](../agent-handoffs/fledge-sim-process-society.md) | `game/process_society.fdg` and the shared pools in `game/gather_society.fdg` | `SocietyEcs.h` and `SocietyNpcTriggers.h` for standalone World Processes |
+| [ECHO in World Processes](../agent-handoffs/fledge-sim-process-echo.md) | `game/process_echo.fdg` over `echo.propagate` | `EchoEcs.h` registration, hydration and persistence for standalone matches |
+| [Border outpost](../agent-handoffs/fledge-sim-outpost.md) | `game/outpost_rules.fdg` over the shared GameCore message and capture actions | `demos/campaign-encounter/native/EncounterRules.cpp` in standalone matches |
+| [Workshop time actions](../agent-handoffs/fledge-sim-workshop-time.md) | `game/workshop_time.fdg` over Chronos, Rewind, Parallax, Portals and the movement and building owners | `mechanics/project/TimeBindings.h`, `TimeActions.h`, pending the host switch |
+| [Private AI worker spool](../agent-handoffs/fledge-sim-ai-llm-spool.md) | `game/ai_llm_spool.fdg` | `BehaviorLlmSpoolTransport.h`, pending the host switch |
+| [Gather Lab strategy advice](../agent-handoffs/fledge-sim-gather-llm-strategy.md) | `game/gather_llm_strategy.fdg` over the shared request bridge | `CommunityLlmStrategy.h`, pending the host switch |
+| [Gather Lab creative plans](../agent-handoffs/fledge-sim-gather-creativity.md) | `game/gather_creativity.fdg` over `plans.fdg` | `CommunityCreativity.h` and the plan history in `BehaviorCreativityEcs.h`, pending the host switch |
+| [Gather Lab worker trials](../agent-handoffs/fledge-sim-gather-evolution.md) | `game/gather_evolution.fdg` over `strategies.fdg` | `CommunityEvolution.h` and the trial and population archives of `BehaviorEvolutionEcs.h`, pending the host switch |
+| [HeroDuel ECS and rollback](../agent-handoffs/fledge-sim-battle-duel.md) | `game/battle_duel.fdg` over `hero_duel.fdg` | `apps/battle/HeroDuel.h` and HeroDuelGame of `BattleLoad.cpp`, pending the battle host switch |
 | Heat and phases of matter | `heat.fdg` | `HeatField.cpp`, `HeatKernels.inl` |
 | Soft ground: tracks, slopes, falls of snow | `soft_ground.fdg` | `SoftGround.cpp`, `GroundKernels.inl` |
 | Soft bodies: jelly, rubber, clay | `soft_body.fdg` | `SoftBody.cpp` |
@@ -38,6 +118,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | PHYSIS on the ECS: sleeping chunks, response of the ground, storms and fronts that drift, pictures of the fields, contacts and strain of nature, things that break | `climate_grid.fdg`, `climate_chunks.fdg`, `climate_drift.fdg`, `climate_picture.fdg`, `nature_touch.fdg` | `physis/PhysisEnvironment.h`, `PhysisStreaming.h`, `PhysisStorm.h`, `PhysisDiagnostics.h`, `PhysisNature*.h`, `PhysisFractureOutbox.h` |
 | FRACTURE and SHATTER as systems on a world of Fledge | `fracture.fdg`, `shatter_world.fdg`, `world_saves.fdg` | waits for its callers, see below |
 | Snow under what stands on it, on a flat map and on planets, and the snow of planets | `snow_prints.fdg`, `nature_prints.fdg`, `game/planet_snow_world.fdg` | waits for its callers, see below |
+| PHYSIS authored field changes on the shared ECS, tracked map setup and queue replay, revisioned edit commands, remote admission and binary saves | `field_changes.fdg`, `game/nature_setup.fdg`, `tests/fledge/modules/field_changes_test.fdg`, `tests/fledge/modules/field_match_test.fdg` | tracked match setup shares the registry, both formats checked against C++ in fixed and float. Host scheduling remains opt-in, see [handoff](../agent-handoffs/fledge-sim-field-changes.md) |
 | PHYSIS as systems on a world of Fledge: parts and saves, weather, snow, fires, storms, tornadoes, reading a map, questions in tiles, pictures | `nature_parts.fdg`, `nature_air.fdg`, `nature_world.fdg`, `nature_tornadoes.fdg`, `nature_map.fdg`, `nature_index.fdg` | waits for its callers, see below |
 | What a map says about PHYSIS, edits of its fields | `climate_files.fdg`, `climate_edits.fdg` | `physis/PhysisProjectConfig.h`, `Physis*Assets.h`, `PhysisFieldChangePlan.h`, `PhysisFieldRuntime.h` |
 | What the eye gets of the weather: fronts, funnels, hurricanes, lightning, clouds, rain | `seen_weather.fdg` | `world/PhysisWeatherPresentation.h`, `PhysisSkyBridge.h` |
@@ -355,6 +436,45 @@ plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
 
+- `engine/mechanics/laststanding/Standings.h`: `last_table.fdg` and `game/actor_standing.fdg` handle roster admission, results, scoring, atomic elimination and ranking. [Checks](../agent-handoffs/fledge-sim-last-match.md)
+- `engine/mechanics/laststanding/Lobby.h`: `last_table.fdg` handles admission thresholds, cancellation, countdown, start and bot fill. [Checks](../agent-handoffs/fledge-sim-last-match.md)
+
+- `engine/mechanics/Perks.h`: `perks.fdg`, `game/perks.fdg`, `game/progression_loading.fdg` and `game/progression_setup.fdg` cover definitions, admission, stat changes, experience, offer decisions and removal. Native library and persistence users still include the header. [Comparisons](../agent-handoffs/fledge-sim-perk-match.md)
+- `libraries/include/nemilib/BehaviorData.h`: `game/ai_authored.fdg`, `game/authored_plans.fdg`, `rule_minds.fdg`
+- `libraries/include/nemilib/app/Scenario.h`: `app_scenario.fdg`
+- `libraries/include/nemilib/app/Session.h`: `app_session.fdg`
+- `libraries/include/nemilib/app/MatchBridge.h`: `app_match.fdg`
+- `libraries/include/nemilib/app/Binding.h`: `app_screens.fdg`
+- `libraries/include/nemilib/app/Screens.h`: `app_screens.fdg`
+- `libraries/include/nemilib/app/Theme.h`: `app_screens.fdg`
+- `libraries/include/nemilib/app/Lifecycle.h`: `app_screens.fdg`
+
+- `engine/sim/SystemRegistration.h`: `game/system_registration.fdg`, `game/match_run.fdg`, `game/match_setup.fdg`, `game/actor_run.fdg`, `game/field_permissions.fdg`, `game/battle_duel.fdg`, `game/timeline.fdg`
+- `examples/native/strategy/Strategy.cpp`: `game/strategy_demo.fdg`, `game/strategy_state.fdg`, `game/strategy_wire.fdg`, `examples/native/strategy/project_native.fdg`
+- `examples/native/strategy/Definitions.h`: `game/strategy_state.fdg`, `game/strategy_wire.fdg`
+
+- `engine/game/HeatMap.h`: `game/matter_setup.fdg`, `game/nature_setup.fdg`, `heat_world.fdg`
+- `engine/game/GroundMap.h`: `game/matter_setup.fdg`, `ground_world.fdg`
+
+- `engine/net/Reliable.h`: `net_link.fdg`, `net_channel.fdg`, `net_end.fdg`, `net_udp.fdg`, `net_air.fdg`
+- `engine/net/LockstepMode.h`: `lockstep_mode.fdg`, `game/match_peer.fdg`, `game/match_client.fdg`, `match_host.fdg`, `net_tickets.fdg`
+
+- `engine/sim/SceneHierarchy.h`: `scene_tree.fdg`, `game/scene_hierarchy.fdg`, `ecs_world.fdg`
+- `engine/sim/SceneHierarchySystem.h`: `game/scene_hierarchy.fdg`, `game/match_run.fdg`, `game/system_access.fdg`
+
+- `engine/sim/Command.h`: `game/command.fdg`, `game/live_command.fdg`, `game/replay.fdg`, `game/match_letters.fdg`, `match_bytes.fdg`
+- `engine/sim/HostSystems.h`: `game/host_systems.fdg`, `game/shared_match.fdg`, `game/actor_host.fdg`, `people_places.fdg`
+- `engine/sim/NativeState.h`: `game/native.fdg`, `game/native_fields.fdg`, `game/match_run.fdg`
+
+- `engine/game/MapGrid.cpp`: `game/map_grid.fdg`, `game/battle_map.fdg`, `game/ground_setup.fdg`, `map_cells.fdg`, `map_ways.fdg`
+- `engine/game/GridFields.cpp`: `game/grid_fields.fdg`, `game/grid_field_setup.fdg`, `map_fields.fdg`
+- `engine/game/GridFieldData.cpp`: `game/outside.fdg`, `rules_fields.fdg`, `field_start.fdg`, `map_fields.fdg`
+
+- `examples/native/universal_ai_gather/native/CommunityPresentation.h`: `game/gather_presentation.fdg`
+
+- `games/voxel-sandbox/native/VoxelGame.cpp`: `game/voxel_match.fdg`, `game/voxel_actions.fdg`, `game/voxel_player.fdg`, `game/voxel_roster.fdg`, `game/voxel_turns.fdg`, `game/voxel_stream.fdg`, `game/voxel_nav.fdg`, `game/voxel_mobs.fdg`
+- `games/voxel-sandbox/native/VoxelGame.h`: `game/voxel_content.fdg`, `game/voxel_world.fdg`, `game/voxel_match.fdg`
+
 States and saves of fights, matches, ways to move, trains, stories and of a body carried by a shadow (`*_states.fdg`, `shadow_rider.fdg`): old and new ran the same
 1,200 random matches in each number mode, about 125,000 ticks; answers, states, events, sums and every byte of the saves were equal. The old code refused by not
 changing anything; here a step says `false` or `none`, and the state stays as it was.
@@ -365,6 +485,10 @@ particles in both number modes (six seeds in fixed point, two in float, 720 runs
 Networks: 17 of `tests/neural/fixtures` with four settings and random numbers give the same bits as `NeuralSession` on the processor, and the same calls and
 bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
 a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
+
+Turns of characters to think, their plans with the look of a debugger, and groups with a board, a plan and offices: 1,500 random worlds of 30 ticks (1.45 million
+lines), the same answers and the same bytes of every save after every tick, also with damaged saves, budgets of older versions and settings that make no sense
+(`tests/fledge/lab_minds/compare.sh turns_plans_groups`).
 
 Hits, weapons, shots, a shooting range, impacts in order, bags and the motion of characters as systems on `ecs_world.fdg`: 1,800 random matches in each number
 mode (about 55,000 ticks), the same components, queues, saves, sums and calls after every tick, with damaged saves and settings that make no sense.
@@ -408,6 +532,8 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/animation/director/ClipBake.h`: `motion_maker.fdg`
 - `engine/animation/director/ExternalMotionProvider.h`: `motion_maker.fdg`
 - `engine/animation/director/GpuMotionEval.h`: `motion_gpu.fdg`
+- `engine/physics/Character.h`: `capsule_walk.fdg` and `rigid_walker.fdg` expose capsule settings, packets, state, pushes and oriented movement.
+- `engine/physics/Character.cpp`: `rigid_walker.fdg` answers the motor through the Box3D package on a live `rigid_scene`. Native callers stay on the faster bridge.
 - `engine/physics/MeshPairCompute.h`: `mesh_pair_gpu.fdg`
 - `engine/physics/StaticBoxBatch.h`: `rigid_boxes.fdg`
 - `engine/physics/StaticBoxBindings.h`: `rigid_boxes.fdg`
@@ -416,6 +542,21 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/physics/StaticBoxReference.h`: `rigid_boxes.fdg`
 - `engine/physics/StaticBoxRestoreBarrier.h`: `rigid_boxes.fdg`
 - `engine/physics/StaticBoxSimulation.h`: `rigid_boxes.fdg`
+- `engine/physics/Scene.h`: `rigid_scene.fdg`
+- `engine/physics/Scene.cpp`: `rigid_scene.fdg`
+- `engine/physics/SceneSweep.cpp`: `rigid_step.fdg`
+- `engine/physics/MeshSweep.h`: `rigid_step.fdg`
+- `engine/physics/SceneFile.h`: `rigid_files.fdg`
+- `engine/physics/SceneFile.cpp`: `rigid_files.fdg`
+- `engine/physics/World.h`: `rigid_world.fdg`
+- `engine/physics/World.cpp`: `rigid_world.fdg`
+- `engine/physics/PolarisBox3D.h`: `rigid_forces.fdg`
+- `engine/physics/PhysisBox3D.h`: `rigid_forces.fdg`
+- `engine/physics/NexusImpulse.h`: `rigid_forces.fdg`
+- `engine/physics/StaticBoxScene.h`: `rigid_forces.fdg`
+- `engine/physics/MeshImpactLimit.h`: `rigid_files.fdg`
+- `engine/physics/PhysicsComponents.h`: `rigid_world.fdg`
+- `engine/destruction/DestructionDebris.h`: `rigid_forces.fdg`
 - `engine/animation/director/MotionPath.h`: `motion_maker.fdg`
 - `engine/animation/director/MotionProvider.h`: `motion_maker.fdg`, `motion_trial.fdg`
 - `engine/animation/director/MotionSequence.h`: `motion_maker.fdg`
@@ -485,6 +626,19 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/mechanics/Diplomacy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/AiTreatyPolicy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/AiSocialPolicy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/Locomotion.h`: `motion_world.fdg`
+- `libraries/include/nemilib/BehaviorBudgetEcs.h`: `mind_turns.fdg`
+- `libraries/include/nemilib/BehaviorSimulationLodEcs.h`: `mind_turns.fdg`
+- `libraries/include/nemilib/BehaviorEcs.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorIdentity.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorTraceEcs.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorBlackboardEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/BehaviorGroupEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/BehaviorOrganizationEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/runtime/Bounded.h`: `runtime_toolkit.fdg`
+- `libraries/include/nemilib/runtime/HotReload.h`: `staged_value.fdg`
+- `libraries/include/nemilib/runtime/WorkBudget.h`: `runtime_toolkit.fdg`, `game/recurring_work.fdg`
+- `libraries/include/nemilib/runtime/StateDiff.h`: `game/library_toolkit.fdg`
 - `engine/mechanics/Melee.h`: `combat_states.fdg`
 - `engine/mechanics/CombatActions.h`: `combat_states.fdg`
 - `engine/mechanics/Weapons.h`: `small_arms.fdg`
@@ -585,7 +739,32 @@ worlds of Fledge.
 Snow and tracks in it the same way: 320 random worlds in both number modes (flat maps with sleeping parts, planets and moons, wrong weather, wrong loads, cells that
 are gone, broken saves), all bytes of the saves and all answers after every tick equal.
 
+## SYNAPSE session checks on macOS arm64
+
+The CPU session test runs 17 ONNX fixtures with four option sets and five inputs per set. On macOS arm64 the original C++ and Fledge
+agree on all 17 cumulative checksums. The final one differs from the original test reference. The test selects the
+[measured C++ sequence](../agent-handoffs/fledge-sim-neural-macos-arm64.md) only for that target. All other targets keep the
+existing final checksum. The inference code and floating-point flags are unchanged.
+
+## Headless path and crowd measurements
+
+The [headless actor runner](../agent-handoffs/fledge-sim-headless-actor-map.md) resolves explicit `--map`
+paths with the native filesystem join rules. Manifest files and collision assets still use the project reader.
+
+`game/headless_bench.fdg` uses the match's grid, navigation mesh, flow fields and simulation clock to run
+`--bench-paths`, `--bench-nav` and `--bench-group` from `apps/headless/main.cpp`. Wall-clock measurements are diagnostics.
+See [comparison with the native executable](../agent-handoffs/fledge-sim-headless-bench.md).
+
+## Replay diagnostics
+
+`game/headless_desync.fdg` captures the sections of a replay at a chosen tick and compares reports with
+`desync.fdg`. The same replay checks and match state feed playback and diagnostics.
+See [native report checks](../agent-handoffs/fledge-sim-headless-desync.md).
+
 ## Slow places left for the end of the move
+
+- [Rigid walker](../agent-handoffs/fledge-sim-rigid-walker.md) still takes 1.98 to 3.56 times the original C++ per tick in nine arm64 Release scenes. Keep native callers on their current path. Profile query traversal and shape casts in the package before changing that choice.
+- [Application sessions](../agent-handoffs/fledge-world-app-session.md) took 3.83 ms versus 1.67 ms for 100000 short scenarios and 0.438 ms versus 0.429 ms for a long session. [Staged values](../agent-handoffs/fledge-sim-staged-value.md) took 0.246 ms versus 0.214 ms for 200000 updates. These are isolated measurements.
 
 - `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets
   the parts of a `parallel for` write only what is their own, so the kernels of `neural.fdg` have to write into a list of the part first. Not measured yet.
@@ -717,3 +896,83 @@ place (`step` in `liquid_flip.fdg`).
 
 A loop with several arrays has one long condition in the C, and GCC then takes the fast copy of the loop for a rare case and makes no
 SIMD of it. `tools/fledge/generate.py` marks these conditions as likely.
+
+## Project ECS rollback
+
+Cover components and resources installed by project modules outside the
+built-in world snapshot. Use the existing schema readers after restoring
+entities, both for ordinary moments and on the first write to a shared one.
+Check the checksum after rewind and after rejecting a damaged save.
+
+Native presentation callbacks. Follow Native.cpp in registration order,
+separate typed viewer authorization from legacy state, isolate snapshots
+and candidate metadata, and keep the first component owner authoritative.
+
+Headless actor streaming. Compare ActorRunner.h and makeContentReader.
+Check relative content paths and cap reads at 32 MiB for collision assets.
+Test valid paths, traversal and size boundaries in actor_content.
+
+Headless actor streaming on disk. Compare the native and Fledge CLI with
+one collision cell in a loose project, a stored pack and a local split pack.
+[The disk check](../agent-handoffs/fledge-sim-actor-content-disk.md) must
+prefer packed bytes to a corrupt loose cell during play and verification.
+
+Actor authority snapshots. Extend [the wire records](../agent-handoffs/fledge-sim-actor-wire-objects.md)
+to projectiles, loot and vehicles. Compare bytes to Session.cpp and exercise
+visibility limits, invalid records, changes and removals through the delta channel.
+
+Actor authority views. Add [the local standing and racing fields](../agent-handoffs/fledge-sim-actor-wire-views.md)
+to the global record through the existing match views. Compare the original
+authority's per-seat bytes on the actor match fixtures and check malformed counts.
+
+Actor locomotion over protocol 6. Keep [the full body](../agent-handoffs/fledge-sim-actor-wire-modes.md)
+private to its owner. Verify the C++ records, remote wall running and grapple
+poses, life and seat visibility, and refusal of malformed mode records.
+
+Shared arena grid records. Use the existing visibility and nearest-object
+selection, match the C++ packet budget and verify [entity and solid body
+records](../agent-handoffs/fledge-sim-actor-wire-grid.md). Check shared
+damage through the shared match setup with one project reader.
+
+Client prediction in non-streamed arenas. Keep a replica host, reconcile
+structure colliders from accepted views and run the existing motor with
+unacknowledged inputs. Verify [client motion](../agent-handoffs/fledge-sim-actor-prediction.md)
+against the shared authority before and after removing a wall.
+
+Streamed collision for client prediction. Prepare both predicted and confirmed
+regions via the existing actor land loader. Verify [prediction at the coverage
+edge](../agent-handoffs/fledge-sim-actor-prediction-stream.md) and walk the
+streamed example through the doorway and into the wall.
+
+Classic protocol 6 snapshots. Reuse existing character, entity and round
+codecs, preserve vector order, and feed the same client reconciliation path
+as deltas. Verify [classic packets](../agent-handoffs/fledge-sim-actor-wire-classic.md)
+against the native encoder including sparse traversal and malformed tails.
+
+Shared combat and path workers. Follow the [shared arena fixture](../agent-handoffs/fledge-sim-shared-crowd.md)
+for 240 guards, changing worker counts and rollback. Exercise projectile,
+blade, grenade, body, character type and save checks against native results.
+
+Commander seats in deterministic shared arenas. Send a full match and
+tick commands using the protocol 6 [commander channel](../agent-handoffs/fledge-sim-actor-commander.md).
+Test joining during play, identity checks, restarts on checksum mismatch,
+walker release and commander silence. Keep streamed and persistent maps out.
+
+Full [shared triggerlab](../agent-handoffs/fledge-sim-shared-triggerlab.md)
+with both system families. Compare command order, scripted grid AI, actor and
+grid results, save replacement, rollback and replay with the native scenario.
+Include the real typed car and road_race template plus the remaining
+visibility and isolated host checks in the same verification.
+
+### ORCA constraint storage
+
+Reuse velocity constraints within each worker and use scalar intermediates
+in the shared CPU solver. Compare against the pre-switch movement benchmark
+and the existing packed solver results in fixed and float modes.
+
+### Match compute device changes
+
+Check synchronous ORCA and LIQUA availability together on host changes.
+An asynchronous render device may serve only ORCA. Check failure, detachment
+and replacement against GameCore::setCompute before migrating live substeps.
+See [device checks](../agent-handoffs/fledge-sim-match-compute-device.md).

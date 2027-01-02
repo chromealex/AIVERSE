@@ -1,0 +1,32 @@
+// BwAIWorld.cpp: engine modes and weather take precedence over script variables.
+use game/bw_ai_world as world
+use game/bw_ai_config as config
+use game/game
+use game/environment
+use game/game_core as core
+use game/game_state
+use game/num
+
+fn koth_score(g:game.Game,w:world.World,c:config.Config,slot:int) -> num.Num {
+	let team = w.b.sides[slot].team
+	let gs = core.state(g)
+	if core.modes_rules(g).koh&&team<len(gs.modes.koh_score) { return gs.modes.koh_score[team] }
+	let name = replace(c.koth_score_var,"{player}",str(slot))
+	let vars = game_state.trigger_state(g).vars
+	if has(vars,name) { return vars[name] }
+	return team<len(gs.score) ? gs.score[team] : num.zero()
+}
+
+fn koth_max(g:game.Game,c:config.Config) -> num.Num {
+	let m = core.modes_rules(g)
+	if m.koh { return m.koh_score }
+	return get(game_state.trigger_state(g).vars,c.koth_max_var,num.of(300))
+}
+
+fn blizzard(g:game.Game,c:config.Config) -> bool {
+	if let env = environment.environment_def(g) {
+		if let s = g.env_state { return env.weather.blizzard&&s.blizzard_state==0 }
+		return false
+	}
+	return get(game_state.trigger_state(g).vars,c.blizzard_var,num.zero())!=num.zero()
+}

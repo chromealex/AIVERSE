@@ -373,12 +373,21 @@ fn _size_value(next: data.Node, key: str, on: bool) -> data.Node! {
 		"androidEmulatorAbi" => {
 			let targets = _object(data.member(next, "targets"))
 			var android = _object(data.member(targets, "android"))
-			if on { data.put(android, "abis", ops.words(["arm64-v8a", "x86_64"])) } else { android = data.without(android, "abis") }
+			if on { android = data.without(android, "abis") } else { data.put(android, "abis", ops.words(["arm64-v8a", "armeabi-v7a"])) }
 			return _with_part(next, "targets", _with_part(targets, "android", android))
 		}
 		_ => { fail("Unknown size setting: "+key) }
 	}
 	return next
+}
+
+test "Android emulator toggle preserves both phone architectures and other target settings" {
+	let key = "androidEmulatorAbi"
+	let phones = _size_value(data.new_object(), key, false)?
+	assert data.write(phones)=="{\"targets\":{\"android\":{\"abis\":[\"arm64-v8a\",\"armeabi-v7a\"]}}}"
+	assert data.write(_size_value(phones, key, true)?)=="{}"
+	let custom = data.parse("{\"targets\":{\"android\":{\"optimizeSize\":false,\"abis\":[\"arm64-v8a\"]},\"web\":{}}}")?
+	assert data.write(_size_value(custom, key, true)?)=="{\"targets\":{\"android\":{\"optimizeSize\":false},\"web\":{}}}"
 }
 
 fn _size(r: _Request) -> data.Node! {

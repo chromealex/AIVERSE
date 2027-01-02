@@ -1,0 +1,35 @@
+use game/actor_content as content
+use fs
+use pack_writer as pw
+
+// tests/fledge/compare/old_sums/actor_pack_root.cpp gives
+// "inline adjacent local 0" for both absolute and relative disk paths.
+test "actor pack root collapses a missing parent before looking up local assets" {
+	let dir = fs.temp_dir()?
+	let w = pw.writer()
+	pw.add_data(w,"base","inline")?
+	pw.add_data(w,"part","adjacent")?
+	let s = pw.split_options()
+	s.base = ["base"]
+	let built = pw.write_split_files(w,fs.join(dir,"content.rpak"),dir,pw.options(),s)?
+	assert len(built.chunks)==1
+	fs.write(fs.join(dir,"loose"),"local")?
+	let read = content.reader(content.disk(),dir+"/absent/../.")
+	assert read("base")?=="inline"&&read("part")?=="adjacent"&&read("loose")?=="local"
+	if let _ = read("../loose") { assert false } else why { assert contains(why,"invalid content path") }
+	fs.remove(dir)?
+}
+
+test "actor pack root retains virtual names" {
+	let files = content.memory(path=>path=="virtual/absent/.././cell" ? [65] : fail("missing"))
+	let read = content.reader(files,"virtual/absent/../.")
+	assert read("cell")?=="A"
+}
+
+test "actor pack root keeps the working directory drive and server prefix" {
+	assert content.disk_root("missing/../game","/games",false)=="/games/game"
+	assert content.disk_root("/../game","/games",false)=="/game"
+	assert content.disk_root("missing/../game","C:/games",true)=="C:/games/game"
+	assert content.disk_root("D:/../game","C:/games",true)=="D:/game"
+	assert content.disk_root("//server/share/dir/../game","C:/games",true)=="//server/share/game"
+}

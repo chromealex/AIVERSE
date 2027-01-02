@@ -1,0 +1,98 @@
+// Public controllers as in compare/old_sums/vehicle_controller.cpp.
+// Straight-line drives make the same digest portable across libm variants.
+use game/vehicle_controllers as c
+use game/vehicles
+use game/actor_vehicles
+use game/outside
+use game/vec
+use game/pairs
+use game/num
+
+fn _word(h:[u64],n:long) { h[0]=unchecked((h[0]^u64(n))*1099511628211) }
+fn _number(h:[u64],n:num.Num) { _word(h,unchecked(long(num.bits(n)))) }
+fn _xyz(x,y,z:int)->vec.V3 = vec.V3 {x:num.of(x),y:num.of(y),z:num.of(z)}
+fn _checks(h:[u64],d:c.VehicleControllerDef) {
+	for v in [c.sound_wheeled(d.wheeled),c.sound_tracked(d.tracked),c.sound_hover(d.hover),c.sound_flight(d.flight)] {
+		_word(h,v ? 1 : 0)
+	}
+}
+
+test "vehicle controller configuration, suspension, collisions and straight drives match C++" {
+	let h:[u64]=[14695981039346656037]
+	let bad=c.usual_vehicle()
+	_checks(h,bad)
+	pairs.resize(bad.wheeled.gears,17,num.zero())
+	bad.tracked.track_width=num.zero()
+	bad.hover.turn_rate=num.of(11)
+	bad.flight.recover_speed=num.zero()
+	_checks(h,bad)
+	let d=c.usual_vehicle()
+	let z=num.zero()
+	for kind in 0..4 {
+		d.kind=c.vehicle_kind_of(kind)
+		let s=c.make_vehicle_state(d,_xyz(1,2,-3),z)
+		c.set_vehicle_body(s,c.VehicleBodyMotion {heave:num.one(),heave_rate:num.of(2),pitch:z,pitch_rate:num.of(4),roll:z,roll_rate:num.of(6)})
+		for v in [s.sink,s.airspeed,s.pitch,s.track_left,s.roll,s.track_right] { _number(h,v) }
+		s.initialized=true
+		s.gear=4
+		s.last_tick=10
+		s.shift_until=612
+		_word(h,c.sound_state(s) ? 1 : 0)
+		c.respawn_vehicle(d,s,_xyz(0,0,1),z)
+		_word(h,c.sound_state(s) ? 1 : 0)
+		_word(h,s.last_tick)
+		_word(h,s.gear)
+		_number(h,s.rpm)
+		s.velocity=_xyz(-3,4,5)
+		_number(h,c.vehicle_resolve_collision(s,_xyz(0,1,2),_xyz(1,0,0),num.of(3)))
+		_number(h,s.velocity.x)
+		_number(h,c.vehicle_forward_speed(s))
+		let b=c.new_vehicle_state()
+		b.velocity=_xyz(9,0,0)
+		_number(h,c.vehicle_resolve_pair(s,b,_xyz(1,0,0),num.ratio(1,2),num.one(),num.of(3)))
+		_number(h,s.velocity.x)
+		_number(h,b.velocity.x)
+		c.respawn_vehicle(d,s,_xyz(0,0,0),z)
+		let input=c.new_vehicle_input()
+		input.throttle=num.ratio(1,2)
+		for t in 11..35 {
+			let step=pairs.the(c.step_vehicle(d,s,t,num.ratio(1,60),input,c.new_vehicle_contacts(),c.new_vehicle_performance()))
+			_number(h,s.position.y)
+			_number(h,s.position.z)
+			_number(h,s.rpm)
+			_number(h,step.forward_speed)
+			_word(h,step.telemetry.wheel_count)
+		}
+	}
+	assert h[0]==(num.FLOAT ? 928893139875964375 : 16979662792479876188)
+}
+
+test "vehicle controller body writes preserve drive identity and both save validators agree" {
+	let d=vehicles.new_vehicle_drive()
+	let s=d.controller
+	s.position=_xyz(3,4,5)
+	s.gear=3
+	let body=c.vehicle_body(s)
+	body.pitch=num.ratio(1,8)
+	body.roll=num.ratio(-1,4)
+	body.heave_rate=num.of(9)
+	c.set_vehicle_body(s,body)
+	assert s.position==_xyz(3,4,5)&&s.gear==3&&s.pitch==body.pitch&&s.roll==body.roll&&s.airspeed==num.of(9)
+	assert actor_vehicles.sound_state(s)&&outside.vehicles_valid(d)
+	s.gear=17
+	assert !actor_vehicles.sound_state(s)&&!outside.vehicles_valid(d)
+}
+
+test "vehicle controller rejects oversized wheel and grip lists without writing the state" {
+	let d=c.usual_vehicle()
+	let s=c.new_vehicle_state()
+	pairs.resize(d.wheeled.wheels,17,d.wheeled.wheels[0])
+	assert !c.sound_wheeled(d.wheeled)&&!c.sound(d)
+	let rows=c.prepare(d)
+	assert rows.kind==-1&&len(rows.numbers)==0&&len(rows.counts)==0
+	assert c.step_vehicle(d,s,1,num.ratio(1,60),c.new_vehicle_input(),c.new_vehicle_contacts(),c.new_vehicle_performance())==none
+	assert !s.initialized&&s.last_tick==0
+	pairs.resize(d.wheeled.wheels,4,d.wheeled.wheels[0])
+	pairs.resize(d.wheeled.lateral_grip,65,d.wheeled.lateral_grip[0])
+	assert !c.sound_wheeled(d.wheeled)&&!c.sound(d)
+}

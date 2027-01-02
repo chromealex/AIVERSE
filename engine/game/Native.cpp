@@ -25,16 +25,21 @@ void hashState(Hasher& h, const NativeState& s) {
     }
 }
 }
-void openNativeLua(lua_State* L, const Json& rules, const std::vector<NativeDefinition>& definitions) {
-    if (!rules.has("nativeModules") || !rules["nativeModules"].isArray()) return;
+std::vector<NativeLuaLibrary> nativeLuaLibraries(const Json& rules, const std::vector<NativeDefinition>& definitions) {
+    std::vector<NativeLuaLibrary> libraries;
+    if (!rules["nativeModules"].isArray()) return libraries;
     for (const auto& item : rules["nativeModules"].items()) {
         if (!item.isObject()) continue;
         const std::string id = item.getStr("id");
         for (const auto& d : definitions) if (d.id == id && d.create) {
-            if (auto instance = d.create()) instance->openLua(L);
+            if (auto instance = d.create(); instance && instance->exportsLua()) libraries.push_back(instance->openLua);
             break;
         }
     }
+    return libraries;
+}
+void openNativeLua(lua_State* L, const Json& rules, const std::vector<NativeDefinition>& definitions) {
+    for (auto open : nativeLuaLibraries(rules, definitions)) open(L);
 }
 void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
                          const std::vector<NativeDefinition>& definitions) {

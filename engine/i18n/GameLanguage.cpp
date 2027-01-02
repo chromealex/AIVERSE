@@ -15,6 +15,15 @@ std::string nemi::game::mapStem(const std::string& mapFile) {
 
 namespace nemi::i18n {
 
+// CoreFoundation and the generated header both declare Size and Style.
+std::vector<std::string> rawSystemLanguages();
+
+std::vector<std::string> systemLanguages() {
+    const auto raw = rawSystemLanguages();
+    const ThreadMemory memory;
+    return texts(nemi_fdg_language_tags(GivenTexts(raw)));
+}
+
 const std::vector<std::string> kDefaultLangDirs = {"engine/lang", "lang"};
 
 GameLanguages readGameLanguages(const Json& manifest) {

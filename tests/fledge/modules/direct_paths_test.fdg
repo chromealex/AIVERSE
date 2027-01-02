@@ -1,0 +1,77 @@
+use game/map_grid as grid
+use game/map_ways as ways
+use game/outside
+use map_ways as engine_ways
+
+test "direct and time sliced search agree with budgets, detours and reused rows" {
+	let direct = ways.new_map_rows()
+	let sliced = ways.new_map_rows()
+	let flat = ways.new_map_rows()
+	for w in [12, 21, 12] {
+		let g = grid.new_map_grid()
+		grid.map_grid_init(g,w,12)
+		for height in [10, 12] {
+			grid.block(g,6,0,1,height,1)
+			let l = grid.map_grid_land(g,1,-1)
+			for k in 0..12 {
+				let start = k*w+1
+				let goal = (11-k)*w+w-2
+				let aim = grid.aim_at(g,goal,goal%w,goal/w)
+				let body = ways.MapBody {size:0,start,goal,room:[],taken:[]}
+				for budget in [0,1,7,500] {
+					let cells = [-1]
+					let found = outside.map_ways_map_way(direct,l,body,aim,start,goal,budget,cells)
+					let s = ways.new_map_search()
+					outside.map_ways_map_search_begin(s,sliced,l,body,aim,start,goal,budget)
+					while !outside.map_ways_map_search_step(s,l,body,aim,3) {}
+					let expected = outside.map_ways_cells(s)
+					let plane = outside._plane(l,body)
+					let raw = outside.flat_way(flat,plane,goal%w,goal/w,start,goal,budget)
+					let route = engine_ways.cells(raw)
+					assert found==(raw.state==engine_ways.FOUND)&&flat.now==direct.now
+					assert len(route)==len(expected)
+					for i in 0..len(expected) { assert route[i]==expected[i] }
+					assert found==(s.state[0]==2)&&direct.now==sliced.now
+					assert cells[0]==-1&&len(cells)==len(expected)+1
+					for i in 0..len(expected) { assert cells[i+1]==expected[i] }
+				}
+			}
+			grid.block(g,6,0,1,height,-1)
+		}
+	}
+}
+
+test "direct frontier preserves every wide search label through penalties and ties" {
+	let a = ways.new_map_rows()
+	let b = ways.new_map_rows()
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,19,13)
+	grid.block(g,9,1,1,11,1)
+	let l = grid.map_grid_land(g,1,-1)
+	let n = len(l.steps)
+	let room: [u8] = array(n,0)
+	let taken: [u8] = array(n,0)
+	for i in 0..n {
+		room[i] = (i*37+i/19)%4
+		taken[i] = (i%7==1||i%11==3) ? 1 : 0
+	}
+	for goal in [0,18,123,246] {
+		let guess = engine_ways.Straight {width:19,x:goal%19,y:goal/19}
+		for size in [0,2] {
+			let body = ways.MapBody {size,start:115,goal,room,taken}
+			let plane = outside._plane(l,body)
+			for budget in [0,1,2,7,23,92,500] {
+				let fast = outside.flat_way(a,plane,guess.x,guess.y,115,goal,budget)
+				outside._begin_rows(b,n)
+				let slow = engine_ways.search(b.cost,b.round,b.before,b.now,115,goal,budget,guess)
+				engine_ways.go_on(slow,plane.land,plane.body,guess,2147483647)
+				assert fast.state==slow.state&&fast.best==slow.best&&fast.left==slow.left
+				assert fast.nearest==slow.nearest
+				for i in 0..n {
+					assert a.round[i]==b.round[i]
+					assert a.cost[i]==b.cost[i]&&a.before[i]==b.before[i]
+				}
+			}
+		}
+	}
+}

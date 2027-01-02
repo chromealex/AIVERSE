@@ -1,0 +1,32 @@
+// tests/net_tests.cpp lockstep_project_setting_requires_explicit_deterministic_mode
+use game_data as data
+use project_multiplayer as mp
+
+fn _read(s:str) -> mp.Project! = mp.check(data.parse(s)?)
+
+test "multiplayer project checks explicit deterministic lockstep in either build" {
+	for s in ["{}",@"{""multiplayer"":null}",@"{""multiplayer"":{""mode"":""none""}}", @"{""multiplayer"":{""mode"":4}}"] {
+		let p=_read(s)?
+		assert mp.ok(p)&&mp.name(p.mode)=="none"&&!p.numeric_set&&p.numeric=="float"
+	}
+	let game=data.parse(@"{""multiplayer"":{""mode"":""lockstep""}}")?
+	let implicit=mp.check(game)
+	assert !mp.ok(implicit)&&mp.name(implicit.mode)=="lockstep"&&contains(implicit.error,"explicitly")
+	let sim=data.new_object()
+	data.put(game,"simulation",sim)
+	data.put(sim,"numericMode",data.text_of("float"))
+	assert contains(mp.check(game).error,"float results differ")
+	data.put(sim,"numericMode",data.text_of("deterministic"))
+	let p=mp.check(game)
+	assert mp.ok(p)&&p.numeric_set&&p.numeric=="deterministic"&&p.mode==mp.Mode.Lockstep
+}
+
+test "multiplayer project reports invalid numeric mode first and admits authoritative float" {
+	let a=_read(@"{""multiplayer"":{""mode"":""authoritative""}}")?
+	assert mp.ok(a)&&mp.name(a.mode)=="authoritative"&&!a.numeric_set
+	assert mp.ok(_read(@"{""multiplayer"":{""mode"":""authoritative""},""simulation"":{""numericMode"":""float""}}")?)
+	let b=_read(@"{""multiplayer"":""lockstep"",""simulation"":{""numericMode"":""fixed""}}")?
+	assert !mp.ok(b)&&b.numeric_set&&b.numeric=="float"&&starts_with(b.error,"simulation.numericMode")
+	assert starts_with(_read(@"{""multiplayer"":""lockstep""}")?.error,"multiplayer must be an object")
+	assert ends_with(_read(@"{""multiplayer"":{""mode"":""p2p""}}")?.error,"not \"p2p\"")
+}

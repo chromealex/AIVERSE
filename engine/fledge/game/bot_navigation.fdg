@@ -1,0 +1,78 @@
+// engine/bots/Navigation.h. Static authored routes over the actor world's
+// solids. Ordered sweeps and the search budget stay with bot_ways.
+use bot_ways
+use game/num
+use game/vec
+use world_solids as world
+
+const DEFAULT_BUDGET: long = 2048
+
+struct Waypoint { point: vec.V3, cover: bool, links: [long] }
+struct Points { coords: [num.Num], cover: [u8], offsets: [int], links: [long] }
+
+// Freeze the graph once for repeated queries or combatant patrols. Keep
+// duplicate links as each one consumes budget during a bounded search.
+fn prepare(nodes: [Waypoint]) -> Points? {
+	if len(nodes)>512 { return none }
+	var total = 0
+	for n in nodes {
+		if len(n.links)>4096-total { return none }
+		total += len(n.links)
+	}
+	let coords = array(3*len(nodes),num.zero())
+	let offsets = array(len(nodes)+1,0)
+	let links: [long] = array(total,0)
+	let cover: [u8] = array(len(nodes),0)
+	var j = 0
+	for i in 0..len(nodes) {
+		let n = nodes[i]
+		coords[3*i] = n.point.x
+		coords[3*i+1] = n.point.y
+		coords[3*i+2] = n.point.z
+		cover[i] = n.cover ? 1 : 0
+		for k in n.links { links[j] = k; j += 1 }
+		offsets[i+1] = j
+	}
+	if !bot_ways.sound(coords,offsets,links) { return none }
+	return Points {coords,cover,offsets,links}
+}
+
+fn valid(nodes: [Waypoint]) -> bool = len(nodes)==0||prepare(nodes)!=none
+
+fn clear_path(w: world.Solids[num.Num], from, to: vec.V3, radius, height: num.Num) -> bool {
+	let half = num.part(height,2)
+	let p = world.point(from.x,from.y+half,from.z)
+	let d = world.point(to.x-from.x,to.y-from.y,to.z-from.z)
+	return !world.any_hit(w,p,d,world.point(radius,half-num.ratio(1,100),radius))
+}
+
+fn _at(p: Points, from, goal: vec.V3, i: int) -> vec.V3 {
+	let count = len(p.cover)
+	if i>=count { return i==count ? from : goal }
+	return vec.V3 {x:p.coords[3*i],y:p.coords[3*i+1],z:p.coords[3*i+2]}
+}
+
+fn _around(w: world.Solids[num.Num], p: Points, from, goal: vec.V3, radius, height: num.Num, budget: long) -> vec.V3? {
+	let i = bot_ways.after_blocked(p.offsets,p.links,min(budget,2147483647)-1,
+		(a,b)=>clear_path(w,_at(p,from,goal,a),_at(p,from,goal,b),radius,height))
+	if i<0 { return none }
+	return _at(p,from,goal,i)
+}
+
+// Points must come from prepare. Only the graph is cached, never visibility.
+fn step(w: world.Solids[num.Num], p: Points, from, goal: vec.V3, radius, height: num.Num, budget: long) -> vec.V3? {
+	if budget<=0 { return none }
+	if clear_path(w,from,goal,radius,height) { return goal }
+	if budget==1||len(p.cover)==0 { return none }
+	return _around(w,p,from,goal,radius,height,budget)
+}
+
+fn waypoint_step(w: world.Solids[num.Num], nodes: [Waypoint], from, goal: vec.V3, radius, height: num.Num, budget: long) -> vec.V3? {
+	if budget<=0 { return none }
+	// A straight sweep is permitted even for a bad graph. Combatant commands
+	// reject bad graphs at admission instead.
+	if clear_path(w,from,goal,radius,height) { return goal }
+	if budget==1||len(nodes)==0 { return none }
+	if let p = prepare(nodes) { return _around(w,p,from,goal,radius,height,budget) }
+	return none
+}

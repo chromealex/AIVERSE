@@ -1,0 +1,180 @@
+// UnitBattle.cpp. Read the assets once on the host. A client starts with the
+// map it received, which can differ from the map in its project.
+use actor_project
+use game/battle_bot
+use game/battle_map
+use game/command
+use game/direct_control
+use game/direct_rules
+use game/game_core
+use game/match_run
+use game/match_setup
+use game/match_start
+use game/num
+use game/pools
+use game/rule_scripts
+use game/wizard_binding as wizard
+use required_files
+use game_data as data
+use project_keys as keys_of
+
+struct BattleProject {
+	id, map_json, rules: str
+	steer_ms, ability_ms: u32
+	rules_script: bool
+}
+
+fn _control(r: data.Node) -> data.Node! = keys_of.upgrade(r, keys_of.DIRECT_CONTROL, keys_of.OLD_CONTROL)
+
+// The compatibility payload carries the old sources. Execution is supplied
+// separately by each game's compiled rule_scripts.Scripts.
+fn _required(text: str, todo: [str]) {
+	required_files.append_paths(text,todo)
+}
+
+// Script.cpp scriptFiles deduplicates per domain, preserving first use.
+fn script_files(rules,map_:data.Node,key:str) -> [str] {
+	let files:[str] = []
+	for part in [rules,map_] {
+		let list = data.member(part,key)
+		if list.kind!=data.LIST { continue }
+		for item in list.items {
+			if item.kind==data.TEXT&&!contains(files,item.text) { push(files,item.text) }
+		}
+	}
+	return files
+}
+
+// Script.cpp hostRules selects only the declarations. ActorRunner passes
+// the original documents unchanged to both hosts for the content checksum.
+fn actor_declarations(doc:data.Node) -> data.Node! {
+	if data.has_name(doc,"wizardData") { fail("wizardData requires standalone Fledge headless") }
+	let selected = data.new_object()
+	for i in 0..len(doc.names) {
+		let key = doc.names[i]
+		if key!="scripts"&&key!="fledgeRules" { continue }
+		if data.has_name(selected,key) { fail("duplicate script declaration: "+key) }
+		data.put(selected,key,doc.items[i])
+	}
+	return selected
+}
+
+fn entries(rules,map_:data.Node) -> [str]! = entries_for(rules,map_,false)?
+
+// Server, battle and other hosts keep the default refusal. The offline game
+// runner also installs the grid systems on a shared world-space map.
+fn entries_for(rules,map_:data.Node,offline_game:bool) -> [str]! {
+	let names = script_files(rules,map_,"scripts")
+	if direct_rules.requested(rules,map_)&&match_setup.world_space(map_) {
+		if !offline_game||!match_setup.grid_content(rules,map_)||data.member(rules,"voxelGame").kind==data.OBJECT {
+			fail("actor: fledgeRules are not supported")
+		}
+	}
+	direct_rules.append(names,rules,map_)?
+	wizard.append_data(names,rules,map_)?
+	return names
+}
+
+fn embed_scripts(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
+	embed_entries(rules,map_,entries(rules,map_)?,read)?
+}
+
+fn embed_entries(rules,map_:data.Node,names:[str],read:fn(str)->str!) -> ! {
+	let todo = filter(names,file=>!direct_rules.tagged(file))
+	for file in script_files(rules,map_,"viewScripts") {
+		if direct_rules.tagged(file) { fail("headless: invalid view script path") }
+		if ends_with(file,".json") { fail("use wizardData for JSON") }
+		push(todo,file)
+	}
+	let count = len(todo)
+	if count==0 { return }
+	var missing = ""
+	let sources = data.new_object()
+	var i = 0
+	while i<len(todo) {
+		let file = todo[i]
+		i++
+		if data.has_name(sources, file) { continue }
+		if let text = read(file) {
+			if !wizard.is_data(file) { _required(text, todo) }
+			data.put(sources, file, data.text_of(text))
+		} else _ {
+			if i<=count&&missing=="" { missing = file }
+		}
+	}
+	data.put(rules, "$scriptSources", sources)
+	if missing!="" { fail("script not found: "+missing) }
+}
+
+fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
+	if let _ = embed_scripts(rules,map_,read) {} else why { fail("scripts: "+why) }
+}
+
+fn _has_scripts(x: data.Node) -> bool {
+	if data.has_name(x,"fledgeRules")||len(data.member(x,"wizardData").items)>0 { return true }
+	let files = data.member(x, "scripts")
+	return files.kind==data.LIST&&any(files.items, f => f.kind==data.TEXT)
+}
+
+// The host supplies a reader scoped to the project's content root.
+fn load(read: fn(str) -> str!, map_file, inline_map, patch: str) -> BattleProject! {
+	let manifest = data.parse(read("game.json")?)?
+	let maps = data.member(manifest, "maps")
+	let first = maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0], "file", "") : ""
+	let source = inline_map!="" ? inline_map : read(map_file!="" ? map_file : first)?
+	let m = match battle_map.prepare(source, read) {
+		ok(x) => x
+		err(why) => fail("map: "+why)
+	}
+	var rules = _control(actor_project.rules_of(data.text_in(manifest, "rules", "rules.json"), read)?)?
+	if patch!="" { rules = data._over(rules, _control(data.parse(patch)?)?) }
+	_embed(rules, m, read)?
+	if data.member(rules, keys_of.DIRECT_CONTROL).kind!=data.OBJECT { fail("rules have no \"directControl\" block (no heroes to steer)") }
+	return BattleProject { id: "rts-"+data.text_in(manifest, "id", "rts"), map_json: data.write(m), rules: data.write(rules), steer_ms: 100, ability_ms: 2500, rules_script: _has_scripts(rules) }
+}
+
+fn create(p: BattleProject, map_json: str, seed: u64, rate, delay: long, record: bool, role: match_run.Role, script: rule_scripts.Scripts?) -> match_run.Run! {
+	if script==none&&(p.rules_script||_has_scripts(data.parse(map_json)?)) {
+		fail("battle: the project needs compiled rule scripts")
+	}
+	let m = match_setup.begin(match_setup.Wish {
+		rules: p.rules, map_: map_json, seed, rate, delay, record, role, script, ways: -1, host: none
+	})?
+	return m.run
+}
+
+fn bot(p: BattleProject, r: match_run.Run, slot: int, t: battle_bot.BattleThumbs, now: u64, out: [command.Command]) {
+	battle_bot.bot(r, slot, t, now, p.steer_ms, p.ability_ms, out)
+}
+
+fn result_blob(r: match_run.Run) -> [u8] = game_core.outcome_blob(r.g)
+
+value struct BattlePosition { x, z: f32 }
+
+fn _position(r: match_run.Run, e: pools.Entity) -> BattlePosition {
+	let pos = pools.get(r.g.transform, e).pos
+	return BattlePosition { x: f32(num.float(pos.x)), z: f32(num.float(pos.z)) }
+}
+
+fn hero_positions(r: match_run.Run, out: {u64: BattlePosition}) {
+	let g = r.g
+	if direct_control.direct_control_rules(g)==none { return }
+	for p in match_start.players(g) {
+		let hero = direct_control.direct_control_hero_of(g, p.slot)
+		if hero!=pools.nobody() { out[u64(p.slot)] = _position(r, hero) }
+		for e in direct_control.direct_control_squad_of(g, p.slot) {
+			out[(u64(1)<<63)|pools.packed(e)] = _position(r, e)
+		}
+	}
+}
+
+// A load test can damage confirmed state deliberately to test desync reports.
+fn corrupt(r: match_run.Run, slot: int) {
+	let g = r.g
+	if direct_control.direct_control_rules(g)==none { return }
+	let hero = direct_control.direct_control_hero_of(g, slot)
+	if hero!=pools.nobody() {
+		let row = pools.row(g.unit, hero)
+		g.unit.data[row].hp -= num.one()
+	}
+}

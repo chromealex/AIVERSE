@@ -1,0 +1,87 @@
+// A project maps its native fields to the four words of Interpreter.c and
+// consumes the return word and grants. Only fields enter match snapshots.
+// GPU-TWIN and SIMD exempt for serial script dispatch and ordered grants.
+use game/game
+use game/pairs
+use game/pools
+use game/script_order
+use game/twin_api as api
+
+struct Buffer { args, players, result: [long], hook:int }
+struct Projection {
+	inputs: fn(game.Game,{str:long},Buffer) -> !
+	apply: fn(game.Game,{str:long},Buffer,int) -> !
+}
+
+// One buffer per prepared script. No match or module state is cached here.
+fn buffer() -> Buffer = Buffer {args:array(4,long(0)),players:[],result:[long(0)],hook:script_order.TICK}
+
+fn read(p:Projection,g:game.Game,fields:{str:long},b:Buffer) -> ! {
+	read_hook(p,g,fields,b,script_order.TICK)?
+}
+
+// Both projection callbacks see the same hook, even after a failed prior call.
+fn read_hook(p:Projection,g:game.Game,fields:{str:long},b:Buffer,hook:int) -> ! {
+	b.hook = hook
+	if len(b.players)>0 { pairs.clear(b.players) }
+	if len(b.args)!=4 { pairs.resize(b.args,4,long(0)) }
+	b.args[0] = 0
+	b.args[1] = 0
+	b.args[2] = 0
+	b.args[3] = 0
+	let inputs = p.inputs
+	inputs(g,fields,b)?
+	// nemi_script_tick reads exactly four words and accepts at most 254
+	// seats. The output is one return value and at most one pair per seat.
+	if len(b.args)!=4||len(b.players)>254 { fail("invalid script inputs") }
+	if len(b.result)!=1+2*len(b.players) { pairs.resize(b.result,int(1+2*len(b.players)),long(0)) }
+	return
+}
+
+fn write(p:Projection,g:game.Game,fields:{str:long},b:Buffer,count:int) -> ! {
+	if count<0||count>len(b.players)||len(b.result)<1+2*count { fail("invalid script result") }
+	let apply = p.apply
+	apply(g,fields,b,count)?
+}
+
+fn pulse() -> Projection = Projection {inputs:_pulse_inputs,apply:_pulse_apply}
+
+fn _pulse_inputs(g:game.Game,f:{str:long},b:Buffer) -> ! {
+	let period = get(f,"cfg.period",long(0))
+	if period<1||!has(f,"cfg.amount") { fail("invalid Pulse state") }
+	b.args[0] = g.tick
+	b.args[1] = period
+	b.args[2] = f["cfg.amount"]
+	b.args[3] = get(f,"pulse",long(0))
+}
+
+fn _pulse_apply(g:game.Game,f:{str:long},b:Buffer,count:int) -> ! {
+	// NativeState recreates a missing counter only on a pulse, unless the
+	// script explicitly changes its value between pulses.
+	if b.result[0]!=0||has(f,"pulse")||g.tick%b.args[1]==0 { f["pulse"] = b.result[0] }
+}
+
+fn income() -> Projection = Projection {inputs:_income_inputs,apply:_income_apply}
+
+fn _income_inputs(g:game.Game,f:{str:long},b:Buffer) -> ! {
+	if !has(f,"resource")||!has(f,"amount") { fail("invalid Income state") }
+	b.args[0] = g.tick
+	b.args[1] = g.tick_rate
+	b.args[2] = f["resource"]
+	b.args[3] = f["amount"]
+	// Same order as game.players(), without allocating an intermediate list.
+	if let roster = g.player_roster {
+		for e in roster.by_slot {
+			let slot = pools.get(g.player_info,e).slot
+			if api.player_alive(g,slot)? { push(b.players,long(slot)) }
+		}
+	}
+}
+
+fn _income_apply(g:game.Game,f:{str:long},b:Buffer,count:int) -> ! {
+	if count>0 {
+		let resource = api.resource_name(g,b.args[2])?
+		for i in 0..count { api.give(g,b.result[1+2*i],resource,b.result[2+2*i])? }
+	}
+	f["amount"] = b.result[0]
+}

@@ -5,18 +5,18 @@ description: Use Nemi persistent world sessions, durable ledger WAL, checkpoints
 
 # Persistent world
 
-Use engine/world/PersistentWorldSession.h for genre-independent durable region ownership. The current implementation persists RegionEntityLedger only, not arbitrary ECS components or full gameplay state. Never claim a complete game save from this API.
+Use `engine/fledge/world_session.fdg` for durable region ownership. Select `world_state.only_book()` for a ledger of stable entity IDs, locations and revisions. A ledger alone cannot restore arbitrary components or gameplay state.
 
-## Workflow
+## Ledger workflow in Fledge
 
-- Create an existing private empty directory and supply a unique nonzero 16-byte world UUID. Call create(dir,uuid,initialLedger) or open(dir,uuid,maxCheckpointBytes,repairIncompleteTail).
-- Check every result. Hold the session for the entire authoritative lifetime; do not unlink lock files or bypass the session using low-level writers.
-- Call transactFinalized(callback) only at an authoritative finality barrier, never on speculative rollback ticks. Callback uses transaction methods only, returns false on refusal, and must not reenter or publish external side effects.
+- Allocate `world_session.session(world_state.only_book(), maxCheckpointBytes)`. Use an existing private empty directory and a unique nonzero 16-byte world UUID for `create(s, dir, uuid, world_state.start(initialLedger))`. Reopen with `open(s, dir, uuid, repairIncompleteTail)`.
+- Check every result. Hold the session for the entire authoritative lifetime and call `close(s)` when done. Never unlink lock files or bypass the session using low-level writers.
+- At an authoritative finality barrier, encode every mutation in chronological order with `world_state.step_bytes(s.rules, firstRevision, changes, [], [], [])`. Keep repeated changes to the same ID. Skip an empty step. Call `commit(s, frame, validate)` with a side-effect-free validator. See `tests/fledge/compare/actors/ledgers.fdg`.
 - On ambiguous write or rotation failure, stop simulation, close and recover. Never blindly retry a transaction.
-- checkpoint(unusedIncreasingGeneration) rotates the WAL and retains older generations.
-- backups(maxBytes,validate) lists metadata or performs expensive full verification. Metadata alone is not proof of recoverability.
-- retentionPlan(policy) previews deletion; cleanupRetention(policy) removes eligible older pairs. keepPrevious is a minimum; maxBytes is a soft budget. Active and orphan files are protected.
-- forkGeneration(generation,destination,newUuid,maxBytes) copies recovered ledger into an existing empty private directory. Original remains unchanged.
+- `checkpoint(s, unusedIncreasingGeneration, 0, 0)` rotates the WAL and retains older generations.
+- `backups(s, validate)` lists generations. Only full validation checks recoverability.
+- Preview deletions with `plan(s, keep)` before calling `clean(s, keep)`. In `world_files.Keeping`, `previous` is a minimum and `most` is a soft byte budget. Active and orphan files stay protected.
+- `fork(s, generation, destination, newUuid)` creates an independent world in an existing empty directory. To accept an incomplete final frame explicitly, use `fork_complete_frames` with the same arguments. It copies only complete records and leaves the original WAL untouched.
 
 ## Unified ECS checkpoint and WAL (experimental)
 
@@ -156,7 +156,7 @@ Saved rules/map and project root are captured on the Workspace owner thread. Wor
 
 ## Implementation
 
-RegionWalFrame/Reader/Writer/Transaction/Commit/Finality provide bounded CRC frames, contiguous sequences, durable append and atomic ledger replay. RegionCheckpointManifest/Publish/Load/Archive bind generation and SHA256 to checkpoint and WAL prefix. RegionWorldSessionLock provides local cooperating-process exclusivity, not distributed consensus.
+`world_wal.fdg` and `world_session.fdg` provide bounded CRC frames, contiguous sequences, durable append and atomic ledger replay. The remaining C++ unified session uses RegionWalFrame/Reader/Writer/Transaction. RegionCheckpointManifest/Publish/Load/Archive bind generation and SHA256 to checkpoint and WAL prefix. RegionWorldSessionLock provides local cooperating-process exclusivity, not distributed consensus.
 
 Native Archive and pack SHA256 are reused; link the existing SHA256 implementation. POSIX and Win32 paths are source implementations, not validated platform guarantees. WebGL is unsupported. Do not use pageSince or coalesced ECS dirty journals as a lossless WAL.
 

@@ -100,7 +100,7 @@ bool communityDialoguePending(g::GameCore& game,Simulation& sim,Entity base,cons
 }
 // Explicit project-owned command/catalog identity. Only the optional local
 // authoritative host enables this decoder; no network client input is trusted.
-inline constexpr std::uint16_t communityLlmReplyCommand=0x7ffe;
+inline constexpr std::uint16_t communityLlmReplyCommand=0x7ffd;
 inline constexpr std::uint64_t communityLlmCatalog=0x434f4d4d4c4c4d31ULL;
 inline bool communityLlmPending(const World& w,Entity actor){
     const auto* c=w.tryGetConst<AiLlmBridgeComponent>(actor);

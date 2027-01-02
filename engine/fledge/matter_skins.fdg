@@ -153,12 +153,9 @@ fn _corner(s: _Skin, part, x, y, z: int) -> int {
 fn _more(s: _Skin, sum: vec3, i: int) -> vec3 {
 	let f = s.f
 	let m = int(f.matter[i])
-	let l = f.laws[m]
 	let t = f32(heat.temperature(f, i))/f32(heat.KELVIN)
 	let light = seen.within((t-850.0)/1500.0, 0.0, 1.0)
-	let e = f.energy[i]
-	let done: f32 = e>=l.melt_to ? 1.0 : 0.0
-	let melted: f32 = l.melt_to<=l.melt_from ? done : seen.within(f32(e-l.melt_from)/f32(l.melt_to-l.melt_from), 0.0, 1.0)
+	let melted = heat.melted(f, i)
 	let ember = vec3(1.0, 0.1+0.55*light*light, 0.02+0.22*light*light*light)
 	let own = s.cold[m-1]+(s.wet[m-1]-s.cold[m-1])*melted
 	return sum+own+(ember-own)*light
@@ -475,4 +472,12 @@ test "one cell has six sides" {
 	let used = array(12, 0)
 	heat_skin(f, count, corners, array(36, 0), used)
 	assert used[0]==8&&used[1]==36
+
+	// The same ice cell at a quarter of its latent heat keeps the original blended colour.
+	f.matter[13] = 1
+	let law = f.laws[1]
+	f.energy[13] = law.melt_from+(law.melt_to-law.melt_from)/4
+	heat_sides(f, count)
+	heat_skin(f, count, corners, array(36, 0), used)
+	assert count[_CLEAR]==6&&corners[0].colour==u32(0xffe8bb7c)
 }

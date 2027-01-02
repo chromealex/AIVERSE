@@ -3,6 +3,7 @@
 use chunk_loads
 use key_lock
 use pack_folder
+use pack_compression
 
 // Files of a split pack that are fetched
 @export(nemi_fdg_chunk_state_name) fn state_name(state: int) -> str = chunk_loads.state_name(state)
@@ -34,3 +35,11 @@ use pack_folder
 // Folders that go into a pack
 @export(nemi_fdg_pack_patterns) fn patterns(path: str) -> [str] = pack_folder.patterns(path)
 @export(nemi_fdg_pack_files) fn files(dir: str, ignore: [str], links: bool) -> [str] = pack_folder.files(dir, ignore, links)
+
+@export(nemi_fdg_pack_compress_files) fn compress_files(raw,names:[str],sizes:[long],same:[int],
+	threads,level:int,patterns:[str],efforts:[int]) -> [str] {
+	return pack_compression.compress_files(raw,names,sizes,same,threads,level,patterns,efforts)
+}
+
+@export(nemi_fdg_pack_checksums) fn checksums(raw:[str],threads:int) -> [long] =
+	pack_compression.checksums(raw,threads)

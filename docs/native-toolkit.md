@@ -56,9 +56,11 @@ though the standalone migration helpers can preserve them for offline review.
 Declare commandAccess() beside command() and list every additional component
 and resource dependency. Static typed modules require a rebuild after code changes.
 
-For arbitrary LivePatch logic regions, reloadable configuration, Lua twins
-and WebAssembly side modules, use tools/agent_bridge/native_module.py.
-The adapter keeps NativeState as the sole runtime state for those modules.
+For standalone counters use tools/agent_bridge/native_module.py new with
+a Fledge tick body. It generates an installer and an editable interpreter
+script. Select --cpp for native LivePatch logic regions, reloadable C++
+extensions and WebAssembly side modules. The native adapter keeps
+NativeState as the sole runtime state for those modules.
 See [native module contracts](native-modules.md).
 
 ## Runtime policies

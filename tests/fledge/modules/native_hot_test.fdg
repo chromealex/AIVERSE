@@ -1,0 +1,117 @@
+use agent_link
+use digests
+use game/native_hot as hot
+
+// tests/livepatch/native_hot.cpp with the bytes of an empty WebAssembly module.
+const SHA = "93a44bbb96c751218e4c00d479e4c14358122a389acca16205b1e4d0dc5f9476"
+fn _module() -> [u8] = [0,97,115,109,1,0,0,0]
+
+fn _store(stored:[str],name:str,bytes:[u8]) -> bool {
+	push(stored,name)
+	return digests.equal(bytes,_module())
+}
+
+fn _offer(seen:[str],name:str) -> str? {
+	push(seen,name)
+	if name=="libpulse.debug.dll" { return none }
+	return SHA
+}
+
+test "NativeHotReload stage refuses invalid proposals before any write" {
+	let stored:[str] = []
+	let store:fn(str,[u8])->bool = (name,bytes) => _store(stored,name,bytes)
+	let id = join(array(48,"a"),"")
+	assert hot.valid_id(id)
+	for bad in ["","9bad","_","Pulse/..","pulse/..","pulse.a","aA",id+"a"] {
+		if let _ = hot.stage(hot.Platform.Web,bad,SHA,_module(),store) { assert false }
+		else why { assert why=="module id" }
+	}
+	if let _ = hot.stage(hot.Platform.Web,"pulse",SHA,[],store) { assert false }
+	else why { assert why=="module size" }
+	for bad in [SHA[..16],SHA[..63]+"5","93A"+SHA[3..]] {
+		if let _ = hot.stage(hot.Platform.Web,"pulse",bad,_module(),store) { assert false }
+		else why { assert why=="module hash differs from the proposal" }
+	}
+	assert len(stored)==0
+	let sha = agent_link.module_digest("{\"code\":\""+SHA+"\"}")
+	for platform in [hot.Platform.Web,hot.Platform.Windows,hot.Platform.Apple,hot.Platform.Unix] {
+		hot.stage(platform,"pulse_v2",sha,_module(),store)?
+	}
+	assert len(stored)==4
+	for i in 0..4 {
+		let suffix = [".wasm",".dll",".dylib",".so"]
+		assert stored[i]=="pulse_v2.93a44bbb96c75121"+suffix[i]
+	}
+	if let _ = hot.stage(hot.Platform.Unix,"pulse",SHA,_module(),(name,bytes)=>false) { assert false }
+	else why { assert why=="cannot write the module" }
+	assert hot.folder()!=""
+}
+
+test "NativeHotReload checks image independently of staged name" {
+	assert hot.image_digest(hot.Platform.Web,_module())?==SHA
+	if let _ = hot.image_digest(hot.Platform.Web,[]) { assert false }
+	else why { assert why=="library size" }
+	let wrong = _module()
+	wrong[4] = 2
+	for bad in [_module()[..7],wrong] {
+		if let _ = hot.image_digest(hot.Platform.Web,bad) { assert false }
+		else why { assert why=="not a WebAssembly module" }
+		assert hot.image_digest(hot.Platform.Unix,bad)?!=SHA
+	}
+}
+
+fn _file(name:str) -> hot.File = hot.File { name,regular:true }
+
+test "NativeHotReload selects candidates in directory order and skips failed offers" {
+	let all = [_file("pulse.so"),_file("libpulse.debug.dll"),_file("pulse.a.dylib"),
+		_file("pulse.extra.wasm"),_file("libpulse.wasm"),_file("libpulse.so.1"),
+		_file("pulse2.so"),_file("Pulse.so"),_file("pulse.DLL"),_file("pulse.dir/path.so"),
+		hot.File { name:"pulse.folder.so",regular:false }]
+	let seen:[str] = []
+	let offer:fn(str)->str? = name => _offer(seen,name)
+	let native = hot.offer(hot.Platform.Apple,"pulse",all,offer)
+	assert len(native)==2&&native[0]==SHA&&native[1]==SHA
+	assert join(seen,",")=="pulse.so,libpulse.debug.dll,pulse.a.dylib"
+	let web = hot.offer(hot.Platform.Web,"pulse",all,offer)
+	assert len(web)==2&&len(seen)==5&&seen[3]=="pulse.extra.wasm"&&seen[4]=="libpulse.wasm"
+}
+
+test "NativeHotReload byte limits match the staging and library gates" {
+	hot.check_proposal("pulse",8388608)?
+	hot.check_image(hot.Platform.Web,8388608)?
+	hot.check_image(hot.Platform.Windows,268435456)?
+	if let _ = hot.check_proposal("pulse",8388609) { assert false }
+	else why { assert why=="module size" }
+	if let _ = hot.check_image(hot.Platform.Web,8388609) { assert false }
+	else why { assert why=="side module above 8 MiB (strip debug info: -g0)" }
+	if let _ = hot.check_image(hot.Platform.Web,268435457) { assert false }
+	else why { assert why=="library size" }
+}
+
+fn _accept(seen:[str],name:str) -> str! {
+	push(seen,name)
+	if starts_with(name,"lib") { fail("module id differs") }
+	if contains(name,"bad") { fail("factory returned null") }
+	return SHA
+}
+
+test "NativeHotReload scan gates callbacks before loading and retains the last failure" {
+	let seen:[str] = []
+	let accept:fn(str)->str! = name=>_accept(seen,name)
+	let files = [_file("libpulse.so"),_file("pulse.bad.dll"),_file("pulse.so"),_file("pulse.wasm")]
+	for target in [hot.Target {platform:hot.Platform.Web,mobile:false,dynamic_web:false},
+		hot.Target {platform:hot.Platform.Unix,mobile:true,dynamic_web:false},
+		hot.Target {platform:hot.Platform.Apple,mobile:true,dynamic_web:true}] {
+		let empty = hot.scan(target,"other",files,accept)
+		assert empty.why==""&&len(empty.hashes)==0
+		let refused = hot.scan(target,"pulse",files,accept)
+		assert !hot.available(target)&&len(refused.hashes)==0&&len(seen)==0
+		assert refused.why=="native hot reload is available only on desktop platforms"
+	}
+	let desktop = hot.Target {platform:hot.Platform.Windows,mobile:false,dynamic_web:false}
+	let result = hot.scan(desktop,"pulse",files,accept)
+	assert len(result.hashes)==1&&result.hashes[0]==SHA&&result.why=="factory returned null"
+	let web = hot.scan(hot.Target {platform:hot.Platform.Web,mobile:false,dynamic_web:true},"pulse",files,accept)
+	assert len(web.hashes)==1&&web.hashes[0]==SHA&&web.why==""
+	assert join(seen,",")=="libpulse.so,pulse.bad.dll,pulse.so,pulse.wasm"
+}

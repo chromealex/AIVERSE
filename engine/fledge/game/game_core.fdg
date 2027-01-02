@@ -1,9 +1,12 @@
+use liquid_gpu
 use compute_choice
 use compute_twins
 use game/ability_data
 use game/ai_controllers
 use game/arsenal
 use game/attack_timing
+use game/avoidance
+use game/mech_crowd
 use game/career
 use game/clones
 use game/combat
@@ -12,6 +15,7 @@ use game/commerce
 use game/common_components
 use game/components
 use game/construction_grid
+use game/dense_cell_lists
 use game/digest
 use game/direct_control
 use game/driving
@@ -26,6 +30,7 @@ use game/fixed
 use game/fog_memory
 use game/game
 use game/game_data
+use game_data as document
 use game/game_state
 use game/grid_fields
 use game/helpers
@@ -43,6 +48,7 @@ use game/native
 use game/nereid_sphere_interactions
 use game/num
 use game/originals
+use game/outcome as match_report
 use game/outside
 use game/pairs
 use game/planet_sea_grid
@@ -81,6 +87,11 @@ struct VisionScratch {
 }
 
 struct CoreScratch {
+	separation: mech_crowd.Workspace
+	avoidance_work: avoidance.Workspace
+	avoidance_cells: dense_cell_lists.DenseCellLists
+	avoidance_owners: [u8]
+	avoidance_allies: [u8]
 	slot_claims: [SlotClaim]
 	death_spawns: [DeathSpawn]
 	area_deaths: [AreaDeath]
@@ -101,7 +112,31 @@ struct Item {
 	job: map_grid.MapPathJob
 }
 
+// GameCore::matchMap and MapPlacement belong to the setup, outside
+// snapshots and archives. Keep immutable JSON, never a module's mutable tree.
+struct MapSource { text:str, generated:bool, placed:[pools.Entity] }
+
+fn match_map(g:game.Game) -> str {
+	if let source=g.core.map_source { return source.text }
+	return "null"
+}
+
+fn map_data(g:game.Game) -> document.Node! = document.parse(match_map(g))?
+
+fn generated_map(g:game.Game) -> str? {
+	if let source=g.core.map_source {
+		if source.generated { return source.text }
+	}
+	return none
+}
+
+fn map_placed(g:game.Game) -> [pools.Entity] {
+	if let source=g.core.map_source { return source.placed[..] }
+	return []
+}
+
 struct PathBatch {
+	width: int // caller plus path workers, outside authoritative state
 	collecting: bool
 	solved: u64
 	items: [Item]
@@ -141,6 +176,11 @@ fn new_vision_scratch() -> VisionScratch {
 
 fn new_core_scratch() -> CoreScratch {
 	return CoreScratch {
+		separation: mech_crowd.workspace(),
+		avoidance_work: avoidance.workspace(),
+		avoidance_cells: dense_cell_lists.new_dense_cell_lists(),
+		avoidance_owners: [],
+		avoidance_allies: [],
 		slot_claims: [],
 		death_spawns: [],
 		area_deaths: [],
@@ -178,8 +218,16 @@ struct TriggersConfig {
 	set: triggers.TriggerSet?
 }
 
+// The caller participates too. A negative count selects the standalone default.
+// Return the starting counter for callers that settle one system at a time.
+fn set_path_workers(batch: PathBatch, workers: int) -> u64 {
+	batch.width = workers<0 ? 16 : min(63, workers)+1
+	return batch.solved
+}
+
 fn new_path_batch() -> PathBatch {
 	return PathBatch {
+		width: 1,
 		collecting: false,
 		solved: 0,
 		items: [],
@@ -234,24 +282,26 @@ fn cancel_weapon_windups(g: game.Game, e: pools.Entity, combat_: components.Comb
 	}
 }
 
-// Planets: face coordinates of a footprint whose centre is near p; false if it would cross a face seam.
-fn sphere_footprint(s: surface.Surface, t: game_data.UnitType, p: vec.V3, body: [int], face: [int], fx0: [int], fy0: [int]) -> bool {
-	body[0] = surface.body_at(s, p)
-	let b = s.bodies[body[0]]
+// A footprint must fit entirely inside a single face.
+value struct SphereFootprint { body, face, x, y: int, valid: bool }
+
+fn sphere_footprint(s: surface.Surface, t: game_data.UnitType, p: vec.V3) -> SphereFootprint {
+	let body = surface.body_at(s, p)
+	let b = s.bodies[body]
 	if !surface.has_surface(b) {
-		return false
+		return SphereFootprint { body, face: 0, x: 0, y: 0, valid: false }
 	}
-	let a: [num.Num] = [num.zero()]
-	let c: [num.Num] = [num.zero()]
-	outside.cube_sphere_face_from_dir(surface.cube_of(s, body[0]), p-surface.anchor(body[0]), face, a, c)
-	fx0[0] = int(num.floored(a[0]-num.part(num.of(t.footprint_w), 2)+helpers.half()))
-	fy0[0] = int(num.floored(c[0]-num.part(num.of(t.footprint_h), 2)+helpers.half()))
-	return fx0[0]>=0&&fy0[0]>=0&&fx0[0]+t.footprint_w<=b.face_size&&fy0[0]+t.footprint_h<=b.face_size
+	let at = outside.cube_sphere_spot(surface.cube_of(s, body), p-surface.anchor(body))
+	let x = int(num.floored(at.x-num.part(num.of(t.footprint_w), 2)+helpers.half()))
+	let y = int(num.floored(at.y-num.part(num.of(t.footprint_h), 2)+helpers.half()))
+	let valid = x>=0&&y>=0&&x+t.footprint_w<=b.face_size&&y+t.footprint_h<=b.face_size
+	return SphereFootprint { body, face: at.face, x, y, valid }
 }
 
 // Fractional weapon cadence (rules weapon "preciseCooldown").
 fn sys_weapon_cadence(g: game.Game) {
 	let rules2 = pairs.the(g.core.rules)
+	let remaining = [num.zero()]
 	for i in 0..len(g.combat.owner) {
 		if i>=len(g.combat.owner) { break }
 		let e = g.combat.owner[i]
@@ -259,19 +309,27 @@ fn sys_weapon_cadence(g: game.Game) {
 		let unit = pools.row_at(g.unit, e.index)
 		if unit<0 { continue }
 		let weapons_ = rules2.types[g.unit.data[unit].type_].weapons
-		let elapsed = g.dt*num.most(stat(g, e, game_data.Stat.AttackSpeed), num.ratio(1, 10))
+		var elapsed = num.zero()
+		var sampled = false
 		var i2 = 0
 		while i2<len(weapons_)&&i2<4 {
 			if !weapons_[i2].precise_cooldown {
 				i2 += 1
 				continue
 			}
-			if game_data.has_attack_timing(weapons_[i2])&&weapons_[i2].charge_time<=num.zero() {
+			let timed = game_data.has_attack_timing(weapons_[i2])&&weapons_[i2].charge_time<=num.zero()
+			// A ready ordinary weapon earns no credit. Phased weapons always
+			// receive elapsed time, including the first tick of their windup.
+			if !sampled&&(timed||combat_.cooldown[i2]>num.zero()) {
+				elapsed = g.dt*num.most(stat(g, e, game_data.Stat.AttackSpeed), num.ratio(1, 10))
+				sampled = true
+			}
+			if timed {
 				let phase = combat_.attack_timing[i2]
 				let previous = phase.target_
-				let at_cooldown_i2 = [combat_.cooldown[i2]]
-				let rest = attack_timing.consume_attack_rest(phase, at_cooldown_i2, elapsed)
-				combat_.cooldown[i2] = at_cooldown_i2[0]
+				remaining[0] = combat_.cooldown[i2]
+				let rest = attack_timing.consume_attack_rest(phase, remaining, elapsed)
+				combat_.cooldown[i2] = remaining[0]
 				// Negative cooldown carries this tick's unspent time through
 				// movement/free-fire into targeted combat. No target-dependent clock.
 				if rest.available>num.zero() {
@@ -299,7 +357,7 @@ fn sys_scripts(g: game.Game) {
 }
 
 fn sys_script_triggers(g: game.Game) {
-	// last: sees every event of the tick (lua/triggers.lua)
+	// Last system sees every event of the tick.
 	if len(trigger_set(g).defs)>0 {
 		outside.script_engine_call_std(g, pairs.the(scripts(g)), script.StdFn.Triggers, [])
 	}
@@ -340,7 +398,7 @@ fn match_team(g: game.Game, player: int) -> int {
 
 fn set_liqua_compute(g: game.Game) {
 	if g.core.compute.policy!=none {
-		compute_choice.set_gpu(pairs.the(g.core.compute.policy), liqua_twin(), g.core.compute_device!=none&&outside.liqua_gpu_step_supported(pairs.the(g.core.compute_device)))
+		compute_choice.set_gpu(pairs.the(g.core.compute.policy), liqua_twin(), g.core.compute_device!=none&&liquid_gpu.particle_step_supported(pairs.the(g.core.compute_device).g))
 	}
 }
 
@@ -356,7 +414,7 @@ fn core_scratch(g: game.Game) -> CoreScratch {
 // Called only by the existing kill reward owners after eligibility checks.
 // Report actual stock changes after conversion, caps and goods storage.
 fn pay_unit_bounty(g: game.Game, victim: pools.Entity, recipient: int) {
-	if recipient==0||recipient>=sides.slots(g)||!pools.alive(g.living, victim) {
+	if recipient<=0||recipient>=sides.slots(g)||!pools.alive(g.living, victim) {
 		return
 	}
 	let unit = pools.row(g.unit, victim)
@@ -417,60 +475,37 @@ fn has_(me: PathBatch, e: pools.Entity) -> bool {
 	return e.index<len(me.item_of)&&me.item_of[e.index]!=0
 }
 
-fn _u16(g: game.Game, it: MatchOutcome, v: long) {
-	push(it.blob, int(v&255))
-	push(it.blob, int(v>>8&255))
-}
-
-fn _u32(g: game.Game, it: MatchOutcome, v: long) {
-	_u16(g, it, v&0xFFFF)
-	_u16(g, it, v>>16)
-}
-
 fn freeze_outcome(g: game.Game) {
 	let o = g.match_outcome
-	if o==none||pairs.the(o).result!=0 {
-		return
-	}
+	if o==none||pairs.the(o).result!=0 { return }
 	let r = current_result(g)
-	if r==0 {
-		return
+	if r==0 { return }
+
+	let units_: [long] = array(256,long(0))
+	let structures: [long] = array(256,long(0))
+	for i in 0..len(g.unit.owner) {
+		let ow = pools.row_at(g.owner,g.unit.owner[i].index)
+		if ow<0||g.unit.data[i].hp<=num.zero() { continue }
+		let slot = g.owner.data[ow].player
+		if slot<0||slot>255 { continue }
+		if rules(g).types[g.unit.data[i].type_].structure { structures[slot]++ }
+		else { units_[slot]++ }
 	}
-	pairs.the(o).result = r
-	pairs.the(o).tick = g.tick
-	let it = pairs.the(o)
-	let items: [u8] = ['O', 1, r&255]
-	it.blob = items
-	_u32(g, it, pairs.the(o).tick)
 	let gs = state(g)
-	push(it.blob, len(pairs.the(g.player_roster).by_slot))
-	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
-		let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
-		let units_: [long] = [0]
-		let structures: [long] = [0]
-		for i in 0..len(g.unit.owner) {
-			if i>=len(g.unit.owner) { break }
-			let e = g.unit.owner[i]
-			let ow = pools.row_at(g.owner, e.index)
-			if ow<0 { continue }
-			if g.owner.data[ow].player!=p.slot||g.unit.data[i].hp<=num.zero() {
-				continue
-			}
-			if pairs.the(g.core.rules).types[g.unit.data[i].type_].structure {
-				structures[0] += 1
-			} else {
-				units_[0] += 1
-			}
-		}
-		push(it.blob, p.slot)
-		push(it.blob, p.team)
-		push(it.blob, p.alive ? 1 : 0)
-		_u16(g, it, min(units_[0], 0xFFFF))
-		_u16(g, it, min(structures[0], 0xFFFF))
-		let score: long = p.team<len(gs.score) ? num.steps(gs.score[p.team]) : long(0)
-		_u32(g, it, long(u64(score)))
-		_u32(g, it, long(u64(score)>>32))
+	let rows:[match_report.OutcomeRow] = []
+	for e in pairs.the(g.player_roster).by_slot {
+		let p = pools.get(g.player_info,e)
+		let score = p.team<len(gs.score) ? num.steps(gs.score[p.team]) : long(0)
+		push(rows,match_report.OutcomeRow {slot:p.slot,team:p.team,alive:p.alive ? 1 : 0,
+			units:units_[p.slot],structures:structures[p.slot],score})
 	}
+	let blob:[u8] = array(match_report.HEADER+match_report.ROW*len(rows),0)
+	let written = match_report.write(r,g.tick,rows,blob)
+	assert written
+	let it = pairs.the(o)
+	it.blob = blob
+	it.result = r
+	it.tick = g.tick
 }
 
 fn live_result(g: game.Game) -> int {
@@ -515,7 +550,7 @@ fn current_weapon_damage(g: game.Game, caster: pools.Entity, slot: int) -> num.N
 		return none
 	}
 	let weapons_ = rules(g).types[g.unit.data[unit].type_].weapons
-	if slot>=len(weapons_) {
+	if slot<0||slot>=len(weapons_) {
 		return none
 	}
 	return num.most(num.zero(), weapons_[slot].damage*stat(g, caster, game_data.Stat.Damage))
@@ -1299,14 +1334,11 @@ fn requirements_met(g: game.Game, player: int, req: [game_data.Requirement]) -> 
 
 fn snap_to_footprint(g: game.Game, t: game_data.UnitType, p: vec.V3, s: surface.Surface?) -> vec.V3 {
 	if s!=none&&surface.on_sphere(p) {
-		let b: [int] = [0]
-		let f: [int] = [0]
-		let fx: [int] = [0]
-		let fy: [int] = [0]
-		if !sphere_footprint(pairs.the(s), t, p, b, f, fx, fy) {
+		let spot = sphere_footprint(pairs.the(s), t, p)
+		if !spot.valid {
 			return surface.project(pairs.the(s), p, num.zero())
 		}
-		return surface.anchor(b[0])+surface.face_point(pairs.the(s), b[0], f[0], num.of(fx[0])+num.part(num.of(t.footprint_w), 2), num.of(fy[0])+num.part(num.of(t.footprint_h), 2), true)
+		return surface.anchor(spot.body)+surface.face_point(pairs.the(s), spot.body, spot.face, num.of(spot.x)+num.part(num.of(t.footprint_w), 2), num.of(spot.y)+num.part(num.of(t.footprint_h), 2), true)
 	}
 	let x0: [int] = [0]
 	let y0: [int] = [0]
@@ -1316,16 +1348,13 @@ fn snap_to_footprint(g: game.Game, t: game_data.UnitType, p: vec.V3, s: surface.
 
 fn footprint_at(g: game.Game, t: game_data.UnitType, c: vec.V3, x0: [int], y0: [int], s: surface.Surface?) {
 	if s!=none&&surface.on_sphere(c) {
-		let b: [int] = [0]
-		let f: [int] = [0]
-		let fx: [int] = [0]
-		let fy: [int] = [0]
-		if !sphere_footprint(pairs.the(s), t, c, b, f, fx, fy) {
+		let spot = sphere_footprint(pairs.the(s), t, c)
+		if !spot.valid {
 			y0[0] = -1
 			x0[0] = y0[0]
 			return
 		}
-		let g_ = surface.grid_cell(pairs.the(s), b[0], f[0], fx[0], fy[0])
+		let g_ = surface.grid_cell(pairs.the(s), spot.body, spot.face, spot.x, spot.y)
 		x0[0] = g_%pairs.the(s).w
 		y0[0] = g_/pairs.the(s).w
 		// a footprint inside one face is a plain rect of grid rows
@@ -3046,29 +3075,31 @@ fn hash_archived_state(g: game.Game, h: digest.Hasher, layout: long) {
 		digest.point(h, g.transform.data[t].pos)
 		digest.label(h, "Unit")
 		digest.number(h, g.unit.data[i2].energy)
-		let ord = pools.find(g.orders, e)
-		if ord!=none {
+		let orders_row = pools.row(g.orders, e)
+		if orders_row>=0 {
+			let ord = pools.at(g.orders, orders_row)
 			digest.label(h, "Orders")
-			digest.narrow(h, len(pairs.the(ord).queue))
-			if len(pairs.the(ord).queue)>0 {
-				digest.narrow(h, components.ordinal_order_type(pairs.the(ord).queue[0].type_))
-				digest.narrow(h, pairs.the(ord).queue[0].state)
+			digest.narrow(h, len(ord.queue))
+			if len(ord.queue)>0 {
+				digest.narrow(h, components.ordinal_order_type(ord.queue[0].type_))
+				digest.narrow(h, ord.queue[0].state)
 			}
 		}
-		let c = pools.find(g.combat, e)
-		if c!=none {
+		let combat_row = pools.row(g.combat, e)
+		if combat_row>=0 {
+			let c = pools.at(g.combat, combat_row)
 			digest.label(h, "Combat")
-			digest.entity(h, pairs.the(c).target_)
-			digest.signed_narrow(h, pairs.the(c).slot)
-			digest.entity(h, pairs.the(c).slot_target)
+			digest.entity(h, c.target_)
+			digest.signed_narrow(h, c.slot)
+			digest.entity(h, c.slot_target)
 			let weapons_ = pairs.the(g.core.rules).types[g.unit.data[i2].type_].weapons
 			var i3 = 0
 			while i3<len(weapons_)&&i3<4 {
 				if (layout&save.HASH_CADENCE)!=0&&(weapons_[i3].precise_cooldown||game_data.has_attack_timing(weapons_[i3])) {
 					digest.narrow(h, i3)
-					digest.number(h, pairs.the(c).cooldown[i3])
+					digest.number(h, c.cooldown[i3])
 					if game_data.has_attack_timing(weapons_[i3]) {
-						let phase = pairs.the(c).attack_timing[i3]
+						let phase = c.attack_timing[i3]
 						digest.narrow(h, attack_timing.ordinal_weapon_attack_phase(phase.phase))
 						digest.entity(h, phase.target_)
 						digest.number(h, phase.remaining)
@@ -3077,14 +3108,15 @@ fn hash_archived_state(g: game.Game, h: digest.Hasher, layout: long) {
 				i3 += 1
 			}
 		}
-		let mb = pools.find(g.mobile, e)
-		if mb!=none {
+		let mobile_row = pools.row(g.mobile, e)
+		if mobile_row>=0 {
+			let mb = pools.at(g.mobile, mobile_row)
 			digest.label(h, "Mobile")
-			digest.point(h, pairs.the(mb).vel)
-			digest.narrow(h, pairs.the(mb).yielded ? 1 : 0)
-			digest.narrow(h, pairs.the(mb).yield_until)
-			digest.narrow(h, pairs.the(mb).path_pos)
-			digest.narrow(h, pairs.the(mb).moving ? 1 : 0)
+			digest.point(h, mb.vel)
+			digest.narrow(h, mb.yielded ? 1 : 0)
+			digest.narrow(h, mb.yield_until)
+			digest.narrow(h, mb.path_pos)
+			digest.narrow(h, mb.moving ? 1 : 0)
 		}
 		let g_ = pools.row(g.garrison, e)
 		if g_>=0 {
@@ -3093,15 +3125,16 @@ fn hash_archived_state(g: game.Game, h: digest.Hasher, layout: long) {
 			digest.number(h, g.garrison.data[g_].growth)
 			digest.signed_narrow(h, g.garrison.data[g_].pending_out)
 		}
-		let p = pools.find(g.production, e)
-		if p!=none {
+		let production_row = pools.row(g.production, e)
+		if production_row>=0 {
+			let p = pools.at(g.production, production_row)
 			digest.label(h, "Production")
-			digest.narrow(h, len(pairs.the(p).queue))
-			if len(pairs.the(p).queue)>0 {
-				digest.number(h, pairs.the(p).queue[0].progress)
+			digest.narrow(h, len(p.queue))
+			if len(p.queue)>0 {
+				digest.number(h, p.queue[0].progress)
 			}
-			digest.narrow(h, pairs.the(p).ready)
-			digest.signed_narrow(h, pairs.the(p).charges)
+			digest.narrow(h, p.ready)
+			digest.signed_narrow(h, p.charges)
 		}
 		let r = pools.row(g.resource_stock, e)
 		if r>=0 {

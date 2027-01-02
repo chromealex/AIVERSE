@@ -886,6 +886,11 @@
       },
       "api_paths": []
     },
+    "android-startup-recovery": {
+      "requires": [],
+      "roadmap": {"system": "render", "id": "android-startup-recovery"},
+      "api_paths": []
+    },
     "android-gpu-exit": {
       "requires": [],
       "roadmap": {
@@ -3360,6 +3365,7 @@
     "shared-work-copies": {"requires": [], "roadmap": {"system": "agents", "id": "shared-work-copies"}, "api_paths": []},
     "msvc-ninja-ccache": {"requires": [], "roadmap": {"system": "build", "id": "msvc-ninja-ccache"}, "api_paths": []},
     "gpu-choice": {"requires": [], "roadmap": {"system": "build", "id": "gpu-choice"}, "api_paths": ["engine/gfx/GpuPreference.h"]},
+    "android-32bit": {"requires": [], "roadmap": {"system": "build", "id": "android-32bit"}, "api_paths": []},
     "fledge-world": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/Trees.h", "engine/world/TerraWeaveArborGrowth.h"]},
     "fledge-view": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/ui/UiPatch.h", "engine/fledge/MapPicture.h", "engine/fledge/fx_shapes.fdg"]},
     "fledge-sim": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/world/heat/HeatField.h", "engine/world/ground/SoftGround.h", "engine/world/ground/SoftBody.h"]},

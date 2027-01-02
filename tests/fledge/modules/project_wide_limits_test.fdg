@@ -1,0 +1,85 @@
+use game/command
+use game/components
+use game/headless_rules
+use game/match_setup as setup
+use game/outside
+use game/pairs
+use game/project_hooks
+use game/rule_scripts as rules
+use game/script
+use game/simulation as sim
+use game/twin_sequence as sequence
+use game/twin_tick as vm
+use game_data as data
+
+fn _match(limit,period:str) -> setup.Played! {
+	let name="scripts/wide.lua"
+	let files=data.new_object()
+	data.put(files,name,data.text_of(@"
+function on_command()
+    local n=0 for i=1,20000 do n=n+i end print('command')
+end
+on('start',function()
+    local n=0 for i=1,20000 do n=n+i end print('start')
+end)
+on('chat',function(e) error('bad chat') end)
+"))
+	data.put(files,project_hooks.STANDARD,data.text_of("function std.triggers(t) print('std') end std.period.triggers="+period))
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""},{""name"":""Bo""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1},{""type"":""scout"",""pos"":[9,9],""owner"":2}]}")
+	w.rules="{\"scriptBudget\":"+limit+",\"commandBudget\":"+limit+@",""types"":{""scout"":{""health"":{""max"":40}}},""commands"":{""tap"":{}}}"
+	w.script=headless_rules.make(headless_rules.factory([name,project_hooks.STANDARD],none,files,"headless")?)
+	return setup.begin(w)?
+}
+
+// Same entry points and trace as tests/fledge/compare/old_sums/project_wide_limits.cpp.
+fn _trace(m:setup.Played) -> str {
+	let s=rules._of(m.g)
+	let c=command.new_command()
+	c.player=1
+	c.type_=components.CMD_SCRIPT
+	rules.give(m.g,s,c)
+	outside.script_engine_call_std(m.g,pairs.the(m.g.core.script),script.StdFn.Triggers,[])
+	push(m.g.events,sim.sim_event_with4(components.EV_CHAT,1))
+	rules.tick(m.g,s)
+	return join(map(s.said,x=>x.text),"|")
+}
+
+test "wide project limits apply native floors before narrowing" {
+	let m=_match("-4293967296","0")?
+	let s=rules._of(m.g)
+	assert s.script_limit==10000&&s.command_limit==1000
+}
+
+test "wide project limits preserve generic handler errors and wrap positive standard periods" {
+	let m=_match("4294967297","4294967297")?
+	let trace=_trace(m)
+	if trace!="command|std|start|scripts/wide.lua:8: bad chat [event handler scripts/wide.lua:8 disabled]" { fail(trace) }
+	let s=rules._of(m.g)
+	assert s.errors==1&&s.disabled[0]==0&&s.disabled[1]==1
+	assert s.script_limit==4294967297&&s.command_limit==4294967297
+	assert rules.allowance(m.g,s).remaining>2147483647
+	assert rules.command_allowance(m.g,s,1).remaining>2147483647
+}
+
+test "wide project limits skip a negative period and an exhausted script event" {
+	let m=_match("-4293967296","-1")?
+	let trace=_trace(m)
+	if trace!="instruction budget exceeded (1000 per tick): endless loop? [command tap, player 1]|"+
+		"instruction budget exceeded (10000 per tick): endless loop? [start handler scripts/wide.lua:5 disabled]" { fail(trace) }
+	let s=rules._of(m.g)
+	assert s.errors==2&&s.disabled[0]==1&&s.disabled[1]==0
+}
+
+test "wide project limits use the generic event tag without altering the Lua event name" {
+	let m=_match("1000000","1")?
+	let trace=_trace(m)
+	if !contains(trace,"[event handler scripts/wide.lua:8 disabled]") { fail(trace) }
+}
+
+
+test "wide project limits guard table ranges before conversion to int indices" {
+	let h=vm.prepare_all({},{})?
+	h.budget=4294967297
+	if let _=sequence._width(h,1,2147483648,false) { fail("oversized range") }
+	else why { assert why=="tick instruction limit exceeded" }
+}

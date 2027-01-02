@@ -1,0 +1,105 @@
+// Native recording in fledge-render-posed-capture.md. The card supplies frame
+// and buffer facts. No triangle kernel is dispatched when collecting a roster.
+use cast_roster as roster
+use drawn_model
+use gi_movers as moves
+use gpu
+use model_trial as trial
+use pretended_gpu as card
+
+struct _Case {
+	g: gpu.Gpu
+	draw: drawn_model.Draw
+	out: [moves.Posed]
+	tap: (fn(drawn_model.Draw))?
+	submitted, previous, current, bad, serial: int
+	fits, stale, aliasing: bool
+	sum: u64
+}
+
+fn _listen(c: _Case, hear: fn(drawn_model.Draw), submit: fn()) {
+	assert c.tap==none
+	c.tap = hear
+	submit()
+	c.tap = none
+}
+
+fn _draw(c: _Case) {
+	c.previous++
+	if let hear = c.tap { hear(c.draw) }
+}
+
+fn _submit(c: _Case, count: int) {
+	c.submitted++
+	for i in 0..count {
+		c.current = i+1
+		_draw(c)
+	}
+}
+
+fn _bend(c: _Case, levels: bool, layers, scene, revision: long, room: int) -> [moves.Posed]? {
+	assert !levels&&layers==1&&scene==42&&revision==7
+	if c.current==c.bad||room==0 { return none }
+	c.serial++
+	return [moves.Posed {
+		stamp: moves.stamp(c.g, scene, revision), owner: 1, capture: c.serial, tris: 1, vertices: 3, sources: [1,2,3],
+		still: (g, s, r) => !c.stale, owns: id => c.aliasing&&id==2, write: (g, k, s, r, p) => false
+	}]
+}
+
+fn _run(c: _Case, scene, revision: long, limit, count, bad: int, other: bool) -> bool {
+	let painter = roster.Painter {
+		id: 1, is_on: g => true, layers: () => 1, levels: () => false, blows: () => false, rigs: () => false, relief: () => false,
+		listen: (hear, submit) => _listen(c, hear, submit)
+	}
+	let b = roster.Bender {
+		owner: other ? 2 : 1, fits: g => c.fits, bend: (draw, levels, layers, s, r, room) => _bend(c, levels, layers, s, r, room)
+	}
+	let before = copy(c.out)
+	let sent = c.submitted
+	let heard = c.previous
+	c.bad = bad
+	let ok = roster.hear_posed(c.g, painter, b, scene, revision, limit, c.out, () => _submit(c, count))
+	assert c.tap==none&&c.submitted==sent+1
+	_draw(c)
+	assert c.previous==heard+count+1
+	assert len(c.out)==len(before)+(ok ? count : 0)
+	for i in 0..len(before) { assert before[i].capture==c.out[i].capture }
+	for v in [ok ? 1 : 0, len(c.out), c.submitted, c.previous] { c.sum = unchecked(c.sum*31+u64(v)) }
+	return ok
+}
+
+test "deformed LUMA casters commit together after one submission" {
+	let door = card.device()
+	card.set(door, card.BACKEND, gpu.METAL)
+	card.set(door, card.FENCE, 1)
+	let c = _Case {
+		g: gpu.Gpu { door }, draw: trial.plain_draw(trial.model(trial.dice(7), 1, false), mat4(1.0)),
+		out: [], tap: none, submitted: 0, previous: 0, current: 0, bad: 0, serial: 0, fits: true, stale: false, aliasing: false, sum: 0
+	}
+	assert !_run(c, 0, 7, 16, 1, 0, false)
+	assert !_run(c, 42, 0, 16, 1, 0, false)
+	assert !_run(c, 42, 7, 0, 1, 0, false)
+	assert _run(c, 42, 7, 16, 0, 0, false)
+	assert _run(c, 42, 7, 16, 1, 0, false)
+	assert !_run(c, 42, 7, 16, 1, 0, true)
+	assert !_run(c, 42, 7, 16, 3, 2, false)
+	assert !_run(c, 42, 7, 1, 1, 0, false)
+	assert !_run(c, 42, 7, 2, 2, 0, false)
+	assert _run(c, 42, 7, 16, 2, 0, false)
+	assert !_run(c, 42, 8, 16, 0, 0, false)
+	assert !_run(c, 42, 7, 2, 0, 0, false)
+	assert c.sum==3972045566782131008
+	c.fits = false
+	assert !_run(c, 42, 7, 16, 1, 0, false)
+	c.fits = true
+	c.stale = true
+	assert !_run(c, 42, 7, 16, 1, 0, false)
+	c.stale = false
+	c.aliasing = true
+	assert !_run(c, 42, 7, 16, 1, 0, false)
+	c.aliasing = false
+	card.set(door, card.FRAME, 19)
+	assert !_run(c, 42, 7, 16, 1, 0, false)
+	card.clear(door)
+}

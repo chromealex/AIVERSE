@@ -1,0 +1,76 @@
+use fs
+use game_data as data
+use process
+use project_history as history
+use project_journal as journal
+use material_journal as made
+fn _nothing() -> ! {}
+fn _hold() -> journal.Disk = journal.Disk { lock: p => _nothing(), unlock: p => _none(), set_mode: (p, m) => _mode(p, m) }
+fn _mode(p: str, m: int) -> ! { let _ = process.run("chmod", [_octal(m), p])? }
+fn _none() {}
+fn _octal(x: int) -> str = x<8 ? str(x) : _octal(x/8)+str(x%8)
+fn _said(x: bool) -> str = x ? "1" : "0"
+fn _sorted(x: data.Node) -> str {
+	let v = map(x.items, y => data.write(y))
+	sort(v)
+	return join(map(v, y => y+";"), "")
+}
+fn _do(r: str, o: data.Node, kept: [str]) -> str! {
+	let k = o.items[0].text
+	let id = len(o.items)>1 ? o.items[1].text : ""
+	if k=="inspect" { return _sorted(made.inspect(r)?) }
+	if k=="quarantined" { return _sorted(made.quarantined(r)?) }
+	if k=="quarantine" { return made.quarantine(r, id, _hold())? }
+	if k=="restore" { made.restore(r, id, _hold())?; return "ok" }
+	if k=="finalize" { made.finalize(r, id, _hold())?; return "ok" }
+	if k=="recipe_of" { return data.write(made.recipe_of(r, id, _hold())?) }
+	if k=="preview" {
+		let x = made.rollback_preview(r, id, o.items[2], o.items[3], _hold())?
+		let a = _sorted(data.member(x, "blockers"))
+		data.put(x, "blockers", data.text_of(""))
+		return a+data.write(x)
+	}
+	if k=="rollback" { made.rollback(r, id, o.items[2], o.items[3], _hold())?; return "ok" }
+	if k=="meta" { made.restore_record(r, id, o.items[2].text, _hold())?; return "ok" }
+	if k=="touch" { let i = fs.info(r+"/"+id)??fs.Info { size: 0, modified: 0.0, is_dir: false, is_file: false, mode: 0 }
+		if i.is_file { fs.write(r+"/"+id, "{\"a\":1}")? }
+		return "ok" }
+	if k=="begin" { while len(kept)>0 { pop(kept) }
+		push(kept, made.begin(r, id, o.items[2].text=="true")?) }
+	if len(kept)==0 { return "-" }
+	if k=="recipe" { made.recipe(kept[0], o.items[1])? }
+	if k=="candidate" { made.candidate(kept[0], o.items[1])? }
+	if k=="assets" { made.assets(kept[0], o.items[1])? }
+	if k=="exposure" { made.begin_exposure(kept[0])? }
+	if k=="finish" { made.finish(kept[0]) }
+	return "ok"
+}
+fn delete_all(k: [str]) { while len(k)>0 { pop(k) } }
+fn _walk(root, at: str, out: [str]) {
+	for name in fs.list(root+"/"+at)??[] {
+		let p = at=="" ? name : at+"/"+name
+		if ends_with(p, ".lock") { continue }
+		if fs.is_link(root+"/"+p) { push(out, p+" link") } else if fs.is_dir(root+"/"+p) { _walk(root, p, out) } else {
+			let i = fs.info(root+"/"+p)??fs.Info { size: 0, modified: 0.0, is_dir: false, is_file: true, mode: 0 }
+			let b = fs.read(root+"/"+p, 0, i.size)??"?"
+			push(out, p+" "+str(i.size)+" "+journal.digest(b[..min(len(b), 100000)])[0..8])
+		}
+	}
+}
+fn main() {
+	var n = 0
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let root = args()[1]+"/"+str(n)+"/p"
+		print($"== {n}")
+		n++
+		let kept: [str] = []
+		for o in data.member(data.parse(l)?, "ops").items {
+			if let a = _do(root, o, kept) { print(o.items[0].text+" "+a) } else e { print(o.items[0].text+" ! "+e) }
+			let t: [str] = []
+			_walk(root, "", t)
+			sort(t)
+			for x in t { print("  "+x) }
+		}
+	}
+}

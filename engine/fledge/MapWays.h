@@ -26,8 +26,6 @@ struct MapGround {
 // after some cells changed (of all cells if none is given).
 void mapSteps(const MapGround& ground, std::array<int, 4> area, std::span<uint8_t> steps);
 void mapRoundSteps(const MapGround& ground, std::span<const int32_t> changed, std::span<uint8_t> steps);
-// The distance of each cell to the next closed one, at most 3; `area` as above for a part of a flat map.
-void mapRoom(int width, std::span<const int32_t> beside, std::span<const uint8_t> closed, std::span<uint8_t> room, const std::array<int, 4>* area = nullptr);
 
 struct MapLand {
     int width = 0, height = 0;

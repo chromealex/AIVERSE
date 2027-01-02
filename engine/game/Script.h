@@ -38,6 +38,8 @@
 #include "../data/Json.h"
 #include "Components.h"
 
+struct lua_State;
+
 namespace nemi { class Simulation; class Hasher; struct Command; struct PlayerInfo; }
 
 namespace nemi::game {
@@ -56,6 +58,7 @@ class GameCore;
 struct Rules;
 struct EffectDef;
 struct EffectCtx;
+struct MatchArgs;
 
 using ScriptReader = std::function<bool(const std::string& relativePath, std::string& out)>;
 
@@ -84,7 +87,7 @@ struct ScriptAreaMembership {
 // ScriptTimers, ScriptAreaMembership and ScriptCooldowns. Verified against kScriptPools.
 inline constexpr size_t kScriptComponentCount = 3;
 
-// Script state of a match (a World resource, present only in games with scripts).
+// Script state of a match (a World resource, also tracks native command cooldowns).
 struct ScriptStore {
     std::string state;                          // canonical serialization published by scripts.flush
     uint64_t serial = 0;                        // epoch stamp written by the VM when it enters a tick: a different
@@ -150,6 +153,16 @@ struct ScriptLogEntry {
     std::string text;                           // "scripts/x.lua:12: message" for errors
 };
 
+// Compiled handlers selected from the project documents. The mutable state lives in ScriptStore.
+namespace script {
+struct HostRules {
+    std::string token, initial;
+    size_t handlers = 0;
+    std::vector<std::string> functions;
+};
+HostRules hostRules(const Json& rules, const Json& map);
+}
+
 // Script files of a game: rules "scripts" + map "scripts" (view: rules "viewScripts" + map "viewScripts").
 std::vector<std::string> scriptFiles(const Json& rules, const Json& map, bool view = false);
 // Reads every script file (and the files they require()) with `read` into rules["$scriptSources"]
@@ -163,12 +176,11 @@ std::string checkScriptSyntax(const std::string& name, const std::string& text, 
 // The API reference for agents and the editor (functions, events, rules) as JSON.
 Json scriptApiReference();
 
-// Rules that every match has: StdRules.cpp, triggers in engine/game/lua/triggers.lua. A game replaces them with its own
+// Rules that every match has: StdRules.cpp, triggers in engine/fledge/game/triggers.fdg. A game replaces them with its own
 // scripts/std/<name>.lua (victory, waves, triggers, commands), which defines std.<name>(tick).
 enum class StdFn : uint8_t { Victory, Waves, Triggers, AutoBuild, Sell, Count };
 
-// The simulation VM of one match (owned by GameCore). It always runs the standard library;
-// game scripts (rules/map "scripts") are loaded on top.
+// The simulation VM of one match (owned by GameCore). It loads project overrides before other scripts.
 class ScriptEngine final {
 public:
     explicit ScriptEngine(GameCore& module);
@@ -176,13 +188,20 @@ public:
     ScriptEngine(const ScriptEngine&) = delete;
     ScriptEngine& operator=(const ScriptEngine&) = delete;
 
-    // Create the VM and run every file (script errors are logged). A packaged
+    // Simulation files, standard overrides and explicit Lua library exports
+    // need a VM. Ordinary native commands run without one. A packaged
     // build without user scripts rejects a project requiring them before VM creation.
     void load(Simulation& sim, const Json& rules, const Json& map);
     void tick(Simulation& sim);   // the "scripts" system (before scripts.flush)
     // A standard-library system (no instruction budget: engine code). Errors are logged once.
     // Extra integer arguments follow the tick (entities as packed handles).
     void callStd(Simulation& sim, StdFn fn, std::initializer_list<int64_t> args = {});
+    bool hasSimulationVm() const;
+    const std::string& fledgeRules() const;
+    void fledgeLog(bool wrong, uint32_t tick, const std::string& text);
+    // Owned JSON survives the session that queued the effect, including a nested native callback.
+    void queueFledgeEffect(const std::string& fn, std::string json, const EffectCtx& ctx, std::vector<Entity> targets);
+    void takeFledgeEffects(MatchArgs& out);
     bool hasUserScripts() const { return userScripts_; }
     // Writes the VM's `state` and changed entity data into the world (ScriptStore / ScriptData). Runs as the system
     // "scripts.flush" at the end of every tick (ECS-only E4.3) and before checksums, rollback snapshots and saves;
@@ -228,6 +247,7 @@ public:
 
     struct Impl;
 private:
+    bool loadSimulationVm(const Json& rules, const std::vector<std::string>& files, const std::vector<void (*)(lua_State*)>& libraries);
     void payScriptCommand(Simulation& sim, const ScriptCommandDef& d, const Command& c);
     std::unique_ptr<Impl> impl_;
     std::vector<ScriptLogEntry> log_;

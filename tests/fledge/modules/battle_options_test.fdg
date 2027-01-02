@@ -1,0 +1,56 @@
+use battle_options as options
+
+test "load CLI defaults, first value, project gating and numeric prefixes" {
+	let base = options.usual()
+	assert base.matches==4&&base.players==2&&base.seconds==20
+	let plain = options.load(["--map", "ignored", "--rules-patch", "{}", "--matches"])?
+	let cfg = plain.config
+	assert cfg.matches==8&&cfg.players==2&&cfg.seconds==30&&cfg.tick_rate==20&&cfg.seed==1
+	assert cfg.step_ms==10&&cfg.half_ms==50.0&&cfg.suspend_ms==6000&&!cfg.desync_one&&cfg.settings==none
+	assert cfg.link.loss==20&&cfg.link.delay==75&&cfg.link.uneven==40
+	assert plain.project==""&&plain.map_file==""&&plain.rules_patch==""&&!plain.json
+	let asked = options.load(["--project", "arena", "--map", "level", "--rules-patch", "{patch}", "--matches", "  +7x", "--matches", "23", "--profile", "4g", "--rtt", "101", "--loss", "0", "--seed", "-1"])?
+	assert asked.project=="arena"&&asked.map_file=="level"&&asked.rules_patch=="{patch}"
+	assert asked.config.matches==7&&asked.config.seed==0xFFFFFFFFFFFFFFFF
+	assert asked.config.link.delay==50&&asked.config.link.loss==0&&asked.config.link.burst_length==4
+	if let _ = options.load(["--profile", "WiFi"]) { assert false } else why { assert why=="unknown profile" }
+}
+
+// Digest of the load branch in apps/battle/main.cpp and the original
+// linkPreset in engine/net/SimNet.cpp (f3c840ea60^), stopping before startup.
+fn _fold(h: u64, args: [str]) -> u64 {
+	if let o = options.load(args) {
+		let c = o.config
+		let l = c.link
+		var sum = h
+		let words: [long] = [
+			long(c.matches)&0xFFFFFFFF, long(c.players)&0xFFFFFFFF, c.seconds, c.tick_rate, unchecked(long(c.seed)),
+			l.loss, l.burst, l.burst_length, l.delay, l.uneven, l.twice,
+			c.suspend_one ? 1 : 0, c.rebind_one ? 1 : 0, o.json ? 1 : 0,
+			len(o.project), len(o.map_file), len(o.rules_patch)
+		]
+		for w in words { sum = unchecked(sum*65599+u64(w)) }
+		return sum
+	} else why {
+		assert why=="unknown profile"
+		return unchecked(h*65599+99)
+	}
+}
+
+test "4096 battle load argument lists as in C++" {
+	var h: u64 = 0
+	for profile in ["lan", "wifi", "4g", "3g", "bad", "BAD", "", "other"] {
+		for n in ["", "17", "  +42ms", "-1", "bad", "00023", "100", "9.8"] {
+			for r in ["1", "501", "0", "-3", " 5", "+3", "abc", ""] {
+				for mode in 0..8 {
+					let args = ["--profile", profile, "--matches", n, "--players", n, "--seconds", n, "--tick-rate", n, "--seed", n, "--loss", n, "--rtt", r, "--jitter", r, "--map", "m", "--rules-patch", "{}", "--matches", "10"]
+					if mode&1!=0 { push(args, "--project"); push(args, "demo"); push(args, "--json") }
+					if mode&2!=0 { push(args, "--suspend") }
+					if mode&4!=0 { push(args, "--rebind") }
+					h = _fold(h, args)
+				}
+			}
+		}
+	}
+	assert h==10056895175539244032
+}

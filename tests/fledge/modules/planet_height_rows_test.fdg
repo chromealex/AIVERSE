@@ -1,0 +1,63 @@
+// Reference formulas from Surface.cpp and MapGridSphere.cpp. Decode each
+// face independently so a bad row stride cannot agree with the reference.
+use game/map_grid as grid
+use game/map_grid_sphere as sphere
+use game/num
+use game/surface
+use game/vec
+
+test "planet height rows preserve seams, moon padding and signed means" {
+	let planet = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(planet)
+	moon.id = "moon"
+	moon.kind = surface.BodyKind.Moon
+	moon.face_size = 3
+	moon.radius = num.of(6)
+	let s = surface.Surface {bodies:[planet,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	for i in 0..len(s.corners) { s.corners[i] = (i*37)%95-32 }
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,s.w,s.h)
+	g.surf = s
+	for i in 0..len(g.level) { g.level[i] = 7 }
+	sphere.enable_sphere_heights(g,num.ratio(1,4))
+	assert surface.cell_height(s,-1)==num.zero()&&surface.cell_height(s,s.w*s.h)==num.zero()
+	for body in 0..2 {
+		let n = s.bodies[body].face_size
+		for f in 0..6 {
+			for y in 0..n {
+				for x in 0..s.w {
+					let k = surface.grid_cell(s,body,f,x,y)
+					if x>=n {
+						assert surface.cell_height(s,k)==num.zero()&&g.level[k]==7&&g.slope[k]==0
+						continue
+					}
+					let a = surface.corner(s,body,f,x,y)
+					let b = surface.corner(s,body,f,x+1,y)
+					let c = surface.corner(s,body,f,x,y+1)
+					let d = surface.corner(s,body,f,x+1,y+1)
+					let h = num.ratio(a+b+c+d,64)
+					assert surface.cell_height(s,k)==h
+					assert g.level[k]==min(9,max(0,int(num.floored(h*num.of(4)))))
+					let gx = long(b-a+d-c)
+					let gz = long(c-a+d-b)
+					var steep = num.floored(num.root(num.of((gx*gx+gz*gz)*256*256/4)))/16
+					for e in [b-a,d-c,c-a,d-b] { steep = max(steep,long(abs(e))*16) }
+					assert g.slope[k]==min(65535,steep*65536/num.steps(surface.cell_size(s,body)))
+				}
+			}
+		}
+	}
+	// FNV over the 528 native cell triples, including the unused columns.
+	var hash: u64 = 14695981039346656037
+	for k in 0..s.w*s.h {
+		for x in [num.steps(surface.cell_height(s,k)),long(g.level[k]),long(g.slope[k])] {
+			hash = unchecked((hash^u64(x))*1099511628211)
+		}
+	}
+	if !num.FLOAT { assert hash==442869848885646644 }
+}

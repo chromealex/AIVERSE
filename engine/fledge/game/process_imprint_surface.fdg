@@ -1,0 +1,160 @@
+// ImprintSurfaceTrails.h. Sample current GameCore transforms after movement.
+// trails.follow and trails.leave own cell selection and all trace channels.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/components
+use game/game
+use game/match_run as run
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_frame as space
+use game/process_imprint as marks
+use game/process_map as doc
+use game/surface
+use game/vec
+use processes
+use trails
+use world_saves as saves
+
+value struct History {
+	source: ecs.Entity
+	last: vec.V3
+	body: int
+	tick: long
+	begun: bool
+}
+
+struct Runtime {
+	base: marks.Runtime
+	history: world.Pool[History]
+}
+
+fn _empty(source: ecs.Entity,tick: long) -> History =
+	History {source,last:vec.new_v3(),body:-1,tick,begun:false}
+
+fn _io(a: ar.Archive,v: History) -> History {
+	var h = v
+	h.source = ar.entity(a,h.source)
+	h.last.x = ar.number(a,h.last.x)
+	h.last.y = ar.number(a,h.last.y)
+	h.last.z = ar.number(a,h.last.z)
+	h.body = ar.signed(a,h.body,4)
+	h.tick = ar.wide(a,h.tick,4)
+	h.begun = ar.flag(a,h.begun)
+	if !a.writing&&(h.body<-1||h.body>=surface.MAX_BODIES||h.begun&&(h.source.index<0||h.body<0)) {a.ok=false}
+	return h
+}
+
+fn _frame(g: game.Game,s: surface.Surface,e: ecs.Entity) -> space.Frame? {
+	if let tr = pools.find(g.transform,pools.of_world(e)) {return space.frame(s,tr.pos)}
+	return none
+}
+
+fn _source(g: game.Game,s: surface.Surface,t: trails.TraceTracker) -> space.Frame? {
+	if !t.on||!world.alive(g.world.entities,t.source) {return none}
+	let e = pools.of_world(t.source)
+	if pools.has(g.transit,e) {return none}
+	if let u = pools.find(g.unit,e) {
+		if (u.flags&(components.UNIT_OFF_MAP|components.UNIT_IN_TRANSIT))!=0 {return none}
+	}
+	return _frame(g,s,t.source)
+}
+
+fn _previous(h: History,s: surface.Surface,f: space.Frame,t: trails.TraceTracker) -> num.Num? {
+	if h.begun&&ecs.same(h.source,t.source)&&h.body==f.body {
+		if let old = space.frame(s,h.last) {return space.distance(s,old,f)}
+	}
+	return none
+}
+
+fn stamp(g: game.Game,s: surface.Surface,r: Runtime,tick: long) -> bool {
+	let p = r.base
+	if tick<0||tick>=processes.NEVER||len(p.trackers.owner)>8192||len(r.history.owner)>8192 {return false}
+	let owners: [ecs.Entity] = []
+	let rows: [trails.TraceTracker] = []
+	for i in processes.in_order(p.trackers.owner) {
+		let e = p.trackers.owner[i]
+		if !world.alive(p.living,e) {continue}
+		push(owners,e)
+		push(rows,p.trackers.data[i])
+	}
+	let n = len(rows)
+	if n==0 {return true}
+	let cells = saves.column(p.cells)
+	if len(cells.data)>8192 {return false}
+	let lies = array(len(cells.data),-1)
+	for i in 0..len(lies) {
+		if !cells.data[i].on {continue}
+		if let f = _frame(g,s,cells.owner[i]) {lies[i]=f.cell}
+	}
+	let old = array(n,_empty(ecs.nobody(),processes.NEVER))
+	let seen = array(n,processes.NEVER)
+	let frames: [space.Frame?] = []
+	let spot = array(n,-1)
+	for i in 0..n {
+		let j = world.row(r.history,owners[i])
+		if j>=0 {old[i]=r.history.data[j]}
+		seen[i] = old[i].tick
+		let current = _source(g,s,rows[i])
+		push(frames,current)
+		if let f = current {spot[i]=f.cell}
+	}
+	let does = array(n,0)
+	let takes = array(n,-1)
+	if !trails.follow(rows,seen,spot,cells,lies,tick,does,takes) {return false}
+	let who: [int] = []
+	let at: [int] = []
+	for i in 0..n {
+		if does[i]==trails.SKIP {continue}
+		let t = rows[i]
+		var h = _empty(t.source,tick)
+		if does[i]==trails.TAKES {
+			let f = pairs.the(frames[i])
+			if let distance = _previous(old[i],s,f,t) {
+				if distance<num.ratio(t.least,100) {
+					// Sub-threshold steps accumulate from the last accepted point.
+					h = old[i]
+					h.tick = tick
+					world.put(r.history,owners[i],h)
+					continue
+				}
+				push(who,i)
+				push(at,takes[i])
+			}
+			h.begun = true
+			h.body = f.body
+			h.last = f.origin
+		}
+		world.put(r.history,owners[i],h)
+	}
+	for i in at {world.changes(p.cells,i)}
+	trails.leave(cells.data,rows,who,at)
+	return true
+}
+
+fn _tick(g: game.Game,r: Runtime) {
+	if let state = g.state {
+		if let s = state.grid.surf {stamp(g,s,r,g.tick)}
+	}
+}
+
+fn trails_for(m:run.Run,base:marks.Runtime) -> Runtime! {
+	let id = "imprint.surface_history"
+	if kept._find(m.parts,id)>=0 {fail("IMPRINT surface already installed")}
+	let r = Runtime {base,history:world.member(m.g.world)}
+	parts.save_pool(m.g,m.parts,id,r.history,_empty(ecs.nobody(),processes.NEVER),_io)
+	run.add(m,"imprint.surface_trails",false,g=>_tick(g,r))
+	return r
+}
+
+fn bind(m: run.Run,items: [doc.Item]) -> Runtime! {
+	let r = trails_for(m,marks.columns(m,items)?)?
+	marks.diffuse(m,r.base)
+	return r
+}
+
+fn install(m: run.Run,items: [doc.Item]) -> ! {bind(m,items)?}

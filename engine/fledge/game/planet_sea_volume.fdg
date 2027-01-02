@@ -69,6 +69,24 @@ fn sea_body(g: game.Game, s: surface.Surface, sea: int) -> int {
 	return -1
 }
 
+// Volume of the sea as it is now: later the level follows the ground, the volume stays. False if it can not be counted.
+fn initialize_planet_sea_volume(g: game.Game, on: surface.Surface, e: pools.Entity) -> bool {
+	if !pools.alive(g.living,e)||pools.has(g.planet_sea_volume_component,e) { return false }
+	let row = pools.row(g.water_sphere_component,e)
+	if row<0 { return false }
+	let sea = g.water_sphere_component.data[row]
+	if pools.has(g.water_sphere_waves_component, e)&&pools.get(g.water_sphere_waves_component, e).amplitude!=num.zero()||sea.surface_radius>num.of(MAX_RADIUS_CM/100) { return false }
+	let columns = build_columns(on, sea_body(g, on, row), sea.floor_radius)
+	if columns==none { return false }
+	let level = rounded_cm(sea.surface_radius)
+	if level<pairs.the(columns).minimum_level||level>MAX_RADIUS_CM { return false }
+	let target_cm3 = volume(pairs.the(columns), level)
+	if target_cm3==0 { return false }
+	pools.put(g.planet_sea_volume_component, e, PlanetSeaVolumeComponent { target_cm3, unresolved_cm3: 0 })
+	g.water_sphere_component.data[row].surface_radius = num.ratio(level, 100)
+	return true
+}
+
 // The terrain owner passes its staged World. All opted-in seas are solved
 // against the candidate before any writes. A failure rejects the edit.
 // No automatic water volume exchange between bodies or rainfall sources.
@@ -99,7 +117,7 @@ fn reconcile_planet_sea_volumes(g: game.Game, previous: surface.Surface, candida
 		push(bodies, body)
 		let def = previous.bodies[body]
 		let n = 6*(def.face_size+1)*(def.face_size+1)
-		if len(previous.corners)!=len(candidate.corners)||def.corner_base>len(previous.corners)||n>len(previous.corners)-def.corner_base {
+		if len(previous.corners)!=len(candidate.corners)||def.corner_base<0||def.corner_base>len(previous.corners)||n>len(previous.corners)-def.corner_base {
 			valid[0] = false
 			continue
 		}
@@ -181,7 +199,7 @@ fn build_columns(surface_: surface.Surface, body: int, floor_radius: num.Num) ->
 		return none
 	}
 	let per = (n+1)*(n+1)
-	if def.corner_base>len(surface_.corners)||6*per>len(surface_.corners)-def.corner_base {
+	if def.corner_base<0||def.corner_base>len(surface_.corners)||6*per>len(surface_.corners)-def.corner_base {
 		return none
 	}
 	let floor_cm = int((num.steps(floor_radius)*100+fixed.Q16_ONE-1)/fixed.Q16_ONE)

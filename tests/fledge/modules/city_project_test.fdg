@@ -1,0 +1,73 @@
+use game/city_project as city
+use game_data as data
+
+fn _map() -> data.Node! = data.parse("{\n    \"players\":[{\"name\":\"one\"},{\"name\":\"neutral\"}],\n    \"entities\":[{\"owner\":2,\"type\":\"other\"},{\"owner\":1,\"type\":\"hero\"},{\"owner\":1,\"type\":\"shop\"}],\n    \"city\":{\"junctions\":[{\"x\":0,\"z\":0},{\"x\":10.25,\"z\":4}]},\n    \"premises\":[{\"at\":[-17,11.5]},{\"at\":[22,16]},{\"at\":[40,20]}]\n}")
+
+test "city server keeps the first hero and spreads more citizens over junctions and doors" {
+	let w=_map()?
+	let rules=data.parse("{\"commerce\":{\"accounts\":\"seat\"},\"types\":{\"hero\":{}}}")?
+	city.prepare(rules,w,3)?
+	assert data.write(data.member(rules,"commerce"))=="{\"accounts\":\"external\"}"
+	let e=data.member(w,"entities")
+	assert len(e.items)==5
+	assert data.write(e.items[3])=="{\"type\":\"hero\",\"owner\":3,\"pos\":[10.25,4]}"
+	assert data.write(e.items[4])=="{\"type\":\"hero\",\"owner\":4,\"pos\":[22,16]}"
+	let players=data.member(w,"players")
+	assert data.write(players.items[3])=="{\"name\":\"Citizen 3\",\"team\":1}"
+	let two=_map()?
+	data.put(two,"premises",data.parse("[{\"at\":[1e5,2]}]")?)
+	city.prepare(rules,two,2)?
+	assert data.write(data.member(two,"entities").items[3])=="{\"type\":\"hero\",\"owner\":3,\"pos\":[10.25,4]}"
+}
+
+test "city content identity follows ordered type and resource keys and starting map projections" {
+	let w=_map()?
+	let rules=data.parse("{\"types\":{\"b\":{},\"a\":{}},\"resources\":{\"ore\":{}}}")?
+	let id=city.content_id(rules,w)
+	data.put(data.member(rules,"types"),"b",data.number_of(2))
+	data.put(w,"city",data.new_object())
+	assert city.content_id(rules,w)==id
+	data.put(rules,"types",data.parse("{\"a\":{},\"b\":{}}")?)
+	assert city.content_id(rules,w)!=id
+	let other=city.content_id(rules,w)
+	data.put(w,"size",data.parse("[1,2]")?)
+	assert city.content_id(rules,w)!=other
+}
+
+test "city rejects missing heroes or positions and checks the seat cap for each addition" {
+	let r=data.new_object()
+	if let _=city.prepare(r,data.new_object(),2) { assert false } else e { assert e=="city: the map needs players and entities" }
+	let w=_map()?
+	let p=data.member(w,"players")
+	for _ in 2..249 { push(p.items,data.new_object()) }
+	if let _=city.prepare(r,w,3) { assert false } else e { assert e=="city: no room for 3 seats" }
+	assert len(p.items)==250
+	let x=_map()?
+	data.put(x,"city",data.nothing())
+	data.put(x,"premises",data.nothing())
+	if let _=city.prepare(r,x,2) { assert false } else e { assert e=="city: no room for 2 seats" }
+	data.put(x,"entities",data.new_list())
+	if let _=city.prepare(r,x,1) { assert false } else e { assert e=="city: player 1 has no hero on the map" }
+}
+
+test "city accounts copy players and expire offline players strictly after the threshold" {
+	let t:[long]=[4300000000]
+	let a=city.open_at("",()=>t[0])?
+	assert city.enter(a,"owner")?.kind==data.NOTHING
+	let wallet=data.parse("{\"ore\":41}")?
+	city.save(a,"owner",wallet,true)?
+	city.save(a,"guest",wallet,false)?
+	data.put(wallet,"ore",data.number_of(1))
+	let entries=city.known(a)
+	assert len(entries)==2&&entries[0].player=="owner"&&entries[1].player=="guest"
+	assert data.write(entries[0].value)=="{\"ore\":41}"
+	data.put(entries[0].value,"ore",data.number_of(0))
+	t[0]+=9
+	assert len(city.absent(a,9)?)==0
+	t[0]+=1
+	let away=city.absent(a,9)?
+	assert len(away)==1&&away[0]=="owner"
+	assert data.write(city.enter(a,"owner")?)=="{\"ore\":41}"
+	assert len(city.absent(a,9)?)==0
+	assert city.account_id("owner")!=city.account_id("guest")&&city.account_id("guest")!=0
+}

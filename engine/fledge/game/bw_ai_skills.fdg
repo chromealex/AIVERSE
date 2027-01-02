@@ -1,0 +1,364 @@
+// games/bunker-wars/native/bw-ai/BwAISkills.cpp. The game package
+// owns targeting. The host resolves current abilities and submits casts.
+use battle
+use ranks
+use real
+use game/bw_ai_world as world
+use game/chance
+use game/routes
+use skills as aim
+use game/ability_data as ability
+use game/bw_ai_config as config
+use game/bw_ai_state as bw
+use game/dungeon
+use game/game
+use game/game_data as rules
+use game/num
+use game/pairs
+use game/pools
+use game/sides
+use game/skills as abilities
+use game/vec
+
+// BwSkill entries without a targeting algorithm in skills.fdg.
+const GENERIC = 1
+const SPEED = 14
+const LOCK = 17
+const SPY = 23
+const ENHANCE = 33
+const BFG = 35
+
+struct Info {
+	range_, duration, percent, amount: num.Num
+	level_delta, to_type: int
+	first: ability.EffectDef?
+}
+
+fn _scan(r:rules.Rules,effects:[ability.EffectDef],v:Info,depth:int) {
+	let z = num.zero()
+	for e in effects {
+		let k = e.kind
+		if v.first==none&&k!=ability.EffectKind.Area&&k!=ability.EffectKind.Projectile&&k!=ability.EffectKind.Cast { v.first = e }
+		if e.radius>v.range_ { v.range_ = e.radius }
+		if e.duration>z&&v.duration==z { v.duration = e.duration }
+		if e.percent>z&&v.percent==z { v.percent = e.percent }
+		if k==ability.EffectKind.Status&&e.status>=0&&e.status<len(r.statuses)&&v.percent==z {
+			let st = r.statuses[e.status]
+			if st.flags&ability.ST_HYPNOTISED!=0 { v.percent = st.send_share }
+		}
+		if e.amount!=z&&v.amount==z { v.amount = e.amount }
+		if e.level_delta!=0&&v.level_delta==0 { v.level_delta = e.level_delta }
+		if e.to_type!=65535&&v.to_type<0 { v.to_type = e.to_type }
+		if k==ability.EffectKind.Area&&e.delivery.lifetime>z&&v.duration==z { v.duration = e.delivery.lifetime }
+		if e.payload>=0&&depth<4&&e.payload<len(r.payloads) { _scan(r,r.payloads[e.payload],v,depth+1) }
+	}
+}
+
+fn info(r:rules.Rules,a:ability.PlayerAbilityDef) -> Info {
+	let z = num.zero()
+	let v = Info {range_:z,duration:z,percent:z,amount:z,level_delta:0,to_type:-1,first:none}
+	_scan(r,a.effects,v,0)
+	return v
+}
+
+fn _status(s:ability.StatusDef) -> int {
+	if s.flags&ability.ST_HYPNOTISED!=0 { return aim.HYPNOSIS }
+	if s.flags&ability.ST_INVULNERABLE!=0 { return aim.INVULNERABILITY }
+	if s.flags&ability.ST_STUN!=0 { return aim.FREEZE }
+	if s.flags&ability.ST_IGNORE_DEFENSE!=0 { return aim.IGNORE_DEFENCE }
+	if s.flags&ability.ST_SPREADS!=0 { return aim.PLAGUE }
+	if s.flags&ability.ST_LOCK!=0 { return aim.SABOTAGE }
+	if s.flags&ability.ST_INVISIBLE!=0 { return aim.INVISIBILITY }
+	if s.shield>num.zero() { return aim.INCREASE_DEFENCE }
+	for m in s.mods {
+		if m.stat==rules.Stat.ProductionSpeed&&m.mul>num.one() { return aim.INCREASE_PRODUCTION }
+		if m.stat==rules.Stat.Defense&&m.mul>num.one() { return aim.INCREASE_DEFENCE }
+		if m.stat==rules.Stat.Damage&&m.mul>num.one() { return aim.RAGE }
+		if m.stat==rules.Stat.Speed { return m.mul>num.one() ? SPEED : aim.SLOWDOWN }
+	}
+	return GENERIC
+}
+
+fn infer(r:rules.Rules,a:ability.PlayerAbilityDef) -> int {
+	if let e = info(r,a).first {
+		match e.kind {
+			GarrisonConvert => return aim.HYPNOSIS
+			GarrisonKill => return a.target_==ability.TargetKind.Structure ? aim.PLAGUE : aim.FIRE_RING
+			GarrisonAdd => return aim.LANDING
+			GarrisonPanic => return aim.PANIC
+			Level => return e.level_delta<0 ? aim.DOWNGRADE : GENERIC
+			Transform => return aim.FORTIFICATION
+			SendBack => return e.mode==0 ? aim.GO_HOME : aim.REVERSE
+			Teleport => return aim.TELEPORT
+			TeleportGroup => return aim.TELEPORT
+			Clone => return aim.ILLUSION_WAVE
+			Dispel => return aim.BREAK_ALL_MAGIC
+			EqualizeResource => return aim.AVERAGE_MORALE
+			Stun => return aim.FREEZE
+			Kill => return aim.FIRE_RING
+			Damage => return aim.FIRE_RING
+			Resource => {
+				for id in r.per_unit_resources {
+					if e.resource==int(id)&&e.amount>num.zero() { return aim.INCREASE_MORALE }
+				}
+			}
+			Status => { if e.status>=0&&e.status<len(r.statuses) { return _status(r.statuses[e.status]) } }
+			_ => return GENERIC
+		}
+	}
+	return GENERIC
+}
+
+fn init_casters(g:game.Game,s:bw.State,cfg:config.Config) {
+	s.casters = []
+	if s.player>=sides.sides_of(g,g.side_abilities) { return }
+	let r = pairs.the(g.core.rules)
+	let list = sides.of(g,g.side_abilities,s.player).list
+	let delays = config.profile_for(cfg,s.player).skill_slot_await
+	for i in 0..min(len(list),len(r.player_abilities)) {
+		if !list[i].owned { continue }
+		let a = abilities.player_ability_for(g,s.player,i)
+		if a.passive||a.auto_every>num.zero() { continue }
+		let slot = len(s.casters)
+		var kind = 0
+		for sk in cfg.skills { if sk.ability==i { kind = sk.kind } }
+		if kind==0 { kind = infer(r,a) }
+		push(s.casters,bw.Caster {ability:i,slot,kind,timer:delays[min(slot,3)],heat:num.zero(),a:pools.nobody(),b:pools.nobody(),n:0})
+	}
+}
+
+fn prepare_to_send(g:game.Game,s:bw.State,w:world.World,from,to:int) {
+	for k in s.casters {
+		if k.kind!=BFG { continue }
+		k.a = pools.nobody()
+		if k.timer>num.zero()||!dungeon.can_use_player_ability(g,s.player,k.ability) { continue }
+		if aim.worth_a_gun(w.b,from,to) { k.a = w.points[from] }
+	}
+}
+
+struct Host {
+	cast: fn(int,vec.V3,pools.Entity) -> bool
+	send_percent: fn(int,int,num.Num)
+}
+
+fn states(s:bw.State) -> [ranks.BwState[num.Num]] {
+	return map(s.ms,x=>ranks.BwState {
+		available:x.available,attack_coming:x.attack_on_way,defense_coming:x.defense_on_way,
+		attack:x.attack,defense:x.defense,coming:x.total,attackers:x.attackers,defenders:x.defenders,enemy:x.first_enemy
+	})
+}
+
+fn times(s:bw.State) -> [ranks.BwTimes[num.Num]] {
+	return map(s.ms_times,x=>ranks.BwTimes {
+		first_attack:x.min_time_attack,first_defense:x.min_time_defense,last_attack:x.last_time_attack,last_defense:x.last_time_defense
+	})
+}
+
+// The unit list is shared across casters in this update. Do not materialize
+// it when all spells target points without inspecting individual units.
+fn _gather(w:world.World,c:aim.Crowd[num.Num],kind:int) {
+	if len(c.first)>0 { return }
+	if contains([aim.AVERAGE_MORALE,aim.DOWNGRADE,aim.FOG_OF_WAR,aim.HYPNOSIS,aim.IGNORE_DEFENCE,
+		aim.ILLUSION_WAVE,aim.INCREASE_DEFENCE,aim.INCREASE_MORALE,aim.INCREASE_PRODUCTION,
+		aim.INVULNERABILITY,aim.LANDING,aim.PANIC,aim.PLAGUE,aim.REAVER,aim.SABOTAGE,aim.TELEPORT,
+		aim.VICTIM,aim.WAR_CHAINS],kind) { return }
+	for group in w.units {
+		push(c.first,len(c.units))
+		for p in group { push(c.units,real.Flat {x:p.x,y:p.z}) }
+	}
+	push(c.first,len(c.units))
+}
+
+fn _charms(g:game.Game,b:battle.Battle[num.Num],e:pools.Entity,owner:int,buff,debuff:u64) -> int {
+	var count = 0
+	if let list = pools.find(g.statuses,e) {
+		let r = pairs.the(g.core.rules)
+		for st in list.list {
+			let tags = r.statuses[st.def].tags
+			if tags&buff!=0 { count += 1 } else if tags&debuff!=0 { count -= 1 }
+		}
+	}
+	return battle.ally(b,b.me,owner) ? count : -count
+}
+
+fn _enemy(g:game.Game,b:battle.Battle[num.Num],e:pools.Entity) -> bool {
+	if let tower = pools.find(g.combat,e) {
+		let target_ = tower.target_
+		if pools.alive(g.living,target_) {
+			if let owner = pools.find(g.owner,target_) { return battle.hostile(b,owner.player,b.me) }
+		}
+	}
+	return false
+}
+
+fn _aims(g:game.Game,s:bw.State,cfg:config.Config,w:world.World,k:bw.Caster,v:Info,crowd:aim.Crowd[num.Num]) -> [aim.BwAim[num.Num]] {
+	let b = w.b
+	let r = pairs.the(g.core.rules)
+	let marks:[int] = []
+	let n = len(w.points)
+	if k.kind==aim.BREAK_ALL_MAGIC {
+		let buff = rules.tag_mask(r,"buff")
+		let debuff = rules.tag_mask(r,"debuff")
+		if (buff|debuff)==0 { return [] }
+		for i in 0..n { push(marks,_charms(g,b,w.points[i],b.spots[i].owner,buff,debuff)) }
+		crowd.charms = []
+		for i in 0..len(w.ents) {
+			for e in w.ents[i] { push(crowd.charms,_charms(g,b,e,b.marches[i].owner,buff,debuff)) }
+		}
+	} else if k.kind==aim.DOWNGRADE {
+		for i in 0..n { push(marks,b.spots[i].role==battle.HOUSE ? w.produced[i] : w.kills[i]*2) }
+	} else if k.kind==aim.REAVER {
+		for e in w.points { push(marks,_enemy(g,b,e) ? 1 : 0) }
+	}
+	_gather(w,crowd,k.kind)
+	let luck = chance.clone_random(s.rng)
+	let middle = [vec.new_v3()]
+	let view = [vec.V2{x:num.of(-2),y:num.of(-2)}]
+	routes.screen_view(g,middle,view)
+	let z = num.zero()
+	let spell = aim.BwSpell {
+		range:v.range_,duration:v.duration,percent:v.percent,amount:v.amount,
+		cast_time:abilities.player_ability_for(g,s.player,k.ability).cast_time,tower_range:z,
+		map_width:w.map_w,map_height:w.map_h,view_x:middle[0].x,view_z:middle[0].z,
+		view_width:num.part(view[0].x,2),view_height:num.part(view[0].y,2),
+		luck_x:chance.unit(luck),luck_z:z,skill:k.kind,levels:v.level_delta,role:-1,level:0,most_morale:0
+	}
+	spell.luck_z = chance.unit(luck)
+	if v.to_type>=0 {
+		let t = r.types[v.to_type]
+		if len(t.weapons)>0 { spell.tower_range = t.weapons[0].range_ }
+		spell.role = config.role_of(r,cfg,v.to_type)
+		spell.level = t.level
+	}
+	for res in r.per_unit_resources { spell.most_morale += int(num.floored(r.resources[int(res)].storage)) }
+	let known = len(s.ms)==n&&len(s.ms_times)==n
+	let memory = [k.heat]
+	let drawn = [0]
+	let cast = aim.Cast {
+		b,s:spell,crowd,marks,memory,drawn,
+		states:known ? states(s) : array(n,ranks.BwState {available:z,attack_coming:z,defense_coming:z,attack:z,defense:z,coming:0,attackers:0,defenders:0,enemy:-1}),
+		times:known ? times(s) : array(n,ranks.BwTimes {first_attack:z,first_defense:z,last_attack:z,last_defense:z})
+	}
+	let found = aim.aim(cast)
+	k.heat = memory[0]
+	if drawn[0]!=0 { s.rng = luck }
+	return found
+}
+
+fn _use(g:game.Game,w:world.World,h:Host,k:bw.Caster,pos:vec.V3,entity:pools.Entity) -> bool {
+	var target_ = entity
+	if target_==pools.nobody()&&abilities.player_ability_for(g,w.b.me,k.ability).target_==ability.TargetKind.Structure {
+		let i = aim.clicked(w.b,pos.x,pos.z)
+		if i>=0 { target_ = w.points[i] }
+	}
+	return routes.on_screen(g,pos)&&h.cast(k.ability,pos,target_)
+}
+
+fn _point(g:game.Game,w:world.World,h:Host,k:bw.Caster,i:int) -> bool {
+	if i<0 { return false }
+	let p = w.b.guns[i]
+	return _use(g,w,h,k,vec.V3{x:p.x,y:p.height,z:p.z},w.points[i])
+}
+
+fn _candidate(kind:int) -> bool = kind==ENHANCE||kind==aim.CHICKEN_COOP
+
+fn _try(g:game.Game,s:bw.State,cfg:config.Config,w:world.World,h:Host,k:bw.Caster,crowd:aim.Crowd[num.Num]) -> bool {
+	if k.kind==0||k.kind==LOCK||k.kind==SPY||k.kind==SPEED { return false }
+	if _candidate(k.kind)||k.kind==BFG {
+		let i = world.point_of(w,k.a)
+		if k.kind==BFG { k.a = pools.nobody() }
+		return _point(g,w,h,k,i)
+	}
+	let a = abilities.player_ability_for(g,s.player,k.ability)
+	if k.kind==GENERIC {
+		let p = [vec.new_v3()]
+		let e = [pools.nobody()]
+		return abilities.smart_target(g,s.player,a.payload,a.target_,a.smart,p,e,vec.new_v3(),num.zero())&&_use(g,w,h,k,p[0],e[0])
+	}
+	let v = info(pairs.the(g.core.rules),a)
+	for found in _aims(g,s,cfg,w,k,v,crowd) {
+		let i = found.point
+		let used = i>=0 ? _point(g,w,h,k,i) : _use(g,w,h,k,vec.V3{x:found.x,y:found.height,z:found.z},pools.nobody())
+		if !used { continue }
+		if k.kind==aim.ILLUSION_WAVE {
+			k.a = w.points[i]
+			k.b = w.points[found.other]
+		} else if k.kind==aim.HYPNOSIS {
+			let delay = num.ratio(1,5)
+			push(s.move_tasks,bw.MoveTask {from:w.points[i],owner:w.b.spots[i].owner,timer:delay,duration:delay,percent:num.least(v.percent,num.one())})
+		} else if k.kind==aim.TELEPORT { h.send_percent(i,found.other,num.one()) }
+		return true
+	}
+	return false
+}
+
+fn _hypnotised(g:game.Game,e:pools.Entity,player:int) -> bool {
+	if let st = pools.find(g.statuses,e) {
+		let r = pairs.the(g.core.rules)
+		for x in st.list {
+			if r.statuses[x.def].flags&ability.ST_HYPNOTISED!=0&&x.owner==player&&x.until>g.tick { return true }
+		}
+	}
+	return false
+}
+
+fn _follow(g:game.Game,s:bw.State,cfg:config.Config,w:world.World,rt:world.Routes,h:Host,dt:num.Num) {
+	if len(s.move_tasks)>0 {
+		let done = num.of(-1000)
+		for task in s.move_tasks {
+			task.timer -= dt
+			if task.timer>num.zero() { continue }
+			let i = world.point_of(w,task.from)
+			if i<0||w.b.spots[i].owner!=task.owner||!_hypnotised(g,task.from,s.player) {
+				task.timer = done
+				continue
+			}
+			let count = int(num.floored(num.of(w.b.spots[i].units)*task.percent))
+			let to = aim.lead_away(w.b,rt.geo,i,task.owner,count,num.of(200)/cfg.px_per_cell)
+			if to<0 { task.timer = task.duration; continue }
+			h.send_percent(i,to,task.percent)
+			task.timer = done
+		}
+		s.move_tasks = filter(s.move_tasks,t=>t.timer>done)
+	}
+	for k in s.casters {
+		if k.kind!=aim.ILLUSION_WAVE||k.a==pools.nobody() { continue }
+		let from = world.point_of(w,k.a)
+		let to = world.point_of(w,k.b)
+		if from>=0&&to>=0&&w.b.spots[from].owner==s.player { h.send_percent(from,to,num.one()) }
+		k.a = pools.nobody()
+		k.b = pools.nobody()
+	}
+}
+
+fn tick(g:game.Game,s:bw.State,cfg:config.Config,w:world.World,rt:world.Routes,h:Host,dt:num.Num) {
+	if len(s.casters)==0&&len(s.move_tasks)==0 { return }
+	if w.b.sides[s.player].units<=0 { return }
+	for k in s.casters {
+		if !_candidate(k.kind) { continue }
+		let best = [k.n,-1]
+		aim.started(w.b,k.kind,unchecked(int(s.last_group_id)),best)
+		if best[1]>=0 { k.n = best[0]; k.a = w.points[best[1]] }
+	}
+	for group in w.b.marches {
+		if group.from>=0 { s.last_group_id = max(s.last_group_id,long(group.id)&4294967295) }
+	}
+	_follow(g,s,cfg,w,rt,h,dt)
+	let crowd = aim.Crowd[num.Num] {units:[],first:[],charms:[]}
+	let delays = config.profile_for(cfg,s.player).skill_slot_await
+	// The last populated slot acts first. A blocked spell retains its timer.
+	var i = len(s.casters)
+	while i>0 {
+		i -= 1
+		let k = s.casters[i]
+		if !dungeon.can_use_player_ability(g,s.player,k.ability) { k.heat = num.zero() }
+		else {
+			k.timer -= dt
+			if k.timer<=num.zero() {
+				k.timer = num.zero()
+				if _try(g,s,cfg,w,h,k,crowd) { k.timer = delays[min(k.slot,3)] }
+			}
+		}
+		if _candidate(k.kind) { k.a = pools.nobody(); k.n = 0 }
+	}
+}

@@ -67,9 +67,23 @@ fn _sooner[T: real.Real](a, b: _Next[T]) -> bool {
 	return a.cost==b.cost ? a.name<b.name : a.cost<b.cost
 }
 
-fn _add[T: real.Real](open: [_Next[T]], next: _Next[T]) {
-	push(open, next)
-	var i = len(open)-1
+// The active prefix belongs to one query. Before leaving a room reserve
+// one slot per possible arrival. Rejected arrivals consume no space and
+// the hot edge loop only writes existing slots.
+struct Frontier[T] {
+	slots: [_Next[T]]
+	count: int
+}
+
+fn _reserve[T](q: Frontier[T], extra: int, zero: T) {
+	let need = q.count+extra
+	while len(q.slots)<need { push(q.slots,_Next {cost:zero,name:0}) }
+}
+
+fn _add[T: real.Real](q: Frontier[T], next: _Next[T]) {
+	let open = q.slots
+	var i = q.count
+	q.count++
 	while i>0 {
 		let up = (i-1)/2
 		if !_sooner(next, open[up]) { break }
@@ -79,11 +93,12 @@ fn _add[T: real.Real](open: [_Next[T]], next: _Next[T]) {
 	open[i] = next
 }
 
-fn _take[T: real.Real](open: [_Next[T]]) -> int {
+fn _take[T: real.Real](q: Frontier[T]) -> int {
+	let open = q.slots
 	let first = open[0].name
-	let last = open[len(open)-1]
-	pop(open)
-	let count = len(open)
+	q.count -= 1
+	let count = q.count
+	let last = open[count]
 	if count==0 { return first }
 	var i = 0
 	while i*2+1<count {
@@ -144,6 +159,10 @@ struct Gate[T] {
 	left, right: real.Flat[T]
 }
 
+// The determinant of the two differences, without temporary Flat objects.
+fn _turn[T: real.Real](a, b, apex: real.Flat[T]) -> T =
+	(a.x-apex.x)*(b.y-apex.y)-(a.y-apex.y)*(b.x-apex.x)
+
 // The gates where the string bends, each doubled, with 1 more if it bends at the right end. The first gate is the start,
 // the last one the goal.
 fn bends[T: real.Real](gates: [Gate[T]]) -> [int] {
@@ -158,8 +177,8 @@ fn bends[T: real.Real](gates: [Gate[T]]) -> [int] {
 	var i = 1
 	while i<len(gates) {
 		let g = gates[i]
-		if real.across(real.less(right, apex), real.less(g.right, apex))>=zero {
-			if real.same(apex, right)||real.across(real.less(left, apex), real.less(g.right, apex))<=zero {
+		if _turn(right, g.right, apex)>=zero {
+			if real.same(apex, right)||_turn(left, g.right, apex)<=zero {
 				right = g.right
 				r = i
 			} else {
@@ -171,8 +190,8 @@ fn bends[T: real.Real](gates: [Gate[T]]) -> [int] {
 				continue
 			}
 		}
-		if real.across(real.less(left, apex), real.less(g.left, apex))<=zero {
-			if real.same(apex, left)||real.across(real.less(right, apex), real.less(g.left, apex))>=zero {
+		if _turn(left, g.left, apex)<=zero {
+			if real.same(apex, left)||_turn(right, g.left, apex)>=zero {
 				left = g.left
 				l = i
 			} else {
@@ -189,7 +208,7 @@ fn bends[T: real.Real](gates: [Gate[T]]) -> [int] {
 	return out
 }
 
-struct _Reach {
+value struct _Reach {
 	start, end: long
 }
 
@@ -326,7 +345,7 @@ fn _better[T: real.Real](b: Book[T], i: int, cost: T) -> bool {
 	return state!=b.turn*2+1&&(state!=b.turn*2||cost<b.marks[i].cost)
 }
 
-fn _note[T: real.Real](b: Book[T], open: [_Next[T]], i: int, cost: T, at: real.Flat[T], left: T, from, by: int) {
+fn _note[T: real.Real](b: Book[T], open: Frontier[T], i: int, cost: T, at: real.Flat[T], left: T, from, by: int) {
 	b.state[i] = b.turn*2
 	b.marks[i] = Mark { cost: cost, at: at, from: from, by: by }
 	_add(open, _Next { cost: cost+left, name: i })
@@ -359,14 +378,14 @@ fn _rest[T: real.Real](goal: real.Flat[T], hops: [Hop[T]]) -> [T] {
 }
 
 // From room to room. Each is entered where the straight way to the goal meets the door.
-fn _by_rooms[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: [Hop[T]], most: long, b: Book[T]) -> int {
+fn _by_rooms[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: [Hop[T]], most: long, b: Book[T], open: Frontier[T]) -> int {
 	let goal = _flat(to)
 	let zero = real.whole(n.cell, 0)
-	let rest = _rest(goal, hops)
-	let open: [_Next[T]] = []
+	let rest: [T] = len(hops)==0 ? [] : _rest(goal, hops)
+	_reserve(open,1,zero)
 	_note(b, open, start, zero, _flat(from), _left(_flat(from), goal, hops, rest), _NO, _NO)
 	var visits = 0
-	while len(open)>0 {
+	while open.count>0 {
 		let now = _take(open)
 		if b.state[now]==b.turn*2+1 { continue }
 		b.state[now] = b.turn*2+1
@@ -375,7 +394,10 @@ fn _by_rooms[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: 
 		visits++
 		let here = b.marks[now]
 		let price = _price(n, now)
-		for i in n.rooms[now].first..n.rooms[now+1].first {
+		let first = n.rooms[now].first
+		let end_door = n.rooms[now+1].first
+		_reserve(open,end_door-first+len(hops),zero)
+		for i in first..end_door {
 			let d = n.doors[i]
 			if b.state[d.to]==b.turn*2+1||(d.to!=end&&!_allowed(n, d.to)) { continue }
 			let at = _crossing(d, here.at, goal, n.margin)
@@ -383,6 +405,7 @@ fn _by_rooms[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: 
 			if !_better(b, d.to, cost) { continue }
 			_note(b, open, d.to, cost, at, _left(at, goal, hops, rest), now, i)
 		}
+		if len(hops)==0 { continue }
 		for i in 0..len(hops) {
 			let h = hops[i]
 			if h.room!=now { continue }
@@ -395,9 +418,13 @@ fn _by_rooms[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: 
 	return -1-visits
 }
 
-fn _expand[T: real.Real](n: Net[T], b: Book[T], open: [_Next[T]], room, back, end: int, here: Mark[T], goal: real.Flat[T], from: int) {
+fn _expand[T: real.Real](n: Net[T], b: Book[T], open: Frontier[T], room, back, end: int, here: Mark[T], goal: real.Flat[T], from: int) {
 	let price = _price(n, room)
-	for i in n.rooms[room].first..n.rooms[room+1].first {
+	let first = n.rooms[room].first
+	let end_door = n.rooms[room+1].first
+	// At most three samples per door and one last step to the destination.
+	_reserve(open,3*(end_door-first)+1,real.whole(n.cell,0))
+	for i in first..end_door {
 		let d = n.doors[i]
 		if d.to==back||(d.to!=end&&!_allowed(n, d.to)) { continue }
 		let gap = _gap(d, n.margin)
@@ -419,13 +446,12 @@ fn _expand[T: real.Real](n: Net[T], b: Book[T], open: [_Next[T]], room, back, en
 }
 
 // From door to door, each at its two ends and its middle; a narrow one only at its middle.
-fn _by_doors[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, most: long, b: Book[T]) -> int {
+fn _by_doors[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, most: long, b: Book[T], open: Frontier[T]) -> int {
 	let goal = _flat(to)
 	let last = len(n.doors)*3
-	let open: [_Next[T]] = []
 	_expand(n, b, open, start, _NO, end, Mark { cost: real.whole(n.cell, 0), at: _flat(from), from: _NO, by: _NO }, goal, _NO)
 	var visits = 0
-	while len(open)>0 {
+	while open.count>0 {
 		let now = _take(open)
 		if b.state[now]==b.turn*2+1 { continue }
 		b.state[now] = b.turn*2+1
@@ -443,9 +469,15 @@ fn _by_doors[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, most: 
 // and `ways` the way into each: the place of the door among those of the room before it or JUMP and the place of the hop, and -1 for
 // the first room.
 fn find[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: [Hop[T]], most: long, by_doors: bool, b: Book[T], row, ways: [int], answer: [Answer[T]]) -> [Stop[T]] {
+	let open: Frontier[T] = Frontier {slots:[],count:0}
+	return find_in(n,from,to,start,end,hops,most,by_doors,b,row,ways,answer,open)
+}
+
+fn find_in[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: [Hop[T]], most: long, by_doors: bool, b: Book[T], row, ways: [int], answer: [Answer[T]], open: Frontier[T]) -> [Stop[T]] {
+	open.count = 0
 	let out: [Stop[T]] = []
 	let zero = real.whole(n.cell, 0)
-	let visits = by_doors ? _by_doors(n, from, to, start, end, most*3, b) : _by_rooms(n, from, to, start, end, hops, most, b)
+	let visits = by_doors ? _by_doors(n, from, to, start, end, most*3, b, open) : _by_rooms(n, from, to, start, end, hops, most, b, open)
 	if visits<0 {
 		answer[0] = Answer { cost: zero, rooms: 0, visits: -1-visits }
 		return out
@@ -492,7 +524,8 @@ fn find[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: [Hop[
 		part += 2
 		here = Stop { x: h.to_x, y: h.to_y, z: h.to_z, part: part }
 	}
-	pull(n, here, to, doors[first..], rooms[first..], out)
+	if first==0 { pull(n, here, to, doors, rooms, out) }
+	else { pull(n, here, to, doors[first..], rooms[first..], out) }
 	answer[0] = Answer { cost: cost, rooms: count, visits: visits }
 	return out
 }

@@ -1,0 +1,103 @@
+use game/archive
+use game/internal
+use game/num
+use game/match_run as run
+use game/match_setup as setup
+use game/rule_scripts as script
+
+fn _match(s:script.Scripts,user:bool) -> run.Run! {
+	let w=setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}]}")
+	w.rules=@"{""types"":{""pawn"":{""hp"":10}},""commands"":{""first"":{""cooldown"":1},""second"":{""cooldown"":2}}}"
+	if user { script.on_order(s,"on_command",(g,o)=>true) }
+	w.script=s
+	return setup.begin(w)?.run
+}
+
+fn _write(s:script.Scripts,user:bool) -> archive.Archive {
+	let a=archive.writer()
+	a.format_version=19
+	script.io(a,s,2,user)
+	return a
+}
+
+test "native cooldown archive rejects malformed seats and command widths" {
+	for user in [false,true] {
+		let s=script.scripts()
+		let r=_match(s,user)?
+		assert len(s.commands)==2
+		let samples:[[[long]]]=[[[42,0],[0,1,2]],[[42,0],[0]],[[42,0]],[[42,0],[0,1],[0,1]]]
+		for bad in samples {
+			s.ready=bad
+			let a=_write(s,user)
+			assert !a.ok
+			if !user { assert len(a.data)==(len(bad)==2 ? 20 : 0) }
+			assert len(run.write(r))==0
+		}
+		s.commands=[]
+		s.ready=[[],[]]
+		assert !_write(s,user).ok
+	}
+}
+
+test "native cooldown archive keeps the unused row and selects v19 only without user state" {
+	for user in [false,true] {
+		let s=script.scripts()
+		let r=_match(s,user)?
+		let empty=run.write(r)
+		assert !internal.has_native_cooldowns(r.g)&&len(empty)>8&&empty[4]<19
+		s.ready=[[42,0],[0,4294967295]]
+		assert internal.has_native_cooldowns(r.g)==!user
+		let bytes:[u8]=[6,0,0,0, 0,0,0,0, 0,0,0,0, 42,0,0,0, 0,0,0,0, 0,0,0,0, 255,255,255,255]
+		let a=_write(s,user)
+		assert a.ok&&str(a.data[len(a.data)-len(bytes)..])==str(bytes)
+		let saved=run.write(r)
+		assert len(saved)>8&&(saved[4]==19)==!user
+		assert run.read(r,empty)==""&&len(s.ready)==0
+		assert run.read(r,saved)==""&&s.ready[0][0]==42&&s.ready[1][1]==4294967295
+		assert str(run.write(r))==str(saved)
+	}
+}
+
+test "native cooldown archive handles missing timers and rejects bad padding or truncated rows" {
+	let s=script.scripts()
+	let r=_match(s,false)?
+	for v in [18,20,21] {
+		s.ready=[[42,0],[0,1]]
+		let a=archive.reader([])
+		a.format_version=v
+		if v>=20 { a.native_timers=2 }
+		script.io(a,s,2,false)
+		assert a.ok&&a.at==0&&!internal.has_native_cooldowns(r.g)
+	}
+	s.ready=[[42,0],[0,1]]
+	let bytes=_write(s,false).data
+	for size in 0..len(bytes) {
+		let a=archive.reader(bytes[..size])
+		script.io(a,s,2,false)
+		assert !a.ok
+	}
+	for offset in [0,4,8] {
+		let bad=bytes[..]
+		bad[offset]=1
+		let a=archive.reader(bad)
+		script.io(a,s,2,false)
+		assert !a.ok
+	}
+}
+
+test "native cooldown archive queries ignore missing rows and zero tick rate" {
+	let s=script.scripts()
+	let r=_match(s,false)?
+	let g=r.g
+	s.ready=[[42,0],[]]
+	g.tick=2
+	assert script.cooldown(g,1,0)==num.of(2)
+	assert script.cooldown(g,2,0)==num.zero()
+	g.tick_rate=0
+	assert script.cooldown(g,1,0)==num.zero()
+	g.tick_rate=20
+	push(s.ready,[42,0])
+	assert script.cooldown(g,3,0)==num.zero()
+	g.tick=42
+	assert script.cooldown(g,1,0)==num.zero()
+}

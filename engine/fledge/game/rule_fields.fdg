@@ -44,7 +44,7 @@ fn _at(g: game.Game, f, cx, cz, layer: int) -> int {
 	if many<2 { return _def(g, f).def }
 	var best = grid_fields.grid_field_get(g, f, cx, cz, 1)
 	for l in 2..many { best = max(best, grid_fields.grid_field_get(g, f, cx, cz, l)) }
-	return best
+	return best== -2147483648 ? _def(g,f).def : best
 }
 
 struct Cell { x, z: int }
@@ -83,33 +83,55 @@ struct Sum {
 	empty: bool // the corners hold no cell
 }
 
-fn sum(g: game.Game, f: int, a, b: vec.V3, above: num.Num, player: int) -> Sum {
-	let d = _def(g, f)
-	let size = pairs.the(grid_fields.grid_field_store(g)).fields[f]
-	let layer = _layer(g, f, player)
-	let least = raw(g, f, above)
-	let x0 = max(0, _to(num.least(a.x, b.x), d))
-	let z0 = max(0, _to(num.least(a.z, b.z), d))
-	let there = num.most(a.x, b.x)>=num.zero()&&num.most(a.z, b.z)>=num.zero()
-	var all: long = 0
-	var cells = 0
-	var best = 0
-	var x_best = -1
-	var z_best = -1
-	for z in z0..(there ? min(size.h, _to(num.most(a.z, b.z), d)+1) : z0) {
-		for x in x0..min(size.w, _to(num.most(a.x, b.x), d)+1) {
-			let v = _at(g, f, x, z, layer)
-			all += v
-			if v>=least { cells += 1 }
-			if x_best<0||v>best {
-				best = v
-				x_best = x
-				z_best = z
+// GridFieldsApi.cpp rectArg. Clamp before narrowing world coordinates.
+struct Rect { x0, z0, x1, z1:int }
+
+fn rect(g:game.Game,f:int,a,b:vec.V3) -> Rect? {
+	let d=_def(g,f)
+	let size=pairs.the(grid_fields.grid_field_store(g)).fields[f]
+	let x=num.most(a.x,b.x)
+	let z=num.most(a.z,b.z)
+	if x<num.zero()||z<num.zero() { return none }
+	let x0=max(long(0),num.floored(num.least(a.x,b.x))/d.resolution)
+	let z0=max(long(0),num.floored(num.least(a.z,b.z))/d.resolution)
+	let x1=min(long(size.w)-1,num.floored(x)/d.resolution)
+	let z1=min(long(size.h)-1,num.floored(z)/d.resolution)
+	if x0>x1||z0>z1 { return none }
+	return Rect {x0:int(x0),z0:int(z0),x1:int(x1),z1:int(z1)}
+}
+
+// Keep wide integer sums exact for script callers, independently of
+// the numeric build. The typed rules surface still returns Num.
+struct RawSum { all:long, cells,most:int, place:vec.V3, empty:bool }
+
+fn aggregate(g:game.Game,f:int,area:Rect?,least,layer:int) -> RawSum {
+	var all:long=0
+	var cells=0
+	var best=0
+	var x_best= -1
+	var z_best= -1
+	if let box=area {
+		for z in box.z0..box.z1+1 {
+			for x in box.x0..box.x1+1 {
+				let v=_at(g,f,x,z,layer)
+				all+=v
+				if v>=least { cells++ }
+				if x_best<0||v>best {
+					best=v
+					x_best=x
+					z_best=z
+				}
 			}
 		}
 	}
-	let place = x_best<0 ? vec.new_v3() : grid_fields.grid_field_center_of(_data(g), f, x_best, z_best)
-	return Sum { all: _value(d, all), cells, most: _value(d, best), place, empty: x_best<0 }
+	let place=x_best<0 ? vec.new_v3() : grid_fields.grid_field_center_of(_data(g),f,x_best,z_best)
+	return RawSum {all,cells,most:best,place,empty:x_best<0}
+}
+
+fn sum(g: game.Game, f: int, a, b: vec.V3, above: num.Num, player: int) -> Sum {
+	let d=_def(g,f)
+	let total=aggregate(g,f,rect(g,f,a,b),raw(g,f,above),_layer(g,f,player))
+	return Sum {all:_value(d,total.all),cells:total.cells,most:_value(d,total.most),place:total.place,empty:total.empty}
 }
 fn _to(v: num.Num, d: grid_field_data.GridFieldDef) -> int = int(num.floored(v)/d.resolution)
 

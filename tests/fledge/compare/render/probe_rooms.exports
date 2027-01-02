@@ -1,0 +1,3 @@
+use x_rooms_game
+
+@export(nemi_fdg_rooms_game) fn rooms_game(door: ptr, kernel: fn(int) -> int, tick: fn(long), say: fn(long), least, most: long, script: [long], reals: [f64], keys, starts, plans: [long], places: [f64]) { x_rooms_game.play(door, kernel, tick, say, least, most, script, reals, keys, starts, plans, places) }

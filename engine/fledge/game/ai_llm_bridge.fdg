@@ -1,0 +1,253 @@
+// BehaviorLlmBridge.h and BehaviorLlmBridgeEcs.h. Only numeric facts and
+// existing owner-admitted options cross this boundary. No provider I/O.
+// GPU-TWIN and SIMD exempt for bounded request validation and archive IO.
+use archive as ar
+use ecs_world as world
+use game/ai_policy_parts as policy
+use game/command
+use game/match_run as run
+use game/pools
+use game/replay
+use game/vec
+use hashes
+use mind_turns as turns
+
+const GOAL = 0
+const DIALOGUE = 1
+const STRATEGY = 2
+const IDLE = 0
+const WAITING = 1
+const READY = 2
+const CONSUMED = 3
+const EXPIRED = 4
+const CANCELLED = 5
+const CREDITS = 128
+const LAST: u64 = 9223372036854775807
+
+value struct Fact { key: long, value: int }
+struct Request {
+	id, revision, scope, catalog: u64
+	issued, expires: long
+	purpose: int
+	facts: [Fact]
+	options: [long]
+}
+struct Bridge {
+	last_request: u64
+	last_tick, next_tick: long
+	phase: int
+	request: Request
+	choice, reply_tick: long
+}
+struct Runtime {
+	m: run.Run
+	t: turns.Turns
+	type_: int
+	states: world.Pool[Bridge]
+}
+
+fn blank() -> Request = Request { id:0,revision:0,scope:0,catalog:0,issued:0,expires:0,purpose:GOAL,facts:[],options:[] }
+fn idle() -> Bridge = Bridge { last_request:0,last_tick:0,next_tick:0,phase:IDLE,request:blank(),choice:0,reply_tick:0 }
+fn pending(s: Bridge) -> bool = s.phase==WAITING||s.phase==READY
+fn _copy(q: Request) -> Request = Request {
+	id:q.id,revision:q.revision,scope:q.scope,catalog:q.catalog,issued:q.issued,expires:q.expires,
+	purpose:q.purpose,facts:q.facts[..],options:q.options[..]
+}
+
+// Project snapshot equality. The caller also checks the participant revision.
+fn matches(q, now: Request) -> bool {
+	if q.scope!=now.scope||q.catalog!=now.catalog||q.purpose!=now.purpose||len(q.facts)!=len(now.facts)||len(q.options)!=len(now.options) { return false }
+	for i in 0..len(q.facts) { if q.facts[i].key!=now.facts[i].key||q.facts[i].value!=now.facts[i].value { return false } }
+	for i in 0..len(q.options) { if q.options[i]!=now.options[i] { return false } }
+	return true
+}
+fn valid(q: Request) -> bool {
+	if q.id==0||q.id>LAST||q.scope==0||q.catalog==0||q.issued<0||q.expires>turns.NEVER||q.expires<=q.issued||q.expires-q.issued>36000 { return false }
+	if q.purpose<GOAL||q.purpose>STRATEGY||len(q.facts)>32||len(q.options)==0||len(q.options)>32 { return false }
+	var previous: long = 0
+	for f in q.facts {
+		if f.key<=previous||f.key>turns.NEVER||f.value< -1000000||f.value>1000000 { return false }
+		previous = f.key
+	}
+	previous = 0
+	for option in q.options {
+		if option<=previous||option>turns.NEVER { return false }
+		previous = option
+	}
+	return true
+}
+fn _empty(q: Request) -> bool =
+	q.id==0&&q.revision==0&&q.scope==0&&q.catalog==0&&q.issued==0&&q.expires==0&&q.purpose==GOAL&&len(q.facts)==0&&len(q.options)==0
+fn _allowed(q: Request, choice: long) -> bool = choice==0||any(q.options,x=>x==choice)
+fn sound(s: Bridge) -> bool {
+	if s.phase<IDLE||s.phase>CANCELLED||s.last_request>LAST||s.last_tick<0||s.last_tick>turns.NEVER||s.next_tick<0||s.next_tick>turns.NEVER { return false }
+	if s.phase==IDLE { return s.last_request==0&&s.last_tick==0&&s.next_tick==0&&_empty(s.request)&&s.choice==0&&s.reply_tick==0 }
+	if s.last_request==0 { return false }
+	if !pending(s) { return _empty(s.request)&&s.choice==0&&s.reply_tick==0 }
+	let q = s.request
+	if !valid(q)||q.id!=s.last_request||s.last_tick<q.issued||s.last_tick>=q.expires||s.next_tick<q.issued { return false }
+	if s.phase==WAITING { return s.choice==0&&s.reply_tick==0 }
+	return s.reply_tick>=q.issued&&s.reply_tick==s.last_tick&&_allowed(q,s.choice)
+}
+
+// Stable request identity only. Host authentication stays outside the match.
+fn _mix(h, word: u64) -> u64 = hashes.fnv64_word(h,word,8)
+fn fingerprint(q: Request) -> u64 {
+	var h = _mix(hashes.FNV64,0x41494c4c4d000001)
+	h = _mix(h,q.id)
+	h = _mix(h,q.revision)
+	h = _mix(h,q.scope)
+	h = _mix(h,q.catalog)
+	h = _mix(h,u64(q.issued))
+	h = _mix(h,u64(q.expires))
+	h = _mix(h,u64(q.purpose))
+	h = _mix(h,u64(len(q.facts)))
+	for f in q.facts {
+		h = _mix(h,u64(f.key))
+		h = _mix(h,u64(long(f.value)&turns.NEVER))
+	}
+	h = _mix(h,u64(len(q.options)))
+	for option in q.options { h = _mix(h,u64(option)) }
+	return h
+}
+
+fn part(a: ar.Archive, old: Bridge) -> Bridge {
+	let s = a.writing ? old : idle()
+	if a.writing&&!sound(s) { a.ok = false; return s }
+	s.last_request = ar.unsigned(a,s.last_request)
+	s.last_tick = ar.wide(a,s.last_tick,4)
+	s.next_tick = ar.wide(a,s.next_tick,4)
+	s.phase = int(ar.wide(a,s.phase,1))
+	s.choice = ar.wide(a,s.choice,4)
+	s.reply_tick = ar.wide(a,s.reply_tick,4)
+	let q = s.request
+	q.id = ar.unsigned(a,q.id)
+	q.revision = ar.unsigned(a,q.revision)
+	q.scope = ar.unsigned(a,q.scope)
+	q.catalog = ar.unsigned(a,q.catalog)
+	q.issued = ar.wide(a,q.issued,4)
+	q.expires = ar.wide(a,q.expires,4)
+	q.purpose = int(ar.wide(a,q.purpose,1))
+	let n = ar.count(a,len(q.facts),8)
+	if !a.ok||n>32 { a.ok = false; return s }
+	for i in 0..n {
+		let key = ar.wide(a,a.writing ? q.facts[i].key : 0,4)
+		let value = ar.signed(a,a.writing ? q.facts[i].value : 0,4)
+		if !a.writing { push(q.facts,Fact { key,value }) }
+	}
+	let k = ar.count(a,len(q.options),4)
+	if !a.ok||k>32 { a.ok = false; return s }
+	for i in 0..k {
+		let id = ar.wide(a,a.writing ? q.options[i] : 0,4)
+		if !a.writing { push(q.options,id) }
+	}
+	if !sound(s) { a.ok = false }
+	return s
+}
+
+fn state(r: Runtime, actor: pools.Entity) -> Bridge? {
+	let i = world.row(r.states,pools.in_world(actor))
+	if i<0 { return none }
+	return r.states.data[i]
+}
+fn attach(r: Runtime, actor: pools.Entity) { world.put(r.states,pools.in_world(actor),idle()) }
+fn _put(r: Runtime, actor: pools.Entity, next: Bridge) { world.put(r.states,pools.in_world(actor),next) }
+fn _end(s: Bridge, phase: int, now: long) -> Bridge = Bridge {
+	last_request:s.last_request,last_tick:now,next_tick:s.next_tick,phase,request:blank(),choice:0,reply_tick:0
+}
+fn cancel(r: Runtime, actor: pools.Entity) -> bool {
+	if let s = state(r,actor) {
+		if sound(s)&&pending(s)&&r.m.g.tick>=s.last_tick {
+			_put(r,actor,_end(s,CANCELLED,r.m.g.tick))
+			return true
+		}
+	}
+	return false
+}
+fn expire(r: Runtime) {
+	let now = r.m.g.tick
+	for i in 0..len(r.states.data) {
+		let s = r.states.data[i]
+		if pending(s)&&now>=s.request.expires&&sound(s) {
+			world.changes(r.states,i)
+			r.states.data[i] = _end(s,EXPIRED,now)
+		}
+	}
+}
+
+fn request(r: Runtime, actor: pools.Entity, q: Request, cooldown: long, may: fn(Request) -> bool) -> bool {
+	let now = r.m.g.tick
+	let e = pools.in_world(actor)
+	let i = turns.seen_now(r.t,e,now)
+	if i<0||!valid(q)||q.revision!=r.t.thinkers.data[i].revision||q.issued!=now||!r.t.shared { return false }
+	if let s = state(r,actor) {
+		if !sound(s)||!turns.use_turn(r.t,e,now,turns.ADVICE,CREDITS)||!may(_copy(q)) { return false }
+		if pending(s)||s.last_request==LAST||q.id!=s.last_request+1||now<s.last_tick||now<s.next_tick||cooldown<=0||cooldown>36000||cooldown>turns.NEVER-now { return false }
+		_put(r,actor,Bridge { last_request:q.id,last_tick:now,next_tick:now+cooldown,phase:WAITING,request:_copy(q),choice:0,reply_tick:0 })
+		return true
+	}
+	return false
+}
+fn exported(r: Runtime, actor: pools.Entity, may: fn(Request) -> bool) -> Request? {
+	if let s = state(r,actor) {
+		if sound(s)&&s.phase==WAITING&&r.m.g.tick<s.request.expires&&may(_copy(s.request)) { return _copy(s.request) }
+	}
+	return none
+}
+fn consume(r: Runtime, actor: pools.Entity, scope, catalog: u64, may: fn(Request,long) -> bool) -> long? {
+	let now = r.m.g.tick
+	let e = pools.in_world(actor)
+	let i = turns.seen_now(r.t,e,now)
+	if i<0||!r.t.shared { return none }
+	if let s = state(r,actor) {
+		if !sound(s)||s.phase!=READY||now>=s.request.expires||!turns.use_turn(r.t,e,now,turns.ADVICE,CREDITS) { return none }
+		let q = s.request
+		if q.revision!=r.t.thinkers.data[i].revision||q.scope!=scope||q.catalog!=catalog||!may(_copy(q),s.choice) {
+			cancel(r,actor)
+			return none
+		}
+		if now<s.last_tick { return none }
+		_put(r,actor,_end(s,CONSUMED,now))
+		return s.choice
+	}
+	return none
+}
+
+fn reply(type_: int, actor: pools.Entity, id, stamp: u64, choice, tick: long) -> command.Command? {
+	if type_<=0||type_>65535||type_==command.SET_SEAT_CONTROLLER||actor.index==pools.NONE||id==0||id>LAST||choice<0||choice>turns.NEVER||tick<0||tick>turns.NEVER { return none }
+	let c = command.new_command()
+	c.type_ = type_
+	c.tick = tick
+	c.units = [actor]
+	c.param = long(id)
+	c.args_ = [long(stamp&4294967295),long(stamp>>32),choice]
+	return c
+}
+fn reply_shape(c: command.Command) -> bool {
+	if c.player!=0||c.flags&~replay.HAS_ARGS!=0||len(c.units)!=1||c.units[0].index==pools.NONE||c.target_.index!=pools.NONE||c.point!=vec.new_v3()||c.param<=0||len(c.args_)!=3 { return false }
+	for n in c.args_ { if n<0||n>turns.NEVER { return false } }
+	return true
+}
+fn apply(r: Runtime, c: command.Command) -> bool {
+	let now = r.m.g.tick
+	if c.type_!=r.type_||c.tick!=now||!reply_shape(c) { return false }
+	let actor = c.units[0]
+	if let s = state(r,actor) {
+		let q = s.request
+		let stamp = u64(c.args_[0])|(u64(c.args_[1])<<32)
+		let choice = c.args_[2]
+		if !sound(s)||s.phase!=WAITING||now<s.last_tick||now>=q.expires||u64(c.param)!=q.id||stamp!=fingerprint(q)||!_allowed(q,choice) { return false }
+		_put(r,actor,Bridge { last_request:s.last_request,last_tick:now,next_tick:s.next_tick,phase:READY,request:q,choice,reply_tick:now })
+		return true
+	}
+	return false
+}
+fn _deliver(r: Runtime, c: command.Command) { apply(r,c) }
+fn install(m: run.Run, t: turns.Turns, type_: int, system: str) -> Runtime! {
+	if type_<=0||type_>65535||type_==command.SET_SEAT_CONTROLLER||has(m.shared,type_) { fail("invalid or duplicate AI LLM reply command") }
+	let r = Runtime { m,t,type_,states:world.member(m.g.world) }
+	policy.save_pool(m.g,m.parts,"ai.llm.bridge",r.states,idle(),part)
+	m.shared[type_] = c=>_deliver(r,c)
+	run.add(m,system,false,g=>expire(r))
+	return r
+}

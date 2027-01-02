@@ -1,50 +1,83 @@
+// AIControllers.h. The policy list belongs to a compiled project. A match
+// retains its own factory, with one independent state per local seat.
+use game/archive
+use game/command
+use game/game
+use game/game_data as rules
 use game/pairs
+use game_data as data
 
 struct AIControllerKind {
 	name: str
 	point_stats: bool
 }
 
-fn clone_ai_controller_kind(x: AIControllerKind) -> AIControllerKind = AIControllerKind { name: x.name, point_stats: x.point_stats }
+// Borrowed only for one update. Never retain the current match in saved seats.
+struct Turn {
+	executed: [command.Command]
+	submit: fn(command.Command) -> long
+}
+
+struct Seat {
+	update: fn(game.Game,Turn)
+	through: fn(archive.Archive) -> bool
+	copy: fn() -> Seat
+	// Optional state omitted by the old controller format. Never part of the match hash.
+	continuation: (fn(game.Game,archive.Archive)->bool)?
+}
+
+struct Factory { create: fn(int,u64) -> Seat }
+
+struct Policy {
+	kind: AIControllerKind
+	// GameData.cpp validates the rules without a simulation or a map.
+	validate: (fn(rules.Rules,data.Node) -> !)?
+	load: fn(game.Game,data.Node,data.Node) -> Factory!
+}
+
+fn clone_ai_controller_kind(x: AIControllerKind) -> AIControllerKind = AIControllerKind { name:x.name, point_stats:x.point_stats }
 
 fn become_ai_controller_kind(x, from: AIControllerKind) {
 	x.name = from.name
 	x.point_stats = from.point_stats
 }
 
-fn kinds() -> [AIControllerKind] {
-	let k: [AIControllerKind] = []
-	return k
+fn register_ai_controller(all:[Policy], policy:Policy) {
+	if policy.kind.name=="" { pairs.stop("incomplete controller kind") }
+	for i in 0..len(all) {
+		if all[i].kind.name==policy.kind.name { all[i] = policy; return }
+	}
+	push(all,policy)
 }
 
-fn ai_controller_names() -> [str] {
-	let out = ["builtin", "scripted"][..]
-	for k in kinds() {
-		push(out, k.name)
+fn names(all:[Policy]) -> [str] {
+	let out = ["builtin","scripted"][..]
+	for policy in all {
+		push(out,policy.kind.name)
 	}
 	return out
 }
 
-fn find_ai_controller(name: str) -> AIControllerKind? {
-	for k in kinds() {
-		if k.name==name {
-			return k
-		}
-	}
+fn find(all:[Policy],name:str) -> Policy? {
+	for policy in all { if policy.kind.name==name { return policy } }
 	return none
 }
 
-fn register_ai_controller(kind: AIControllerKind) {
-	if kind.name==""||!true||!true||!true {
-		pairs.stop("incomplete controller kind")
+fn attach(g:game.Game,all:[Policy],ai,map_:data.Node) -> ! {
+	let name = pairs.the(g.core.rules).ai_controller
+	if let policy = find(all,name) {
+		let load = policy.load
+		g.core.ai_kind = clone_ai_controller_kind(policy.kind)
+		g.core.ai_factory = load(g,ai,map_)?
 		return
 	}
-	for each_k in kinds() {
-		var k = each_k
-		if k.name==kind.name {
-			become_ai_controller_kind(k, kind)
-			return
-		}
+	if name!="builtin"&&name!="scripted" { fail("ai.controller: unknown '"+name+"'") }
+}
+
+fn clone_seat(x:Seat?) -> Seat? {
+	if let seat = x {
+		let copy = seat.copy
+		return copy()
 	}
-	push(kinds(), kind)
+	return none
 }

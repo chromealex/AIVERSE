@@ -489,7 +489,7 @@ fn _effect[T: real.Real+packet.Sent](m: Maker[T], x: Deed[T], triggering: int, d
 		"give" => { if me { _change(d, _stock(m, x.index), true, x.amount) } }
 		"take" => { if me { _change(d, _stock(m, x.index), true, real.minus(x.amount)) } }
 		"setResource" => { if me { _change(d, _stock(m, x.index), false, x.amount) } }
-		"enable" | "disable" => {
+		"enable"|"disable" => {
 			for t in m.s.triggers {
 				if t.id!=x.name { continue }
 				_change(d, _switch(m, t), false, real.whole(x.amount, x.kind=="enable" ? 1 : 0))
@@ -1084,15 +1084,21 @@ fn _put_action(p: packet.Packet, a: Action) {
 	packet.flag(p, a.possible)
 }
 
-// `n` is the match as SoftlockMap.cpp packs it; the model comes back in the order of `take` there.
-fn model[T: real.Real+packet.Sent](b: rules.Book[T], n: [long], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str) -> [long]! {
+// Both hosts use the same scene reduction, trigger rules and coverage checks.
+fn prepare[T: real.Real+packet.Sent](b: rules.Book[T], scene: Scene[T], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str) -> Maker[T]! {
 	let zero = real.whole(b.one, 0)
-	let m = Maker { b, s: _take_scene(packet.opened(n), b.one), ask, puzzle, slot: 0, kind: -1, layer: 0, armed: false, start: Spot { x: zero, y: zero, z: zero }, own: [], block_start: [], gate_ids: {}, known: {}, vars: [], gates: [], actions: [], links: [], drafts: [], walkable: [], starts: [], missing: [], assumed: [], unreachable: 0 }
+	let m = Maker { b, s: scene, ask, puzzle, slot: 0, kind: -1, layer: 0, armed: false, start: Spot { x: zero, y: zero, z: zero }, own: [], block_start: [], gate_ids: {}, known: {}, vars: [], gates: [], actions: [], links: [], drafts: [], walkable: [], starts: [], missing: [], assumed: [], unreachable: 0 }
 	_choose(m)?
 	_triggers(m)
 	_read_block(m)?
 	_finish(m)?
 	_coverage(m)
+	return m
+}
+
+// `n` is the match as SoftlockMap.cpp packs it; the model comes back in the order of `take` there.
+fn model[T: real.Real+packet.Sent](b: rules.Book[T], n: [long], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str) -> [long]! {
+	let m = prepare(b, _take_scene(packet.opened(n), b.one), ask, puzzle)?
 	let p = packet.new_packet()
 	packet.put(p, m.slot)
 	packet.text(p, m.kind<0 ? "" : m.s.kinds[m.kind].id)

@@ -1,0 +1,15 @@
+use required_files as files
+
+test "required files scan from the marker and keep comments and repeated names" {
+	let todo = ["already"]
+	files.append_paths("-- require (( 'a.b') require(\"scripts/a.b.lua\") prerequire'' require'a.b'",todo)
+	assert join(todo,"|")=="already|scripts/a/b.lua|scripts/a.b.lua|scripts/.lua|scripts/a/b.lua"
+	assert join(files.paths("require 'require\"x\"'"),"|")=="scripts/require\"x\".lua|scripts/x.lua"
+}
+
+test "required files preserve byte names and the old delimiter rules" {
+	let names = files.paths("require\t'a' require\n'b' require[=[c]=] require 'x\0y' require(\"scripts.x\") require 'last")
+	assert len(names)==2&&names[0]=="scripts/x\0y.lua"&&names[1]=="scripts/x.lua"
+	assert len(files.paths("requi"))==0&&len(files.paths("require"))==0
+	assert files.paths("requirequire'bad' require 'a\\'b'")[0]=="scripts/a\\.lua"
+}

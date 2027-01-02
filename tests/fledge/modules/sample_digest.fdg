@@ -1,0 +1,57 @@
+// The gameplay-only comparison in tests/lua_port_parity_test.cpp::digest.
+// tests/lua_port/baseline.txt was recorded in deterministic mode.
+// Intentionally omit the representation of native and script state.
+use game/digest as hash
+use game/game_core as core
+use game/game_data as rules
+use game/game_state as state
+use game/match_run as run
+use game/pools
+use game/sides
+
+fn gameplay(r: run.Run) -> long {
+	let g = r.g
+	let h = hash.new_hasher()
+	hash.narrow(h,g.tick)
+	hash.signed_narrow(h,run.result(r))
+	hash.signed_narrow(h,core.state(g).winner_team)
+	for player in run.seats(r) {
+		hash.narrow(h,player.slot)
+		hash.narrow(h,player.alive ? 1 : 0)
+	}
+	for i in sides.all(g,g.player_economy) {
+		for value in sides.of(g,g.player_economy,i).stock { hash.number(h,value) }
+	}
+	let triggers = state.trigger_state(g)
+	let names = keys(triggers.vars)
+	sort(names)
+	for name in names {
+		hash.text(h,name)
+		hash.number(h,triggers.vars[name])
+	}
+	for text in triggers.messages { hash.text(h,text) }
+	for e in g.unit.owner {
+		if !pools.has(g.owner,e)||!pools.has(g.transform,e) { continue }
+		let u = pools.get(g.unit,e)
+		hash.entity(h,e)
+		hash.narrow(h,u.type_)
+		hash.number(h,u.hp)
+		hash.narrow(h,u.flags)
+		hash.narrow(h,pools.get(g.owner,e).player)
+		hash.point(h,pools.get(g.transform,e).pos)
+		if let buffs = pools.find(g.buffs,e) {
+			hash.narrow(h,len(buffs.list))
+			for x in buffs.list {
+				hash.narrow(h,rules.ordinal_stat(x.stat))
+				hash.number(h,x.add)
+				hash.number(h,x.mul)
+				hash.narrow(h,x.until)
+			}
+		}
+		if let hero = pools.find(g.hero,e) {
+			hash.signed_narrow(h,hero.level)
+			hash.number(h,hero.xp)
+		}
+	}
+	return hash.value_of(h)
+}

@@ -1,0 +1,65 @@
+// LocalTickets.h. Only for a trusted table supplied by the local host.
+// GPU-TWIN and SIMD exempt for serial file validation and host clocks.
+use game_data as data
+use data_fields
+use game/num
+use net_admission as auth
+
+struct Record { player,audience:str,slot:int,until:long }
+struct Table { entries:{str:Record} }
+
+fn table() -> Table = Table {entries:{}}
+fn clear(t:Table) { t.entries = {} }
+
+fn _integer(n:data.Node,limit:long) -> long! {
+	if n.kind!=data.NUMBER { fail("missing number") }
+	let v = data_fields.number(n,num.one())?
+	if v<num.one()||v>num.of(limit) { fail("out of range") }
+	let i = contains(n.text,".") ? num.cut(v) : (data_fields.whole(n,0)?)
+	if i<1||i>limit||num.of(i)!=v { fail("expected whole number") }
+	return i
+}
+
+fn _parse(doc:data.Node) -> {str:Record}! {
+	let rows = data.member(doc,"tickets")
+	if doc.kind!=data.OBJECT||rows.kind!=data.LIST||len(rows.items)>10000 { fail("invalid tickets") }
+	_integer(data.member(doc,"version"),1)?
+	let entries:{str:Record} = {}
+	let slots:{str:{int:bool}} = {}
+	let players:{str:{str:bool}} = {}
+	for row in rows.items {
+		let token = data.text_in(row,"token","")
+		let player = data.text_in(row,"player","")
+		let audience = data.text_in(row,"audience","")
+		if !auth._token(token)||len(player)==0||len(player)>128||len(audience)==0||len(audience)>128 {
+			fail("invalid local ticket")
+		}
+		let slot = int(_integer(data.member(row,"slot"),200)?)
+		let until = _integer(data.member(row,"expires"),1000000000000)?
+		if !has(slots,audience) { slots[audience] = {}; players[audience] = {} }
+		if has(entries,token)||has(slots[audience],slot)||has(players[audience],player) {
+			fail("duplicate local ticket")
+		}
+		slots[audience][slot] = true
+		players[audience][player] = true
+		entries[token] = Record {player,audience,slot,until}
+	}
+	return entries
+}
+
+// A rejected candidate does not change the table. The actor host separately
+// clears all access on a failed reload.
+fn read(t:Table,doc:data.Node) -> bool {
+	if let entries = _parse(doc) { t.entries = entries; return true }
+	return false
+}
+
+// net_conn carries nonnegative signed milliseconds. Never wrap a deadline.
+fn verify(t:Table,token,audience:str,utc,now:long) -> auth.Principal? {
+	if utc<0||now<0||!has(t.entries,token) { return none }
+	let r = t.entries[token]
+	if r.audience!=audience||r.until<=utc { return none }
+	let remaining = r.until-utc
+	if remaining>900||now>9223372036854775807-remaining*1000 { return none }
+	return auth.Principal {player:r.player,audience,slot:r.slot,expires:now+remaining*1000}
+}

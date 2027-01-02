@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
 #include <sstream>
 #include <vector>
@@ -111,8 +112,16 @@ end
 struct Game {
     std::string root, screens, scripts;
     std::vector<std::pair<std::string, std::string>> data;
+    std::map<std::string,int>* startupLoads = nullptr;
     bool operator()(const std::string& path, std::string& out) const {
         for (const auto& [name, text] : data) if (name == path) { out = text; return true; }
+        if (startupLoads && path.starts_with("ui/screens/")) {
+            const auto name = std::filesystem::path(path).stem().string();
+            const auto attempt = ++(*startupLoads)[name];
+            if (name == "missing" || (name == "transient" && attempt == 1)) return false;
+            out = "<rml><head><title>Startup</title></head><body/></rml>";
+            return true;
+        }
         if (path.starts_with("ui/screens/")) {
             if (!read(screens + path.substr(10), out)) return false;
             std::string name = std::filesystem::path(path).stem().string();
@@ -423,6 +432,24 @@ int main(int count, char** given) {
     int failures = 0;
     std::string now, before;
     if (!read("engine/assets/ui/lib/meta.lua", now)) { std::puts("run it in the folder of the repository"); return 1; }
+    if (count == 2 && std::string_view(given[1]) == "--android-startup") {
+        std::string test;
+        if (!read("tests/android_startup.lua", test)) return 1;
+        std::map<std::string,int> loads;
+        auto fixture = templates(".", "./engine/ui/templates");
+        fixture.startupLoads = &loads;
+        NoDevice device;
+        ui::GameMenus menus;
+        ui::UiLayer ui;
+        if (!ui.init(device, nullptr, fixture)) return 1;
+        ui.setViewport(1280, 720, 1);
+        Player player(ui, fixture, test + "\n" + now, &menus);
+        player.run("_nemiStartup = nil; checkStartup()");
+        if (!player.out.empty()) { std::fputs(player.out.c_str(), stderr); return 1; }
+        if (loads["transient"] != 2 || loads["missing"] != 5 || loads["nested"] != 1) return 1;
+        std::puts("Android root screen recovery passed");
+        return 0;
+    }
     if (count > 1 && !read(given[1], before)) { std::puts("no old meta.lua"); return 1; }
     const auto differ = [&](const std::string& got, const std::string& want) {
         if (got == want) return;

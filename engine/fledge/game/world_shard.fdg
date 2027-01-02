@@ -1,0 +1,844 @@
+// WorldShard.cpp, ShardCodec. GPU-TWIN and SIMD exempt for serial archives.
+use game/archive as ar
+use shard_journal as store
+use digests
+use ecs
+use ecs_world as ew
+use game/num
+use game/vec
+use hashes
+use space
+use game/pairs
+use world_regions as regions
+
+struct Effect { target, source:u64, order, kind:long, value:[u8] }
+struct Part { index:int, bytes:[u8] }
+struct State { id:u64, parts:[Part] }
+struct Message {
+	moves:[regions.ShardRegion]
+	effects:[Effect]
+	checksum, held, spawned, removed, first:u64
+	load:[regions.ShardRegion]
+	arrivals, copies:[State]
+}
+
+fn message() -> Message = Message {moves:[],effects:[],checksum:0,held:0,spawned:0,removed:0,first:0,load:[],arrivals:[],copies:[]}
+
+// Component and effect payloads are arbitrary bytes, including NUL.
+fn _bytes(a:ar.Archive,b:[u8]) -> [u8] {
+	let n = ar.count(a,len(b),1)
+	if a.writing { pairs.append(a.data,b); return b }
+	if !a.ok||n>ar.left(a) { a.ok=false; return [] }
+	a.at+=n
+	return a.data[a.at-n..a.at]
+}
+
+fn _rows(a:ar.Archive,rows:[regions.ShardRegion],width:int) {
+	let n = ar.count(a,len(rows),12+width)
+	for i in 0..n {
+		if !a.ok { return }
+		if a.writing {
+			let c = rows[i]
+			ar.signed(a,c.x,4)
+			ar.signed(a,c.y,4)
+			ar.signed(a,c.z,4)
+			ar.wide(a,c.server,width)
+		} else {
+			let x = ar.signed(a,0,4)
+			let y = ar.signed(a,0,4)
+			let z = ar.signed(a,0,4)
+			// Region loads use the same 32 bits as the native ShardRegion row.
+			let v = width==4 ? ar.signed(a,0,4) : ar.small(a,0,2)
+			push(rows,regions.ShardRegion{x,y,z,server:v})
+		}
+	}
+}
+
+fn _effects(a:ar.Archive,items:[Effect]) {
+	let n = ar.count(a,len(items),28)
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(items,Effect{target:0,source:0,order:0,kind:0,value:[]}) }
+		let e = items[i]
+		e.target = ar.unsigned(a,e.target)
+		e.source = ar.unsigned(a,e.source)
+		e.order = ar.half(a,e.order)
+		e.kind = ar.half(a,e.kind)
+		e.value = _bytes(a,e.value)
+	}
+}
+
+fn _state(a:ar.Archive,s:State) {
+	s.id = ar.unsigned(a,s.id)
+	let n = ar.count(a,len(s.parts),6)
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(s.parts,Part{index:0,bytes:[]}) }
+		let p = s.parts[i]
+		p.index = ar.small(a,p.index,2)
+		p.bytes = _bytes(a,p.bytes)
+	}
+}
+
+fn _states(a:ar.Archive,items:[State]) {
+	let n = ar.count(a,len(items),12)
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(items,State{id:0,parts:[]}) }
+		_state(a,items[i])
+	}
+}
+
+fn _message(a:ar.Archive,m:Message) {
+	_rows(a,m.moves,2)
+	_effects(a,m.effects)
+	m.checksum = ar.unsigned(a,m.checksum)
+	m.held = ar.unsigned(a,m.held)
+	m.spawned = ar.unsigned(a,m.spawned)
+	m.removed = ar.unsigned(a,m.removed)
+	m.first = ar.unsigned(a,m.first)
+	_rows(a,m.load,4)
+	_states(a,m.arrivals)
+	_states(a,m.copies)
+}
+
+fn encode(m:Message) -> [u8] {
+	let a = ar.writer()
+	_message(a,m)
+	return a.data
+}
+
+fn decode(bytes:[u8]) -> Message? {
+	let a = ar.reader(bytes)
+	let m = message()
+	_message(a,m)
+	if !a.ok||ar.left(a)!=0 { return none }
+	return m
+}
+
+struct Component[T] {
+	id:str
+	version:int
+	visible:bool
+	write:fn(T,ecs.Entity)->[u8]?
+	read:fn(T,ecs.Entity,[u8])->bool
+}
+
+struct Rules[T] {
+	name:str
+	version, cell_size:int
+	halo:num.Num
+	snapshot_every, checksum_every, balance_every:int
+	components:[Component[T]]
+	world:fn()->T
+	ecs:fn(T)->ew.World
+	position:fn(T,ecs.Entity)->vec.V3
+	populate:fn(T,fn(u64)->ecs.Entity)
+	apply:fn(Tick[T],u64,ecs.Entity,Effect)
+	step:fn(Tick[T])
+}
+
+struct Neighbour { id:u64, at:vec.V3, entity:ecs.Entity }
+
+struct Tick[T] {
+	bins:NeighbourBins?
+	tick:u64
+	world, seen:T
+	entities:ew.Entities
+	owned, fresh:{u64:ecs.Entity}
+	ids, removed:[u64]
+	emitted, born:{u64:long}
+	effects:[Effect]
+	list:[Neighbour]
+	halo:num.Num
+	places:[space.Three[num.Num]]
+	squares:[regions.ShardSquare]
+	next, found:[int]
+	fault:str
+}
+
+fn _place(v:vec.V3) -> space.Three[num.Num] = space.Three{x:v.x,y:v.y,z:v.z}
+
+// The caller has installed the visible components into a separate world.
+// Neighbours, including our own entities, refer to that world for this tick.
+fn begin[T](tick:u64,world,seen:T,entities:ew.Entities,owned:{u64:ecs.Entity},ids:[u64],list:[Neighbour],halo:num.Num) -> Tick[T] {
+	var size = 8
+	while size<len(list)*2+8 { size*=2 }
+	let places = map(list,n=>_place(n.at))
+	let squares = array(size,regions.ShardSquare{x:0,z:0,first:-1})
+	let next = array(len(list),0)
+	regions.squares(places,halo,squares,next)
+	return Tick{bins:_bins(places,halo),tick,world,seen,entities,owned,ids,list,halo,places,squares,next,found:array(len(list),0),
+		fresh:{},removed:[],emitted:{},born:{},effects:[],fault:""}
+}
+
+fn find[T](t:Tick[T],id:u64) -> Neighbour? {
+	let i = pairs.lower_by(t.list,id,(n,k)=>n.id<k)
+	if i<len(t.list)&&t.list[i].id==id { return t.list[i] }
+	return none
+}
+
+// For compact worlds, build the nine adjoining lists in ID order once.
+// A pitch of 11/16 of the halo fits queries up to 2/3 of the halo
+// with room for rounding. A query stays at least 1/64 of a pitch inside
+// the three-cell span. For halo >= 1 this exceeds division truncation
+// and squared-distance rounding, including at the origin. Coordinate
+// limits keep all three squared differences in the signed fixed range.
+// Outside these bounds retain the original wrapping grid.
+struct NeighbourBins {
+	x,z,width,height:int
+	limit:num.Num
+	ends,entries:[int]
+}
+
+fn _bounded(x,y,z:num.Num) -> bool {
+	let edge=num.of(100000)
+	return x>= -edge&&x<=edge&&y>= -edge&&y<=edge&&z>= -edge&&z<=edge
+}
+
+fn _bins(places:[space.Three[num.Num]],halo:num.Num) -> NeighbourBins? {
+	let n=len(places)
+	if n<64||n>0x7fffffff/16||halo<num.one()||halo>num.of(100000) { return none }
+	let pitch=halo*num.ratio(11,16)
+	let slots=array(n,0)
+	let rows=array(n,0)
+	var low_x=0
+	var high_x=0
+	var low_z=0
+	var high_z=0
+	for i in 0..n {
+		let p=places[i]
+		if !_bounded(p.x,p.y,p.z) { return none }
+		let x=regions._square(p.x,pitch)
+		let z=regions._square(p.z,pitch)
+		if i==0 { low_x=x; high_x=x; low_z=z; high_z=z }
+		low_x=min(low_x,x)
+		high_x=max(high_x,x)
+		low_z=min(low_z,z)
+		high_z=max(high_z,z)
+		if long(high_x-low_x+1)*(high_z-low_z+1)>4*n { return none }
+		slots[i]=x
+		rows[i]=z
+	}
+	let width=high_x-low_x+3
+	let height=high_z-low_z+3
+	let ends=array(width*height+1,0)
+	// Prefix ranges keep the per-cell storage contiguous, including
+	// when most cells are empty. Each visible ID occurs in nine ranges.
+	for i in 0..n {
+		let at=(rows[i]-low_z+1)*width+slots[i]-low_x+1
+		slots[i]=at
+		for j in -1..2 {
+			let row=at+j*width
+			ends[row]+=1
+			ends[row+1]+=1
+			ends[row+2]+=1
+		}
+	}
+	for i in 1..len(ends) { ends[i]+=ends[i-1] }
+	let entries=array(9*n,0)
+	for i in 0..n {
+		for j in -1..2 {
+			let row=slots[i]+j*width
+			for cell in row-1..row+2 {
+				entries[ends[cell]]=i
+				ends[cell]+=1
+			}
+		}
+	}
+	return NeighbourBins{x:low_x,z:low_z,width,height,limit:pitch,ends,entries}
+}
+
+fn _local[T](t:Tick[T],b:NeighbourBins,at:vec.V3,radius:num.Num)->int {
+	if !(radius>=num.zero()&&radius<=b.limit*num.ratio(63,64))||!_bounded(at.x,at.y,at.z) { return -1 }
+	let x=regions._square(at.x,b.limit)-b.x+1
+	let z=regions._square(at.z,b.limit)-b.z+1
+	if x<0||z<0||x>=b.width||z>=b.height { return 0 }
+	let most=radius*radius
+	var count=0
+	let cell=z*b.width+x
+	let first=cell==0 ? 0 : b.ends[cell-1]
+	for j in first..b.ends[cell] {
+		let i=b.entries[j]
+		let d=t.list[i].at-at
+		let far=vec.square(d)
+		// The output is a scratch buffer of list length. Only the prefix
+		// through count is observable by the caller.
+		t.found[count]=i
+		count+=most<far ? 0 : 1
+	}
+	return count
+}
+
+fn nearby[T](t:Tick[T],at:vec.V3,radius:num.Num) -> int {
+	if radius>t.halo { t.fault="a step looked farther than the halo" }
+	if let b=t.bins {
+		let n=_local(t,b,at,radius)
+		if n>=0 { return n }
+	}
+	return regions.near(t.places,t.squares,t.next,_place(at),t.halo,radius,t.found)
+}
+
+fn near[T](t:Tick[T],at:vec.V3,radius:num.Num) -> [Neighbour] {
+	let n = nearby(t,at,radius)
+	let out:[Neighbour] = []
+	for i in 0..n { push(out,t.list[t.found[i]]) }
+	return out
+}
+
+fn emit[T](t:Tick[T],source,target:u64,kind:long,value:[u8]) {
+	let order = get(t.emitted,source,long(0))
+	t.emitted[source]=order+1
+	push(t.effects,Effect{target,source,order,kind,value})
+}
+
+fn spawn[T](t:Tick[T],parent:u64) -> ecs.Entity {
+	let serial = get(t.born,parent,long(0))
+	t.born[parent]=serial+1
+	let id = hashes.split_mix(hashes.mix64(hashes.mix64(hashes.split_mix(parent),t.tick),u64(serial)))|(u64(1)<<63)
+	let e = ew.create(t.entities)
+	if has(t.owned,id)||has(t.fresh,id) { t.fault="two new entities got one number" }
+	else { t.fresh[id]=e }
+	return e
+}
+
+fn retire[T](t:Tick[T],id:u64) {
+	if has(t.owned,id) { push(t.removed,id) }
+}
+
+struct Audit { tick,checksum,entities:u64 }
+struct Packet { to:int, bytes:[u8] }
+struct Waiting { to:int, tick:u64, bytes:[u8], sent:bool, sent_at:u64 }
+struct Parts { count:int, data:{int:[u8]} }
+struct Stats { arrived,left,copies,sent_bytes,resent,regions_moved,refused:u64 }
+struct Shard[T] {
+	rules:Rules[T]
+	index,servers,part_bytes:int
+	tick,contract,closed,first,spawned,removed,lease:u64
+	incarnation:long
+	world:T
+	owned:{u64:ecs.Entity}
+	ids:[u64]
+	regions:[regions.ShardRegion]
+	orders:{u64:Message}
+	effects:[Effect]
+	audits:[Audit]
+	stats:Stats
+	journal:store.Journal
+	pending:[[u8]]
+	inbox:{u64:{int:[u8]}}
+	outbox,acks:[Waiting]
+	packets:[Packet]
+	head:int
+	parts:{u64:{int:Parts}}
+	current:Message?
+	views:[State]
+	fault:str
+}
+
+fn _contract[T](r:Rules[T],servers:int) -> u64 {
+	var h = hashes.fnv64(r.name)
+	let values:[u64] = [u64(r.version),u64(r.cell_size),num.bits(r.halo),u64(servers),u64(r.checksum_every),u64(r.balance_every),num.FLOAT ? 1 : 0]
+	for v in values { h=hashes.fnv64_word(h,v,8) }
+	for c in r.components {
+		for b in c.id { h=hashes.mix64(h,u64(b)) }
+		h=hashes.fnv64_word(h,u64(c.version),8)
+		h=hashes.fnv64_word(h,c.visible ? 1 : 0,8)
+	}
+	return h
+}
+
+fn _capture[T](s:Shard[T],id:u64,visible:bool) -> State {
+	let state = State{id,parts:[]}
+	let e = s.owned[id]
+	for i in 0..len(s.rules.components) {
+		let c = s.rules.components[i]
+		if visible&&!c.visible { continue }
+		if let bytes = c.write(s.world,e) { push(state.parts,Part{index:i,bytes}) }
+	}
+	return state
+}
+
+fn _install[T](r:Rules[T],world:T,state:State,visible:bool) -> ecs.Entity? {
+	let e = ew.create(r.ecs(world).entities)
+	var last = -1
+	for p in state.parts {
+		if p.index<=last||p.index>=len(r.components) { return none }
+		last=p.index
+		let c = r.components[last]
+		if visible&&!c.visible { continue }
+		if !c.read(world,e,p.bytes) { return none }
+	}
+	return e
+}
+
+fn own[T](s:Shard[T]) -> Audit {
+	var checksum = u64(0)
+	for id in s.ids {
+		let a = ar.writer()
+		_state(a,_capture(s,id,false))
+		checksum=unchecked(checksum+hashes.split_mix(hashes.fnv64_bytes(hashes.fnv64(""),a.data)))
+	}
+	return Audit{tick:s.tick,checksum,entities:u64(len(s.ids))}
+}
+
+fn _waiting(to:int,tick:u64,bytes:[u8]) -> Waiting = Waiting{to,tick,bytes,sent:false,sent_at:0}
+
+fn _order_bytes(a:ar.Archive,m:Message) {
+	_effects(a,m.effects)
+	_rows(a,m.moves,2)
+}
+
+fn _item(a:ar.Archive,w:Waiting) {
+	w.to=ar.small(a,w.to,2)
+	w.tick=ar.unsigned(a,w.tick)
+	w.bytes=_bytes(a,w.bytes)
+}
+
+fn _archive[T](a:ar.Archive,s:Shard[T]) {
+	s.incarnation=ar.half(a,s.incarnation)
+	s.tick=ar.unsigned(a,s.tick)
+	let closed=ar.unsigned(a,max(s.closed,s.tick))
+	if !a.writing { s.closed=closed }
+	s.first=ar.unsigned(a,s.first)
+	s.spawned=ar.unsigned(a,s.spawned)
+	s.removed=ar.unsigned(a,s.removed)
+	_rows(a,s.regions,2)
+	_effects(a,s.effects)
+	let orders=pairs.in_order_of_keys(s.orders)
+	for i in 0..ar.count(a,len(orders),16) {
+		if !a.ok { return }
+		let at=ar.unsigned(a,a.writing ? orders[i] : u64(0))
+		if !a.writing { s.orders[at]=message() }
+		_order_bytes(a,s.orders[at])
+	}
+	for i in 0..ar.count(a,len(s.ids),12) {
+		if !a.ok { return }
+		if a.writing { _state(a,_capture(s,s.ids[i],false)); continue }
+		let state=State{id:0,parts:[]}
+		_state(a,state)
+		if !a.ok||has(s.owned,state.id) { a.ok=false; return }
+		if let e=_install(s.rules,s.world,state,false) { s.owned[state.id]=e }
+		else { a.ok=false; return }
+	}
+	if !a.writing { s.ids=pairs.in_order_of_keys(s.owned) }
+	for i in 0..ar.count(a,len(s.outbox),14) {
+		if !a.ok { return }
+		if !a.writing { push(s.outbox,_waiting(0,0,[])) }
+		_item(a,s.outbox[i])
+	}
+	let ticks=pairs.in_order_of_keys(s.inbox)
+	for i in 0..ar.count(a,len(ticks),12) {
+		if !a.ok { return }
+		let at=ar.unsigned(a,a.writing ? ticks[i] : u64(0))
+		if !a.writing { s.inbox[at]={} }
+		let slot=s.inbox[at]
+		let sources=pairs.in_order_of_keys(slot)
+		for j in 0..ar.count(a,len(sources),6) {
+			if !a.ok { return }
+			let src=ar.small(a,a.writing ? sources[j] : 0,2)
+			if a.writing { _bytes(a,slot[src]) } else { slot[src]=_bytes(a,[]) }
+		}
+	}
+}
+
+fn snapshot[T](s:Shard[T]) -> [u8] {
+	let a=ar.writer()
+	ar.unsigned(a,s.contract)
+	_archive(a,s)
+	return a.data
+}
+
+fn _merge_orders[T](s:Shard[T],at:u64,m:Message) {
+	if !has(s.orders,at) { s.orders[at]=message() }
+	pairs.append(s.orders[at].effects,m.effects)
+	pairs.append(s.orders[at].moves,m.moves)
+}
+
+fn _restore[T](s:Shard[T],image:store.Image) -> ! {
+	let a=ar.reader(image.snapshot)
+	if ar.unsigned(a,0)!=s.contract { fail("the journal belongs to a world with other rules") }
+	_archive(a,s)
+	if !a.ok||ar.left(a)!=0 { fail("the snapshot is damaged") }
+	for c in s.regions { if c.server>=s.servers||c.y!=0 { fail("the snapshot is damaged") } }
+	for record in image.records {
+		let b=ar.reader(record)
+		let kind=ar.small(b,0,1)
+		if kind==1 { s.incarnation=ar.half(b,0) }
+		else if kind==2 {
+			let w=_waiting(0,0,[])
+			_item(b,w)
+			if w.tick>=s.tick {
+				if !has(s.inbox,w.tick) { s.inbox[w.tick]={} }
+				s.inbox[w.tick][w.to]=w.bytes
+			}
+		} else if kind==3 {
+			let at=ar.unsigned(b,0)
+			let m=message()
+			_order_bytes(b,m)
+			_merge_orders(s,at,m)
+		} else if kind==4 { s.closed=ar.unsigned(b,0) }
+		else { b.ok=false }
+		if !b.ok||ar.left(b)!=0 { fail("the journal is damaged") }
+	}
+}
+
+fn _stop[T](s:Shard[T],reason:str) {
+	if s.fault=="" { s.fault=reason }
+	s.packets=[]
+	s.head=0
+	s.acks=[]
+}
+
+fn _flush[T](s:Shard[T]) -> bool {
+	if s.fault!="" { return false }
+	if len(s.pending)>0&&!store.append(s.journal,s.lease,s.pending) {
+		_stop(s,"the journal cannot be written")
+		return false
+	}
+	s.pending=[]
+	return true
+}
+
+fn _stand(p:vec.V3,h:num.Num) -> regions.ShardStand = regions.ShardStand{
+	x:int(num.floored(p.x)),z:int(num.floored(p.z)),
+	low_x:int(num.floored(p.x-h)),low_z:int(num.floored(p.z-h)),
+	high_x:int(num.floored(p.x+h)),high_z:int(num.floored(p.z+h))}
+
+fn _zero() -> regions.ShardRegion = regions.ShardRegion{x:0,y:0,z:0,server:0}
+
+fn open[T](r:Rules[T],index,servers:int,cells:[regions.ShardRegion],journal:store.Journal,part_bytes:int) -> Shard[T]! {
+	if servers<1||servers>64||index<0||index>=servers { fail("a world has 1 to 64 servers") }
+	if r.cell_size<1||r.halo<=num.zero()||len(r.components)==0 { fail("the rules are not complete") }
+	for c in cells { if c.server<0||c.server>=servers||c.y!=0 { fail("a region belongs to a server that does not exist") } }
+	let image=store.take(journal)?
+	let s:Shard[T]=Shard{rules:r,index,servers,part_bytes:max(64,part_bytes),tick:0,contract:_contract(r,servers),
+		closed:0,first:0,spawned:0,removed:0,lease:image.lease,incarnation:1,world:r.world(),owned:{},ids:[],
+		regions:[],orders:{},effects:[],audits:[],journal,pending:[],inbox:{},outbox:[],acks:[],packets:[],head:0,
+		parts:{},current:none,views:[],fault:"",stats:Stats{arrived:0,left:0,copies:0,sent_bytes:0,resent:0,regions_moved:0,refused:0}}
+	if len(image.snapshot)>0 {
+		_restore(s,image)?
+		s.incarnation++
+		let a=ar.writer()
+		push(a.data,1)
+		ar.half(a,s.incarnation)
+		push(s.pending,a.data)
+		if !_flush(s) { fail(s.fault) }
+		return s
+	}
+	pairs.append(s.regions,cells)
+	let world=r.ecs(s.world)
+	r.populate(s.world,id=>_create(s,world,id))
+	if s.fault!="" { fail(s.fault) }
+	let all=pairs.in_order_of_keys(s.owned)
+	s.first=u64(len(all))
+	let at=array(len(all),_zero())
+	regions.reach(map(all,id=>_stand(r.position(s.world,s.owned[id]),num.zero())),s.regions,r.cell_size,at,array(len(all),u64(0)))
+	for i in 0..len(all) {
+		let id=all[i]
+		if at[i].server==index { push(s.ids,id) }
+		else { ew.destroy(world,s.owned[id]); remove(s.owned,id) }
+	}
+	if !store.replace(journal,s.lease,snapshot(s)) { fail("the journal cannot be written") }
+	return s
+}
+
+fn _create[T](s:Shard[T],world:ew.World,id:u64) -> ecs.Entity {
+	let e=ew.create(world.entities)
+	if id==0||id>>63!=0||has(s.owned,id) { s.fault="the first world has an entity number that is zero, too large or used twice" }
+	s.owned[id]=e
+	return e
+}
+
+fn _before(a,b:regions.ShardRegion) -> bool = regions._before(a,b.x,b.y,b.z)
+
+fn _cell(rows:[regions.ShardRegion],c:regions.ShardRegion,add:bool) {
+	let i=pairs.lower_by(rows,c,_before)
+	var v=c
+	if i<len(rows)&&!_before(c,rows[i]) {
+		if add { v.server=unchecked(v.server+rows[i].server) }
+		rows[i]=v
+	} else {
+		push(rows,v)
+		var k=len(rows)-1
+		while k>i { rows[k]=rows[k-1]; k-=1 }
+		rows[i]=v
+	}
+}
+
+fn _compose[T](s:Shard[T]) {
+	let r=s.rules
+	let m=get(s.orders,s.tick,message())
+	if has(s.orders,s.tick) { remove(s.orders,s.tick) }
+	pairs.append(m.effects,s.effects)
+	s.effects=[]
+	m.held=u64(len(s.ids))
+	m.spawned=s.spawned
+	m.removed=s.removed
+	m.first=s.first
+	if r.checksum_every>0&&s.tick%u64(r.checksum_every)==0 { m.checksum=own(s).checksum }
+	let balance=r.balance_every>0&&s.tick>0&&s.tick%u64(r.balance_every)==0
+	let at=array(len(s.ids),_zero())
+	let hear=array(len(s.ids),u64(0))
+	regions.reach(map(s.ids,id=>_stand(r.position(s.world,s.owned[id]),r.halo)),s.regions,r.cell_size,at,hear)
+	let outgoing=pairs.many(s.servers,message)
+	s.views=[]
+	let keep:[u64]=[]
+	for i in 0..len(s.ids) {
+		let id=s.ids[i]
+		var c=at[i]
+		let to=c.server
+		if balance { c.server=1; _cell(m.load,c,true) }
+		if to!=s.index { push(outgoing[to].arrivals,_capture(s,id,false)) }
+		else { push(keep,id) }
+		if to==s.index||(hear[i]&(hear[i]-1))!=0 {
+			let visible=_capture(s,id,true)
+			for k in 0..s.servers {
+				if (hear[i]&(u64(1)<<k))==0 { continue }
+				if k==s.index { push(s.views,visible) }
+				else if k!=to { push(outgoing[k].copies,visible); s.stats.copies+=1 }
+			}
+		}
+	}
+	for i in 0..len(s.ids) {
+		if at[i].server==s.index { continue }
+		let id=s.ids[i]
+		ew.destroy(r.ecs(s.world),s.owned[id])
+		remove(s.owned,id)
+		s.stats.left++
+	}
+	s.ids=keep
+	for i in 0..s.servers {
+		if i==s.index { continue }
+		let dst=outgoing[i]
+		dst.moves=m.moves
+		dst.effects=m.effects
+		dst.checksum=m.checksum
+		dst.held=m.held
+		dst.first=m.first
+		dst.spawned=m.spawned
+		dst.removed=m.removed
+		dst.load=m.load
+		push(s.outbox,_waiting(i,s.tick,encode(dst)))
+	}
+	s.current=m
+}
+
+fn _look[T](r:Rules[T],world:T,state:State,list:[Neighbour]) -> bool {
+	if let e=_install(r,world,state,true) {
+		push(list,Neighbour{id:state.id,at:r.position(world,e),entity:e})
+		return true
+	}
+	return false
+}
+
+fn _earlier(a,b:Effect) -> bool {
+	if a.target!=b.target { return a.target<b.target }
+	if a.source!=b.source { return a.source<b.source }
+	if a.order!=b.order { return a.order<b.order }
+	if a.kind!=b.kind { return a.kind<b.kind }
+	for i in 0..min(len(a.value),len(b.value)) {
+		if a.value[i]!=b.value[i] { return a.value[i]<b.value[i] }
+	}
+	return len(a.value)<len(b.value)
+}
+
+fn _step[T](s:Shard[T],local:Message) -> ! {
+	let r=s.rules
+	let messages:[Message]=[]
+	for i in 0..s.servers {
+		if i==s.index { push(messages,local) }
+		else if let m=decode(s.inbox[s.tick][i]) { push(messages,m) }
+		else { fail($"a message of server {i} is damaged") }
+	}
+	let audit=Audit{tick:s.tick,checksum:0,entities:0}
+	var spawned=u64(0)
+	var removed=u64(0)
+	let effects:[Effect]=[]
+	let moves:[regions.ShardRegion]=[]
+	let load:[regions.ShardRegion]=[]
+	let list:[Neighbour]=[]
+	let seen=r.world()
+	let broken="an entity has two owners or cannot be read"
+	for view in s.views { if !_look(r,seen,view,list) { fail(broken) } }
+	for m in messages {
+		audit.checksum=unchecked(audit.checksum+m.checksum)
+		audit.entities+=m.held
+		spawned+=m.spawned
+		removed+=m.removed
+		if m.first!=s.first { fail(broken) }
+		pairs.append(effects,m.effects)
+		pairs.append(moves,m.moves)
+		for row in m.load { _cell(load,row,true) }
+		for state in m.arrivals {
+			if has(s.owned,state.id) { fail(broken) }
+			if let e=_install(r,s.world,state,false) { s.owned[state.id]=e }
+			else { fail(broken) }
+			if !_look(r,seen,state,list) { fail(broken) }
+			s.stats.arrived++
+		}
+		for state in m.copies { if !_look(r,seen,state,list) { fail(broken) } }
+	}
+	pairs.sort_with(list,(a,b)=>a.id<b.id)
+	for i in 1..len(list) { if list[i-1].id==list[i].id { fail(broken) } }
+	if audit.entities!=unchecked(s.first+spawned-removed) { fail("entities of the world were lost") }
+	if len(s.ids)!=len(s.owned) { s.ids=pairs.in_order_of_keys(s.owned) }
+	let t=begin(s.tick,s.world,seen,r.ecs(s.world).entities,s.owned,s.ids,list,r.halo)
+	pairs.sort_with(effects,_earlier)
+	for e in effects { if has(s.owned,e.target) { r.apply(t,e.target,s.owned[e.target],e) } }
+	r.step(t)
+	if t.fault!="" { fail(t.fault) }
+	for id in t.removed {
+		if !has(s.owned,id) { continue }
+		ew.destroy(r.ecs(s.world),s.owned[id])
+		remove(s.owned,id)
+		s.removed++
+	}
+	for id in keys(t.fresh) { s.owned[id]=t.fresh[id]; s.spawned+=1 }
+	if len(t.removed)>0||len(t.fresh)>0 { s.ids=pairs.in_order_of_keys(s.owned) }
+	s.effects=t.effects
+	if len(moves)==0&&len(load)>0 {
+		let move=regions.balance(s.regions,load,s.servers)
+		if move.server>=0 { push(moves,move) }
+	}
+	for c in moves {
+		if c.server<s.servers&&regions.owner(s.regions,c.x,c.y,c.z)!=c.server {
+			_cell(s.regions,c,false)
+			s.stats.regions_moved++
+		}
+	}
+	if r.checksum_every>0&&s.tick%u64(r.checksum_every)==0 {
+		push(s.audits,audit)
+		if len(s.audits)>64 { s.audits=s.audits[1..] }
+	}
+	if has(s.inbox,s.tick) { remove(s.inbox,s.tick) }
+	s.tick++
+	s.current=none
+}
+
+fn _send[T](s:Shard[T],to,kind:int,tick:u64,data:[u8],part,parts:int) {
+	let b:[u8]=array(regions.HEAD+len(data)+8,0)
+	pairs.write(b,regions.HEAD,data)
+	regions.seal(regions.ShardWord{contract:s.contract,tick,from:s.index,kind,part,parts,size:len(data)},b)
+	s.stats.sent_bytes+=u64(len(b))
+	push(s.packets,Packet{to,bytes:b})
+}
+
+fn poll[T](s:Shard[T]) -> Packet? {
+	if s.head>=len(s.packets) { return none }
+	let p=s.packets[s.head]
+	s.head++
+	if s.head==len(s.packets) { s.head=0; s.packets=[] }
+	return p
+}
+
+fn _accept[T](s:Shard[T],from:int,tick:u64,b:[u8]) {
+	if !has(s.inbox,tick) { s.inbox[tick]={} }
+	let slot=s.inbox[tick]
+	if has(slot,from) {
+		if !digests.equal(slot[from],b) { _stop(s,$"server {from} sent two different messages for one tick"); return }
+	} else {
+		let a=ar.writer()
+		push(a.data,2)
+		_item(a,_waiting(from,tick,b))
+		push(s.pending,a.data)
+		slot[from]=b
+	}
+	push(s.acks,_waiting(from,tick,[]))
+}
+
+fn receive[T](s:Shard[T],bytes:[u8]) {
+	if s.fault!="" { return }
+	let w=regions.open(bytes)
+	if w.kind<0 { return }
+	let code=regions.heard(w,s.contract,s.tick,s.servers,s.index)
+	if code==1 { s.stats.refused+=1; return }
+	if code==2 { pairs.drop_where(s.outbox,o=>o.to==w.from&&o.tick==w.tick); return }
+	if code==3 { push(s.acks,_waiting(w.from,w.tick,[])); return }
+	if code!=4 { return }
+	if !has(s.parts,w.tick) { s.parts[w.tick]={} }
+	let slot=s.parts[w.tick]
+	if !has(slot,w.from)||slot[w.from].count!=w.parts { slot[w.from]=Parts{count:w.parts,data:{}} }
+	let p=slot[w.from]
+	if !has(p.data,w.part) { p.data[w.part]=bytes[regions.HEAD..regions.HEAD+w.size] }
+	if len(p.data)<w.parts { return }
+	let all:[u8]=[]
+	for i in 0..w.parts { pairs.append(all,p.data[i]) }
+	remove(slot,w.from)
+	if len(slot)==0 { remove(s.parts,w.tick) }
+	_accept(s,w.from,w.tick,all)
+}
+
+fn waiting_for[T](s:Shard[T]) -> [int] {
+	let out:[int]=[]
+	for i in 0..s.servers {
+		if i!=s.index&&(!has(s.inbox,s.tick)||!has(s.inbox[s.tick],i)) { push(out,i) }
+	}
+	return out
+}
+
+fn _next[T](s:Shard[T]) -> u64 = s.current==none ? s.tick : s.tick+1
+
+fn _take[T](s:Shard[T],m:Message) -> bool {
+	if s.fault!="" { return false }
+	let at=max(s.closed,_next(s))
+	let a=ar.writer()
+	push(a.data,3)
+	ar.unsigned(a,at)
+	_order_bytes(a,m)
+	push(s.pending,a.data)
+	if !_flush(s) { return false }
+	_merge_orders(s,at,m)
+	return true
+}
+
+fn order[T](s:Shard[T],e:Effect) -> bool {
+	let m=message()
+	push(m.effects,e)
+	return _take(s,m)
+}
+
+fn move_region[T](s:Shard[T],c:regions.ShardRegion) -> bool {
+	if c.server<0||c.server>=s.servers||c.y!=0 { return false }
+	let m=message()
+	push(m.moves,c)
+	return _take(s,m)
+}
+
+fn update[T](s:Shard[T],now,goal:u64) {
+	if s.fault!="" { return }
+	while s.tick<goal {
+		if s.current==none { _compose(s) }
+		if s.servers>1&&len(waiting_for(s))>0 { break }
+		if let local=s.current {
+			if let _=_step(s,local) {} else why { _stop(s,why); return }
+		}
+		if s.rules.snapshot_every>0&&s.tick%u64(s.rules.snapshot_every)==0 {
+			if !store.replace(s.journal,s.lease,snapshot(s)) { _stop(s,"the journal cannot be written"); return }
+			s.pending=[]
+		}
+	}
+	if _next(s)>s.closed {
+		s.closed=_next(s)
+		let a=ar.writer()
+		push(a.data,4)
+		ar.unsigned(a,s.closed)
+		push(s.pending,a.data)
+	}
+	// Neither acknowledgements nor payloads can leave before durable input.
+	if !_flush(s) { return }
+	for ack in s.acks { _send(s,ack.to,regions.HEARD,ack.tick,[],0,1) }
+	s.acks=[]
+	for w in s.outbox {
+		if w.sent&&unchecked(now-w.sent_at)<200 { continue }
+		if w.sent { s.stats.resent+=1 }
+		w.sent=true
+		w.sent_at=now
+		let parts=1+max(0,len(w.bytes)-1)/s.part_bytes
+		if parts>65535 { _stop(s,"a message is too large"); return }
+		for i in 0..parts {
+			let at=i*s.part_bytes
+			_send(s,w.to,regions.PART,w.tick,w.bytes[at..at+min(s.part_bytes,len(w.bytes)-at)],i,parts)
+		}
+	}
+}

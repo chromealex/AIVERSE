@@ -1,0 +1,60 @@
+// WorldProcessSurfaceFrame.h. Positions are body-local simulation positions.
+// GPU-TWIN and SIMD exempt for single-coordinate checks and frame lookup.
+use game/fixed
+use game/num
+use game/pairs
+use game/surface
+use game/vec
+
+struct Frame {
+	body,cell: int
+	origin,east,up,south: vec.V3
+}
+
+fn local(f: Frame, v: vec.V3) -> vec.V3 =
+	vec.V3 { x:vec.dot(v,f.east),y:vec.dot(v,f.up),z:vec.dot(v,f.south) }
+
+fn simulation(f: Frame, v: vec.V3) -> vec.V3 = f.east*v.x+f.up*v.y+f.south*v.z
+
+fn frame(s: surface.Surface?, p: vec.V3) -> Frame? {
+	if s==none {
+		let zero = num.zero()
+		let one = num.one()
+		return Frame {
+			body:-1,cell:-1,origin:p,
+			east:vec.V3 { x:one,y:zero,z:zero },
+			up:vec.V3 { x:zero,y:one,z:zero },
+			south:vec.V3 { x:zero,y:zero,z:one }
+		}
+	}
+	let map_ = pairs.the(s)
+	let n = len(map_.bodies)
+	if map_.w<=0||map_.tab==none||n==0||n>surface.MAX_BODIES||!surface.on_sphere(p) { return none }
+	// Surface.body_at clamps to the last body. Reject an unoccupied band first.
+	let index = (num.steps(p.x)-surface.SPHERE_MIN_RAW)/(surface.BODY_SPACING*fixed.Q16_ONE)
+	if index<0||index>=n { return none }
+	let body = int(index)
+	if !surface.has_surface(map_.bodies[body]) { return none }
+	let limit = num.of(2048)
+	if p.y< -limit||p.y>limit||p.z< -limit||p.z>limit { return none }
+	let offset = p-surface.anchor(body)
+	if offset.x< -limit||offset.x>limit||vec.square(offset)<=num.zero() { return none }
+	let cell = surface.cell_at(map_,p)
+	if cell<0 { return none }
+	let east = [vec.new_v3()]
+	let south = [vec.new_v3()]
+	surface.frame(map_,p,east,south)
+	return Frame { body,cell,origin:p,east:east[0],up:surface.up(map_,p),south:south[0] }
+}
+
+fn same_body(a,b: Frame) -> bool = a.body==b.body
+
+fn distance(s: surface.Surface?, a,b: Frame) -> num.Num? {
+	if !same_body(a,b) { return none }
+	if let map_ = s {
+		if a.body<0||a.body>=len(map_.bodies) { return none }
+		return surface.ground_dist(map_,a.origin,b.origin)
+	}
+	if a.body!=-1 { return none }
+	return vec.length2(vec.ground(a.origin-b.origin))
+}

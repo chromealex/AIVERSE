@@ -177,33 +177,35 @@ fn enable_sphere_heights(me: map_grid.MapGrid, level_height: num.Num) {
 	map_grid.step_masks_reset(me)
 	me.hf = true
 	pairs.assign(me.slope, me.w*me.h, 0)
-	for c in 0..me.w*me.h {
-		let b: [int] = [0]
-		let f: [int] = [0]
-		let x: [int] = [0]
-		let y: [int] = [0]
-		if !surface.cell_face(pairs.the(me.surf), c, b, f, x, y) {
-			continue
+	if me.w==0||me.h==0 {
+		me.clearance_dirty = true
+		return
+	}
+	let surf = pairs.the(me.surf)
+	for y in 0..me.h {
+		let body = surface.body_of_cell(surf,y*me.w)
+		let def = surf.bodies[body]
+		let stride = def.face_size+1
+		let first = surface.first_corner(def,y,0)
+		let cs = surface.cell_size(surf,body)
+		for x in 0..def.face_size {
+			let i = first+x
+			let a = int(surf.corners[i])
+			let b = int(surf.corners[i+1])
+			let c = int(surf.corners[i+stride])
+			let d = int(surf.corners[i+stride+1])
+			let gx = long(b-a+d-c)
+			let gz = long(c-a+d-b)
+			var slope = num.floored(num.root(num.of((gx*gx+gz*gz)*16384)))/16
+			let edge = max(max(abs(b-a),abs(d-c)),max(abs(c-a),abs(d-b)))
+			slope = max(slope,long(edge)*16)
+			if cs>num.zero() { slope = slope*fixed.Q16_ONE/num.steps(cs) }
+			let cell = y*me.w+x
+			me.slope[cell] = int(min(slope,65535))
+			let hc = surface.mean_height(a,b,c,d)
+			let lv = level_height>num.zero() ? int(num.floored(hc/level_height)) : 0
+			me.level[cell] = min(max(lv,0),9)
 		}
-		let a = surface.corner(pairs.the(me.surf), b[0], f[0], x[0], y[0])
-		let bb = surface.corner(pairs.the(me.surf), b[0], f[0], x[0]+1, y[0])
-		let cc = surface.corner(pairs.the(me.surf), b[0], f[0], x[0], y[0]+1)
-		let d = surface.corner(pairs.the(me.surf), b[0], f[0], x[0]+1, y[0]+1)
-		let gx = bb-a+d-cc
-		let gz = cc-a+d-bb
-		var s = num.floored(num.root(num.of((gx*gx+gz*gz)*256*256/4)))/16
-		for e in [bb-a, d-cc, cc-a, d-bb] {
-			s = max(s, (e<0 ? -e : e)*16)
-		}
-		// rise per cell -> rise per world unit (planet cells are cellSize units wide)
-		let cs = surface.cell_size(pairs.the(me.surf), b[0])
-		if cs>num.zero() {
-			s = s*fixed.Q16_ONE/num.steps(cs)
-		}
-		me.slope[c] = int(min(s, 65535))
-		let hc = surface.cell_height(pairs.the(me.surf), c)
-		let lv = level_height>num.zero() ? int(num.floored(hc/level_height)) : 0
-		me.level[c] = min(max(lv, 0), 9)
 	}
 	me.clearance_dirty = true
 }

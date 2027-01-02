@@ -1,0 +1,196 @@
+// Compiled event, action, order and veto handlers for a match owned by GameCore.
+// The host retains the command definitions, cooldowns and serialized store.
+use game_data as data
+use game/crossing
+use game/direct_rules as direct
+use game/game
+use game/game_state
+use game/num
+use json_tree
+use game/outside
+use game/pairs
+use game/pools
+use game/rule_scripts as rules
+use game/script_commands as cmds
+use game/tables
+
+// Separate from the standard function mask and outside.HOST_COMMANDS.
+// Only the bench plan exchanges per-entity tables with the native store.
+const HOST_DATA = 1<<28
+const STANDALONE = "fledgeRules requires standalone Fledge headless"
+
+fn _scripts(names:[str]) -> rules.Scripts! {
+	if len(names)==0 { fail("missing fledgeRules") }
+	for name in names {
+		if name!="fledge:boss_arena"&&name!="fledge:perk_arena"&&name!="fledge:extraction"&&name!="fledge:scripted"&&name!="fledge:bench"&&name!="fledge:lab" {
+			fail(STANDALONE+": "+name)
+		}
+	}
+	let s = rules.scripts()
+	direct.install(direct.resolve(names)?,s)
+	return s
+}
+
+fn _plan(doc,m:data.Node) -> [str]! {
+	if data.has_name(doc,"wizardData")||data.has_name(m,"wizardData") { fail(STANDALONE) }
+	let names:[str] = []
+	direct.append(names,doc,m)?
+	let s = _scripts(names)?
+	let rows = ["",join(names,"|"),tables.as_bytes(s.state),str(len(s.handlers))]
+	for name in keys(s.actions) { push(rows,name) }
+	for name in keys(s.vetoes) { push(rows,name) }
+	for name in keys(s.orders) { push(rows,name) }
+	return rows
+}
+
+fn _documents(doc,m:str) -> [str]! = _plan(data.parse(doc)?,data.parse(m)?)?
+fn plan(doc,m:str) -> [str] = match _documents(doc,m) {
+	ok(rows) => rows
+	err(why) => [why]
+}
+
+// A native session has one immutable plan. On refresh only its persistent
+// fields move back, leaving any pending effects and log entries in place.
+fn attach(g:game.Game,row:crossing.Row) -> bool {
+	let token = crossing.take_str(row)
+	let state = crossing.take_str(row)
+	let started = crossing.next(row)!=0
+	let disabled = crossing.take_list_int(row)
+	let me = pairs.the(g.core.script)
+	if me.rules==none {
+		if let made = _scripts(split(token,"|")) {
+			if len(disabled)!=len(made.handlers) { return false }
+			me.rules = made
+			me.user = true
+			me.standard |= outside.HOST_COMMANDS
+			if token=="fledge:bench" { me.standard |= HOST_DATA }
+			// ScriptEngine::load already validated the project references.
+			rules.bind_host(g,made,false)
+		} else { return false }
+	} else if token=="fledge:lab" {
+		rules.bind_host(g,pairs.the(me.rules),true)
+	}
+	let s = pairs.the(me.rules)
+	if len(disabled)!=len(s.handlers) { return false }
+	if (me.standard&HOST_DATA!=0)!=(token=="fledge:bench") { return false }
+	if token=="fledge:bench" {
+		// Native ECS owns membership, including entity generation and removals.
+		// Load whole tables so updating x/z/hp preserves unrelated keys.
+		rules.restored(g)
+		pools.empty(s.data)
+		let count = crossing.next(row)
+		if count<0||count>(len(row.w)-row.at)/2 { return false }
+		for _ in 0..int(count) {
+			let e = crossing.take_entity(row)
+			if !pools.alive(g.living,e)||pools.row_at(s.data,e.index)>=0 { return false }
+			let blob = crossing.take_str(row)
+			pools.put(s.data,e,tables.table_of(blob))
+		}
+	}
+	// Lab's rewind history can span twelve snapshots. Only decode it on a handler's first access.
+	if token=="fledge:lab" {
+		rules.defer_state(s,state)
+	} else {
+		s.state = tables.table_of(state)
+	}
+	s.started = started
+	s.disabled = disabled
+	return true
+}
+
+// Do not consume the per-entity write list until the host takes it. A
+// nested bring() may occur before the scheduled script flush.
+fn flush(g:game.Game) {
+	if pairs.the(g.core.script).standard&HOST_DATA==0 { rules.flush(g) }
+}
+
+fn save(g:game.Game,out:[long]) {
+	let s = pairs.the(rules.of(g))
+	let with_data = pairs.the(g.core.script).standard&HOST_DATA!=0
+	var dirty = s.data_dirty
+	if with_data {
+		if len(dirty)>0 { dirty = dirty[..] }
+		// Publish diagnostics before writing the log. This also resets seen
+		// generations, so a second transfer only includes new accesses.
+		rules.flush(g)
+	}
+	crossing.give_str(out,rules.state_bytes(s))
+	push(out,s.started ? 1 : 0)
+	crossing.give_list_int(out,s.disabled)
+	push(out,len(s.said))
+	for item in s.said {
+		push(out,item.wrong ? 1 : 0)
+		push(out,item.tick)
+		crossing.give_str(out,item.text)
+	}
+	pairs.clear(s.said)
+	if with_data {
+		let count_at = len(out)
+		push(out,0)
+		for e in dirty {
+			if !pools.alive(g.living,e) { continue }
+			if let t = pools.find(s.data,e) {
+				crossing.give_entity(out,e)
+				crossing.give_str(out,tables.as_bytes(t))
+				out[count_at] += 1
+			}
+		}
+	}
+}
+
+// ScriptEngine::runCommand owns validation, payment and cooldowns. Only
+// dispatch the validated command and return the handler's decision.
+fn order(g:game.Game,row:crossing.Row) -> long {
+	let name = crossing.take_str(row)
+	if let s = rules.of(g) {
+		s.state_dirty = true
+		if !has(s.orders,name) { return -1 }
+		let id = crossing.take_str(row)
+		let player = int(crossing.next(row))
+		let o = rules.new_order(player,id,crossing.take_list_entity(row))
+		// Native ScriptArgDef::Kind, in declaration order.
+		let kinds = [cmds.ArgKind.Int,cmds.ArgKind.Enum,cmds.ArgKind.Bool,cmds.ArgKind.Point,cmds.ArgKind.Unit,cmds.ArgKind.Entity]
+		for _ in 0..int(crossing.next(row)) {
+			let key = crossing.take_str(row)
+			let k = int(crossing.next(row))
+			if k<0||k>=len(kinds) { return 0 }
+			let values = crossing.take_list_str(row)
+			let v = crossing.next(row)
+			let z = kinds[k]==cmds.ArgKind.Point ? crossing.next(row) : long(0)
+			rules.order_arg(o,key,kinds[k],values,v,z)
+		}
+		let takes = s.orders[name]
+		return takes(g,o) ? 1 : 0
+	}
+	return -1
+}
+
+// The native host retains pending effects across loans. Import its batch
+// once, immediately before the script phase, in the original queue order.
+fn effects(g:game.Game,row:crossing.Row) -> bool {
+	if let s = rules.of(g) {
+		let count = crossing.next(row)
+		if count<0||count>(len(row.w)-row.at)/11 { return false }
+		let prior = len(s.effects)
+		for _ in 0..int(count) {
+			let name = crossing.take_str(row)
+			let args = crossing.take_str(row)
+			let ctx = game_state.new_effect_ctx()
+			ctx.owner = int(crossing.next(row))
+			ctx.caster = crossing.take_entity(row)
+			ctx.target_ = crossing.take_entity(row)
+			ctx.source_type = int(crossing.next(row))
+			ctx.point = crossing.take_v3(row)
+			ctx.scale = num.of_bits(unchecked(u64(crossing.next(row))))
+			let targets = crossing.take_list_entity(row)
+			if let tree = json_tree.read(args) {
+				rules.queue_effect(g,s,name,tree,ctx,targets)
+			} else {
+				while len(s.effects)>prior { pop(s.effects) }
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}

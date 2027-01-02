@@ -1,5 +1,4 @@
 use game/archive
-use game/clones
 use game/colliders
 use game/combat
 use game/command
@@ -31,6 +30,7 @@ use game/vehicle_race
 use game/vehicle_rules
 use game/vehicle_surfaces
 use game/vehicle_systems
+use game/vehicle_host
 use game/vehicles
 
 fn unit() -> num.Num = num.of(1)
@@ -115,21 +115,6 @@ fn new_driving_data() -> DrivingData {
 		reach: [],
 		race: none
 	}
-}
-
-fn clone_tick(x: Tick) -> Tick = Tick { config: clone_driving_data(x.config) }
-
-fn become_tick(x, from: Tick) {
-	x.config = clone_driving_data(from.config)
-}
-
-fn clone_driving_data(x: DrivingData) -> DrivingData = DrivingData { rules: vehicles.clone_drive_rules(x.rules), surface_zones: clones.clone_list_vehicle_surface_zone(x.surface_zones), reach: x.reach[..], race: x.race }
-
-fn become_driving_data(x, from: DrivingData) {
-	x.rules = vehicles.clone_drive_rules(from.rules)
-	x.surface_zones = clones.clone_list_vehicle_surface_zone(from.surface_zones)
-	x.reach = from.reach[..]
-	x.race = from.race
 }
 
 struct DrivingConfig {
@@ -537,18 +522,19 @@ fn tick_driving(g: game.Game) {
 		return
 	}
 	dr_adopt_and_drop(g)
-	let ctx = Tick { config: t }
+	// All host callbacks borrow the immutable rules and surface table for this tick.
+	let ctx = vehicle_systems.binding(g, Tick { config: t })
 	var frames = pools.pool(() => vehicles.new_vehicle_frame())
 	if t.race!=none&&vehicle_race.vehicle_race_state(g)!=none {
 		if !vehicle_race.started(g, pairs.the(t.race)) {
 			let cars = vehicles.vehicle_entities(g)
-			vehicle_systems.start(g, pairs.the(t.race), clone_tick(ctx), t.rules, cars, g.tick)
+			vehicle_host.start(g, pairs.the(t.race), ctx, t.rules, cars, g.tick)
 		}
-		frames = vehicle_systems.pedals(g, pairs.the(t.race), clone_tick(ctx), g.tick)
+		frames = vehicle_host.pedals(g, pairs.the(t.race), ctx, g.tick)
 	}
-	vehicle_systems.step_vehicles(g, clone_tick(ctx), t.rules, g.tick, g.dt, frames, t.race)
+	vehicle_host.step_vehicles(g, ctx, t.rules, g.tick, g.dt, frames, t.race)
 	if t.race!=none {
-		vehicle_systems.after(g, pairs.the(t.race), clone_tick(ctx), t.rules, g.tick)
+		vehicle_host.after(g, pairs.the(t.race), ctx, t.rules, g.tick)
 	}
 }
 
@@ -1031,10 +1017,6 @@ fn driving_decks(g: game.Game) -> [DrivingDeck]? {
 fn driving_data(g: game.Game) -> DrivingData? {
 	let c = g.driving_config
 	return c!=none&&pairs.the(c).data!=none ? pairs.the(c).data : none
-}
-
-fn pedals(g: game.Game, ctx: Tick, unused: int, car: pools.Entity, c: vehicles.VehicleDrive) -> vehicle_controllers.VehicleInput {
-	return vehicle_systems.own_pedals(g, clone_tick(ctx), car, c)
 }
 
 fn right_of(f: vec.V3) -> vec.V3 {

@@ -77,7 +77,6 @@
   "engine/game/PedestrianVehicles.inc": 3,
   "engine/game/PlanetSeaVolume.h": 23,
   "engine/game/Progression.cpp": 1,
-  "engine/game/ProjectileWalls.h": 1,
   "engine/game/Raid.cpp": 1,
   "engine/game/Save.cpp": 2,
   "engine/game/Script.cpp": 15,

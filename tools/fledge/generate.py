@@ -6,6 +6,7 @@
     python3 tools/fledge/generate.py --raise           the same with another compiler than the last time
     python3 tools/fledge/generate.py --check           fail if the files there are not what the sources give
 
+Set FLEDGE_GENERATE_SERIAL=1 to run one compiler at a time on a small build volume.
 The C is committed, so that building the engine needs no Fledge compiler and works with the compiler of every
 platform. This script needs one: `fledge` on PATH, or FLEDGE=<path>. `VERSION` there names the commit
 of the compiler that made the files; another one may write other C, so the script asks for the same, unless --raise says that this is meant.
@@ -13,6 +14,8 @@ of the compiler that made the files; another one may write other C, so the scrip
 import argparse
 import concurrent.futures
 import difflib
+import errno
+from contextlib import contextmanager
 import itertools
 import json
 import multiprocessing
@@ -256,14 +259,41 @@ def wide_only(code, made_by):
     return f"// Made by {made_by}. Do not edit.\n#if __SIZEOF_POINTER__ == 8\n{code}#endif\n"
 
 
+def ordered(workers, function, inputs):
+    if os.environ.get("FLEDGE_GENERATE_SERIAL") == "1":
+        return list(map(function, inputs))
+    with ThreadPoolExecutor(workers) as pool:
+        return list(pool.map(function, inputs))
+
+
+@contextmanager
+def scratch(parent=None):
+    work = tempfile.TemporaryDirectory(prefix=".nemi-generate-", dir=parent)
+    folder = Path(work.name)
+    try:
+        yield folder
+    finally:
+        try:
+            work.cleanup()
+        except OSError as error:
+            # Finder can recreate its index between the directory scan and
+            # rmdir on a removable volume. Never hide a leftover build input
+            # or an exception raised by the compiler inside this context.
+            if error.errno != errno.ENOTEMPTY or [p.name for p in folder.iterdir()] != [".DS_Store"]:
+                raise
+
+
 def make(name, compiler, folder, made_by=""):
     if name in BY_NUMBERS:
         feature, macro = BY_NUMBERS[name]
-        folders = [folder / "fixed", folder / feature]
-        for one in folders:
-            one.mkdir()
-        with ThreadPoolExecutor(2) as both:
-            fixed, floating = both.map(lambda one: make_one(name, compiler, one, made_by, ["--feature", feature] if one.name == feature else []), folders)
+
+        def variant(features):
+            # Release the compiler output of each mode as soon as its text
+            # has been read. The combined library needs only the two texts.
+            with scratch(folder) as work:
+                return make_one(name, compiler, work, made_by, features)
+
+        fixed, floating = ordered(2, variant, [[], ["--feature", feature]])
         if fixed[f"{name}.h"] != floating[f"{name}.h"]:
             sys.exit(f"the exports of {name} depend on the kind of numbers")
         return {**fixed, f"{name}.c": by_numbers(fixed[f"{name}.c"], floating[f"{name}.c"], macro)}
@@ -281,13 +311,32 @@ def make_one(name, compiler, folder, made_by, features):
     small = folder / "32"
     small.mkdir()
     target = ["--target", "aarch64-apple-ios"] if name in FOR_APPLE else []
-    builds = [lambda: fledge(source, compiler, "build", "--release", *target, *features, "--lib", "static", f"{name}.fdg", "-o", folder / f"lib{name}.a",
-                             "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")]
+    def native():
+        # This compiler only stages C. Keep stub objects out of the system cache.
+        # Fledge keys its precompiled header by the path of the compiler. If
+        # writing repeated headers filled the volume, the compiler has since
+        # released its unit files. Retry once with the same private SDK and
+        # header. --emit-c always generates fresh C, including on a cache hit.
+        for attempt in range(2):
+            try:
+                fledge(source, compiler, "build", "--release", *target, *features, "--lib", "static",
+                       f"{name}.fdg", "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c",
+                       FLEDGE_CACHE=folder / "objects", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
+                return
+            except SystemExit as error:
+                # The stub shell reports ENOSPC in words when creating an
+                # object. The compiler reports errno when writing a C unit.
+                reason = str(error)
+                exhausted = "os error 28)" in reason or ("clang failed:" in reason and "No space left on device" in reason)
+                if attempt or not exhausted or os.environ.get("FLEDGE_GENERATE_SERIAL") != "1":
+                    raise
+                print(f"{name}: temporary storage exhausted, retrying with the same compiler cache", file=sys.stderr)
+
+    builds = [native]
     if name not in ONLY_64_BITS:
         builds.append(lambda: fledge(source, compiler, "build", "--target", "wasm32-browser", *features, "--lib", "static", f"{name}.fdg",
                                      "-o", small / f"lib{name}.a", "--emit-c", small / f"{name}.c", WASI_SDK_PATH=tools))
-    with ThreadPoolExecutor(2) as both:
-        list(both.map(lambda build: build(), builds))
+    ordered(2, lambda build: build(), builds)
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     if name in ONLY_64_BITS:
         code = with_inlined_values(with_sizes(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8"))))
@@ -368,13 +417,16 @@ def main():
             sys.exit(f"{version.relative_to(ROOT).as_posix()} says {last}, this compiler is {this}: build that one, or add --raise")
 
     def made(library):
-        with tempfile.TemporaryDirectory() as folder:
-            return make(library, compiler, Path(folder))
+        with scratch() as folder:
+            return make(library, compiler, folder)
 
     libraries = options.library or list(LIBRARIES)
-    with ThreadPoolExecutor(4) as several:
-        results = several.map(made, libraries)
+    results = ordered(4, made, libraries)
     for library, files in zip(libraries, results):
+        # Keep the checked-in C reproducible across compiler formatting changes.
+        for name in files:
+            if name.endswith((".c", ".h")):
+                files[name] = re.sub(r"[ \t]+\n", "\n", files[name])
         out = OWNERS[library] / "generated"
         old = {name: (out / name).read_text(encoding="utf-8") if (out / name).is_file() else "" for name in files}
         if options.check:

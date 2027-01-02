@@ -1,0 +1,61 @@
+// HostSystems.cpp, HostSystems.h and the two VoxelHost registration paths.
+// A registry belongs to a compiled project. Each launch creates a separate
+// host and a fresh match. GPU-TWIN and SIMD exempt for serial setup.
+use game/actor_host
+use game/headless_actor as actors
+use game/match_run as run
+use game/match_setup as setup
+use game/voxel_match
+use game_data as data
+
+struct Started { run:run.Run, generated:str, actor:actor_host.Host? }
+struct Kind {
+	name:str
+	wants:(fn(data.Node,data.Node)->bool)?
+	create:(fn(setup.Wish)->Started!)?
+}
+struct Registry { actors_enabled:bool, kinds:[Kind] }
+
+fn register(r:Registry,k:Kind) {
+	for i in 0..len(r.kinds) {
+		if r.kinds[i].name==k.name { r.kinds[i] = k; return }
+	}
+	push(r.kinds,k)
+}
+
+fn names(r:Registry) -> [str] = map(r.kinds,k=>k.name)
+
+fn _voxel(w:setup.Wish) -> Started! = Started {run:voxel_match.begin(w)?,generated:"",actor:none}
+fn _missing(w:setup.Wish) -> Started! {
+	fail("Voxel systems are not in this build; add voxel-systems to packaging.engineModules")
+}
+
+fn registry(actors_enabled,voxels_enabled:bool) -> Registry {
+	let r = Registry {actors_enabled,kinds:[]}
+	register(r,Kind {name:"voxelGame",wants:(rules,m)=>data.member(rules,"voxelGame").kind==data.OBJECT,
+		create:voxels_enabled ? _voxel : _missing})
+	return r
+}
+
+fn host(s:Started) -> actor_host.Host! {
+	if let h = s.actor { return h }
+	fail("actor::host: the simulation does not run a world-space map")
+}
+
+struct Selection { found:Started? }
+
+fn make(r:Registry,w:setup.Wish,rules,m:data.Node,asset:fn(str)->str!) -> Selection! {
+	if setup.world_space(m) {
+		if !r.actors_enabled { fail("World-space actor systems are not in this build; add actor-systems to packaging.engineModules") }
+		let match_ = setup.grid_content(rules,m) ? actors.mixed(w,m,asset)? : actors.arena(w,m,asset)?
+		return Selection {found:Started {run:match_.r,generated:match_.generated,actor:match_.h}}
+	}
+	for k in r.kinds {
+		if let wants = k.wants {
+			if let create = k.create {
+				if wants(rules,m) { return Selection {found:create(w)?} }
+			}
+		}
+	}
+	return Selection {found:none}
+}

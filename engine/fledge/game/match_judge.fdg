@@ -1,0 +1,124 @@
+// Decides a match again from its commands (apps/server/GameData.cpp, makeArbiter), for the server when the players do not agree or nobody tells the end.
+//
+//   settings.judge = match_judge.judge((game, map_file) => files_of(game, map_file), 4)
+// GPU-TWIN: exempt — it plays a match.
+// SIMD: exempt — the same.
+use game/actor_host
+use game/actor_land
+use game/archive
+use game/command
+use game/headless_project
+use game/match_run
+use game/match_setup
+use game/replay
+use game/rule_scripts
+use match_host as host
+use time
+
+// What a match is made of. `sum` is that of the data as map_info.sum_of_game gives it.
+struct Files { rules, map_: str, sum: u64, script: rule_scripts.Scripts?, asset: fn(str) -> str! }
+
+fn _failed(c: host.Case, error: str) -> host.Judgement = host.Judgement { good: false, result: 0, tick: c.end, sum: 0, differs: 0, error }
+
+fn _commands(c: host.Case) -> [command.Command]! {
+	let a = archive.reader(c.commands)
+	let all: [command.Command] = []
+	while archive.left(a)>0&&a.ok {
+		let x = command.new_command()
+		replay.command_io(a, x)
+		if a.ok { push(all, x) }
+	}
+	// The native job is a typed vector. Never adjudicate a partial decoding.
+	if !a.ok||long(len(all))!=c.count { fail("invalid arbiter command stream") }
+	return all
+}
+
+// A match that is played again. `out` has one item once it is decided.
+struct Trial {
+	c: host.Case
+	run: match_run.Run?
+	stream: actor_host.Host?
+	deadline: long // monotonic ns, retained across polls for the current tick
+	next: int     // sum to compare
+	differs: long
+	out: [host.Judgement]
+}
+
+fn begin(c: host.Case, files: fn(str, str) -> Files!) -> Trial {
+	let t = Trial { c, run: none, stream: none, deadline: 0, next: 0, differs: 0, out: [] }
+	if let f = files(c.game, c.map_file) {
+		if f.sum!=c.sum {
+			push(t.out, _failed(c, "game data differs from the players'"))
+			return t
+		}
+		let w = match_setup.Wish { rules: f.rules, map_: f.map_, seed: c.seed, rate: c.ticks, ways: -1, host: none, script: f.script, delay: c.delay, record: true, role: match_run.Role.Replay }
+		// GameCore chooses the same host as the peer from the project data.
+		if let game = headless_project._launch(w, f.asset) {
+			let r = game.run
+			if let h = game.actor { if h.land!=none { t.stream = h } }
+			if let commands = _commands(c) {
+				for x in commands { match_run.inject(r, x) }
+				t.run = r
+			} else why { _release(t); push(t.out, _failed(c, why)) }
+		} else why { push(t.out, _failed(c, why)) }
+	} else why { push(t.out, _failed(c, why)) }
+	return t
+}
+
+fn _release(t: Trial) {
+	if let h = t.stream { actor_land.close_land(h); t.stream = none }
+	t.deadline = 0
+}
+
+// A sliced judge returns immediately on a pending collision read. Only a
+// synchronous caller waits here, with ActorRunner.h's per-tick deadline.
+fn advance(t: Trial, ms: int) -> host.Judgement? = _advance(t, ms, () => time.monotonic(), () => time.sleep(1))
+
+fn _advance(t: Trial, ms: int, now: fn() -> long, wait: fn()) -> host.Judgement? {
+	let from = ms>0 ? now() : 0
+	if let r = t.run {
+		while len(t.out)==0 {
+			if t.stream!=none&&t.deadline==0 { t.deadline = now()+30000000000 }
+			if !_step(t, r) {
+				if t.stream==none { push(t.out, _failed(t.c, "the match does not go on")); break }
+				if now()>t.deadline {
+					push(t.out, _failed(t.c, "world: collision loading stalled (budget, missing/corrupt asset or incompatible terrain seam)"))
+					break
+				}
+				if ms>0 { return none }
+				wait()
+				continue
+			}
+			t.deadline = 0
+			if ms>0&&now()-from>=long(ms)*1000000 { break }
+		}
+	}
+	if len(t.out)==0 { return none }
+	_release(t)
+	return t.out[0]
+}
+
+fn _step(t: Trial, r: match_run.Run) -> bool {
+	let c = t.c
+	var result = 0
+	if r.g.tick<c.end {
+		if !match_run.step(r) { return false }
+		while t.next<len(c.sums)&&c.sums[t.next].tick<r.g.tick { t.next++ }
+		if t.next<len(c.sums)&&c.sums[t.next].tick==r.g.tick {
+			if t.differs==0&&unchecked(u64(match_run.checksum(r)))!=c.sums[t.next].sum { t.differs = r.g.tick }
+			t.next++
+		}
+		result = match_run.result(r) // in the step in which the players would tell it
+	}
+	if result!=0||r.g.tick>=c.end { push(t.out, host.Judgement { good: true, result, tick: r.g.tick, sum: unchecked(u64(match_run.checksum(r))), differs: t.differs, error: "" }) }
+	return true
+}
+
+fn decide(c: host.Case, files: fn(str, str) -> Files!) -> host.Judgement = advance(begin(c, files), 0)??_failed(c, "the match does not go on")
+
+// For the server: every time it asks, the judge plays for `ms`.
+fn judge(files: fn(str, str) -> Files!, ms: int) -> host.Judge = host.Judge { begin: c => _judging(begin(c, files), ms) }
+
+fn _judging(t: Trial, ms: int) -> host.Judging = host.Judging { ready: () => advance(t, ms), stop: () => _stop(t) }
+
+fn _stop(t: Trial) { _release(t); t.run = none }

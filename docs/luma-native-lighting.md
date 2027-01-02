@@ -443,7 +443,7 @@ dispatched posed vertices per packet. Duplicate copied captures and multiple
 deformation owners refuse. Deform -> immediate indexed expansion repeats
 before the one shared root refit and status-gated PBR pass. No vertex/index
 readback, new mesh, second animation kernel or hard RtDeform link dependency
-in header-only Luma users. Optional captureLumaRtDeformCasters wraps the
+in header-only Luma users. Fledge `cast_roster.hear_posed` captures the
 explicit disjoint ModelDraw owners once. Host must keep source/owner resources
 alive and release RtDeform only after actual GPU completion. No automatic
 whole-scene ownership enumeration, Vulkan, pooled posed sources/auto LOD,

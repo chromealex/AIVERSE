@@ -3,6 +3,10 @@
 use amounts
 use math
 
+// IncidentKind in Playtest.h. The index is part of the native interface.
+fn kind_names() -> [str] = ["crash","script-error","stuck","dead-end","idle","frozen","timeout","nondeterministic"]
+fn failure(kind:int) -> bool = kind==0||kind==1||kind==7
+
 // An object that wants to move: where it stood when it last got on, and since which tick.
 value struct PlaytestMover { id: long, x, z: f64, since: long, told: bool }
 
@@ -98,6 +102,53 @@ fn groups(spots: [f64], size: f64) -> [PlaytestStuck] {
 	}
 	sort_by(out, (a, b) => a.cell_x<b.cell_x||a.cell_x==b.cell_x&&a.cell_z<b.cell_z)
 	return out
+}
+
+// Keep only cells whose incident the host actually accepted. The key is
+// the original grid cell, never inferred from its floating point centroid.
+value struct PlaytestCell { x, z, incident: long }
+value struct PlaytestEpisode {
+	cell_x, cell_z, incident, entity: long
+	x, z, goal_x, goal_z: f64
+	first, count: int
+}
+
+// Map the first hit in a sorted group back through the compact hit list.
+// Returning an existing incident preserves its owner, centroid, goal and frame.
+fn episodes(ids:[long], rows:[f64], stuck:[u8], size:f64, cells:[PlaytestCell]) -> [PlaytestEpisode] {
+	let hits:[int] = []
+	let spots:[f64] = []
+	for i in 0..len(ids) {
+		if stuck[i]==0 { continue }
+		push(hits,i)
+		push(spots,rows[4*i])
+		push(spots,rows[4*i+1])
+	}
+	let out:[PlaytestEpisode] = []
+	if len(hits)==0 { return out }
+	for g in groups(spots,max(1.0,size)) {
+		var incident:long = -1
+		for c in cells {
+			if c.x==g.cell_x&&c.z==g.cell_z {
+				incident = c.incident
+				break
+			}
+		}
+		let first = hits[g.first]
+		push(out,PlaytestEpisode {cell_x:g.cell_x,cell_z:g.cell_z,incident,entity:ids[first],
+			x:g.x,z:g.z,goal_x:rows[4*first+2],goal_z:rows[4*first+3],first:g.first,count:g.count})
+	}
+	return out
+}
+
+value struct PlaytestFreeze { quiet:f64, reported,tell:bool }
+
+// Keep the old latch when the match has ended. The hosts sample after
+// processing commands and movement, before adding any timeout finding.
+fn freeze(tick,active,rate:long, seconds:f64, reported,ended:bool) -> PlaytestFreeze {
+	let quiet = f64((tick-active)&4294967295)/f64(rate)
+	let now = ended ? reported : !(quiet<seconds)
+	return PlaytestFreeze {quiet,reported:now,tell:now&&!reported}
 }
 
 // A player who is in the match and has `objects` now; `found` says what is told of them for the first time.

@@ -1,0 +1,186 @@
+use game/clones
+use game/components
+use game/dungeon
+use game/game
+use game/map_grid
+use game/match_new
+use game/digest
+use game/num
+use game/pools
+
+// engine/core/Hash.h Hasher, alternating u32 and u64 for every short input.
+test "restore digest reproduces native small words, signed widths and boundaries" {
+	let h = digest.new_hasher()
+	for i in 0..65536 {
+		digest.narrow(h,i)
+		digest.wide(h,i)
+	}
+	assert h.at==6720924447283092261
+	let edges:[long] = [65536,65537,4294967295,4294967296,4294967297,unchecked(long(u64(0x8000000000000000))),-1]
+	for x in edges {
+		digest.wide(h,x)
+		digest.narrow(h,x)
+		digest.signed_wide(h,x)
+		digest.signed_narrow(h,unchecked(int(x)))
+	}
+	assert h.at==1082573046354818397
+}
+
+test "restore digest preserves primitive diagnostics and the full byte stream" {
+	let fast = digest.new_hasher()
+	let slow = digest.new_hasher()
+	let trace = digest.new_hasher()
+	trace.by_parts = true
+	for x in [0,1,255,256,257,65535,65536] {
+		let entity = pools.Entity {index:x,gen:0}
+		for h in [fast,trace] {
+			digest.number(h,num.zero())
+			digest.entity(h,entity)
+			digest.signed_narrow(h,x)
+		}
+		digest._fold(slow,0,8)
+		digest._fold(slow,x,8)
+		digest._fold(slow,x,4)
+		assert fast.at==slow.at
+		let at = len(trace.said)-6
+		assert trace.said[at]==digest.NUMBER&&trace.said[at+1]==0
+		assert trace.said[at+2]==digest.WIDE&&trace.said[at+3]==x
+		assert trace.said[at+4]==digest.SIGNED_NARROW&&trace.said[at+5]==x
+	}
+	assert trace.at==digest.new_hasher().at&&len(trace.said)==42
+}
+
+// Hash.h feed32/feed64 consume the low bytes in little-endian order.
+// The diagnostic stream instead keeps the full sign-extended i32.
+test "restore digest continues mixed zero runs from a nonstandard accumulator" {
+	let seed:long = -81985529216486896
+	let fast = digest.new_hasher()
+	let slow = digest.new_hasher()
+	let trace = digest.new_hasher()
+	for h in [fast,slow,trace] { h.at = seed }
+	trace.by_parts = true
+	let edges:[long] = [0,-1,65535,-2147483648,4294967296,0x0100000000000000,
+		unchecked(long(u64(0x8000000000000000))),0x1234567887654321,0]
+	var zeros = 1
+	for edge in edges {
+		for i in 0..zeros+1 {
+			let x = i==0 ? edge : long(0)
+			let signed = unchecked(int(x))
+			let e = pools.unpacked(unchecked(u64(x)))
+			let start = len(trace.said)
+			for h in [fast,trace] {
+				digest.narrow(h,x)
+				digest.signed_wide(h,x)
+				digest.signed_narrow(h,signed)
+				digest.wide(h,x)
+				digest.number(h,num.zero())
+				digest.entity(h,e)
+			}
+			digest._fold(slow,x,4)
+			digest._fold(slow,x,8)
+			digest._fold(slow,x,4)
+			digest._fold(slow,x,8)
+			digest._fold(slow,0,8)
+			digest._fold(slow,x,8)
+			assert fast.at==slow.at&&len(fast.said)==0
+			let expected:[long] = [digest.NARROW,x&0xffffffff,digest.SIGNED_WIDE,x,
+				digest.SIGNED_NARROW,signed,digest.WIDE,x,digest.NUMBER,0,digest.WIDE,x]
+			assert trace.at==seed&&len(trace.said)==start+len(expected)
+			for k in 0..len(expected) { assert trace.said[start+k]==expected[k] }
+		}
+		zeros *= 2
+	}
+	// FNV-1a over the same 520 groups of 40 bytes, independently folded modulo 2^64.
+	assert fast.at==-6406685731822381264
+}
+
+// Dungeon.cpp writes four one-byte fields into a u32, then an i32 room.
+// Feed individual bytes instead of duplicating the packed-word expression.
+fn _cells(grid:map_grid.MapGrid,expected:digest.Hasher,parts:[long]) {
+	for i in 0..len(grid.dig) {
+		let d = long(grid.dig[i])
+		let mark = long(grid.dig_mark[i])
+		let owner = long(grid.territory[i])
+		let flags = long(grid.flags[i])
+		let room = long(grid.room[i])
+		for b in [d,mark,owner,flags] { digest._fold(expected,b,1) }
+		digest._fold(expected,room,4)
+		push(parts,digest.NARROW)
+		push(parts,d+256*mark+65536*owner+16777216*flags)
+		push(parts,digest.SIGNED_NARROW)
+		push(parts,room)
+		if grid.wall[i]!=0 {
+			digest._fold(expected,grid.wall[i],1)
+			digest._fold(expected,i,3)
+			push(parts,digest.NARROW)
+			push(parts,long(grid.wall[i])+256*i)
+		}
+		if d!=0 {
+			let bits = unchecked(long(num.bits(grid.dig_hp[i])))
+			digest._fold(expected,bits,8)
+			push(parts,digest.NUMBER)
+			push(parts,bits)
+		}
+	}
+}
+
+test "dungeon checkpoint preserves signed rooms, conditional walls, dig health and following ECS rows" {
+	let g = game.new_game()
+	let state = match_new.state()
+	g.state = state
+	let grid = state.grid
+	let portal = game.create(g)
+	let timer = num.ratio(25,4)
+	pools.place(g.portal_state,portal,components.PortalState {timer})
+	let seed:long = -76543210987654321
+	for pass in 0..4 {
+		if pass==1 { map_grid.map_grid_init(grid,13,20) }
+		if pass==2 {
+			for i in 0..len(grid.dig) {
+				grid.flags[i] = 0
+				grid.room[i] = 0
+				grid.dig_hp[i] = num.of(99) // ignored unless digging
+			}
+		}
+		if pass==3 {
+			grid.dig[0] = 255
+			grid.dig_mark[0] = 254
+			grid.territory[0] = 253
+			grid.flags[0] = 252
+			grid.room[0] = -32768
+			grid.wall[0] = 255
+			grid.dig_hp[0] = num.ratio(-7,8)
+			grid.flags[1] = 128
+			grid.room[1] = 32767
+			grid.wall[1] = 1
+			grid.room[2] = -1
+			grid.dig[2] = 128
+			grid.dig_hp[2] = num.zero()
+			grid.territory[255] = 255
+			grid.dig_mark[256] = 128
+			grid.wall[256] = 129
+			grid.dig[259] = 1
+			grid.wall[259] = 2
+			grid.room[259] = -19
+			grid.dig_hp[259] = num.ratio(1,3)
+		}
+		let expected = digest.new_hasher()
+		let fast = digest.new_hasher()
+		let trace = digest.new_hasher()
+		for h in [expected,fast,trace] { h.at = seed }
+		trace.by_parts = true
+		trace.said = [digest.SIGNED_WIDE,-9]
+		let parts:[long] = [digest.SIGNED_WIDE,-9]
+		_cells(grid,expected,parts)
+		let id = unchecked(long(pools.packed(portal)))
+		let bits = unchecked(long(num.bits(timer)))
+		digest._fold(expected,id,8)
+		digest._fold(expected,bits,8)
+		let tail:[long] = [digest.WIDE,id,digest.NUMBER,bits]
+		for word in tail { push(parts,word) }
+		dungeon.hash_dungeon(g,fast)
+		dungeon.hash_dungeon(g,trace)
+		assert fast.at==expected.at&&len(fast.said)==0
+		assert trace.at==seed&&clones.same_list_long(trace.said,parts)
+	}
+}

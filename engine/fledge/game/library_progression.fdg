@@ -1,0 +1,109 @@
+// ProgressionConsumer.cpp. A single kill drops XP, the hero collects it and
+// chooses a level-up. All three native records go through match persistence.
+use game/archive
+use game/digest
+use game/native_fields as saved
+use game/num
+use game/perks
+use game/perks_persistence as io
+use game/progression_loading as loading
+use game/progression_setup as setup
+use game/summons
+use game/vec
+use game/xp_pickups as xp
+use game_data as data
+use game_rows as doc
+use game/library_settings as settings
+use rules_doc
+use stored_bytes
+
+const DEFINITIONS = @"{""units"":[{""id"":1,""hero"":true},{""id"":2}],""perks"":[{""id"":1,""key"":""armor"",""effects"":[{""stat"":""incomingDamage"",""op"":""multiply"",""value"":900}]}],""xp"":{""toNext"":[3,6]},""offers"":{""default"":[""recruit"",""playerPerk""]}}"
+const DECK = @"{""player"":1,""slots"":[{""unit"":1},{""unit"":2}]}"
+
+fn _quiet(a,b:int,c,k:str) {}
+
+fn _book(text:str)->rules_doc.Book[num.Num]! {
+	let d=doc.read(data.bytes_of(text))?
+	return rules_doc.Book {doc:d,one:num.one(),hears:false,tell:_quiet,given:len(d.rows)}
+}
+
+fn _need[T](v:T?)->T! {
+	if let x=v { return x }
+	fail("progression: rejected startup step")
+}
+
+fn _record(kind:int)->archive.Archive {
+	let a=archive.writer()
+	archive.half(a,1)
+	archive.small(a,kind,2)
+	return a
+}
+
+// Hash the same payload just written, without the save envelope.
+fn _hash(a:archive.Archive)->long {
+	let h=digest.new_hasher()
+	digest.written(h,a.data[6..])
+	return digest.value_of(h)
+}
+
+fn _m(n:long)->num.Num = num.ratio(n,1000)
+
+fn initialize(x:saved.Projection,document:str)->! {
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let p=settings.section(parsed,"perks")
+	for key in ["pickupRadiusMilli","pickupMagnetRadiusMilli","pickupGrabRadiusMilli"] {
+		if p[key]>100000000 { fail("perks."+key+": must be at most 100000000") }
+	}
+	if p["pickupAttractSpeedMilli"]>0&&p["pickupGrabRadiusMilli"]==0 { fail("perks: attraction requires a grab radius") }
+	if p["pickupMaxSpeedMilli"]>1000000 { fail("perks: pickup speed too high") }
+	if p["summonChargeRechargeTicks"]>0&&p["summonCharges"]==0 { fail("perks: recharge requires charges") }
+	let c=perks.PerkConfig {choices:p["offerChoices"],rerolls:p["offerRerolls"],reroll_avoids_repeat:p["rerollAvoidsRepeat"]!=0,
+		max_level:p["maxLevel"],xp_growth:p["xpGrowthPerLevel"],max_recruits_per_slot:p["maxRecruitsPerSlot"],max_squad:p["maxSquad"]}
+	let pick=xp.PickupConfig {collect_radius:_m(p["pickupRadiusMilli"]),magnet_radius:_m(p["pickupMagnetRadiusMilli"]),grab_radius:_m(p["pickupGrabRadiusMilli"]),
+		attract_speed:_m(p["pickupAttractSpeedMilli"]),attract_accel:_m(p["pickupAttractAccelMilli"]),max_speed:_m(p["pickupMaxSpeedMilli"]),
+		lifetime:p["pickupLifetimeTicks"],landing:p["pickupLandingTicks"],max_orbs:p["pickupMaxOrbs"]}
+	let summon=summons.SummonConfig {progress_ticks:p["summonProgressTicks"],cooldown_ticks:p["summonCooldownTicks"],reset_on_exit:p["summonResetOnExit"]!=0,
+		max_allies:p["summonMaxAllies"],charges:p["summonCharges"],charge_recharge:p["summonChargeRechargeTicks"]}
+	for issue in [perks.config_error(c),
+		loading.pickups_wrong(pick),loading.summons_wrong(summon)] { if issue!="" { fail(issue) } }
+
+	let root=doc.At {row:0}
+	let defs=loading._of_row(_book(DEFINITIONS)?,root)?
+	let deck=loading.deck(_book(DECK)?,root)?
+	let s=perks.new_state(0x5eed)
+	if len(setup.admit(defs,s,deck,0)?)==0 { fail("progression: cannot join") }
+	let orbs=xp.PickupState {orbs:[],next_id:1,last_tick:0,initialized:false}
+	let allies=summons.SummonState {points:{},allies:{},players:{},last_tick:0,initialized:false}
+	allies.players[1]=summons.PlayerSummons {charges:summon.charges,next_charge_at:0}
+	let drop=xp.OrbSpawn {owner:0,value_:3,position:vec.new_v3()}
+	_need(xp.step_pickups(pick,orbs,1,xp.PickupInput {spawns:[drop],collectors:[]}))?
+	let taker=xp.new_xp_collector()
+	taker.player=1
+	let got=_need(xp.step_pickups(pick,orbs,2+pick.landing,xp.PickupInput {spawns:[],collectors:[taker]}))?
+	if len(got.collected)==0 { fail("progression: XP not collected") }
+	for collected in got.collected { _need(perks.grant_xp(defs,c,s,collected.a,collected.b,true))? }
+	let hooks=perks.new_perk_hooks()
+	_need(perks.open_offer(defs,c,s,1,hooks))?
+	let player=s.players[1]
+	let choice=_need(perks.bot_offer_choice(defs,c,player,false))?
+	_need(perks.select_offer(defs,c,s,1,player.offer.revision,choice,2,hooks))?
+
+	let a=_record(104)
+	let b=_record(105)
+	let d=_record(106)
+	io.io(a,s)
+	io.io2(b,orbs)
+	io.io3(d,allies)
+	if !a.ok||!b.ok||!d.ok { fail("progression: cannot save") }
+	let first=_need(stored_bytes.stored(a.data))?
+	let second=_need(stored_bytes.stored(b.data))?
+	let third=_need(stored_bytes.stored(d.data))?
+	x.fields["mechanics.progression.config"]=unchecked(long(loading.definitions_hash(defs)^loading.settings_hash(c,pick,summon)))&0x7fffffffffffffff
+	x.fields["mechanics.progression_hash"]=(_hash(a)^_hash(b)^_hash(d))&0x7fffffffffffffff
+	x.arrays["mechanics.perks"]=first
+	x.arrays["mechanics.pickups"]=second
+	x.arrays["mechanics.summons"]=third
+}

@@ -5,6 +5,9 @@
 #include "../../pack/ProtectedKey.h"
 #include "AndroidGame.h"
 #include "GpuExit.h"
+#include "StartupTrace.h"
+#include "SurfaceRecovery.h"
+#include <EGL/egl.h>
 #include "../GraphicsSettings.h"
 #include "../KeyNames.h"
 #include "../../gfx/Gfx.h"
@@ -39,6 +42,8 @@ int64_t g_gles[6] = {};   // OpenGL ES in the window (android_screen.fdg)
 std::unique_ptr<gfx::Device> g_device;
 bool g_quarantineGpu = false;
 bool g_inited = false;
+detail::SurfaceRecovery recovery;
+bool fatalEgl = false;
 bool g_vulkan = false;   // g_device is the Vulkan backend: no EGL, the swapchain follows the native window
 // Input during long frames (InputWatchdog.h): the game thread holds g_inputMutex while it polls the looper
 // (which reads the input queue); the watchdog finishes queued events itself only when it can take the mutex
@@ -159,7 +164,7 @@ bool openGles() {
     };
     if (!nemi_system_fdg_gles_begin({g_gles, 6}, {look, nullptr}) || !nemi_system_fdg_gles_open({g_gles, 6}, number(g_app->window))) return false;
     int32_t size[2] = {};
-    nemi_system_fdg_gles_size({g_gles, 6}, {size, 2});
+    if (!nemi_system_fdg_gles_size({g_gles, 6}, {size, 2}) || size[0] <= 0 || size[1] <= 0) return false;
     auto& S = state();
     S.fbW = size[0]; S.fbH = size[1];
     S.winW = float(S.fbW) / S.scale; S.winH = float(S.fbH) / S.scale;
@@ -169,6 +174,20 @@ bool openGles() {
 void closeGles() {
     const native::Memory memory;
     nemi_system_fdg_gles_close({g_gles, 6});
+}
+
+void surfaceFailure(EGLint error) {
+    startup::trace().mark("egl_failed", error);
+    say(kError, "[egl] failure 0x%x attempt %d", error, recovery.failures + 1);
+    g_inited = false;
+    closeGles();
+    if (!g_gles[1] && g_gles[0]) {  // no context survived initialization
+        const native::Memory memory;
+        nemi_system_fdg_gles_end({g_gles, 6});
+    }
+    // Existing GPU handles cannot be replayed on a new context.
+    fatalEgl = !recovery.failed(error == EGL_CONTEXT_LOST || error == EGL_BAD_CONTEXT);
+    g_clock.reset();
 }
 
 void onCmd(android_app* app, int32_t cmd) {
@@ -219,15 +238,22 @@ void onCmd(android_app* app, int32_t cmd) {
                 g_device = gfx::createGLDevice(gfx::Backend::GLES3);
                 if (S.cb.init) S.cb.init(*g_device);
             }
+            recovery.pending = false;
             g_inited = true;
+            startup::trace().mark("surface_ready", recovery.failures);
             Event e; e.type = EventType::Resized; detail::dispatch(e);
-        }
+        } else if (app->window) surfaceFailure(eglGetError());
         break;
     case APP_CMD_TERM_WINDOW:
 #if defined(NEMI_WITH_VULKAN)
         if (g_vulkan && g_device) gfx::vulkanSetWindow(*g_device, nullptr);
 #endif
+        startup::trace().mark("surface_lost");
+        recovery = {};
         closeGles(); g_inited = false; g_clock.reset(); break;
+    case APP_CMD_PAUSE: startup::trace().mark("paused"); break;
+    case APP_CMD_RESUME: startup::trace().mark("resumed"); break;
+    case APP_CMD_LOW_MEMORY: startup::trace().mark("low_memory"); break;
     case APP_CMD_GAINED_FOCUS: { Event e; e.type = EventType::FocusGained; detail::dispatch(e); break; }
     case APP_CMD_LOST_FOCUS: { Event e; e.type = EventType::FocusLost; detail::dispatch(e); break; }
     case APP_CMD_DESTROY:
@@ -338,6 +364,7 @@ void inputWatchdog(std::atomic<bool>* stop) {
 void releaseDroppedInput() {
     const int n = g_inputDropped.exchange(0);
     if (!n) return;
+    startup::trace().mark("input_stall", n);
     say(kWarning, "[android] %d input events arrived during a frame over %.0f s and were finished unread",
                         n, double(detail::InputStall::kStallNs) * 1e-9);
     for (const auto& t : detail::androidHeld.takeTouches()) {
@@ -359,6 +386,14 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     S.touch = true;
     resolveContentRoot();
     S.userDir = g_app->activity->internalDataPath ? g_app->activity->internalDataPath : ".";
+    auto& trace = startup::trace();
+    trace.enabled = true;
+    if (g_app->activity->internalDataPath) trace.file = S.userDir + "/startup.stage";
+    trace.exitReason = [](int pid) {
+        const auto code = detail::callActivity("startupExitReason", "(I)I", {}, {pid});
+        return code > 0 ? int(code) : 0;
+    };
+    trace.mark("launch");
     pack::setAndroidJavaVm(g_app->activity->vm);   // HTTP downloads of pack chunks
     int32_t density = 0;
     {
@@ -387,11 +422,20 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         android_poll_source* src = nullptr;
         {
             std::lock_guard<std::mutex> inputLock(g_inputMutex);
-            while (ALooper_pollOnce(g_inited ? 0 : -1, nullptr, &events, reinterpret_cast<void**>(&src)) >= 0) {
+            while (!fatalEgl && ALooper_pollOnce(g_inited ? 0 : recovery.delayMs(), nullptr, &events, reinterpret_cast<void**>(&src)) >= 0) {
                 if (src) src->process(g_app, src);
                 if (g_app->destroyRequested) { loopExitReason = "activity destroyed"; S.quit = true; break; }
             }
             g_lastPollNs = monotonicNs();
+        }
+        if (fatalEgl) {
+            trace.mark("egl_terminal");
+            g_quarantineGpu = true;
+            return 1;
+        }
+        if (recovery.pending && !S.quit && g_app->window) {
+            onCmd(g_app, APP_CMD_INIT_WINDOW);
+            continue;
         }
         releaseDroppedInput();
         if (g_device) drainTextQueue();
@@ -400,7 +444,10 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         if (g_vulkan) bufferSize(g_app->window, size);
         else {
             const native::Memory memory;
-            nemi_system_fdg_gles_size({g_gles, 6}, {size, 2});
+            if (!nemi_system_fdg_gles_size({g_gles, 6}, {size, 2})) {
+                surfaceFailure(eglGetError());
+                continue;
+            }
         }
         if (g_scaleRequest > 0 && g_app->window) {
             // setRenderScaleFactor: new window buffer size between frames. GLES: the next buffer the surface
@@ -423,15 +470,24 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         // Lost devices submit no work. Do not report empty frames as FPS.
         if (g_vulkan && !g_device->gpuHealthy()) { loopExitReason = "Vulkan endFrame unhealthy"; break; }
         if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
-        if (!g_vulkan) nemi::pulse::timed(nemi::pulse::Phase::Present, [&] {
-            const native::Memory memory;
-            nemi_system_fdg_gles_show({g_gles, 6});
-        });
+        if (!g_vulkan) {
+            bool ok = false;
+            nemi::pulse::timed(nemi::pulse::Phase::Present, [&] {
+                const native::Memory memory;
+                ok = nemi_system_fdg_gles_show({g_gles, 6});
+            });
+            if (!ok) { surfaceFailure(eglGetError()); continue; }
+            recovery.presented();
+        }
+        trace.presented();
         const double frameEnd = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (frameEnd - frameStart >= 1.0)
+            trace.mark("long_frame", int((frameEnd - frameStart) * 1000.0));
         if (g_perf.frame(frameStart, (frameEnd - frameStart) * 1000.0)) {
             loopExitReason = "benchmark frame limit"; S.quit = true;
         }
     }
+    trace.mark(g_vulkan && g_device && !g_device->gpuHealthy() ? "gpu_exit" : "loop_exit");
     // Log directly, not through the detached stdio forwarding thread:
     // startup failures can otherwise exit before its final messages drain.
     say(kInfo,

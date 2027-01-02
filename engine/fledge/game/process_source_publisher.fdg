@@ -1,0 +1,218 @@
+// PlanetSourcePublisher.h, structural colliders and forest capsules.
+// GPU-TWIN and SIMD exempt for serial handle ownership and rollback.
+use body_rules as rules
+use game/num
+use game/pairs
+use game/process_consequences as bodies
+use game/process_forest_sources as sources
+use game/process_frame as frames
+use game/process_roots as roots
+use game/process_structure_sources as structures
+use game/surface
+use game/vec
+use math
+use plant_soil as soil
+
+struct Descriptor {
+	body:rules.BodyAsked
+	rotation:vec4
+	category,mask:u64
+	user:u32
+	vertices:[vec3]
+	indices:[int]
+}
+
+fn descriptor(body:rules.BodyAsked,rotation:vec4) -> Descriptor =
+	Descriptor {body,rotation,category:0,mask:18446744073709551615,user:0,vertices:[],indices:[]}
+
+fn _copy(d:Descriptor) -> Descriptor = Descriptor {
+	body:d.body,rotation:d.rotation,category:d.category,mask:d.mask,user:d.user,
+	vertices:copy(d.vertices),indices:copy(d.indices)
+}
+
+value struct Key { kind:int,source:u64,species:u32 }
+struct Source { id:Key,desc:Descriptor }
+fn building(id:u64) -> Key = Key {kind:bodies.STRUCTURE,source:id,species:0}
+fn plant(id:soil.PlantId) -> Key = Key {kind:bodies.PLANT,source:id.key,species:id.species}
+
+fn _before(a,b:Key) -> bool {
+	if a.kind!=b.kind { return a.kind<b.kind }
+	return a.source==b.source ? a.species<b.species : a.source<b.source
+}
+fn _equal(a,b:Key) -> bool = a.kind==b.kind&&a.source==b.source&&a.species==b.species
+
+// The scene owns generation checks and creates actual bodies. Its stable
+// token must be unique for its lifetime. Handle 0 means creation failed.
+struct Owner {
+	token:u64
+	available:fn()->int
+	valid:fn(long)->bool
+	create:fn(Descriptor)->long!
+	destroy:fn(long)
+}
+struct Entry { id:Key,desc:Descriptor,handle:long }
+struct Publisher { token:u64, entries:[Entry] }
+
+fn fresh() -> Publisher = Publisher {token:0,entries:[]}
+
+fn _at(rows:[Entry],id:Key) -> int = pairs.lower_by(rows,id,(a,b)=>_before(a.id,b))
+
+fn _handle(rows:[Entry],id:Key) -> long {
+	let i = _at(rows,id)
+	if i<len(rows)&&_equal(rows[i].id,id) { return rows[i].handle }
+	return 0
+}
+
+fn handle(p:Publisher,id:soil.PlantId) -> long = _handle(p.entries,plant(id))
+fn lookup(p:Publisher,id:Key) -> long = _handle(p.entries,id)
+
+fn reset(p:Publisher,owner:Owner) -> bool {
+	if p.token!=0&&p.token!=owner.token { return false }
+	for e in p.entries { if owner.valid(e.handle) { owner.destroy(e.handle) } }
+	p.token = 0
+	p.entries = []
+	return true
+}
+
+fn _f(a:num.Num) -> f32 = f32(num.float(a))
+
+// Scene.h defaults with a static motion and a body-local center.
+fn box(place,size:vec3) -> Descriptor {
+	let body = rules.BodyAsked {
+		size,place,speed:vec3(0.0,0.0,0.0),spin:vec3(0.0,0.0,0.0),
+		radius:0.5,half:0.5,density:1000.0,friction:0.5,
+		bounce:0.0,slows:0.05,turns_slower:0.05,falls:1.0,mass:0.0,inertia:0.0,
+		motion:rules.STILL,shape:rules.BOX,limit:16,policy:1,bullet:false,sensor:false
+	}
+	return descriptor(body,vec4(0.0,0.0,0.0,1.0))
+}
+
+fn _desc(c:sources.Collider) -> Descriptor {
+	let v = c.position
+	let q = c.rotation
+	let d = box(vec3(_f(v.x),_f(v.y),_f(v.z)),vec3(1.0,1.0,1.0))
+	d.body.shape = rules.CAPSULE
+	d.body.radius = _f(c.shape.radius)
+	d.body.half = _f(c.shape.half_height)
+	d.body.density = _f(c.shape.density)
+	d.body.friction = _f(c.shape.friction)
+	d.rotation = vec4(_f(q.x),_f(q.y),_f(q.z),_f(q.w))
+	return d
+}
+
+fn _eq(a,b:vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+// Compare the published floats. Static density is deliberately absent
+// from PlanetSourcePublisher::same.
+fn _same(a,b:Descriptor) -> bool {
+	let x = a.body
+	let y = b.body
+	let q = a.rotation
+	let t = b.rotation
+	if x.shape!=y.shape||!_eq(x.place,y.place)||!_eq(x.size,y.size)||
+		q.x!=t.x||q.y!=t.y||q.z!=t.z||q.w!=t.w||x.radius!=y.radius||x.half!=y.half||
+		x.friction!=y.friction||x.bounce!=y.bounce||a.category!=b.category||a.mask!=b.mask||a.user!=b.user||
+		len(a.indices)!=len(b.indices)||len(a.vertices)!=len(b.vertices) { return false }
+	for i in 0..len(a.indices) { if a.indices[i]!=b.indices[i] { return false } }
+	for i in 0..len(a.vertices) { if !_eq(a.vertices[i],b.vertices[i]) { return false } }
+	return true
+}
+
+// physisFixed rounds even a float simulation to Q16 at the scene boundary.
+fn _fixed(x:f32) -> num.Num = num.from_steps(long(math.round(f64(x)*65536.0)))
+
+fn _placed(s:surface.Surface,index:int,v:vec3) -> bool {
+	if !rules.within(v,1000000.0) { return false }
+	let p = vec.V3 {x:_fixed(v.x),y:_fixed(v.y),z:_fixed(v.z)}
+	if let f = frames.frame(s,p+surface.anchor(index)) { return f.body==index }
+	return false
+}
+
+fn _discard(owner:Owner,made:[long]) {
+	for h in made { owner.destroy(h) }
+}
+
+fn publish(p:Publisher,owner:Owner,s:surface.Surface,scene:sources.Scene,d:roots.Delivery,
+	records:bodies.Resource,replace:bool) -> bool! {
+	if len(scene.sources)>bodies.LIMIT||surface.find_body(s,scene.terrain.id)!=scene.terrain.index { return false }
+	let wanted = map(scene.sources,c=>Source {id:plant(c.id),desc:_desc(c)})
+	return publish_set(p,owner,s,scene.terrain.id,wanted,d,records,none,replace)?
+}
+
+// The caller supplies the complete set in creation order. A changed plant
+// needs a spare slot. Structural geometry can change only after retirement.
+fn publish_set(p:Publisher,owner:Owner,s:surface.Surface,id:str,wanted:[Source],d:roots.Delivery,
+	records:bodies.Resource,build:structures.Bindings?,replace:bool) -> bool! {
+	let index = surface.find_body(s,id)
+	if index<0||owner.token==0||(p.token!=0&&p.token!=owner.token)||
+		len(wanted)>bodies.LIMIT||len(d.bindings)>roots.MAX_BINDINGS { return false }
+	let rows = roots._sorted(d.bindings)
+	let retired = sources.retired(rows,d,records)
+	let seen = array(len(rows),false)
+	let members:{u64:bool} = {}
+	let moved:{u64:bool} = {}
+	for b in records.bodies {
+		if b.key.kind==bodies.STRUCTURE&&b.key.species==0&&b.body==id { moved[b.key.source] = true }
+	}
+	let next:[Entry] = []
+	let additions:[Entry] = []
+	var vertices = 0
+	var indices = 0
+	for c in wanted {
+		let desc = c.desc
+		if desc.body.motion!=rules.STILL||desc.body.sensor||
+			len(desc.vertices)>262144-vertices||len(desc.indices)>1572864-indices { return false }
+		vertices += len(desc.vertices)
+		indices += len(desc.indices)
+		if !_placed(s,index,desc.body.place) { return false }
+		if c.id.kind==bodies.PLANT {
+			let tree = soil.PlantId {key:c.id.source,species:c.id.species}
+			let k = sources._index(rows,tree)
+			if k>=len(rows)||seen[k]||tree.species==0||tree.key==0||!roots._same(rows[k].id,tree)||rows[k].body_id!=id { return false }
+			seen[k] = true
+			if retired[k] { continue }
+		} else if c.id.kind==bodies.STRUCTURE {
+			let source = c.id.source
+			if build==none||c.id.species!=0||has(members,source) { return false }
+			let bindings = pairs.the(build)
+			if !structures.bound(bindings,s,index,source) { return false }
+			members[source] = true
+			if has(moved,source)||structures.acknowledged(bindings,source) { continue }
+		} else { return false }
+		let i = _at(p.entries,c.id)
+		if i<len(p.entries)&&_equal(p.entries[i].id,c.id) {
+			let old = p.entries[i]
+			if !owner.valid(old.handle) { return false }
+			if _same(old.desc,desc) {
+				push(next,old)
+				continue
+			}
+			if !replace||c.id.kind!=bodies.PLANT { return false }
+		}
+		let e = Entry {id:c.id,desc:_copy(desc),handle:0}
+		push(additions,e)
+		push(next,e)
+	}
+	if len(additions)>owner.available() { return false }
+	let made:[long] = []
+	for e in additions {
+		if let h = owner.create(e.desc) {
+			if h<=0||h>4294967295 {
+				_discard(owner,made)
+				return false
+			}
+			e.handle = h
+			push(made,h)
+		} else why {
+			_discard(owner,made)
+			fail(why)
+		}
+	}
+	sort_by(next,(a,b)=>_before(a.id,b.id))
+	for old in p.entries {
+		if _handle(next,old.id)!=old.handle&&owner.valid(old.handle) { owner.destroy(old.handle) }
+	}
+	p.entries = next
+	p.token = owner.token
+	return true
+}

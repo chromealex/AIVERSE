@@ -1,0 +1,86 @@
+// MorphGravityBinding.h and the GameCore Transform path of MorphPhysisGravity.h.
+// GPU-TWIN and SIMD exempt for map registration and field sampling.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/game
+use game/match_run as run
+use game/num
+use game/pairs
+use game/pools
+use game/process_frame as frames
+use game/process_gravity as gravity
+use game/process_map as doc
+use game/process_morph as shape
+use game/vec
+use game_data as data
+use morph
+
+value struct Binding { owner:ecs.Entity, units,impulse:int, relative,on:bool }
+
+fn valid(b: Binding) -> bool =
+	b.owner.index>=0&&b.units>=1&&b.units<=1000000&&b.impulse>=0&&b.impulse<=1000000
+
+fn _io(a: ar.Archive,b: Binding) -> Binding {
+	let owner = ar.entity(a,b.owner)
+	let units = ar.signed(a,b.units,4)
+	let impulse = ar.signed(a,b.impulse,4)
+	let relative = ar.flag(a,b.relative)
+	let out = Binding {owner,units,impulse,relative,on:ar.flag(a,b.on)}
+	if !a.writing&&!valid(out) { a.ok = false }
+	return out
+}
+
+fn _bounded(v: vec.V3) -> bool {
+	let bound = num.of(1000000)
+	return num.size(v.x)<=bound&&num.size(v.y)<=bound&&num.size(v.z)<=bound
+}
+
+fn _limit(v: num.Num) -> long = min(morph.FORCE,max(-morph.FORCE,num.cut(v)))
+
+fn load(g: game.Game,bindings: world.Pool[Binding],e: ecs.Entity,n: morph.MorphNode) -> [long]? {
+	let row = world.row(bindings,e)
+	if row<0 { return [0,0,0] }
+	let b = bindings.data[row]
+	if !valid(b) { return none }
+	if !b.on||b.impulse==0 { return [0,0,0] }
+	let tr = pools.find(g.transform,pools.of_world(b.owner))?
+	if !_bounded(tr.pos) { return none }
+	let s = pairs.the(g.state).grid.surf
+	let f = frames.frame(s,tr.pos)?
+	let c = num.cosine(tr.yaw)
+	let sine = num.sine(tr.yaw)
+	let east = f.east
+	f.east = east*c-f.south*sine
+	f.south = east*sine+f.south*c
+	let local = vec.V3 {x:num.ratio(n.x,b.units),y:num.ratio(n.y,b.units),z:num.ratio(n.z,b.units)}
+	let point = f.origin+frames.simulation(f,local)
+	if !_bounded(point) { return none }
+	if s!=none {
+		let other = frames.frame(s,point)?
+		if !frames.same_body(f,other) { return none }
+	}
+	var pull = gravity.at(g,point)
+	if b.relative { pull = pull-gravity.at(g,f.origin) }
+	let v = frames.local(f,pull)*num.ratio(b.impulse,1000)
+	return [_limit(v.x),_limit(v.y),_limit(v.z)]
+}
+
+fn _tick(g: game.Game,p: shape.Runtime,bindings: world.Pool[Binding]) {
+	if len(bindings.owner)<=4096 { shape.advance_with_load(p,g.tick,(e,n)=>load(g,bindings,e,n)) }
+}
+
+fn install(r: run.Run,items: [doc.Item]) -> ! {
+	let p = shape.register(r,items)?
+	let bindings: world.Pool[Binding] = world.member(r.g.world)
+	for item in items {
+		let cfg = item.config
+		if item.kind!="MorphNode"||!data.has_name(cfg,"gravityImpulseMilli") { continue }
+		let owner = pools.in_world(item.entity)
+		let relative = !data.has_name(cfg,"gravityRelative")||doc.flag(cfg,"gravityRelative")
+		world.put(bindings,owner,Binding {owner,units:100,impulse:int(doc.integer(cfg,"gravityImpulseMilli")),relative,on:true})
+	}
+	parts.save_pool(r.g,r.parts,"morph.gravity_binding",bindings,Binding {owner:ecs.nobody(),units:100,impulse:0,relative:true,on:true},_io)
+	run.add(r,"morph.constraints",false,g=>_tick(g,p,bindings))
+}

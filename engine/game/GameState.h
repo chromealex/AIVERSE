@@ -419,7 +419,7 @@ struct GameState {
     // Side* components on the seat entities (ECS-only E1.3).
     uint8_t fogMode = 0;                            // FogMode of this match (rules, map override)
     std::vector<int64_t> visionBase, visionOcc;     // line of sight: ground / occluder heights (1/64 units, derived)
-    uint64_t visionToken = 0;                       // vision cache that last updated this state (Vision.cpp; not saved / hashed)
+    uint64_t visionToken = 0;                       // Last cache token from vision.fdg, excluded from saves and hashes.
     // MapGrid::region indexes this roster in first-painted order. Only the entity owns the region.
     std::vector<Entity> regions;
     // victory

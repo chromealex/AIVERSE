@@ -1,0 +1,36 @@
+use game/vehicle_controllers as cars
+use game/num
+use game/vec
+
+fn same(a,b:cars.VehicleWheelTelemetry) -> bool =
+	a.load==b.load&&a.compression==b.compression&&a.long_force==b.long_force&&a.lat_force==b.lat_force&&
+	a.slip==b.slip&&a.surface==b.surface&&a.grounded==b.grounded&&a.braking==b.braking&&a.locked==b.locked&&a.slipping==b.slipping
+
+test "packed wheel rows preserve controller behavior and telemetry ownership" {
+	let d = cars.usual_vehicle()
+	let rows = cars.prepare(d)
+	let a = cars.make_vehicle_state(d,vec.new_v3(),num.zero())
+	let b = cars.make_vehicle_state(d,vec.new_v3(),num.zero())
+	let dt = num.ratio(1,60)
+	let input = cars.new_vehicle_input()
+	let ground = cars.new_vehicle_contacts()
+	let health = cars.new_vehicle_performance()
+	for i in 1..121 {
+		input.throttle = i<90 ? num.one() : num.zero()
+		input.brake = i<90 ? num.zero() : num.one()
+		let x = cars.step_vehicle(d,a,i,dt,input,ground,health)
+		let y = cars.step_prepared(rows,b,i,dt,input,ground,health)
+		assert x!=none&&y!=none
+		assert a.position==b.position&&a.velocity==b.velocity&&a.rpm==b.rpm
+		if let first=x { if let second=y {
+			let t = second.telemetry
+			assert t.wheel_count==4&&len(t.wheels)==16
+			for j in 0..16 { assert same(t.wheels[j],first.telemetry.wheels[j]) }
+			t.wheels[0] = cars.new_vehicle_wheel_telemetry()
+			assert first.telemetry.wheels[0].load>num.zero()
+			assert same(t.wheels[1],first.telemetry.wheels[1])
+		} }
+	}
+	assert cars.step_prepared(rows,b,120,dt,input,ground,health)==none
+	assert a.position==b.position&&a.velocity==b.velocity
+}

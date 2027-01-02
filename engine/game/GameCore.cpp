@@ -1,6 +1,7 @@
 // Setup, commands, shared queries and state hashing for the generic unit module.
 #include "DeformationCollision.h"
 #include "engine/game/fledge/MatchSession.h"
+#include "fledge/generated/nemi_game_fdg.h"
 #include "DeformationMotion.h"
 #include "engine/game/ObjectDeformation.h"
 #include "engine/game/MapZone.h"
@@ -158,7 +159,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
     setupHeat(sim, *this, mapIn);   // map "heat": matter that melts and freezes (engine/world/heat, docs/heat.md); nothing without it
     setupGround(sim, *this, mapIn); // map "ground": snow, mud and sand that keep tracks, soft bodies (engine/world/ground, docs/soft-ground.md)
-    // Lua: the engine's standard library (rule-level mechanics, engine/game/lua) + the game's scripts
+    // Fledge standard rules and project commands share this host, even without a simulation Lua VM.
     script_ = std::make_unique<ScriptEngine>(*this);
     script_->load(sim, rulesJson, mapIn);
     // PHYSIS auto-installs after module setup. Only maps with a before_damage
@@ -181,7 +182,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     }
     // System order is part of the rules: changing it changes outcomes (and replays).
     // These systems are Fledge (engine/fledge/game); the match stays there from one to the next.
-    const auto run = [&](const char* name, MatchSystem system) { sim.addFledgeSystem(coreSystemAccess(name), [system](Simulation& s) { runMatchSystem(s, system); }); };
+    const auto run = [&](const char* name, MatchSystem system) { sim.addFledgeSystem(coreSystemAccess(name), [this, system](Simulation& s) { batchedPaths_ += runMatchSystem(s, system); }); };
     run("economy", MatchSystem::Economy);
     run("fields", MatchSystem::Fields);
     run("production", MatchSystem::Production);
@@ -225,7 +226,10 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (modes_->any) run("modes", MatchSystem::Modes);   // Modes.cpp: match modes decide before victory
     run("victory", MatchSystem::Victory);   // StdRules.cpp
     run("triggers", MatchSystem::Triggers);   // last: sees every event of the tick
-    if (script_->hasUserScripts()) {
+    if (!script_->fledgeRules().empty()) {
+        run("scripts", MatchSystem::ScriptTick);
+        run("scripts.flush", MatchSystem::ScriptFlush);
+    } else if (script_->hasUserScripts()) {
         sim.addSystem(coreSystemAccess("scripts"), sysScripts); // after triggers: same events
         // ECS-only E4.3: the tick's Lua state and entity tables land in ScriptStore / ScriptData every tick, so the
         // components are the authority after each tick and the VM's tables are only a cache of them
@@ -1130,6 +1134,8 @@ int mapRegionAt(const GameState& state, Vec3 p) {
     return grid.inside(x, y) ? grid.region[size_t(grid.index(x, y))] : -1;
 }
 
+void GameCore::setVisionReference(bool on) { visionRef_ = on; }
+
 bool GameCore::isVisible(Simulation& sim, uint8_t player, Vec3 p) const {
     const World& w = sim.world();   // const reads: also called from worker lanes (sysTargeting)
     const auto* gs = w.resourceConst<GameState>();
@@ -1459,27 +1465,30 @@ void GameCore::freezeOutcome(Simulation& sim) {
     if (!o || o->result) return;
     const int r = currentResult(sim);
     if (!r) return;
-    o->result = r;
-    o->tick = sim.tick();
-    std::vector<uint8_t>& b = o->blob;
-    auto u16 = [&](uint32_t v) { b.push_back(uint8_t(v)); b.push_back(uint8_t(v >> 8)); };
-    auto u32 = [&](uint32_t v) { u16(v & 0xFFFF); u16(v >> 16); };
-    b = {'O', 1, uint8_t(int8_t(r))};
-    u32(o->tick);
-    World& w = sim.world();
-    GameState& gs = state(sim);
-    b.push_back(uint8_t(sim.players().size()));
-    for (auto& p : sim.players()) {
-        uint32_t units = 0, structures = 0;
-        w.each<Unit, Owner>([&](Entity, Unit& u, Owner& ow) {
-            if (ow.player != p.slot || u.hp <= Real{}) return;
-            (rules_->types[u.type].structure ? structures : units) += 1;
-        });
-        b.push_back(p.slot); b.push_back(p.team); b.push_back(p.alive ? 1 : 0);
-        u16(std::min<uint32_t>(units, 0xFFFF)); u16(std::min<uint32_t>(structures, 0xFFFF));
-        const int64_t score = p.team < gs.score.size() ? q16(gs.score[p.team]) : 0;
-        u32(uint32_t(uint64_t(score))); u32(uint32_t(uint64_t(score) >> 32));
+    // Count surviving entities once, including noncontiguous and repeated player slots.
+    struct Counts { uint32_t units, structures; };
+    Counts counts[256]{};
+    sim.world().each<Unit, Owner>([&](Entity, Unit& u, Owner& ow) {
+        if (u.hp <= Real{}) return;
+        auto& c = counts[ow.player];
+        ++(rules_->types[u.type].structure ? c.structures : c.units);
+    });
+    const auto& gs = state(sim);
+    const auto& players = sim.players();
+    std::vector<OutcomeRow> rows;
+    rows.reserve(players.size());
+    for (const auto& p : players) {
+        const auto& c = counts[p.slot];
+        rows.push_back({p.slot, p.team, p.alive, c.units, c.structures,
+                        p.team < gs.score.size() ? q16(gs.score[p.team]) : 0});
     }
+    const auto tick = sim.tick();
+    o->blob.resize(8 + 15 * rows.size());
+    if (!nemi_game_fdg_outcome_write(r, tick, {rows.data(), int64_t(rows.size())},
+                                     {o->blob.data(), int64_t(o->blob.size())}))
+        throw std::logic_error("failed to encode match outcome");
+    o->result = r;
+    o->tick = tick;
 }
 
 int GameCore::liveResult(Simulation& sim) {
@@ -1613,7 +1622,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
         });
     }
     h.section("game.scripts");
-    if (const auto* ss = w.resourceConst<ScriptStore>()) ss->hash(w, h);   // only games with scripts
+    if (const auto* ss = w.resourceConst<ScriptStore>()) ss->hash(w, h);   // includes native command cooldowns
     if (w.count<ScriptData>()) w.each<ScriptData>([&](Entity e, ScriptData& d) { h.u64(e.packed()); h.u64(d.hash); });
     if (w.count<ScriptStats>()) w.each<ScriptStats>([&](Entity e, ScriptStats& d) { h.u64(e.packed()); for (auto& x : d.list) { h.u32(x.stat); h.fx(x.base); } });   // game.data
     h.section("game.terrain");

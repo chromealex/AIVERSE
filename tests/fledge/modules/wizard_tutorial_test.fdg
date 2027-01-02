@@ -1,0 +1,138 @@
+use game/wizard_tutorial as tut
+use game/wizard_data as wizard
+use game/game
+use game/game_core as core
+use game/game_data as kinds
+use game/match_setup as setup
+use game/match_run as run
+use game/command
+use game/components as c
+use game/num
+use game/pools
+use game/vec
+use game/rule_api as api
+use game/rule_scripts as rs
+use game/script_waves as waves
+use game/tables as t
+use game/gameplay_actions as actions
+
+fn _match(s:rs.Scripts,source:str)->run.Run! {
+	let cfg=wizard.parse(source)?
+	assert tut.valid(cfg)
+	tut.register(s,cfg)
+	let w=setup._small(@"{""size"":[18,18],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""hall"",""pos"":[8,8],""owner"":1},{""type"":""scout"",""pos"":[6,6],""owner"":1},{""type"":""scout"",""pos"":[12,5],""owner"":2}]}")
+	w.rules=@"{""resources"":{""gold"":{}},""types"":{""hall"":{""structure"":true,""health"":{""max"":500},""footprint"":[2,2]},""scout"":{""health"":{""max"":43},""move"":{""speed"":3,""radius"":0.4}}}}"
+	w.script=s
+	let m=setup.begin(w)?.run
+	rs.tick(m.g,s)
+	return m
+}
+fn _panel(g:game.Game,s:rs.Scripts,p:int,id:str)->bool {
+	let f=s.orders["wiz_tutorial_command"]
+	return f(g,rs.Order{player:p,id:id,args:t.table(),units:[]})
+}
+fn _ok(g:game.Game,s:rs.Scripts,p,kind,param:int)->bool{
+	let cmd=command.new_command()
+	cmd.player=p
+	cmd.type_=kind
+	cmd.param=long(param)
+	return rs.may_command(g,s,cmd)
+}
+fn _event(g:game.Game,s:rs.Scripts,kind,p,value:int){
+	g.events=[]
+	waves.emit(g,kind,p,pools.nobody(),pools.nobody(),long(value),vec.new_v3())
+	rs.tick(g,s)
+}
+test "wizard tutorial hard gate, watched events, save, focus fallback and skip" {
+	let s=rs.scripts()
+	let m=_match(s,@"-- wizard
+return {player=1, mode=""hard"", win_at_end=false, steps={
+ {done={next=true}},
+ {give={gold=40},focus={type=""hall""},allow={""train""},param=""scout"",done={event=""trained"",type={""scout""},count=2}},
+ {give={gold=20},done={event=""trained""}},
+ {free=true,focus={kind=""structure"",owner=""enemy"",type=""hall""},weaken_units=50,done={event=""unit_died"",owner=""enemy"",type=""hall"",anyIfNone=true}},
+ {done={event=""captured"",from=""enemy""}},
+ {done={next=true}}}}")?
+	let g=m.g
+	let gold=kinds.find_resource(core.rules(g),"gold")
+	let scout=kinds.find_type(core.rules(g),"scout")
+	let hall=kinds.find_type(core.rules(g),"hall")
+	assert !_ok(g,s,2,c.CMD_STOP,0)&&_ok(g,s,1,c.CMD_CANCEL_TRAIN,0)
+	assert !_panel(g,s,2,"wiz_tut_next")&&_panel(g,s,1,"wiz_tut_next")
+	assert api.stock(g,1,gold)==num.of(40)
+	assert !_ok(g,s,1,c.CMD_TRAIN,hall)&&_ok(g,s,1,c.CMD_TRAIN,scout)
+	assert _ok(g,s,1,c.CMD_TRAIN,999)
+	_event(g,s,c.EV_TRAIN_DONE,2,scout)
+	_event(g,s,c.EV_TRAIN_DONE,1,hall)
+	_event(g,s,c.EV_TRAIN_DONE,1,scout)
+	assert t.whole(tut._state(g),"n")==1
+	assert run.read(m,run.write(m))==""
+	_event(g,s,c.EV_TRAIN_DONE,1,scout)
+	let b=tut._state(g)
+	assert t.whole(b,"i")==3&&api.stock(g,1,gold)==num.of(40)
+	_event(g,s,c.EV_TRAIN_DONE,1,scout)
+	assert _ok(g,s,2,c.CMD_MOVE,0)&&t.flag(b,"no_target")
+	assert pools.get(g.unit,t.unit(b,"focus")).hp==num.of(6)
+	_event(g,s,c.EV_DIED,2,scout)
+	_event(g,s,c.EV_CAPTURED,1,0)
+	assert t.whole(b,"i")==5
+	_event(g,s,c.EV_CAPTURED,1,2)
+	assert t.whole(b,"i")==6
+	assert _panel(g,s,1,"wiz_tut_skip")&&t.flag(b,"skipped")&&t.flag(b,"over")
+	assert api.variable(g,"wiz_tutorial_done")==num.one()
+}
+
+test "wizard tutorial soft, previous veto and off" {
+	let s=rs.scripts()
+	rs.before_command(s,(g,cmd)=>cmd.type_==c.CMD_HOLD?"":none)
+	let m=_match(s,@"return {mode=""soft"",skippable=false,steps={{done={command=""move""}}}}")?
+	let g=m.g
+	assert !_ok(g,s,1,c.CMD_HOLD,0)&&_ok(g,s,1,c.CMD_MOVE,0)
+	assert !_panel(g,s,1,"wiz_tut_skip")&&_panel(g,s,1,"wiz_tut_off")
+	assert t.flag(tut._state(g),"off")&&api.variable(g,"wiz_tutorial_done")==num.zero()
+	assert _ok(g,s,2,c.CMD_MOVE,0)
+}
+test "wizard tutorial auto button, command through gate and expiry" {
+	let s=rs.scripts()
+	let m=_match(s,@"return {win_at_end=false,steps={{done={next=true}},{done={command={""move"",""attack""}},auto={type=""move"",units={""scout""},near={4,0}}},{done={next=true}}}}")?
+	let g=m.g
+	let b=tut._state(g)
+	actions.set_var(g,"wiz_tutorial_auto",num.one())
+	g.tick=20
+	rs.tick(g,s)
+	assert t.whole(b,"i")==2
+	g.tick=40
+	rs.tick(g,s)
+	assert t.whole(b,"i")==3
+	g.tick=42
+	assert _ok(g,s,1,c.CMD_PLACE,0)
+	g.tick=43
+	assert !_ok(g,s,1,c.CMD_PLACE,0)
+	g.tick=60
+	rs.tick(g,s)
+	assert t.flag(b,"over")
+}
+test "wizard tutorial rejects unrelated data" {
+	assert !tut.valid(wizard.parse("return {hints={}}")?)
+	assert !tut.valid(wizard.parse("return {steps={{done={}}}}")?)
+	assert !tut.valid(wizard.parse("return {steps={{done={next=true},auto={type=\"other\"}}}}")?)
+}
+test "wizard tutorial floored damage, fallback target, retry at fifteen seconds" {
+	let s=rs.scripts()
+	let m=_match(s,@"return {steps={{weaken_units=50,focus={type=""scout""},done={event=""captured""},
+ auto={type=""attack"",target={kind=""structure"",owner=""enemy""}}}}}")?
+	let g=m.g
+	let b=tut._state(g)
+	let enemy=api.units(g,api.of_owner(2))[0]
+	assert pools.get(g.unit,enemy).hp==num.of(22)
+	actions.set_var(g,"wiz_tutorial_auto",num.one())
+	g.tick=20
+	rs.tick(g,s)
+	assert t.whole(b,"auto_n")==1&&t.holds(b,"auto_pass")
+	g.tick=300
+	rs.tick(g,s)
+	assert t.whole(b,"auto_n")==1
+	g.tick=320
+	rs.tick(g,s)
+	assert t.whole(b,"auto_n")==2
+}

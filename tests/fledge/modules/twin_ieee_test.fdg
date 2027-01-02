@@ -1,0 +1,79 @@
+// ScriptIeee bit operations as called through NativeLua.cpp's simulation VM.
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+use game/match_setup as setup
+use game/match_run as run
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""pos"":[2,2],""owner"":1}]}"
+
+fn _play(body:str) -> str! {
+	let h=vm.prepare_all(syntax.hooks("function tick(s)\n"+body+"\nend")?,{})?
+	let m=setup.begin(setup._small(MAP))?
+	let before=run.checksum(m.run)
+	vm.tick(h,m.g)
+	assert run.checksum(m.run)==before
+	return h.last
+}
+
+test "twin ieee all arithmetic and conversions use integer bit patterns" {
+	let why=_play(@"local one,two=0x3f800000,0x40000000
+		assert(f32.add(0x3dcccccd,0x3e4ccccd)==0x3e99999a)
+		assert(f32.div(one,0x40400000)==0x3eaaaaab)
+		assert(f32.sqrt(two)==0x3fb504f3)
+		assert(f32.sub(one,one)==0 and f32.mul(0x80000000,one)==0x80000000)
+		assert(f32.mul(0x00800000,0x3f000000)==0x00400000)
+		assert(f32.add(one,0x33800000)==one and f32.add(one,0x33800001)==0x3f800001)
+		assert(f32.fromint(16777217)==0x4b800000 and f32.fromint(-3)==0xc0400000)
+		assert(f32.div(0,0)==0x7fc00000 and f32.sqrt(0xbf800000)==0x7fc00000)
+		assert(f32.div(one,0)==0x7f800000 and f32.sqrt(0x80000000)==0x80000000)
+		assert(not f32.lt(0x80000000,0) and f32.eq(0x80000000,0) and f32.le(one,one))
+		assert(not f32.eq(0x7fc00000,0x7fc00000))
+		assert(f32.tof64(0x3dcccccd)==0x3fb99999a0000000)
+		assert(f32.dot2(0x3f800001,one,0x33800001,0x3f7ffffe)==0x3f800001)
+		assert(f32.fdot2(0x3f800001,one,0x33800001,0x3f800001)==0x3f800002)
+		assert(f32.floorint(0xbfc00000)==-2 and f32.floorint(0x80000001)==-1)
+		assert(f32.atan2(one,one)==0x3f490fdb)
+		local sn,cs=f32.sincos(one)
+		assert(sn==0x3f576aa4 and cs==0x3f0a5140)
+		local d=f64.fromint(1)
+		assert(f64.add(0x3fb999999999999a,0x3fc999999999999a)==0x3fd3333333333334)
+		assert(f64.fromint(9007199254740993)==0x4340000000000000)
+		assert(f64.tof32(0x3ff0000010000000)==one and f64.tof32(0x3ff0000010000001)==0x3f800001)
+		assert(f64.sqrt(0x4000000000000000)==0x3ff6a09e667f3bcd)
+		assert(f64.div(0,0)==0x7ff8000000000000 and f64.mul(0x0010000000000000,0x3fe0000000000000)==0x0008000000000000)
+		assert(f64.lt(f64.fromint(-1),d) and f64.le(d,d) and f64.eq(f64.sub(d,d),0))")?
+	if why!="" { fail(why) }
+}
+
+test "twin ieee zero based grid preserves raw table and fixed owner identity" {
+	let why=_play(@"local p,q={x=0,y=0},{x=0x3f800000,y=0x3f800000}
+		assert(f32.sqdist(p,q)==0x40000000 and f32.cellat(q,2,2)==3)
+		local w={}
+		for i=0,3 do w[i]=true end
+		local a,b={id=7},{id=7}
+		local o={[0]=a,[1]=a,[2]=b,[3]=a}
+		assert(not f32.segment(w,nil,o,2,2,a,nil,p,q))
+		assert(f32.segment(w,nil,o,2,2,a,b,p,q))
+		assert(not f32.segment(w,{[2]=0},o,2,2,a,b,p,q))
+		w[1]=1
+		assert(not f32.segment(w,nil,o,2,2,a,b,p,q))
+		w[1]=true
+		local v=fx(3)
+		o[0]=v
+		assert(f32.segment(w,nil,o,2,2,v,nil,p,p))
+		assert(not f32.segment(w,nil,o,2,2,fx(3),nil,p,p))
+		assert(fx.rawof(v)==196608)
+		local first,second,third=assert(0,42,true)
+		assert(first==0 and second==42 and third)")?
+	if why!="" { fail(why) }
+}
+
+test "twin ieee invalid arguments and nonfinite arithmetic are rejected" {
+	assert contains(_play("assert(false,'broken')")?,"broken")
+	assert contains(_play("local x=f32.add(0,-1)")?,"argument 2")
+	assert contains(_play("local x=f64.div(fx(1),0)")?,"binary64")
+	assert contains(_play("local x=f32.fromint(false)")?,"not an integer")
+	assert contains(_play("local x=f32.sqdist({x=1,y=true},{x=0,y=0})")?,"field y")
+	assert contains(_play("local x=f32.fdot2(0,1,0x7f800000,0)")?,"nonfinite dot operand")
+	assert contains(_play("local x=f32.floorint(0x7fc00000)")?,"non-finite")
+}

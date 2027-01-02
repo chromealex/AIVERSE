@@ -176,6 +176,7 @@ fn _is_over(l: Loader, job: _Job) -> bool {
 }
 
 fn _forget(l: Loader) {
+	if len(l.jobs)<=MOST_ENDED { return }
 	let over = filter(_serials(l), n => _is_over(l, l.jobs[n]))
 	for i in 0..len(over)-MOST_ENDED { remove(l.jobs, over[i]) }
 }
@@ -392,7 +393,7 @@ struct Pipeline[T] {
 
 struct _Pending {
 	ticket: Ticket
-	needs, pinned: [str]
+	pinned: [str]
 	started, failed: bool
 	error: str
 }
@@ -411,7 +412,7 @@ fn _drop[T](p: Pipeline[T], serial: long) {
 }
 
 fn _await[T](p: Pipeline[T], t: Ticket) {
-	p.pending[t.serial] = _Pending { ticket: t, needs: [], pinned: [], started: false, failed: false, error: "" }
+	p.pending[t.serial] = _Pending { ticket: t, pinned: [], started: false, failed: false, error: "" }
 }
 
 fn ask[T](p: Pipeline[T], asset: str, replace, lasting: bool) -> Ticket {
@@ -434,8 +435,7 @@ fn update[T](p: Pipeline[T], begin, publish: int, bytes: long) {
 		}
 		if now!=READY||x.started||x.failed { continue }
 		if let m = prepared(p.loader, x.ticket) {
-			x.needs = m.needs
-			for need in x.needs {
+			for need in m.needs {
 				if let _ = supplies.pin(p.stock, need) { push(x.pinned, need) } else e {
 					x.failed = true
 					x.error = e
@@ -444,6 +444,9 @@ fn update[T](p: Pipeline[T], begin, publish: int, bytes: long) {
 				}
 			}
 			x.started = !x.failed
+		} else {
+			x.failed = true
+			x.error = "missing prepared scene manifest"
 		}
 	}
 	supplies.update(p.stock, begin, publish, bytes)
@@ -455,7 +458,7 @@ fn _pending_of[T](p: Pipeline[T], t: Ticket) -> _Pending? {
 }
 
 fn is_supplied[T](p: Pipeline[T], t: Ticket) -> bool {
-	if let x = _pending_of(p, t) { return x.started&&!x.failed&&is_ready(p.loader, t)&&supplies.all_there(p.stock, x.needs) }
+	if let x = _pending_of(p, t) { return x.started&&!x.failed&&is_ready(p.loader, t)&&supplies.all_there(p.stock, x.pinned) }
 	return false
 }
 
@@ -495,7 +498,7 @@ fn queue_all_restored[T](p: Pipeline[T]) -> [Ticket] {
 fn fault[T](p: Pipeline[T], t: Ticket) -> str {
 	if let x = _pending_of(p, t) {
 		if x.failed { return x.error }
-		let e = supplies.fault(p.stock, x.needs)
+		let e = supplies.fault(p.stock, x.pinned)
 		if e!="" { return e }
 	}
 	return error(p.loader, t)
@@ -587,4 +590,29 @@ test "scenes from files" {
 	got = lost()
 	while !got.over { got = lost() }
 	assert len(got.it)==0&&got.error!=""
+}
+
+test "a pending scene releases only its pins and reports a lost manifest" {
+	let shelf = _Shelf { files: {}, log: [], waits: 0 }
+	let p = _town(shelf, world.world())
+	let sea = ask(p, "sea", false, true)
+	for _ in 0..4 { update(p, 4, 4, 100) }
+	assert enter(p, sea)
+	let town = ask(p, "town", false, false)
+	for _ in 0..4 { update(p, 4, 4, 100) }
+	assert is_supplied(p, town)
+	drop_all(p)
+	drop_all(p)
+	assert len(p.pending)==0&&!enter(p, town)
+	assert join(shelf.log, " ")=="+a +b -b"
+	assert give_up(p, town)
+	let lost = ask(p, "town", false, false)
+	poll(p.loader)
+	poll(p.loader)
+	assert is_ready(p.loader, lost)
+	p.loader.jobs[lost.serial].manifest = none
+	update(p, 4, 4, 100)
+	assert !enter(p, lost)&&fault(p, lost)=="missing prepared scene manifest"
+	assert give_up(p, lost)&&leave(p, sea.scene)
+	assert join(shelf.log, " ")=="+a +b -b -a"
 }

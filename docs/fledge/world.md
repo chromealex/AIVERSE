@@ -1,9 +1,328 @@
 # Fledge in the engine: world
 
+Reduce per-cell checkpoint cost for territorial maps. Verify byte order, signed room ids, optional walls and dig health against GameCore::hashDungeon and preserve diagnostic words. Measure every-tick restore and ordinary matches independently. See [checks](../agent-handoffs/fledge-world-territory-checkpoints.md).
+
+Retire the unused C++ vision cache and test wrapper. Remove the six unused C exports for planetary vision and flat cache maintenance while retaining the GPU viewer API. Verify direct Fledge match dispatch, five-tick cadence and ordered visibility against the historical flat and planetary digests. Reuse planetary visibility rows and avoid redundant copies in the pass. Measure both full matches and standalone system calls. Eliminate per-candidate coordinate buffers from the planetary placement search while preserving the original traversal and scoring order. Compare checkpoint cost and retain byte-for-byte match checksums, lazy ECS rows and diagnostic traces. See [checks](../agent-handoffs/fledge-world-vision-dispatch.md).
+
+Retire the test-only generator symmetry bridge after checking layout selection, folded cell and corner coordinates against the native fixture. Keep the public generator, noise and GPU twins intact. See [checks](../agent-handoffs/fledge-world-generator-symmetry.md).
+
+Restore matching ECS rows in place and decode scalar lists in one allocation. Compare against native takeRows and the existing Fledge snapshot path. See [checks](../agent-handoffs/fledge-world-crossing-restore.md).
+
+Verify road rasterization and vehicle lanes against native rules and retire the unused map clearance entry point after comparing both map topologies. See [checks](../agent-handoffs/fledge-world-road-clearance.md).
+
+Compare native and Fledge placement queries and construction. Keep standalone placement in Fledge and defer the individual native calls until the match can stay in Fledge. See [checks](../agent-handoffs/fledge-world-placement-calls.md).
+
+Reduce shared character match overhead by writing grid columns directly and avoiding unnecessary copies on the ending pass. See [checks](../agent-handoffs/fledge-world-actor-grid-columns.md).
+
+Avoid rebuilding untouched rewind state during a native Lab session and compare both hosts. See [checks](../agent-handoffs/fledge-world-lab-state-loan.md).
+
+Run Lab with persistent grid thresholds and deliver native queued ability effects once at the Fledge script tick. See [checks](../agent-handoffs/fledge-world-host-lab.md).
+
+Bind entity script tables to the native ECS for bench and verify data hashes, save, rollback and performance against Lua. See [checks](../agent-handoffs/fledge-world-host-bench-data.md).
+
+Run validated scripted orders in the Fledge match, keep native command extensions and verify pricing, cooldowns and long timers against Lua. See [checks](../agent-handoffs/fledge-world-host-orders.md).
+
+Exercise direct C++ action and veto calls, command costs and cooldowns with compiled templates. Avoid repeated handler validation during session restore. See [checks](../agent-handoffs/fledge-world-host-rules.md).
+
+Bind compiled template handlers to native GameCore sessions and persist their state through the existing ECS store. Check native extensions, snapshots, replay and mixed host timing. See [checks](../agent-handoffs/fledge-world-host-rules.md).
+
+Use Fledge declarations for native GameCore scheduling. Check all 45 against the prior table, repair three audited writes and repeat the sample parity suite. See [checks](../agent-handoffs/fledge-world-access-switch.md).
+
+Run standard Fledge systems and external native commands without starting a simulation Lua VM. Preserve explicitly exported module libraries, script overrides, diagnostics and archive behavior and compare Release timings. See [checks](../agent-handoffs/fledge-world-standard-no-vm.md).
+
+Share [World Processes installation](../agent-handoffs/fledge-world-process-installers.md) across the default host and custom map installers. Compare native missing-owner checks, area placement, system order and opt-in flags.
+
+Complete [map hydration](../agent-handoffs/fledge-world-process-hydration.md) with native component counts, quotas, stable entity resolution and validation order. Check actual opt-in installation and empty maps.
+
+Expose [trigger records and flags](../agent-handoffs/fledge-world-project-core-defs.md) to project callbacks through script_triggers. Compare nested fields, omission, detached tables and runtime writes against native Lua.
+
+Share [root support transitions](../agent-handoffs/fledge-world-root-registry.md) between planetary falls, planar excavation and replay. Verify one-shot events, selection order and reload heights against native simulation.
+
+Port [forest harvest and replant](../agent-handoffs/fledge-world-forest-harvest.md) with ECS rollback, native save records and opt-in owner filters. Verify deadwood conservation and time the command barrier.
+
+Finish the [shared driving rules](../agent-handoffs/fledge-world-vehicle-rules.md) with direct document reads, type lookup, surface overrides and controller validation. Check duplicates and diagnostics against the native parser.
+Expose the [wave and entity primitives](../agent-handoffs/fledge-world-project-core-waves.md) to standard project Lua. Compare route assignment, events, spawning, RNG and wave snapshots against ScriptStd.cpp.
+Bind [trigger event queries](../agent-handoffs/fledge-world-project-core-events.md), area changes and campaign actions in project scripts. Verify native Lua order, return values and checksums.
+
+Expose the [standard Lua core API](../agent-handoffs/fledge-world-project-core.md) for player, victory, trigger action and command rules through the existing typed match owners. Compare results with ScriptStd.cpp.
+
+Run [project overrides](../agent-handoffs/fledge-world-project-standard.md) for standard victory, waves, triggers and commands. Compare tick scheduling and command arguments with ScriptEngine.
+Share [vehicle dispatch](../agent-handoffs/fledge-world-vehicle-host.md) between grid and actor matches. Check driver and pilot selection, occupant poses, ordered impacts and frame generations against the native systems.
+Share [vehicle dispatch](../agent-handoffs/fledge-world-vehicle-host.md) between grid and actor matches. Check driver and pilot selection, occupant poses, ordered impacts and frame generations against the native systems. Compare both stick modes with the shared vehicle solver.
+
+Reuse stable voxel stream selections, ordered resident chunks and the current growth chunk. Check invalidation, restoration and random draws against existing native fixtures. See [checks](../agent-handoffs/fledge-world-voxel-resident.md).
+
+Run project Lua territory brushes, formation placement, authored routes and screen queries through shared match systems. Compare ordered frontiers, movement cancellation, clamping and validation against native Lua. See [checks](../agent-handoffs/fledge-world-project-spatial.md).
+
+Expose traffic services to project Lua through ServiceLedger and direct control. Compare claims, walking requests, vehicle signals, citizen state and empty queries against native Lua. See [checks](../agent-handoffs/fledge-world-project-services.md).
+
+Run project Lua prompt menus and their named command callbacks on the shared prompt store. Compare choices, menu replacement, clipping and failures with native Lua. See [checks](../agent-handoffs/fledge-world-project-prompts.md).
+
+Expose the shared commerce system to Lua projects. Compare banking, properties, private storage, accounts, deals and fines against native Lua. See [checks](../agent-handoffs/fledge-world-project-commerce.md).
+Share [race respawn candidates](../agent-handoffs/fledge-world-race-positions.md) across hosts. Check canonical order, current and possible next gates, stale controllers, archive phase validation and resource reads against VehicleRace.cpp.
+
+Retain [authored vehicle zones and tracks](../agent-handoffs/fledge-world-match-vehicle-damage.md) in the shared loader. Check damage, repairs, penalties, checkpoints and the library example against C++.
+
+Run project Lua career ladders through the shared career owner. Compare script-only joins, rank changes, status tables and perk checks with native Lua. See [checks](../agent-handoffs/fledge-world-project-career.md).
+Check [vehicle controllers](../agent-handoffs/fledge-world-match-vehicles.md) against the original six drives on both Mac architectures. Compare full trajectories and finish typed controller validation and body writes.
+
+Complete [traffic queries for matches](../agent-handoffs/fledge-world-match-traffic.md). Verify grid and curved roads, signals, vehicle input and walking against the public native API.
+Run customized Perk Arena scripts with the shared progression ECS and file-level state defaults. Compare cards, hero stats, vetoes and pickups with native Lua. See [checks](../agent-handoffs/fledge-world-project-progression.md).
+
+Complete [campaign perception](../agent-handoffs/fledge-world-match-senses.md) with typed sampling, search, validation and cleanup. Compare the native query results and guard memories in both numeric modes.
+Run customized Extraction Raid scripts against the shared raid ECS. Check inventory, points, actions and receipt bytes against Lua. See [checks](../agent-handoffs/fledge-world-project-raid.md).
+
+Load customized boss arena stories through the project VM. Bind the encounter API to ECS and allow immutable phase label arrays. See [checks](../agent-handoffs/fledge-world-project-encounters.md).
+
+Fold documented fixed point expressions for Lua project constants and recurring event periods. Compare the original script log and checksums. See [checks](../agent-handoffs/fledge-world-project-amounts.md).
+
+Import immutable configuration rows and resolve scalar defaults for user scripts. Verify the copied Wizard meta bonus through the generic project VM. See [checks](../agent-handoffs/fledge-world-project-config.md).
+
+Allow read-only program rows and anonymous callbacks in project settings and run the original programs.lua. See [checks](../agent-handoffs/fledge-world-lab-programs.md).
+
+Allow immutable file integers in registration arguments and execute the original attrition script and grid helper through the generic project VM. See [checks](../agent-handoffs/fledge-world-lab-attrition.md).
+
+Run the original Lua Lab fire script outside its pinned group. Share field operations and report the same burning-cell count in the compiled Lab. See [checks](../agent-handoffs/fledge-world-twin-fields.md).
+
+Admit literal integer and string formats in deterministic project scripts and twins. Check the original Lua sandbox, project selection and hook output. See [checks](../agent-handoffs/fledge-world-twin-format.md).
+
+Test a renamed project with the two-file world_processes factory against native and generic headless. See [checks](../agent-handoffs/fledge-world-process-copy-runtime.md).
+
+Verify save-version selection and reject incomplete command cooldown rows in native and scripted matches. See [checks](../agent-handoffs/fledge-world-native-cooldowns.md).
+
+Check the direct trigger diagnostics with and without a named project source, including per-handler disablement. See [checks](../agent-handoffs/fledge-world-project-trigger-errors.md).
+
+Match the isolated per-call work limit of live Lua twins and compare recovery, reports and diagnostics to the native host. See [checks](../agent-handoffs/fledge-world-twin-scope.md).
+Match NativeLua load-time visibility, local hook names and retired callbacks declared by assignment. See [checks](../agent-handoffs/fledge-world-twin-loading.md).
+
+Share script execution limits across callbacks per tick and isolate command work by player, including rewinds. See [checks](../agent-handoffs/fledge-world-project-limits.md).
+Separate module and script command dispatch after shared validation and before payment. See [checks](../agent-handoffs/fledge-world-script-dispatch.md).
+
+Preserve platform filename semantics for recorded generation templates, replay assets and desync report labels. See [checks](../agent-handoffs/fledge-world-replay-paths.md).
+
+Reject restore verification after script errors leave the visible log. See [checks](../agent-handoffs/fledge-world-restore-error-count.md).
+
+Parse literal require expressions and standalone calls in project callbacks. See [checks](../agent-handoffs/fledge-world-project-require.md).
+
+Parse project module table functions, export values and indexed calls for lua_lab. See [checks](../agent-handoffs/fledge-world-project-methods.md).
+
+Bind immutable scalar declarations in project helper and callback scope. See [checks](../agent-handoffs/fledge-world-project-constants.md).
+
+Parse project helper functions using the existing Lua local function grammar and project state. See [checks](../agent-handoffs/fledge-world-project-helpers.md).
+
+Parse indexed project callback parameters and preserve both veto results. See [checks](../agent-handoffs/fledge-world-project-parameters.md).
+
+Expose named, simulation, area and field event tables to project Lua callbacks. See [checks](../agent-handoffs/fledge-world-project-events.md).
+
+Parse game.after and named project callbacks with a serialized argument. Keep tick parameters distinct from timer payloads. See [checks](../agent-handoffs/fledge-world-project-after-syntax.md).
+
+Parse persistent project state and game.data fields through the ordinary Lua table operations. Keep direct native state separate. See [checks](../agent-handoffs/fledge-world-project-table-syntax.md).
+
+Expose core.trig_started and direct std.triggers schedules to project Lua callbacks while keeping native twins isolated. See [checks](../agent-handoffs/fledge-world-project-triggers.md).
+
+Match NativeLua resource and type lookup arguments, function aliases and diagnostics in real headless twins. See [checks](../agent-handoffs/fledge-world-twin-names.md).
+
+Convert twin tables with the Script.cpp safe_tostring prelude and Lua result rules. Compare real income twin logs and state with the [native runner](../agent-handoffs/fledge-world-twin-tostring.md).
+
+Reduce building route query cost in both modes. Keep complete native digests and compare a second trace with no path or state hashing. See [checks](../agent-handoffs/fledge-world-agent-query-cost.md).
+
+Connect ECS building agent routes to the shared walker and rider steps. Compare generated and authored routes with the native agent traces. See [checks](../agent-handoffs/fledge-world-building-agents.md).
+
+Compare regular world_processes registration on Skirmish against the original GameCore installer. Verify schema admission, authored links, saves and replay in the [runner checks](../agent-handoffs/fledge-world-skirmish-processes.md).
+
+Compare application scenarios, ordered reconnect and match reward receipts against their native contracts. See [checks](../agent-handoffs/fledge-world-app-session.md).
+
+Compare the runtime toolkit example with the native library consumer. See [checks](../agent-handoffs/fledge-world-library-toolkit.md).
+Compare the standalone AppConsumer screen, command output and presentation policies to the original C++ example. See [checks](../agent-handoffs/fledge-world-library-app.md).
+
+Measure reading locomotion settings from one schema traversal at startup. See [checks](../agent-handoffs/fledge-world-library-locomotion-cost.md).
+
+Reuse the narrative state writer while keeping community review limits strict. See [checks](../agent-handoffs/fledge-world-library-narrative.md).
+
+Share ammo feed settings between action bots and weapons. See [checks](../agent-handoffs/fledge-world-library-weapons-objectives.md).
+
+Compare library demo spawn startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-spawn.md).
+
+Compare library demo cinematic startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-cinematic.md).
+
+Compare library demo narrative startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-narrative.md).
+
+Compare library demo interaction startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-interaction.md).
+
+Compare library demo weapons objectives startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-weapons-objectives.md).
+
+Compare library demo production survival startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-production-survival.md).
+
+Compare library demo cards turns startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-cards-turns.md).
+
+Compare combat and senses startup records with the native library consumer. See [checks](../agent-handoffs/fledge-world-library-combat-senses.md).
+
+Check the puzzle solver projection for library startup against PuzzlesConsumer. See [checks](../agent-handoffs/fledge-world-library-puzzles.md).
+
+Exercise action bot startup against the original library examples. See [checks](../agent-handoffs/fledge-world-library-action-bots.md).
+
+Check the library encounter startup projection against its native consumer. See [checks](../agent-handoffs/fledge-world-library-encounter.md).
+
+Port the bot startup example and authored waypoint input against Commander, Waypoints and the original FPS archive. See [checks](../agent-handoffs/fledge-world-library-bots.md).
+
+Port the library_demo simulation and version 8 archive. Compare ongoing workshop operations to the original project. See [checks](../agent-handoffs/fledge-world-library-demo.md).
+
+Check per-tick wheel controller packing and independent telemetry. See [checks](../agent-handoffs/fledge-world-vehicle-batch.md).
+
+Preserve entity-index order across vehicle collisions and share the actor contact kernel with the native adapter. See [checks](../agent-handoffs/fledge-world-vehicle-order.md).
+
+Measure wheel forces and check equivalence against the previous drive step. See [checks](../agent-handoffs/fledge-world-vehicle-forces.md).
+
+Compare racing ticks with the old session and measure repeated work. See [checks](../agent-handoffs/fledge-world-race-jit.md).
+
+Share fixed text and explicit integer conversion across the compatibility VM and standalone Fledge. Check numeric boundaries and deterministic key order. See [checks](../agent-handoffs/fledge-world-script-numbers.md).
+
+Preserve independent rewind snapshots and compare the actor history with native movement and restore checks. See [checks](../agent-handoffs/fledge-world-actor-history.md).
+
+Compare packed race data and standings with the previous implementation on real and malformed courses. See [checks](../agent-handoffs/fledge-world-race-packing.md).
+
+Check per-tick vehicle contact order and reuse entity rows while positions and health change. See [checks](../agent-handoffs/fledge-world-vehicle-frame.md).
+
+Move native match order batches into the existing Fledge worker lanes. Check the submitted job count, serial and changing widths, checksums and rollback. See [checks](../agent-handoffs/fledge-world-match-worker-lanes.md).
+
+Compare racing bot decisions against native actions and time the full decision loop. See [checks](../agent-handoffs/fledge-world-race-bot-fast.md).
+
+Check idle cars against the seat solver including occupant validation and forced ejections. See [checks](../agent-handoffs/fledge-world-vehicle-idle.md).
+
+Reuse validated course rows in a single session step. Check invalid drivers and compare race archives. See [checks](../agent-handoffs/fledge-world-race-session.md).
+
+Finish [bot settings](../agent-handoffs/fledge-world-bot-config.md), [combat decisions](../agent-handoffs/fledge-world-combatant.md), [waypoint navigation](../agent-handoffs/fledge-world-bot-navigation.md) and [race tracks](../agent-handoffs/fledge-world-race-bot.md). Check native output and [match timings](../agent-handoffs/fledge-world-bot-hosts.md) before retiring any callers.
+
+Release measurements for the [bot hosts](../agent-handoffs/fledge-world-bot-hosts.md) on seed 1, workers 0, up to 120 seconds. Median deterministic simulation in ms, original C++ to Fledge. fps_survival 1968 to 1375, road_race 25 to 28, racing 57 to 73. Both races still need work. The native headers remain for callers. Ready below records implementation and parity, with the remaining speed gap tracked here.
+
+Check [wheel data](../agent-handoffs/fledge-world-wheel-rows.md) against the original controller and retain independent telemetry per car.
+
+Compare [race tick costs](../agent-handoffs/fledge-world-race-ticks.md) in both hosts. Reuse static vehicle settings and keep failed session updates atomic.
+
+Check [match transfer](../agent-handoffs/fledge-world-match-transfer.md) against the original section boundaries, pending commands and Lua replay timings.
+
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
+
+Share [event names](../agent-handoffs/fledge-world-event-names.md) and [match results](../agent-handoffs/fledge-world-outcome.md) between native and Fledge matches. Verify stable names, result order and timings in [integration](../agent-handoffs/fledge-world-match-shared.md).
+
+[Script loading and state queries](../agent-handoffs/fledge-world-script-shared.md) share the Fledge [literal scanner](../agent-handoffs/fledge-world-literal-scan.md), [key lookup](../agent-handoffs/fledge-world-blob-key.md) and [require paths](../agent-handoffs/fledge-world-required-files.md). Compare original native diagnostics, serialized tables and traversal order before changing callers.
+
+[Blocked flat goals](../agent-handoffs/fledge-world-flat-blocked.md) compare exact partial paths against the full queue and measure the second minute of Skirmish with both occupied and free approaches.
+
+[Native actor timeline](../agent-handoffs/fledge-world-actor-timeline.md) shares validation, post-step verification and save boundaries, collision timeout and result formatting between the native and standalone runners.
+
+[Streamed actor setup](../agent-handoffs/fledge-world-actor-stream-nature.md) binds collision content only after successful map and PHYSIS setup. Compare tracked storms and streamed climate through save and continuation.
+
+[Arena map environment](../agent-handoffs/fledge-world-actor-nature.md) runs the common PHYSIS map installer before sealing the actor match, with native archive and restore checks.
+[Avoidance rows](../agent-handoffs/fledge-world-avoidance-rows.md) retain active constraint slots and solve into one velocity per CPU lane. Checks cover neighbouring rows of changing length, fixed and float velocities and two-minute Skirmish against native Release.
+
+[Sparse movement](../agent-handoffs/fledge-world-movement-sparse.md) preserves native spatial hash order while refilling buckets in place and visiting sparse avoidance windows in cell order. Includes fixed and float restore tests and Release timings for Skirmish.
+
+[Mesh scratch](../agent-handoffs/fledge-world-nav-scratch.md) reuses the search frontier for room and door queries and compares routes against the native Release path owner.
+
+[Flat search queue](../agent-handoffs/fledge-world-front.md) compares bounded grid search against the resumable solver, including blocked destinations and soft occupancy.
+
+[Path search costs](../agent-handoffs/fledge-world-nav-topology.md) compares a bounded flat A* frontier, funnel work and reused hybrid crossings against the Release Skirmish host with 1024 requests per mode.
+
+[Restore checksum cost](../agent-handoffs/fledge-world-restore-digest.md) reduces repeated work on small integer fields in ordinary simulation checksums. Tests compare against the native accumulator and verify section traces.
+
+[Prepared grid setup](../agent-handoffs/fledge-world-restore-parsing.md) uses the parsed map and rules from host selection for both ordinary and fresh matches.
+
+[Restore inputs](../agent-handoffs/fledge-world-restore-inputs.md) preserve the initial map and composed rules for fresh verification. Both snapshot modes rebuild independent script state from the embedded sources.
+
+[Offline replay submission](../agent-handoffs/fledge-world-replay-submit.md) applies native input delay and sequence assignment to ordinary headless playback and desync reports. Replay-only worlds retain direct injection.
+
+[Playtest and softlock map files](../agent-handoffs/fledge-world-headless-map-files.md) use native file diagnostics before generation or tile preparation. Map syntax errors carry the source name, while tile and parameter errors retain their own messages.
+
+[Actor CLI failures](../agent-handoffs/fledge-world-actor-errors.md) restores native filename diagnostics and setup order for explicit maps. CLI tests cover saved matches, worker settings, invalid saves and optional modes against ActorRunner.h.
+
+[Deformation motion](../agent-handoffs/fledge-world-deformation-authority.md) registers the motion component and its migrations only for dynamic mesh recipes in an explicitly authorized simulation. Tests cover six world roles, session admission, rollback and ordinary headless matter saves with zero, one and four workers.
+
+[PHYSIS wind falls](../agent-handoffs/fledge-world-nature-rigid.md) connect the fall ledger to a host-owned rigid scene. Tests compare C++ bytes for the wind ledger and post-step frame and cover shrubs, rollback, repair and delayed physics creation.
+
+[Planar movement](../agent-handoffs/fledge-world-planar-movement.md) now collects separation bodies alongside movement weights, checks pushes without temporary coordinate arrays and reuses ORCA projections per lane. Both numeric modes preserve the previous crowd trajectories through rollback.
+
+[Planet headless selection](../agent-handoffs/fledge-world-planet-headless-physics.md) uses the ordinary Fledge demo installer even when the native build includes Box3D. Only the explicitly selected host can run forest physics. Both numeric modes preserve the command-line rejection and save compatibility.
+
+[Optional planet forest physics](../agent-handoffs/fledge-world-forest-physics.md) connects the explicitly selected single-authority demo to rigid scenes. Tests cover contact with the terrain, selective tile replacement, natural falls and checkpoint recovery. Default headless still rejects the option and requires no rigid package.
+
+[Large CPU heat fields](../agent-handoffs/fledge-world-heat-speed.md) now reuse material spans across matching rows and prepare air only where a face can exchange heat. ARM64 release measurements and the original C++ results cover both heat and soft ground.
+
+[Soft ground and bodies](../agent-handoffs/fledge-world-ground-field.md) share construction, individual saves, step state and field observations with the headless ECS. Both trajectories match the seven original C++ material pairs.
+
+[Heat fields](../agent-handoffs/fledge-world-heat-field.md) expose single-cell edits, bulk observations, split steps and field saves on the same matter used in headless matches. All six original C++ digests match.
+
+[Direct map generation](../agent-handoffs/fledge-world-map-generation.md) uses the same generation rules and navigation host for standalone requests and match startup, including optional visual layers, seed literals and symmetry.
+
+[Legacy save validation](../agent-handoffs/fledge-world-native-legacy-load.md) checks unmodified saves against setup fields and permits dynamic maps for validated twins, including a recorded return to static code.
+
+[Native command dispatch](../agent-handoffs/fledge-world-native-dispatch.md) runs declared filters in project order and delivers a custom command to its first matching module.
+
+[NativeState fields and arrays](../agent-handoffs/fledge-world-native-fields.md) use the native checksum and save order. Restore validates both maps before replacing any live data.
+
+[Imported twin API](../agent-handoffs/fledge-world-twin-api.md) exposes the match roster, resource names and Q16 grants to imported tick hooks. Grants follow the same economy rules as Lua game.give.
+
+[Script command cooldowns](../agent-handoffs/fledge-world-script-cooldowns.md) convert accepted orders to the same whole-tick deadlines as ScriptEngine in both numeric modes. Game-defined and native commands use the same seat timers.
+
+[Weapon cadence](../agent-handoffs/fledge-world-weapon-cadence.md) reuses the four weapon slots across attackers within a pass and evaluates attack speed only where the phase needs elapsed time.
+
+[HeroDuel bot](../agent-handoffs/fledge-world-battle-duel-check.md) uses the match numeric type explicitly so the standalone battle host can type-check the dash and steering flags together.
+
+[Server match data](../agent-handoffs/fledge-world-server-data.md) connects the project reader, tile preparation and compiled rules to the existing match judge. The server and bot can use the same prepared game. The C++ applications still own their entry points.
+
+[Planet demo headless comparison](../agent-handoffs/fledge-world-headless-processes.md) checks two runners against the authored map and scheduled bank, forest and grass fixtures, including restore and cross-loading. The Python harness has been tested separately. The two-runner comparison is pending.
+
+[AETHER stratification](../agent-handoffs/fledge-world-process-stratification.md) samples PHYSIS gravity and optional co-located air at live duct endpoints. The transport system refuses cross-body ducts before committing any mass.
+
+[Planetary IMPRINT](../agent-handoffs/fledge-world-process-imprint-surface.md) reads movement from GameCore transforms and resolves trace destinations from the active Surface. Each tracker keeps its own accepted position, body and source across saves and rollback.
+
+[IMPRINT trails](../agent-handoffs/fledge-world-process-imprint.md) sample CROWD or host movement, stamp traces and diffuse their three channels on authored cells.
+
+[CIRCUIT map components](../agent-handoffs/fledge-world-process-circuit.md) apply switch inputs, route power, evaluate delayed logic and sample device outputs in the match.
+
+[EVOLVE planetary deadwood](../agent-handoffs/fledge-world-process-deadwood.md) records each dead tree or shrub once and tracks organic matter through decomposition, uptake and water transport across sphere faces.
+
+[EVOLVE planetary roots](../agent-handoffs/fledge-world-process-roots.md) evaluate recorded plant positions on the edited sphere and keep a durable queue of unacknowledged falls. TerraWeave retains the rooted plant records and support revision.
+
+[FRACTURE planetary foundations](../agent-handoffs/fledge-world-process-foundation.md) check recorded contact positions against terrain edits and feed lost anchors to the existing support graph. Structural poses remain under host control.
+
+[FRACTURE map components](../agent-handoffs/fledge-world-process-fracture.md) connect placed members and bonds to the match support graph and its persistent collapse records.
+
+[Courtyard rules](../agent-handoffs/fledge-world-courtyard-rules.md) schedule the guard house upgrade and let its player restart it.
+
+[Workshop rules](../agent-handoffs/fledge-world-workshop-rules.md) bind Nexus, Oath, Forensics and Glyph to existing match entities and dispatch five authorized actions.
+
+[Authored plans](../agent-handoffs/fledge-world-authored-plans.md) share definition decoding and order eligibility across project modules.
+
+[Waypoint planners](../agent-handoffs/fledge-world-waypoints.md) observe actual arrivals and dispatch movement through the match command owner. [Learned routes](../agent-handoffs/fledge-world-waypoint-learning.md) use a pinned policy and can learn from observed movement outcomes. [Collective routing](../agent-handoffs/fledge-world-waypoint-collective.md) assigns lanes through mind_groups and synchronizes the second leg. [Decision analysis](../agent-handoffs/fledge-world-waypoint-analysis.md) forecasts the next action and checks its observed outcome. [Authorized training capture](../agent-handoffs/fledge-world-waypoint-capture.md) records accepted planner actions.
+
+[Resource victory and income](../agent-handoffs/fledge-world-resource-goal.md) check the configured stock threshold at the sample’s period and credit living players at the start of each second.
+
+[Headless progression and raid checks](../agent-handoffs/fledge-world-headless-rewards.md) compare both runners on native test fixtures and script-free copies of the installed templates. [Standard rule checks](../agent-handoffs/fledge-world-standard-rewards.md) use the original packages with their scripts.
+
+[Voxel player actions](../agent-handoffs/fledge-world-voxel-actions.md) handle command sequence numbers, movement, targeting, attacks and edits to loaded blocks.
+
+[Voxel block updates](../agent-handoffs/fledge-world-voxel-turns.md) schedule falling blocks and fluids, visit resident chunks for growth and save pending turns in queue order.
+
+[Match numbers](../agent-handoffs/fledge-world-match-real.md) retain their 64 bits across the C++ and Fledge boundary. Navigation uses the numeric mode selected for the build.
+
+[Match checksums by numeric mode](../agent-handoffs/fledge-world-match-numeric-modes.md) cover the heat and liquid fixtures and the terrain distance field in a floating-point save.
+
+[Headless actor matches](../agent-handoffs/fledge-world-headless-actor.md) use the actor host for game state and the shared match archive for saves. [Region ownership](../agent-handoffs/fledge-world-actor-region-archive.md) registers persistent components and resources for actor matches, including sleeping entities.
+
+[Headless restore verification](../agent-handoffs/fledge-world-headless-restore.md) checks snapshots and two archive continuations against the original ticks, command stream and bot memory. [Copy-on-write snapshots](../agent-handoffs/fledge-world-headless-cow.md) share a whole world at a tick boundary and copy its state before the next write.
+
+The [headless save and load](../agent-handoffs/fledge-world-headless-save.md) use the match archive and a separate optional file for bot memory.
+
+The [headless checksum log](../agent-handoffs/fledge-world-headless-sums.md) uses the match replay checkpoints. The normal runner records after each completed interval and writes the final tick again even when it falls on a checkpoint.
+
+[Projectile contact and motion checks](../agent-handoffs/fledge-world-projectile-contacts.md) compare the two Fledge helpers with the original C++ headers.
+
+Whole-build checks (2026-12-29). Fledge tests prompt decisions. The native fixture checks ECS access and snapshots. See [the stage record](../agent-handoffs/fledge-world-prompt-ecs.md).
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| Projectile wall contact and motion completion | `game/projectile_walls.fdg`, `game/projectile_events.fdg` | `engine/game/ProjectileWalls.h`, `engine/game/ProjectileEvents.h` |
 | Trees: growth towards light, whorls, palms, 16 species; the older recipe of trunk, limbs and twigs; what an old tree loses | `trees.fdg`, `tree_species.fdg` | C++ of `engine/world/TerraWeaveArbor.h`, `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h`, `TerraWeaveArborGrownTree.h` |
 | Pictures of grown trees: the light in a crown, sprigs, wood and cards for four levels of detail | `tree_foliage.fdg` | C++ of `TerraWeaveArborGrowthMesh.h` |
 | The older trees: curves of limbs, bark, roots, needles and leaves, capsules of limbs for collisions | `tree_curves.fdg`, `tree_mesh.fdg` | C++ of `TerraWeaveArborMesh.h`, `TerraWeaveTreeLimbColliders.h` |
@@ -17,7 +336,7 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Water of the simulation: what a pool or river covers, currents, banks, waves of a round planet, joints and falls of rivers | `water.fdg` | C++ of `engine/world/nereid`: `NereidFootprintDistance.h`, `NereidCurrentField.h`, `NereidRiverGrade.h`, `NereidFlowObstacles.h`, `NereidSphereWater.h`, `NereidConfluenceFlow.h`, `NereidCascadeFlow.h`, `NereidBuoyancySystems.h` |
 | Floods along rivers; banks that wash away and sand that settles | `flood.fdg`, `shore.fdg` | C++ of `NereidFloodRouting.h`, `NereidErosion.h`, `NereidSedimentTransport.h`, a part of `NereidPlanetSedimentTransport.h` |
 | Pools and rivers from the wet cells of old maps | `water_cells.fdg` | C++ of `NereidRasterImport.h` |
-| Plants in the ground: how they look, roots that hold or fall, patches of grass | `plant_soil.fdg` | C++ of `TerraWeaveVegetationSoil.h`, `TerraWeaveRootEvents.h`, a part of `TerraWeaveVertexWind.h` |
+| Plants in the ground: how they look, roots that hold or fall, patches of grass | `plant_soil.fdg`, `game/root_registry.fdg` | C++ of `TerraWeaveVegetationSoil.h`, `TerraWeaveRootEvents.h`, a part of `TerraWeaveVertexWind.h` |
 | The life of a forest: growth, shade, seeds, death; dead wood, and what it gives to soil and water | `forest.fdg`, `dead_wood.fdg`, `squares.fdg` | C++ of `TerraWeaveForestEcology.h`, `TerraWeaveForestDeadwood.h`, `TerraWeaveForestNutrientCycle.h`, `TerraWeaveForestMicroNutrients.h` |
 | Grass on ground that changes, banks after a flood, strokes of digging | `grass_cover.fdg`, `earthworks.fdg` | C++ of `TerraWeaveGrassCover.h`, `TerraWeaveShoreRecovery.h`, `TerraWeaveEarthworks.h` |
 | Landscapes: heights, climate, kinds of land, where plants stand; mountains; round planets | `lattice.fdg`, `land.fdg`, `mountains.fdg`, `globe.fdg` | C++ of `TerraWeave.h`, `TerraWeaveAlpine.h`, `TerraWeaveSphere.h`, a part of `TerraWeaveHeightmap.h` |
@@ -31,7 +350,7 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Holes in the ground above caves, collars that close them, caves in planets, walls as solid bodies | `cave_hole.fdg`, `cave_rim.fdg`, `cave_chart.fdg`, `cave_body.fdg`, `edge_set.fdg`, `solid_triangle.fdg` | C++ of `...SurfaceCut.h`, `...SurfaceGroup.h`, `...RimTransition.h`, `...PlanetCut.h`, `...PlanetSurface.h`, `...VolumeCollision.h`, `...OwnedRimGroup.h`, a part of `...OwnedRimChunk.h` and `engine/render/TerraWeaveCavernsRimPayload.h` |
 | Fields over a map: fire, water, gas, creep, how they grow, flow and burn; as text and in saves | `map_fields.fdg` | the steps in C++ of `engine/game/GridFields.cpp`, text of `GridFieldData.cpp` |
 | The surface of pools, rivers and falls to draw | `water_sheet.fdg` | C++ of `NereidWaterSurfaceMesh.h`, `NereidCascades.h` |
-| What a unit sees: lines of sight over relief, woods and walls, the fog of war on flat and round maps | `fog_sight.fdg`, `planet_sight.fdg` | C++ of `engine/game/Vision.cpp`, `VisionLos.h` |
+| What a unit sees: lines of sight over relief, woods and walls, the fog of war on flat and round maps | `fog_sight.fdg`, `planet_sight.fdg` | `game/vision.fdg` handles matches. `VisionLos.h` retains the flat GPU viewer interface. |
 | Streets for traffic: lanes, crossings, what is joined to what | `traffic_net.fdg`, `road_rows.fdg` | C++ of `engine/game/TrafficRoads.cpp` |
 | Cells of a map: where one may walk, room for large units, steps, sand, heights | `map_cells.fdg` | C++ of `engine/game/MapGrid.cpp` |
 | Shapes a face can be bent to: packed lists, moved vertices, brushes, transfer to simpler meshes; the nearest place on a surface | `face_shapes.fdg`, `near_surface.fdg` | C++ of `engine/character/vivid`: `SparseMorph.cpp`, `MorphLod*.h`, `MorphAuthoring.h`, a part of `SkinSeamSplit.h` |
@@ -283,11 +602,49 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `libraries/include/nemilib/world/WorldProcessesSuite.h` — `game/process_map.fdg` and `game/process_suite.fdg` read flags and install all seven groups with optional host callbacks. The original C++ hydration header still calls this API. [Native order and checks](../agent-handoffs/fledge-world-process-installers.md).
+- `engine/world/TerraWeaveRootEvents.h`: `game/root_registry.fdg`, `game/process_roots.fdg` and `game/process_forest_falls.fdg` share planar and surface changes. [Native traces](../agent-handoffs/fledge-world-root-registry.md).
+- `engine/world/TerraWeaveForestHarvestEcs.h`: `game/process_harvest.fdg` and `game/process_deadwood.fdg` persist removals, export wood and restore rooted recruits. [Archive and timing checks](../agent-handoffs/fledge-world-forest-harvest.md).
+- `engine/vehicles/VehicleRules.cpp`: `game/vehicle_rules.fdg` reads driving settings and resolves types. Grid matches and actor files share the surface and wheel readers. [Native checks](../agent-handoffs/fledge-world-vehicle-rules.md).
+- `engine/vehicles/Vehicles.h`: `game/vehicles.fdg` owns the types, defaults, seating and control API. The common host, step, rules and persistence modules below supply the remaining operations.
+- `engine/vehicles/VehicleSystems.h`: `game/vehicle_host.fdg` owns the shared traversal and race lifecycle. Grid and actor matches supply bindings. [Native checks](../agent-handoffs/fledge-world-vehicle-host.md).
+- `engine/vehicles/Vehicles.cpp`: `game/vehicles.fdg` owns ordered queries, vehicle creation, seats, locks and pilots. `game/vehicle_drive.fdg` uses the common stick solver.
+- `engine/vehicles/VehicleStep.cpp`: `game/vehicle_step.fdg` handles settling, motion, impact attribution and occupant poses in both hosts.
+- `engine/vehicles/VehiclePersistence.cpp`: `game/persistence.fdg` and `game/outside.fdg` cover controller, seat and occupant records, validation and both deck hash layouts.
+- `engine/vehicles/VehicleRace.cpp`: `game/vehicle_race.fdg`, `game/race_files.fdg`, `game/drive_setup.fdg` and `game/persistence.fdg` cover setup, positions, racer views, checksum and bytes. [Native traces](../agent-handoffs/fledge-world-race-positions.md)
+- `engine/vehicles/VehicleRace.h`: `game/vehicle_race.fdg` owns the resource and queries, `game/vehicle_host.fdg` provides start, pedals and after.
+- `engine/mechanics/VehicleData.h`: `rule_cars.fdg` and `game/vehicle_files.fdg` load vehicles, damage zones, tracks, surfaces and map zones. [Native comparisons](../agent-handoffs/fledge-world-match-vehicle-damage.md)
+- `engine/mechanics/VehicleDamage.h`: `game/vehicle_damage.fdg` and `vehicle_harm.fdg` own health, nearest zones, ordered damage and repair events and performance.
+- `engine/mechanics/Vehicles.h`: `game/vehicle_files.fdg` combines controllers, zones and seats in `Kind` with `valid_kind`.
+- `engine/mechanics/VehicleControllers.h`: `vehicle.fdg` and `game/vehicle_controllers.fdg` cover four controller types, state and configuration checks, suspension access, reports, respawn and collision response. [Mac float differences and independent traces](../agent-handoffs/fledge-world-match-vehicles.md)
+- `engine/mechanics/Traffic.h`: `traffic.fdg`, `game/traffic_setup.fdg` and `game/traffic.fdg` cover road networks, lane and kerb queries, lights, steering and walking. [Comparisons and separate vehicle results](../agent-handoffs/fledge-world-match-traffic.md)
+- `engine/mechanics/Senses.h`: `senses.fdg` and `game/senses.fdg` own step, validation, perception queries, search and despawn cleanup. `game/dungeon.fdg` uses the campaign defaults. [Comparisons](../agent-handoffs/fledge-world-match-senses.md)
+- `engine/buildings/BuildingAgentNavigation.h`: `game/building_agents.fdg`, `game/building_agent_systems.fdg`
+
 C++ that calls these moves soon itself, so nothing in C++ calls them yet. The old C++ goes together with its callers.
 
 `engine/fledge/archive.fdg` is the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
 reads or writes a save in Fledge takes this module instead of a reader of their own.
 
+- `engine/world/ground/SoftGround.h`: `soft_ground.fdg`, `ground_world.fdg`, `archive.fdg`
+- `engine/world/ground/SoftGround.cpp`: `soft_ground.fdg`, `ground_world.fdg`
+- `engine/world/ground/SoftBody.h`: `soft_body.fdg`, `ground_world.fdg`, `archive.fdg`
+- `engine/world/ground/SoftBody.cpp`: `soft_body.fdg`, `soft_ground.fdg`, `ground_world.fdg`
+- `engine/world/heat/HeatField.h`: `heat.fdg`, `heat_world.fdg`, `archive.fdg`
+- `engine/world/heat/HeatField.cpp`: `heat.fdg`, `heat_world.fdg`, `game/matter_setup.fdg`
+- `engine/game/gen/MapGen.h`: `game/match_setup.fdg`, `game/map_made.fdg`, `game/battle_map.fdg`, `map_request.fdg`, `map_maker.fdg`, `hashes.fdg`
+- `engine/game/gen/GenDistance.h`: `map_ground.fdg`
+- `engine/game/gen/GenNoise.h`: `map_noise.fdg`, `hashes.fdg`, `soft_ground.fdg`
+- `engine/game/gen/GenNoise.cpp`: `map_noise.fdg`, `hashes.fdg`, `soft_ground.fdg`
+- `engine/game/gen/GenSeed.h`: `map_request.fdg`, `rules_doc.fdg`
+- `examples/native/universal_ai_gather/native/GatherModule.h`: `game/gather_module.fdg`, `game/gather_slots.fdg`
+- `examples/native/universal_ai_gather/native/CommunityInspector.h`: `game/gather_inspector.fdg`, `game/gather_journal.fdg`
+- `examples/native/universal_ai_gather/native/Community.h`: `game/gather_community.fdg`, `game/gather_culture.fdg`, `game/gather_society.fdg`, `game/gather_offices.fdg`, `game/gather_lab.fdg`
+- `examples/native/universal_ai_gather/native/CommunityCreativity.h`: `game/gather_creativity.fdg`, `game/gather_module.fdg`
+- `examples/native/universal_ai_gather/native/CommunityEvolution.h`: `game/gather_evolution.fdg`
+- `examples/native/universal_ai_gather/native/CommunityLlmStrategy.h`: `game/gather_llm_strategy.fdg`
+- `examples/native/universal_ai_gather/native/CommunityReports.h`: `game/gather_reports.fdg`
+- `examples/native/universal_ai_gather/native/CommunityStory.h`: `game/gather_story.fdg`, `game/gather_journal.fdg`
 - `engine/game/Script.h`: `game/rule_scripts.fdg`
 - `engine/game/ScriptEngine.cpp`: `game/rule_scripts.fdg`
 - `engine/game/ScriptInternal.h`: `game/rule_scripts.fdg`
@@ -327,6 +684,8 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/sim/ScenarioTimeline.cpp`: `game/timeline.fdg`
 - `engine/sim/TimelinePrefix.h`: `game/timeline.fdg`
 - `engine/sim/ExecutionTrace.h`: `game/execution_trace.fdg`
+- `engine/game/GameCoreAccess.cpp`: `game/core_access.fdg`, `game/system_access.fdg`, `game/match_run.fdg`
+- `engine/game/GameState.h`: `game/game_state.fdg`, `game/sides.fdg`, `game/pools.fdg`
 - `engine/sim/SystemAccess.h`: `game/system_access.fdg`
 - `engine/sim/PresentationEventQueue.h`: `game/held_events.fdg`
 - `engine/sim/SharedStaticComponents.h`: `game/shared_values.fdg`
@@ -337,6 +696,9 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/GameData.h`: `game/game_data.fdg`
 - `engine/game/Encounters.cpp`: `game/encounters.fdg`
 - `engine/game/Components.h`: `game/components.fdg`
+- `engine/game/Traffic.cpp`: `game/traffic_reader.fdg`, `game/traffic_setup.fdg`, `game/traffic.fdg`, `game/saved_parts.fdg`
+- `engine/game/TrafficPriority.h`: `game/traffic_priority.fdg`
+- `engine/game/Driving.cpp`: `game/drive_setup.fdg`, `game/driving.fdg`, `game/vehicles.fdg`, `game/vehicle_race.fdg`
 - `engine/game/Traffic.h`: `game/traffic.fdg`
 - `engine/game/Planets.cpp`: `game/planets.fdg`
 - `engine/game/DirectControl.cpp`: `game/direct_control.fdg`
@@ -345,9 +707,9 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/Routes.cpp`: `game/routes.fdg`
 - `engine/game/Progression.cpp`: `game/progression.fdg`
 - `engine/game/AbilityData.h`: `game/ability_data.fdg`
-- `engine/game/lua/triggers.lua`: `game/triggers.fdg`
 - `engine/game/FlowField.cpp`: `game/flow_field.fdg`
 - `engine/game/Surface.cpp`: `game/surface.fdg`
+- `engine/game/Environment.h`: `game/environment.fdg`, `game/weather_setup.fdg`, `game/match_run.fdg`, `rules_environment.fdg`
 - `engine/game/Environment.cpp`: `game/environment.fdg`
 - `engine/game/Arsenal.cpp`: `game/arsenal.fdg`
 - `engine/game/FieldOps.cpp`: `game/field_ops.fdg`
@@ -391,11 +753,22 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/HeatMap.cpp`: `game/heat_map.fdg`
 - `engine/game/Career.h`: `game/career.fdg`
 - `engine/game/Routes.h`: `game/routes.fdg`
+- `engine/game/NativeRegistry.cpp`: `game/native_registry.fdg`, `game/project_modules.fdg`
+- `engine/game/Native.h`: `game/native.fdg`, `game/native_registry.fdg`, `game/native_system.fdg`, `game/native_fields.fdg`, `game/native_views.fdg`, `game/native_code.fdg`. [Linked module API and limits](../agent-handoffs/fledge-world-native-config.md). C++ factories and consumers still include this header.
+- `engine/game/Native.cpp`: `game/project_modules.fdg`, `game/native.fdg`, `game/native_registry.fdg`, `game/native_system.fdg`, `game/native_fields.fdg`, `game/native_code.fdg`, `game/native_views.fdg`, `game/twin_hook.fdg`, `game/match_run.fdg`. [Configuration, archive and hash checks](../agent-handoffs/fledge-world-native-config.md). C++ simulation and view callers still use this implementation.
+- `engine/game/NativeSystem.h`: `game/native_system.fdg`, `game/native_registry.fdg`, `game/native_views.fdg`, `game/native.fdg`, `game/project_modules.fdg`, `game/match_audit.fdg`. [Binding checks](../agent-handoffs/fledge-world-native-ledger.md). C++ factories and scene producers still use the header.
+- `engine/game/HostSystems.h`: `game/headless_hosts.fdg`
+- `engine/game/HostSystems.cpp`: `game/headless_hosts.fdg`, `game/headless_project.fdg`, `game/headless_actor.fdg`
+- `engine/game/MatchChat.h`: `game/match_chat.fdg`, `game/command.fdg`
+- `engine/game/GameData.cpp`: `game/game_data.fdg`, `game/rules_ready.fdg`, `game/match_setup.fdg`, `rules_game.fdg`, `rules_read.fdg`
+- `engine/game/GridFieldData.h`: `game/grid_field_data.fdg`, `game/grid_field_setup.fdg`, `rules_data.fdg`, `rules_fields.fdg`, `field_start.fdg`, `map_fields.fdg`
+- `engine/game/Prompts.cpp`: `game/prompts.fdg`, `game/town_setup.fdg`, `game/core_access.fdg`
 - `engine/game/Prompts.h`: `game/prompts.fdg`
 - `engine/game/TransmuteMap.cpp`: `game/transmute_map.fdg`
 - `engine/game/MechUnits.cpp`: `game/mech_units.fdg`
 - `engine/game/ServiceCustody.h`: `game/service_custody.fdg`
 - `engine/game/SkillObjects.cpp`: `game/skill_objects.fdg`
+- `engine/game/PlanetSeaVolume.h`: `game/planet_sea_volume.fdg`, `game/planet_setup.fdg`, `game/saved_parts.fdg`
 - `engine/game/PlanetSeaGrid.h`: `game/planet_sea_grid.fdg`
 - `engine/world/nereid/NereidBuoyancySystems.h`: `game/nereid_buoyancy_systems.fdg`
 - `engine/world/nereid/NereidInteractions.h`: `game/nereid_interactions.fdg`
@@ -421,7 +794,6 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/MechBattle.cpp`: `game/mech_battle.fdg`
 - `engine/game/MechSpace.cpp`: `game/mech_space.fdg`
 - `engine/sim/ProjectileData.h`: `game/projectile_data.fdg`
-- `engine/game/ProjectileWalls.h`: `game/projectile_walls.fdg`
 - `engine/game/StdRules.h`: `game/std_rules.fdg`
 - `engine/game/AIControllers.cpp`: `game/ai_controllers.fdg`
 - `engine/game/MechTurns.cpp`: `game/mech_turns.fdg`
@@ -431,7 +803,6 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/CampaignFight.h`: `game/campaign_fight.fdg`
 - `engine/game/TrafficRoads.h`: `game/traffic_roads.fdg`
 - `engine/game/ComputerPlayerSystem.h`: `game/computer_player_system.fdg`
-- `engine/game/ProjectileEvents.h`: `game/projectile_events.fdg`
 - `engine/game/MapRules.h`: `game/map_rules.fdg`
 - `engine/game/PlaytestHost.h`: `game/playtest.fdg`
 - `engine/game/PlaytestHost.cpp`: `game/playtest.fdg`
@@ -440,6 +811,10 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/playtest/Playtest.cpp`: `game/playtest.fdg`
 - `engine/game/MechanicTrial.h`: `game/mechanic_trial.fdg`
 - `engine/game/MechanicTrial.cpp`: `game/mechanic_trial.fdg`
+- `engine/bots/Config.h`: `game/bot_config.fdg`
+- `engine/bots/Navigation.h`: `game/bot_navigation.fdg`, `bot_ways.fdg`, `world_solids.fdg`
+- `engine/bots/Combatant.h`: `game/actor_bots.fdg`, `bot_mind.fdg`, `game/bot_navigation.fdg`
+- `engine/bots/RaceBot.h`: `game/race_bot.fdg`, `race_driver.fdg`, `game/race_session.fdg`
 - `engine/bots/voxelnav/VoxelNav.h`: `block_walks.fdg`
 - `engine/game/DeformationMotion.h`: `game/deformation_motion.fdg`
 - `engine/game/InitialVars.h`: `game/match_host.fdg`
@@ -456,9 +831,380 @@ Rules of a game are Fledge files now, see [rule-scripts.md](rule-scripts.md). `S
 `match_run.fdg` is the match itself. Whoever sets one up makes it by `match_run.new_run`, adds its systems by `add_core` and `add`, and ends by
 `finish_setup`. What it does not do yet:
 
-- the sources of diagnostics; the systems do not say yet what they read and write (`system_access.fdg` has the words for it);
+- automatic observation of ECS writes for diagnostics. Core declarations are available on each registered core system and on the command phase.
 - the systems of shared matches (bodies, characters, harm), of heat, ground, LIQUA, PHYSIS and native modules: their setup adds them by `add`;
 - the parts of a game that a save keeps by name are in `saved_parts.fdg`: services of the traffic, dents, poses, fights of a campaign, rests of
   waves, the sea of a planet. `planet_water.fdg` has those of swimming things. The setup calls those that the game uses. Still without one:
   the water of flat maps, bodies of the grid, video, splats;
 - The function `ScenarioTimeline::writeAsync`: the host writes the bytes of `timeline.encode`.
+
+### Authorized waypoint capture
+
+Record only confirmed planner actions when both the project and its
+planning configuration authorize capture. Keep native sample IDs, labels
+and signed features in the persistent ECS archive. Check the original
+capacity-five example in both numeric modes, including restore.
+
+### Gather Lab
+
+[Gather orders](../agent-handoffs/fledge-world-gather-module.md) use the host's visibility, path, command and deposit events. The same persistent reservation book supplies available capacity to ranking and dispatch. A pending movement or a released slot gives no delivery credit. Community extensions share this stage through callbacks. Comparison with native matches is pending.
+
+[Optional AI advice](../agent-handoffs/fledge-world-ai-llm-bridge.md) persists bounded requests and replies. The owner approves disclosure and checks the current context before using a choice. Expiration uses simulation ticks. The module performs no provider I/O.
+
+[AI advice host](../agent-handoffs/fledge-world-ai-llm-host.md) exports approved labels at a completed match tick. A valid response can only propose a future command through the application's submission callback. The host resets routing after rollback, load, scope or authority changes and calls close on shutdown.
+
+### Headless actor command history
+
+Keep the command history of an actor save when a loaded order runs,
+including restore verification before the next save. The external
+`--record` switch remains unsupported. See
+[the actor command handoff](../agent-handoffs/fledge-world-actor-commands.md).
+
+### Headless shared actor maps
+
+Use the grid setup for actor maps with a grid size and rules with types.
+Install characters in the same match and restore their save through the
+actor CLI. Keep world-space maps without grid content on the standalone
+path. See [the shared actor handoff](../agent-handoffs/fledge-world-actor-shared.md).
+
+### Shared match damage
+
+Check a character's bullets against grid bodies and a guard's arrows
+against the character. Cover death, respawn, cover, ally rules and
+fractional health on the [shared arena](../agent-handoffs/fledge-world-shared-damage.md).
+A hit now enters the current grid queue in time for the shared
+character system to apply armor and credit the attacker. Actor-only
+recordings retain their local queue when no grid resource exists.
+
+### Project AI policies for headless matches
+
+Supply `project_ai.fdg` beside `project_native.fdg` in the selected native
+directory to provide `fn policies() -> [ai_controllers.Policy]` for the
+Fledge headless runner. Either module can be used alone. Direct builds
+can select an AI file with `tools/fledge/build_battle.py --app headless
+--ai path/to/project_ai.fdg output`. See the
+[staging checks](../agent-handoffs/fledge-world-headless-ai-staging.md).
+
+### Bunker Wars map scripts
+
+Read recorded openings and bot triggers with the shared AI configuration
+reader. Preserve map order for simultaneous actions, timer names and
+group switches. See [the script data checks](../agent-handoffs/fledge-world-bw-ai-scripts.md).
+
+### Bunker Wars bot skills
+
+Select casters from the current ability level and its payloads. Apply
+project overrides and profile slot delays before asking the existing
+Bunker Wars algorithms for targets. See the
+[skill host checks](../agent-handoffs/fledge-world-bw-ai-skills.md).
+
+### Bunker Wars AI6 scheduling
+
+Measure human commands in 15-second windows, reserve delayed group
+attacks, and evaluate surrender through the shared bot command host.
+See [AI6 timing checks](../agent-handoffs/fledge-world-bw-ai-worker.md).
+
+### Gather Lab in standalone matches
+
+The project registry installs the same before-plan stage with or without a community.
+The headless test restores active leases, compares continued matches and checks which
+computer seat can keep an order after a transfer.
+See [Gather Lab headless coverage](../agent-handoffs/fledge-world-gather-headless.md).
+
+### Local Gather Lab inspection
+
+Read the six native component views and their field schemas from existing
+ECS columns. Keep this local developer query independent of player snapshots.
+See [Gather component inspection](../agent-handoffs/fledge-world-gather-inspector.md).
+
+### Headless traffic and driving
+
+The grid match keeps vehicle and traffic state across a save. Junction queries
+square distances in 64 bits. Vehicle hosts receive both enabled and disabled
+signals in entity order, with explicit beacon and siren overrides.
+See [Headless traffic checks](../agent-handoffs/fledge-world-traffic-headless.md).
+
+### Access declarations for core systems
+
+Core systems and commands carry their declared component and resource dependencies.
+The table also exposes the damage callback declaration. Incomplete archive rows
+are discarded and invalid weapon slots return no estimate.
+See [Core declarations and state](../agent-handoffs/fledge-world-core-access.md).
+
+### Project module lifecycle
+
+Validate the whole module list before setup, order module ticks after
+installers and retain their declared access when swapping logic. Bound
+player snapshots separately from local read-only inspection.
+See [Project module registration](../agent-handoffs/fledge-world-native-system.md).
+
+### Host selection and gameplay data
+
+World-space maps select the actor host first. Other hosts match in
+registration order. Chat commands share word packing with live edits.
+Menus own their text. Rules validate controller settings before setup,
+and grid fields inherit their views unless a map supplies an override. See [Host and game data](../agent-handoffs/fledge-world-host-data.md).
+
+### Planet sea volume and environment zones
+
+Keep a single mean sea level per body, validate opt-in before writing its
+target volume and apply terrain changes atomically. Preserve custom zone
+tags and their slowdown independently of rainfall.
+See [Sea and environment checks](../agent-handoffs/fledge-world-sea-environment.md).
+
+### Native registration and typed resources
+
+Collect compiled declarations in order, reject ambiguous factories at
+admission and restore encoded module state only after checking its full
+wire representation. See [Native registry and codecs](../agent-handoffs/fledge-world-native-registry.md).
+
+### Scripted construction commands
+
+Expose the typed build and sale queries from ScriptStd, keeping payment,
+placement and completion with the match ECS. Check returned costs for
+isolation and rejected purchases for the event visible to the player.
+See [Script build commands](../agent-handoffs/fledge-world-script-build.md).
+
+### Wizard simulation data and upgrades
+
+Read the data tables emitted by the game wizard. Apply starting resources
+and permanent upgrades through the existing match components, once per
+unit. Check generated data, rejected code, and repeated delivery of events.
+See [Wizard upgrades](../agent-handoffs/fledge-world-wizard-bonus.md).
+
+### Race saves before the first tick
+
+Check the archive written between race setup and the first vehicle tick.
+Verify shared snapshots, disk state and fresh loads against the first three
+ticks and reject malformed sessions. See [Race restore](../agent-handoffs/fledge-world-race-restore.md).
+
+### Planet demo executable
+
+Check the compiled project installer through the saved PHYSIS baseline
+and real process state, then compare a second process, a resumed save and
+replay. See [Planet runner](../agent-handoffs/fledge-world-planet-runner.md).
+
+### World Processes project admission
+
+Keep host, authored map and bank checks in native order. Check that bad
+settings on the same project yield the same first rejection independently
+of component key order. See [process admission](../agent-handoffs/fledge-world-process-admission.md).
+
+### Planet physics checkpoints
+
+Validate the full terrain of each active planet and publish forest motion
+to the existing ECS resource in one transaction. Keep the physics option
+unavailable until the actual Box3D scenes can supply the checkpoints.
+See [planet checkpoints](../agent-handoffs/fledge-world-planet-checkpoints.md).
+
+### Planet forest source colliders
+
+Collect standing capsules from rooted plants and feed their planet IDs to
+scene planning. Preserve a pending tree until its replacement or terminal
+receipt, and size ARBOR trunks from current growth and remaining mass.
+See [forest sources](../agent-handoffs/fledge-world-forest-sources.md).
+
+### Planet forest source publication
+
+Apply the complete standing capsule set to a scene owner. Preserve existing
+handles through preflight and creation, roll back partial additions, and
+retire only the publisher's previous handles after success.
+See [source publisher](../agent-handoffs/fledge-world-source-publisher.md).
+
+### Planet structure sources
+
+Bind structural colliders to live FRACTURE members. Check planetary
+ownership, stable identity, mesh budgets, acknowledged collapse and
+repair in the same complete-set publication as standing trees.
+See [structure sources](../agent-handoffs/fledge-world-structure-sources.md).
+
+### Planet consequence publication
+
+Publish the active forest's moving bodies before retiring standing source
+colliders. Read body-local snapshots, sample PHYSIS with the correct world
+offset and prepare motion checkpoints for the existing atomic commit.
+See [consequence publisher](../agent-handoffs/fledge-world-consequence-publisher.md).
+
+### Headless save loading diagnostics
+
+Preserve the native sequence of setup, match load, optional AI restore
+and exit. Test malformed AI JSON, invalid encodings and state failures
+in both output modes. See [headless load](../agent-handoffs/fledge-world-headless-load.md).
+
+### Headless playtest admission
+
+Check the installed host before creating observer output. Preserve setup
+and generation reports and run the same match through the observer.
+See [playtest admission](../agent-handoffs/fledge-world-playtest-admission.md).
+
+### Headless playtest file protocol
+
+Resolve template and generated map names relative to the project. Preserve
+native JSON layout and include the failing run file in report diagnostics.
+See [playtest files](../agent-handoffs/fledge-world-playtest-files.md).
+
+### Headless observed runs and replay errors
+
+Launch softlock analysis once and retain setup and generation messages on
+failure. Keep the playtest report when an optional frame or replay fails to
+save. Distinguish replay admission failures from simulation setup errors.
+See [observed run completion](../agent-handoffs/fledge-world-playtest-finish.md).
+
+### Headless benchmarks on sparse ground
+
+Keep sampling the same seeded stream until flat path benchmarks have all
+requested pairs. Retain the navigation and local tile budgets and the
+fully blocked map diagnostic. See [sparse paths](../agent-handoffs/fledge-world-bench-sparse.md).
+
+### Match checksum sections and optional values
+
+Collect per-section hashes and optional primitive values from the same
+digest stream for replay diagnostics. Preserve labels, skipped detail
+marks and the initial unnamed bytes. The headless CLI retains compact
+reports by default. See [checksum sections](../agent-handoffs/fledge-world-hash-sections.md).
+
+### Parallel gameplay tick
+
+Compare mixed orders and repeated eager and copy-on-write rollback with
+workers enabled, disabled and switched during a match. Verify path batches
+against individual grid queries and retain each lane's actual search
+scratch for inspection. See [parallel tick](../agent-handoffs/fledge-world-parallel-tick.md).
+
+### Parallel gameplay tick at original scale
+
+Exercise the native grid sizes, all mixed-order scene profiles, and
+installed skirmish and planet templates. Compare the serial reference,
+worker batches, and both snapshot modes. Resolve pending avoidance into
+Mobile plans before saving the world for rollback. See
+[full parallel tick checks](../agent-handoffs/fledge-world-parallel-full.md).
+
+### Snapshot command delivery
+
+Keep computer-player memory and orders together across immediate and
+shared snapshots. Preserve queued inputs through rollback without sending
+them twice to an attached session. See
+[snapshot orders](../agent-handoffs/fledge-world-snapshot-orders.md).
+
+### Reproducible actor matches
+
+Sequence random draws in the original fixture order before building rules
+and maps. Check the first sampled inputs separately from match results.
+See [actor match inputs](../agent-handoffs/fledge-world-match-people-order.md).
+
+Compare the match digests with native actors on both sides of the steering
+change in 404e3c7734. Check the exact yaw of an untyped car on the first input tick
+and after applying the opposite steering input. The existing vehicle tests
+cover both car types over longer drives.
+
+### Host selection for network games
+
+Use the shared project launcher for both a network peer and the arbiter
+in [server host selection](../agent-handoffs/fledge-world-server-hosts.md).
+Compare actor-only, shared actor and grid, and ordinary grid matches
+with GameData.cpp, including command playback and checkpoint checks.
+
+### Streamed collision during server replay
+
+[Judge streaming](../agent-handoffs/fledge-world-server-stream.md) retries
+a paused actor step without taking the server loop hostage. Exercise a
+real streamed map, the per-tick timeout and cancellation.
+
+### Streamed network peer
+
+[Netbot stream lifetime](../agent-handoffs/fledge-world-netbot-stream.md)
+checks input admission on the first frame, resending unconfirmed commands,
+reconnection and ownership of streamed collisions when the peer leaves.
+For a room created by the bot, derive the actor clock from its map and
+rules. Preserve the server's clock on joins, queues and resumption.
+
+### Repeated network matches
+
+Finish a bot session at MatchEnd before asking for the next game.
+Rejoin matchmade queues, retain manual room seats and stop at
+the configured count. See [repeated games](../agent-handoffs/fledge-world-netbot-repeat.md).
+
+### Live fields of project modules
+
+Allow a legacy project factory to declare its object fields in the
+current match. Reuse the built-in edit and trace paths, including
+validation, replay and rollback. See [field registration](../agent-handoffs/fledge-world-native-edit.md).
+
+### Typed module commands
+
+Bind direct and script commands to the module resource used by the
+tick. Check access declarations, refusal, cost and cooldown on the
+Accounting example and route Strategy commands through the same owner.
+See [typed commands](../agent-handoffs/fledge-world-native-commands.md).
+
+### Linked versions of legacy modules
+
+Let a trusted project offer compiled Fledge callbacks for an existing
+module. Validate declarations and state before a code edit. Restore the
+selected version from the existing log on rollback, replay and load.
+See [linked versions](../agent-handoffs/fledge-world-native-code.md).
+
+### Legacy project module state
+
+Reproduce the NativeProbe lifecycle, including arrays populated before
+tick zero, new scalar keys, command replay and save restoration.
+Apply deferred world changes between module installers. See
+[legacy probe](../agent-handoffs/fledge-world-native-probe.md).
+
+The same stage opens typed project libraries for compiled rule scripts.
+Preserve the order and visibility checks of openNativeLua before the
+first script registers its callbacks.
+
+### Mixed native resources
+
+Check the native_system.cpp Ledger matrix with command cooldowns,
+typed and legacy modules, scripted state, zones and both snapshot modes.
+Observe each resource under its declared access key. See
+[the Ledger matrix](../agent-handoffs/fledge-world-native-ledger.md).
+
+The installer check covers its viewer bodies, bounded snapshots, live
+entity inspection, script command access and typed library initialization
+from a registered factory.
+
+### Presentation callbacks across code changes
+
+Keep the scene, snapshot and inspection hooks bound to the selected
+linked version through edits, rollback and archive restoration.
+See [relink checks](../agent-handoffs/fledge-world-native-relink.md).
+
+### Live module configuration
+
+Register native configuration migrations on the legacy module's own
+state. Fold archived changes against the corresponding linked version.
+Cover refusals, shared rollback and load without duplicate migration.
+See [configuration checks](../agent-handoffs/fledge-world-native-config.md).
+
+### Script data tables
+
+Match Script.cpp ordering, nesting limits, boolean keys and direct key
+probes in serialized tables. Preserve nested references through snapshot
+and archive restoration. See [script data checks](../agent-handoffs/fledge-world-script-blob.md).
+
+### Dedicated server extensions
+
+Check replacement and unavailable extension factories, configuration order,
+listener startup, the statistics clock and teardown against the native
+server. Compare the arbiter and its project loader with GameData.cpp.
+See [server checks](../agent-handoffs/fledge-world-server-extension.md).
+
+### Script persistence diagnostics
+
+Report the first omitted state value and each accessed entity's first
+omission on script flush, capture or save. Keep diagnostic effects out
+of hashing and access audits. See [flush checks](../agent-handoffs/fledge-world-script-flush.md).
+
+### Scalar table flush cost
+
+Skip scalar-only leaves while retaining depth tracking for later group
+insertion. Compare generation-aware dirty tracking and the native script
+diagnostics. See [leaf checks](../agent-handoffs/fledge-world-script-leaf.md).
+
+### Cost of planet bank edits
+
+Compare mixed-width planet rows, slopes and bank restoration with Surface.cpp
+and MapGridSphere.cpp. Check all four process scenarios and time each
+against the original native runner. See [bank timings](../agent-handoffs/fledge-world-bank-cost.md).

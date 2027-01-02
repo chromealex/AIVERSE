@@ -1,4 +1,3 @@
-use game/components
 use game/dense_buckets
 use game/dense_cell_lists
 use game/game
@@ -12,7 +11,7 @@ use game/pairs
 use game/pools
 use game/vec
 
-struct Body {
+value struct Body {
 	e: pools.Entity
 	pos: vec.V3
 	r: num.Num
@@ -21,7 +20,23 @@ struct Body {
 	by: int
 }
 
-fn _step_mech_separation(g: game.Game, i: int, bodies: [Body], candidate_window: dense_buckets.BucketRect, a: Body, dead_zone: num.Num, weight: [num.Num], we: num.Num, acc: [vec.V3], any_: [bool], j: int) {
+// Per game, outside snapshots. Worker i writes only sums[i] and pushed[i].
+struct Workspace {
+	filled: [int]
+	order: [int]
+	cells: dense_cell_lists.DenseCellLists
+	bodies: [Body]
+	weight: [num.Num]
+	anchored: [u8]
+	sums: [vec.V3]
+	pushed: [u8]
+}
+
+fn workspace() -> Workspace = Workspace {
+	filled:[], order:[], cells:dense_cell_lists.new_dense_cell_lists(), bodies:[], weight:[], anchored:[], sums:[], pushed:[]
+}
+
+fn _step_mech_separation(i: int, bodies: [Body], candidate_window: dense_buckets.BucketRect, a: Body, dead_zone: num.Num, weight: [num.Num], we: num.Num, sums: [vec.V3], pushed: [u8], j: int) {
 	if j==i {
 		return
 	}
@@ -44,8 +59,8 @@ fn _step_mech_separation(g: game.Game, i: int, bodies: [Body], candidate_window:
 	}
 	let wo = b.e.index<len(weight) ? weight[b.e.index] : num.one()
 	let share = wo/num.most(we+wo, num.ratio(1, 100))
-	acc[0] += d*(overlap*share/len_)
-	any_[0] = true
+	sums[i] += d*(overlap*share/len_)
+	pushed[i] = 1
 }
 
 fn _step(g: game.Game, bodies: [Body], max_r: num.Num, cells: dense_cell_lists.DenseCellLists, weight: [num.Num], hs: map_grid.SpatialHash, dead_zone: num.Num, anchored: [u8], dt: num.Num, sums: [vec.V3], pushed: [u8], from: int, to: int) {
@@ -57,71 +72,55 @@ fn _step(g: game.Game, bodies: [Body], max_r: num.Num, cells: dense_cell_lists.D
 		// lane walkers keep strictly to their lane
 		let reach = a.r+max_r
 		let window = dense_cell_lists.clamped_rect(cells, num.floored(a.pos.x-reach), num.floored(a.pos.z-reach), num.floored(a.pos.x+reach), num.floored(a.pos.z+reach))
-		let acc: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
-		let any_: [bool] = [false]
 		let we = weight[a.e.index]
 		let qr = num.times(a.r, 2)+num.one()
 		// the generic loop's query radius
 		let candidate_window = dense_buckets.planar_window(hs, num.floored(a.pos.x), num.floored(a.pos.z), num.floored(qr))
-		dense_cell_lists.visit2(cells, window, p1 => _step_mech_separation(g, i, bodies, candidate_window, a, dead_zone, weight, we, acc, any_, p1))
-		if any_[0] {
+		dense_cell_lists.visit2(cells, window, p1 => _step_mech_separation(i, bodies, candidate_window, a, dead_zone, weight, we, sums, pushed, p1))
+		if pushed[i]!=0 {
 			let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, a.e)].type_]
-			let len_ = vec.length(acc[0])
+			let len_ = vec.length(sums[i])
 			let max_push = anchored[a.e.index]!=0 ? num.ratio(1, 100) : num.part(t.speed*dt, 2)+num.ratio(1, 50)
 			if len_>max_push {
-				acc[0] = acc[0]*(max_push/len_)
+				sums[i] = sums[i]*(max_push/len_)
 			}
-			sums[i] = acc[0]
-			pushed[i] = 1
 		}
 	}
 }
 
-fn mech_separation(g: game.Game, weight: [num.Num], anchored: [u8], dead_zone: num.Num, unused: int, push_: (fn(pools.Entity, vec.V3))?) {
-	let g_ = game_core.state(g).grid
-	let hs = game_core.state(g).hash_
-	// the generic loop's candidates: bucket of the position at insertion
+fn collect(work:Workspace,hs:map_grid.SpatialHash,e:pools.Entity,previous,current:vec.V3,r:num.Num,layer:int) {
+	// Candidate admission uses the bucket before movement, separation uses the new position.
+	let bucket = dense_buckets.planar_cell(hs,num.floored(previous.x),num.floored(previous.z))
+	push(work.bodies,Body {e,pos:current,r,layer,bx:bucket.x,by:bucket.y})
+}
+
+fn mech_separation(g: game.Game, work:Workspace, max_r, dead_zone:num.Num, push_:fn(pools.Entity, vec.V3)) {
+	let bodies = work.bodies
+	if len(bodies)==0 { return }
+	let state = game_core.state(g)
+	let g_ = state.grid
+	let hs = state.hash_
 	let dt = g.dt
-	let bodies: [Body] = []
-	for i in 0..len(g.mobile.owner) {
-		if i>=len(g.mobile.owner) { break }
-		let e = g.mobile.owner[i]
-		let u = pools.row_at(g.unit, e.index)
-		if u<0 { continue }
-		let tr = pools.row_at(g.transform, e.index)
-		if tr<0 { continue }
-		if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
-			continue
-		}
-		let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
-		let bucket = dense_buckets.planar_cell(hs, num.floored(g.transform.data[tr].prev_pos.x), num.floored(g.transform.data[tr].prev_pos.z))
-		push(bodies, Body { e: e, pos: g.transform.data[tr].pos, r: t.radius, layer: t.layer, bx: bucket.x, by: bucket.y })
-	}
-	if len(bodies)==0 {
-		return
-	}
-	var max_r = num.zero()
-	for b in bodies {
-		max_r = num.most(max_r, b.r)
-	}
+	let weight = work.weight
+	let anchored = work.anchored
 	let gw = max(g_.w, 1)
 	let gh = max(g_.h, 1)
 	// SPATIUM one-cell grid: kept between calls and reset only at the cells used (a fresh map-sized array per call
 	// was a memset of the whole map, twice per tick on big maps)
-	let own_cells = dense_cell_lists.new_dense_cell_lists()
-	let cells = own_cells
+	let cells = work.cells
 	// the stepping thread's grid, read by every lane below
 	dense_cell_lists.build(cells, gw, gh, len(bodies), i => dense_cell_lists.clamped_cell(num.floored(bodies[i].pos.x), num.floored(bodies[i].pos.z), gw, gh))
 	// Every body only reads the others, so the sums run on the simulation's workers; the pushes keep the body order.
-	let sums = array(len(bodies), vec.new_v3())
-	let pushed: [u8] = array(len(bodies), 0)
+	let sums = work.sums
+	let pushed = work.pushed
+	pairs.assign(sums, len(bodies), vec.new_v3())
+	pairs.assign(pushed, len(bodies), 0)
 	outside.worker_pool_for_ranges5(g, len(bodies)>=128 ? outside.simulation_workers(g) : none, len(bodies), 32, (p1, p2) => _step(g, bodies, max_r, cells, weight, hs, dead_zone, anchored, dt, sums, pushed, p1, p2))
 	// lane walkers keep strictly to their lane
 	// the generic loop's query radius
 	for i in 0..len(bodies) {
 		if pushed[i]!=0 {
-			let does = pairs.the(push_)
-			does(bodies[i].e, sums[i])
+			push_(bodies[i].e, sums[i])
 		}
 	}
 }

@@ -1,0 +1,86 @@
+use game/command
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin varargs count nils forward the tail and collapse parentheses" {
+	let h=_hook(@"local function tail(first,...) return select('#',...),... end
+		function tick(s,...)
+			local n,a,b,c,d=tail(9,3,nil,5,nil)
+			s.v.n,s.v.a,s.v.b,s.v.c,s.v.d=n,a,b,c,d
+			s.v.tick=select('#',...)
+			local function relay(...) return select('#',...),(...),... end
+			s.a.list={relay(6,7)}
+			s.v.empty=select('#',select(8,3,4))
+		end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["n"]==4&&h.fields["a"]==3&&h.fields["c"]==5
+	assert !has(h.fields,"b")&&!has(h.fields,"d")&&h.fields["tick"]==0&&h.fields["empty"]==0
+	let list=h.arrays["list"]
+	assert len(list)==4&&list[0]==2&&list[1]==6&&list[2]==6&&list[3]==7
+}
+
+test "twin varargs nest without leaking into callers" {
+	let h=_hook(@"function pick(n,...) return select(n,...) end
+		function tick(s)
+			local function outer(...)
+				local function nested(x,...) return x,select('#',...),... end
+				s.a.inner={nested(1,2,3)}
+				s.a.tail={pick(-2,...)}
+				s.a.outer={...,select(2,...)}
+				return ...
+			end
+			s.a.all={outer(4,5,6)}
+			local function select(...) return (...) end
+			s.v.shadow=select(12,13)
+		end")?
+	let g=game.new_game()
+	for _ in 0..2 {
+		twin.tick(h,g)
+		assert h.errors==0&&len(h.extra)==0&&h.fields["shadow"]==12
+		let inner=h.arrays["inner"]
+		assert len(inner)==4&&inner[0]==1&&inner[1]==2&&inner[2]==2&&inner[3]==3
+		let tail=h.arrays["tail"]
+		assert len(tail)==2&&tail[0]==5&&tail[1]==6
+		for k in ["outer","all"] {
+			let row=h.arrays[k]
+			assert len(row)==3&&row[0]==4&&row[1]==5&&row[2]==6
+		}
+	}
+}
+
+test "twin varargs handle missing fixed arguments and restore after select errors" {
+	let h=_hook(@"local function f(n,...) return select(n,...) end
+		function tick(s)
+			local function absent(x,...) s.v.x=x return select('#',...) end
+			s.v.zero=absent()
+			s.v.bad=f(0,7)
+		end
+		function command(s,c,...) s.v.count=select('#',...) s.v.last=f(-1,4,8) end
+		function filter_command(s,c) return f(-3,4,8) end")?
+	let g=game.new_game()
+	twin.tick(h,g)
+	assert h.errors==1&&h.depth==0&&len(h.extra)==0&&h.fields["zero"]==0&&!has(h.fields,"x")
+	twin.invoke(h,g,"command","",command.new_command())
+	assert h.errors==1&&h.fields["count"]==0&&h.fields["last"]==8
+	assert twin.invoke(h,g,"filter_command","",command.new_command())
+	assert h.errors==2&&h.depth==0&&len(h.extra)==0
+}
+
+test "twin varargs do not cross a nested function boundary" {
+	for source in ["function tick(s) return ... end","function tick(s,...) local function bad() return ... end end",
+		"function tick(s) local function bad(...,x) end end","function tick(s,...) return . . . end",
+		"function tick(s,...) end function command(s,c) return ... end","function tick(s,...) return .... end"] {
+		if let _=_hook(source) { assert false } else _ {}
+	}
+	if let _=syntax.parse("function tick(s,...) end") { assert false } else _ {}
+}
+
+test "twin varargs consume the instruction budget on repeated expansion" {
+	let h=_hook("function tick(s) local function spin(...) while true do s.v.n=select('#',...) end end spin(1,2,3,4,5,6,7,8,9,10) end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==1&&h.fields["n"]==10&&h.depth==0&&len(h.extra)==0
+	assert contains(h.last,"instruction limit")
+}

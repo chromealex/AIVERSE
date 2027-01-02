@@ -1,0 +1,5 @@
+cd @WORK@/ow; cp ../few/nemi_fdg.h inc/engine/fledge/generated/
+( for f in fx/fledge/ParticleSystem fx/fledge/EffectFile fx/FxEffect fx/fledge/EffectGraph fx/fledge/VolumeFiles render/graph/ShaderGraph compute/fledge/DeviceDoor data/Json fx/fledge/Particles; do [ -f @REPO@/engine/$f.cpp ] || echo missing $f; [ o/$(basename $f).o -nt inc/engine/fledge/generated/nemi_fdg.h ] || echo $f; done | grep -v missing | xargs -P4 -I% sh -c 'g++ -std=c++20 -O2 -DNDEBUG -w -include @WORK@/ow/inc/engine/fledge/generated/nemi_fdg.h -I@REPO@ -I@REPO@/engine/render -I@REPO@/third_party -I@REPO@/libraries/include -c @REPO@/engine/%.cpp -o o/$(basename %).o 2>&1 | grep -m3 error' )
+gcc -O2 -DNEMI_FLEDGE_LIBRARY -w -c @REPO@/engine/fledge/gpu.c -o o/gpu.o
+g++ -std=c++20 -O2 -DNDEBUG -w -include @WORK@/ow/inc/engine/fledge/generated/nemi_fdg.h -I@REPO@ -I@REPO@/engine/render -I@REPO@/third_party -I@REPO@/libraries/include -c t.cpp -o o/t.o 2>&1 | grep -m12 error | cut -c1-300
+g++ -static -Wl,-z,muldefs -Wl,--unresolved-symbols=ignore-all o/*.o ../sv/o/n_Fixed.o ../few/fdg.o ../gx/o_gcc/c_off.o -lm -lpthread -o t 2>&1 | grep -v warning | head -5 | cut -c1-300

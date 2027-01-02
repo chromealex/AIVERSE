@@ -1,0 +1,97 @@
+use game/race_bot as bot
+use game/num
+use game/vec
+use game/pairs
+use race_driver as driver
+
+fn _p(x,y,z:long) -> vec.V3 = vec.V3 { x:num.of(x), y:num.of(y), z:num.of(z) }
+
+test "race driver keeps the native hint and standalone row equivalent" {
+	let line = pairs.the(bot.make_race_line([_p(0,0,0),_p(1,2,64),_p(48,2,64),_p(48,0,0)]))
+	let ready = bot.prepare(bot.usual(),line)
+	for start in [long(0),1,2,3,7,2147483648,4294967295] {
+		for width in [0,1,2,3,4] {
+			let narrow = [unchecked(int(start))]
+			let wide = [start,long(99)]
+			let p = _p(9,88,22)
+			let a = driver.along(ready.line,p.x,p.z,narrow,width)
+			let b = bot.progress(ready.line,p,wide,width)
+			assert num.bits(a)==num.bits(b)&&narrow[0]==wide[0]&&wide[1]==99
+		}
+	}
+}
+
+test "race decisions reuse only private output and never the caller or a prior result" {
+	let line = pairs.the(bot.make_race_line([_p(0,0,0),_p(0,4,64),_p(48,2,64),_p(48,0,0)]))
+	let ready = bot.prepare(bot.usual(),line)
+	let state = bot.new_race_bot_state()
+	let view = bot.RaceBotView { position:_p(-1,0,3),velocity:_p(1,0,22),yaw:num.ratio(1,8),place:1,racers:1,opponents:[] }
+	let first = pairs.the(bot.step_prepared(ready,state,1,view))
+	let target = first.target_
+	let steer = first.input.steer
+	assert view.position==_p(-1,0,3)&&view.velocity==_p(1,0,22)&&view.yaw==num.ratio(1,8)
+	let words:[long] = [0,0,0]
+	let lanes = [num.zero(),num.zero()]
+	let car = [view.position.x,view.position.y,view.position.z,view.velocity.x,view.velocity.y,view.velocity.z,view.yaw]
+	let separate = array(7,num.zero())
+	assert driver.drive(ready.settings,ready.skill,ready.band,ready.line,words,lanes,car,1,1,[],[],separate)!=0
+	assert separate[0]==first.input.throttle&&separate[1]==first.input.brake&&separate[2]==steer
+	assert separate[3]==target.x&&separate[4]==target.y&&separate[5]==target.z&&separate[6]==first.target_speed
+	assert car[0]==view.position.x&&car[2]==view.position.z&&car[6]==view.yaw
+	view.position = _p(41,0,62)
+	view.yaw = num.ratio(3,8)
+	let second = pairs.the(bot.step_prepared(ready,state,2,view))
+	assert first.target_==target&&first.input.steer==steer&&second.target_!=target
+	let segment = state.segment
+	view.place = 0
+	assert bot.step_prepared(ready,state,3,view)==none&&state.last_tick==2&&state.segment==segment
+}
+
+// Native digests from tests/tools/fledge_race_bot.py.
+fn add(sum,v:u64) -> u64 = unchecked((sum^v)*1099511628211)
+fn sample(count:int) -> u64 = _run(count)??0
+fn _run(count:int) -> u64? {
+	let line = bot.make_race_line([_p(0,0,0),_p(0,4,64),_p(48,2,64),_p(48,0,0)])?
+	let cfg = bot.usual()
+	cfg.skill_milli = 925
+	cfg.rubber_band_milli = 125
+	let prepared = bot.prepare(cfg,line)
+	let s = bot.new_race_bot_state()
+	let car = bot.RaceBotOpponent { id:7, position:_p(0,0,0), velocity:_p(0,0,2) }
+	let view = bot.RaceBotView { position:_p(0,0,0), velocity:_p(0,0,0), yaw:num.zero(), place:2, racers:2, opponents:[car] }
+	let hint:[long] = [4294967295]
+	var sum = num.bits(line.length)
+	for i in 0..count {
+		view.position = _p(i%5-2,0,i%64)
+		view.velocity = _p(0,0,i%45)
+		car.position = _p(0,0,i%64+4)
+		view.place = 1+i%2
+		let out = bot.step_prepared(prepared,s,i+1,view)?
+		let far = bot.progress(prepared.line,view.position,hint,i%8)
+		let spot = bot.point(prepared.line,far-num.of(i%93))
+		sum = add(sum,num.bits(out.input.throttle))
+		sum = add(sum,num.bits(out.input.brake))
+		sum = add(sum,num.bits(out.input.steer))
+		sum = add(sum,num.bits(out.target_.x))
+		sum = add(sum,num.bits(out.target_.y))
+		sum = add(sum,num.bits(out.target_.z))
+		sum = add(sum,num.bits(out.target_speed))
+		sum = add(sum,num.bits(s.lane))
+		sum = add(sum,num.bits(s.lane_target))
+		sum = add(sum,num.bits(far))
+		sum = add(sum,num.bits(spot.point.x))
+		sum = add(sum,num.bits(spot.point.y))
+		sum = add(sum,num.bits(spot.point.z))
+		sum = add(sum,num.bits(spot.side.x))
+		sum = add(sum,num.bits(spot.side.y))
+		sum = add(sum,u64(s.segment))
+		sum = add(sum,u64(s.overtaking))
+		sum = add(sum,u64(hint[0]))
+		sum = add(sum,out.input.handbrake ? 1 : 0)
+	}
+	return sum
+}
+
+test "race bot matches 1024 native steering decisions and line queries" {
+	assert sample(1024)==(num.FLOAT ? u64(0x0c926092d67310e6) : u64(0x76641b8ba40c6db3))
+}

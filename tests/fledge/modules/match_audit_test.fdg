@@ -1,0 +1,78 @@
+// Simulation::runSystem. The declaration is deliberately wrong: a component
+// read does not cover writes, while a mutable resource read does.
+use game/command
+use game/common_components
+use game/game
+use game/game_state
+use game/host_systems
+use game/match_audit
+use game/match_run as run
+use game/pairs
+use game/pools
+use game/system_access as access
+
+fn _wrong(g:game.Game) {
+	g.owner.data[0].player++
+	g.owner.data[0].player++
+	push(pairs.the(g.grid_hits).queue,host_systems.GridHit {target_:g.owner.owner[0],slot:1,amount:1,damage_type:1})
+}
+
+fn _run() -> run.Run {
+	let r = run.new_run(1,20,0,false,run.Role.Offline)
+	let g = r.g
+	g.grid_hits = host_systems.GridHits {queue:[]}
+	pools.put(g.owner,game.create(g),common_components.new_owner())
+	run.add(r,"wrong",true,_wrong)
+	run.add(r,"undeclared",true,_wrong)
+	return r
+}
+
+test "match audit catches actual component and resource writes once per system and tick" {
+	let r = _run()
+	let d = access.read(access.named("wrong"),["Owner"])
+	r.systems[0].access = d
+	assert run.step(r)&&r.audit==none
+	let a = match_audit.watch(r)
+	assert run.step(r)&&len(a.findings)==2
+	let v = a.findings[0]
+	assert v.system=="wrong"&&v.what=="Owner"&&v.tick==1&&!v.of_world
+	assert a.findings[1].of_world&&a.findings[1].what=="GridHits"
+	access.read_world(d,["GridHits"])
+	assert run.step(r)&&len(a.findings)==3&&a.findings[2].tick==2
+	access.write(d,["Owner"])
+	assert run.step(r)&&len(a.findings)==3
+	// A neutral side is a distinct ECS resource even when the ordinary
+	// player component is writable.
+	access.write(d,["SideVision"])
+	r.systems[0].run = g=>push(g.side_vision.neutral,game_state.new_side_vision())
+	assert run.step(r)&&len(a.findings)==4
+	assert a.findings[3].of_world&&a.findings[3].what=="NeutralSideOf<SideVision>"
+}
+
+test "match audit attributes input to commands before flush" {
+	let r = _run()
+	r.shared[44] = c=>_wrong(r.g)
+	let c = command.new_command()
+	c.type_ = 44
+	c.player = 1
+	c.seq = 1
+	run.inject(r,c)
+	r.command_access = access.write_world(access.named("commands"),["GridHits"])
+	let a = match_audit.watch(r)
+	assert run.step(r)&&len(a.findings)==1
+	assert a.findings[0].system=="commands"&&a.findings[0].what=="Owner"&&a.findings[0].tick==0
+}
+
+test "match audit deduplicates aliases and caps diagnostics" {
+	let a = access.audit()
+	let x:[long] = [0]
+	for _ in 0..2 { access.observe(a,"X",false,o=>push(o,x[0])) }
+	access.observe(a,"X",true,o=>push(o,x[0]))
+	let d = access.named("nested")
+	for i in 0..2050 {
+		access.begin_check(a,d)
+		x[0]++
+		access.end_check(a,"nested",i)
+	}
+	assert len(a.findings)==4096&&a.findings[4095].tick==2047
+}

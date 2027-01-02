@@ -1,0 +1,412 @@
+use actor_project
+use game/command
+use game/num
+use game/pairs
+use game/headless_actor as fps
+use game/headless_project as projects
+use game/headless_replay as recordings
+use game/battle_project
+use game/match_setup as setup
+use game/headless_cli as cli
+use game/match_run as run
+use game/rule_scripts as callbacks
+use game/tables
+use game_data as data
+use headless_options as options
+use match_bytes
+
+fn _files() -> {str: [u8]} {
+	return {
+		"p/game.json": match_bytes.letters("{\"module\":\"actor\",\"maps\":[{\"file\":\"map.json\"}]}"),
+		"p/rules.json": match_bytes.letters("{\"actor\":{\"tickRate\":20,\"worldLimit\":900,\"mode\":\"deathmatch\",\"weapons\":[{\"damage\":10,\"range\":60}]}}"),
+		"p/map.json": match_bytes.letters("{\"players\":[{\"team\":1},{\"team\":2}],\"spawns\":[[0,0.01,0],[10,0.01,0]],\"colliders\":[{\"id\":1,\"min\":[-900,-2,-900],\"max\":[900,0,900]}]}")
+	}
+}
+
+fn _write(files: {str: [u8]}, name: str, bytes: [u8]) -> bool {
+	if has(files, name) { return false }
+	files[name] = bytes
+	return true
+}
+fn _play(files: {str: [u8]}, args: [str]) -> str! {
+	let a = options.parse(args,"p")?
+	return fps.play(a, name => has(files, name) ? files[name] : fail("missing"), (name, bytes) => _write(files, name, bytes))?
+}
+
+test "actor restores both matches before the first save, then resumes to the same tick" {
+	let files = _files()
+	let checked = _play(files, ["--max-seconds","1","--save","one","--verify-restore-at","0","--verify-restore-ticks","24"])?
+	assert starts_with(checked,"Result: winner=0 ticks=20 sim=")
+	assert has(files,"one")&&!has(files,"one.ai")
+	let sum = split(checked," ms\nChecksum: ")[1]
+	let plain = _play(files, ["--max-seconds","1"])?
+	assert ends_with(plain, sum)
+	let back = _play(files, ["--max-seconds","1","--load","one"])?
+	assert ends_with(back, sum)
+}
+test "FPS errors" {
+	let files = _files()
+	if let _ = _play(files, ["--load","missing"]) { assert false } else why { assert why=="cannot read FPS save" }
+	if let _ = _play(files, ["--load","p/map.json"]) { assert false } else why { assert why=="not a save state" }
+	if let _ = _play(files, ["--record","rep"]) { assert false } else why { assert why=="FPS runner: recording and RTS map generation are not supported" }
+	if let _ = _play(files, ["--save","p/map.json"]) { assert false } else why { assert why=="cannot write FPS save" }
+}
+
+test "the actor save starts at tick one and a rejected archive leaves the running world intact" {
+	let files = _files()
+	let asset: fn(str) -> str! = name => str(files["p/"+name])
+	let p = actor_project.read_project(asset, 0)?
+	let m = fps._open(p, 1, asset)?
+	_play(files, ["--max-seconds","1","--save","first"])?
+	let bytes = files["first"]
+	assert run.read(m.r, bytes)==""
+	assert m.r.g.tick==1
+	assert run.step(m.r)
+	let before = run.checksum(m.r)
+	bytes[len(bytes)-1] = int(bytes[len(bytes)-1])^1
+	assert run.read(m.r, bytes)=="state checksum mismatch after loading (different rules or map?)"
+	assert m.r.g.tick==2&&run.checksum(m.r)==before
+}
+
+test "actor map override accepts absolute and project-relative names before a zero-tick stop" {
+	let files = _files()
+	let chosen = files["p/map.json"]
+	files["p/maps/one.json"] = chosen
+	files["/fixture-one.json"] = chosen
+	let relative = _play(files,["--map","maps/one.json","--max-seconds","0"])?
+	let absolute = _play(files,["--map","/fixture-one.json","--max-seconds","0","--save","unused"])?
+	assert starts_with(absolute,"Result: winner=0 ticks=0 sim=")&&!has(files,"unused")
+	assert ends_with(absolute,split(relative," ms\nChecksum: ")[1])
+	if let _ = _play(files,["--map","/missing.json","--generate","x"]) { assert false } else why { assert why=="cannot open /missing.json" }
+	if let _ = _play(files,["--map","/fixture-one.json","--generate","x"]) { assert false } else why {
+		assert why=="FPS runner: recording and RTS map generation are not supported"
+	}
+}
+
+test "actor map override retains Windows volume and UNC roots" {
+	let drive = "Q:"
+	let other = "R:"
+	let share = "//fixture"
+	assert fps._windows_map(drive+"/p","/map.json")==drive+"/map.json"
+	assert fps._windows_map(drive+"/p",other+"/map.json")==other+"/map.json"
+	assert fps._windows_map(drive+"/p",drive+"map.json")==drive+"/p/map.json"
+	assert fps._windows_map(drive+"/p",share+"/map.json")==share+"/map.json"
+	assert fps._windows_map(share+"/p","/map.json")==share+"/map.json"
+}
+
+test "actor map override keeps actor dispatch separate from replay, report and desync tools" {
+	for flag in ["--quiet","--lua-twin-parity","--cow-snapshots","--dump","--profile"] {
+		assert options.mode(options.parse([flag],"p")?,true)=="actor"
+	}
+	for pair in [["--bench-paths","1"],["--bench-nav","1"],["--bench-group","1"],["--playtest","x"],["--softlock","x"]] {
+		assert options.mode(options.parse(pair,"p")?,true)=="actor"
+	}
+	assert options.mode(options.parse(["--replay","x"],"p")?,true)=="replay"
+	assert options.mode(options.parse(["--playtest-report","x"],"p")?,true)=="playtest-report"
+	assert options.mode(options.parse(["--desync-diff","x","y"],"p")?,true)=="desync-diff"
+}
+
+test "actor save retains consumed commands across load verify and save" {
+	let files = _files()
+	let read: fn(str) -> str! = name => str(files["p/"+name])
+	let p = actor_project.read_project(read,0)?
+	let original = fps._open(p,1,read)?
+	for i in 0..2 {
+		let c = command.new_command()
+		c.type_ = 1
+		c.tick = i
+		c.player = 1
+		c.seq = i+1
+		c.args_ = [500,0,0,0,0,long(i),0,0]
+		run.inject(original.r,c)
+	}
+	files["queued"] = run.write(original.r)
+	let result = _play(files,["--load","queued","--max-seconds","1","--save","first","--verify-restore-at","0","--verify-restore-ticks","2",
+		"--quiet","--profile","--tick-times","times","--checksum-log","sums"])?
+	assert starts_with(result,"Result: winner=0 ticks=20 sim=")&&len(split(result,"\n"))==2
+	assert !has(files,"times")&&!has(files,"sums")
+	let resumed = fps._open(p,1,read)?
+	let r = resumed.r
+	assert run.read(r,files["first"])==""
+	assert r.g.tick==1&&len(r.executed)==1&&len(r.pending)==1
+	assert r.executed[0].seq==1&&r.executed[0].args_[0]==500
+	assert r.pending[1][0].seq==2
+	assert run.step(r)&&len(r.executed)==2&&len(r.pending)==0
+	assert r.executed[1].tick==1&&r.executed[1].args_[5]==1
+	for _ in 2..20 { assert run.step(r) }
+	assert ends_with(result,"Checksum: "+str(unchecked(u64(run.checksum(r)))))
+}
+
+fn _mixed() -> {str:[u8]} {
+	let files = _files()
+	files["p/rules.json"] = match_bytes.letters(@"{""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128},
+		""types"":{""character"":{""health"":{""max"":100}},""pawn"":{""health"":{""max"":40}}},
+		""resources"":{""gold"":{""kind"":""stock"",""start"":7}},""nativeModules"":[{""id"":""income""}],
+		""victory"":{""mode"":""survive"",""seconds"":600}}")
+	files["p/mixed.json"] = match_bytes.letters(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},{""type"":""pawn"",""owner"":2,""pos"":[9,9]}],
+		""spawns"":[[6,0.01,4],[6,0.01,8]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[12,0,12]}]}")
+	return files
+}
+
+fn _cli(files: {str:[u8]}, args:[str]) -> cli.Reply {
+	return cli.run(args, "p", "test", name => has(files, name) ? files[name] : fail("missing"), (name, bytes) => _write(files, name, bytes))
+}
+
+test "actor shared map override saves both grid and characters through the CLI" {
+	let files = _mixed()
+	let checked = _cli(files, ["--map","mixed.json","--seed","7","--max-seconds","1","--save","first","--verify-restore-at","0","--verify-restore-ticks","3"])
+	assert checked.code==0&&starts_with(checked.out,"Result: winner=0 ticks=20 sim=")
+	let read: fn(str) -> str! = name => str(files["p/"+name])
+	let p = actor_project.read_project(read,0)?
+	p.map_ = read("mixed.json")?
+	let m = fps._open(p,7,read)?
+	let g = m.r.g
+	assert g.core.grid&&g.shared_match!=none&&m.h.shared!=none&&m.r.module==none
+	assert run.read(m.r,files["first"])==""
+	assert g.tick==1&&len(g.character_unit.owner)==2&&len(g.unit.owner)==4
+	assert len(g.core.native.entries)==1
+	let resumed = _cli(files, ["--map","mixed.json","--seed","7","--max-seconds","1","--load","first"])
+	assert resumed.code==0&&ends_with(resumed.out,split(checked.out," ms\nChecksum: ")[1])
+}
+
+test "actor shared validation requires both rule types and grid size" {
+	let files = _mixed()
+	let rules = data.parse(str(files["p/rules.json"]))?
+	data.put(data.member(rules,"actor"),"unitType",data.text_of("ghost"))
+	files["p/rules.json"] = match_bytes.letters(data.write(rules))
+	let bad = _cli(files, ["--map","mixed.json","--max-seconds","0"])
+	assert bad.code==2&&bad.error=="error: actor.unitType: unknown type 'ghost'"
+	assert _cli(files, ["--max-seconds","0"]).code==0
+	files["p/rules.json"] = match_bytes.letters(data.write(data.without(rules,"types")))
+	assert _cli(files, ["--map","mixed.json","--max-seconds","0"]).code==0
+	let map_ = data.parse(str(files["p/mixed.json"]))?
+	files["p/mixed.json"] = match_bytes.letters(data.write(data.without(map_,"colliders")))
+	let missing = _cli(files, ["--map","mixed.json","--max-seconds","0"])
+	assert missing.code==2&&missing.error=="error: rules: no types defined"
+	files["p/rules.json"] = _mixed()["p/rules.json"]
+	let grid = _cli(files, ["--map","mixed.json","--max-seconds","0"])
+	assert grid.code==2&&grid.error=="error: actor::host: the simulation does not run a world-space map"
+}
+
+test "actor shared planet override survives the verification world" {
+	let files = _mixed()
+	let read:fn(str)->str! = name=>str(files["p/"+name])
+	let p = actor_project.read_project(read,0)?
+	p.map_ = read("mixed.json")?
+	for ways in [0,1] {
+		let m = fps._configured(p,7,ways,read)?
+		let expected = ways==0 ? 1<<30 : 0
+		assert pairs.the(m.r.g.state).grid.sphere_hpa_min_cells==expected
+		fps._verify(m.r,p,1,ways,read)?
+		assert m.r.g.tick==0&&pairs.the(m.r.g.state).grid.sphere_hpa_min_cells==expected
+	}
+}
+
+test "actor CLI preserves file diagnostics and native setup precedence" {
+	let files = _files()
+	let path = fps._map_path("p","override")
+	let absent = _cli(files,["--map","override","--record","bad"])
+	assert absent.code==2&&absent.out==""&&absent.error=="error: cannot open "+path
+	files[path] = match_bytes.letters("{")
+	let broken = _cli(files,["--map","override","--generate","bad"])
+	assert broken.code==2&&broken.error=="error: "+path+": JSON error at 1:2: expected key"
+	files[path] = []
+	assert _cli(files,["--map","override"]).error=="error: "+path+": JSON error at 1:1: unexpected end"
+	for text in ["{}","[]"] {
+		files[path] = match_bytes.letters(text)
+		assert _cli(files,["--map","override"]).error=="error: rules: no types defined"
+	}
+	files["p/game.json"] = match_bytes.letters("{")
+	assert _cli(files,[]).error=="error: p/game.json: JSON error at 1:2: expected key"
+	assert _cli(files,["--project","absent"]).error=="error: cannot open absent/game.json"
+	files["p/game.json"] = match_bytes.letters(@"{""module"":""actor"",""maps"":[{""file"":""other""}]}")
+	assert _cli(files,["--map","override"]).error=="error: actor project: cannot read other"
+}
+
+test "actor CLI workers leave native save and continuation unchanged" {
+	let files = _files()
+	files["p/rules.json"] = match_bytes.letters(@"{""actor"":{""mode"":""deathmatch"",""tickRate"":20,""worldLimit"":900}}")
+	files["p/map.json"] = match_bytes.letters(@"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[1,1,1],[10,1,1]],
+		""colliders"":[{""id"":1,""min"":[-900,-2,-900],""max"":[900,0,900]}]}")
+	for workers in ["0","1","4"] {
+		let first = _cli(files,["--seed","1","--max-seconds","1","--workers",workers,"--save",workers,"--save-at","0","--verify-restore-at","0","--verify-restore-ticks","0"])
+		assert first.code==0&&starts_with(first.out,"Result: winner=0 ticks=20 sim=")
+		if !num.FLOAT { assert ends_with(first.out,"Checksum: 17287851311236580630") }
+		assert match_bytes.same(files["0"],files[workers])
+		let back = _cli(files,["--seed","1","--max-seconds","1","--load",workers,"--workers","1"])
+		assert back.code==0&&ends_with(back.out,split(first.out," ms\nChecksum: ")[1])
+	}
+}
+
+test "ActorRunner keeps loose views and missing simulation chunks out of shared map JSON" {
+	let files = _files()
+	files["p/map.json"] = match_bytes.letters(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},{""type"":""pawn"",""owner"":2,""pos"":[9,9]}],""spawns"":[[6,0.01,4],[6,0.01,8]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[12,0,12]}]}")
+	let base = @"{""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128},""types"":{""character"":{""health"":{""max"":100}},""pawn"":{""health"":{""max"":40}}},""victory"":{""mode"":""survive"",""seconds"":600}"
+	let args = ["--seed","7","--max-seconds","1"]
+	files["p/rules.json"] = match_bytes.letters(base+@",""viewScripts"":[""scripts/view/main.lua""]}")
+	let view = _play(files,args)?
+	assert ends_with(view,num.FLOAT ? "18228577992136597985" : "9074496246277048313")
+	files["p/scripts/view/main.lua"] = match_bytes.letters("error('never runs')")
+	assert ends_with(_play(files,args)?,split(view,"Checksum: ")[1])
+	files["p/rules.json"] = match_bytes.letters(base+@",""scripts"":[""scripts/tick.lua""]}")
+	files["p/scripts/tick.lua"] = match_bytes.letters("on('tick',function(t) game.log('tick',t) end)")
+	let script = _play(files,args)?
+	assert ends_with(script,num.FLOAT ? "8251407604373878063" : "6320791823382133615")
+}
+
+fn _bench_registration(files:{str:[u8]},path,key,value:str) -> ! {
+	let doc = data.parse(str(files[path]))?
+	data.put(doc,key,data.parse(value)?)
+	files[path] = match_bytes.letters(data.write(doc))
+}
+
+test "shared actor runs bench from either document and resumes its handler after load" {
+	for path in ["p/rules.json","p/mixed.json"] {
+		let files = _mixed()
+		_bench_registration(files,path,"fledgeRules",@"[""bench""]")?
+		// The stock benchmark configures its mode through a start trigger.
+		_bench_registration(files,"p/mixed.json","triggers",@"[{""id"":""cfg"",""once"":true,
+			""event"":{""type"":""start""},""actions"":[{""type"":""setVariable"",""name"":""bench_mode"",""value"":1}]}]")?
+		let args = ["--map","mixed.json","--seed","7","--max-seconds","1"]
+		let checked = _cli(files,["--map","mixed.json","--seed","7","--max-seconds","1",
+			"--save","first","--verify-restore-at","0","--verify-restore-ticks","3"])
+		assert checked.code==0&&starts_with(checked.out,"Result: winner=0 ticks=20 sim=")
+		let read:fn(str)->str! = name=>str(files["p/"+name])
+		let p = actor_project.read_project(read,0)?
+		p.map_ = read("mixed.json")?
+		let m = fps._open(p,7,read)?
+		let g = m.r.g
+		assert g.core.grid&&m.h.shared!=none&&run.read(m.r,files["first"])==""
+		let s = pairs.the(callbacks.of(g))
+		assert g.tick==1&&s.started&&s.errors==0&&len(s.handlers)==2
+		let state = callbacks.state(g)
+		assert tables.whole(state,"mode")==1&&tables.number(state,"sum")>num.zero()
+		// Only the tick handler can repopulate this accumulator after restore.
+		tables.set_number(state,"sum",num.zero())
+		assert run.step(m.r)&&tables.number(callbacks.state(g),"sum")>num.zero()
+		for _ in 2..20 { assert run.step(m.r) }
+		let final = "Checksum: "+str(unchecked(u64(run.checksum(m.r))))
+		assert ends_with(checked.out,final)
+		push(args,"--load")
+		push(args,"first")
+		let resumed = _cli(files,args)
+		assert resumed.code==0&&ends_with(resumed.out,final)
+	}
+}
+
+test "actor rejects bench in a pure arena and mixed or repeated shared registrations" {
+	for path in ["p/rules.json","p/map.json"] {
+		let arena = _files()
+		_bench_registration(arena,path,"fledgeRules",@"[""bench""]")?
+		let denied = _cli(arena,["--max-seconds","0"])
+		assert denied.code==2&&contains(denied.error,"fledgeRules")
+	}
+	for path in ["p/rules.json","p/mixed.json"] {
+		let other = path=="p/rules.json" ? "p/mixed.json" : "p/rules.json"
+		let files = _mixed()
+		let args = ["--map","mixed.json","--max-seconds","0"]
+		_bench_registration(files,path,"fledgeRules",@"[""bench""]")?
+		_bench_registration(files,other,"fledgeRules",@"[""bench""]")?
+		let duplicate = _cli(files,args)
+		assert duplicate.code==2&&contains(duplicate.error,"duplicate fledgeRules")
+		files[other] = _mixed()[other]
+		_bench_registration(files,other,"scripts",@"[""scripts/bench.lua""]")?
+		let mixed = _cli(files,args)
+		assert mixed.code==2&&contains(mixed.error,"cannot mix fledgeRules and scripts")
+	}
+}
+
+fn _game_files(shared:bool) -> {str:[u8]} {
+	let files = shared ? _mixed() : _files()
+	let path = shared ? "mixed.json" : "map.json"
+	files["p/game.json"] = match_bytes.letters("{\"module\":\"game\",\"maps\":[{\"file\":\""+path+"\"}]}")
+	return files
+}
+
+fn _no_read(path:str) -> str! { fail("unexpected restart read: "+path) }
+
+test "offline game opens shared bench from rules or map and recreates independent handlers on restart" {
+	for path in ["p/rules.json","p/mixed.json"] {
+		let files = _game_files(true)
+		_bench_registration(files,path,"fledgeRules",@"[""bench""]")?
+		_bench_registration(files,"p/mixed.json","triggers",@"[{""id"":""cfg"",""once"":true,
+			""event"":{""type"":""start""},""actions"":[{""type"":""setVariable"",""name"":""bench_mode"",""value"":6}]}]")?
+		let read:fn(str)->str! = name=>has(files,name) ? str(files[name]) : fail("missing "+name)
+		let args = options.parse(["--seed","7"],"p")?
+		let doc = data.parse(read("p/rules.json")?)?
+		let level = data.parse(read("p/mixed.json")?)?
+		assert setup.world_space(level)&&setup.grid_content(doc,level)
+		if let _ = battle_project.entries(doc,level) { assert false } else why {
+			assert why=="actor: fledgeRules are not supported"
+		}
+		let project = projects.open(args,read)?
+		let r = project.run
+		assert project.module=="game"&&r.g.core.grid&&r.g.shared_match!=none
+		let rep = recordings.recording(r,"test",project.module,project.rules_path,project.map_path,read)
+		let prepared = projects.prepare(args,read)?
+		let live = projects.open_prepared(args,prepared,read)?.run
+		let initial = run.checksum(r)
+		assert run.step(r)&&run.step(live)
+		let s = pairs.the(callbacks.of(live.g))
+		assert s.started&&s.errors==0&&len(s.handlers)==2&&tables.whole(callbacks.state(live.g),"mode")==6
+		assert len(s.data.owner)>=2&&callbacks.has_data(live.g,s.data.owner[0],"hp")
+		callbacks.say(live.g,"only in the live world")
+		let fresh = projects.restart(prepared.wish,_no_read)?
+		let copy = pairs.the(callbacks.of(fresh.g))
+		assert !copy.started&&len(copy.data.owner)==0&&len(copy.handlers)==2
+		assert !any(copy.said,x=>x.text=="only in the live world")
+		assert fresh.g.tick==0&&run.checksum(fresh)==initial
+		assert run.step(fresh)&&run.checksum(fresh)==run.checksum(r)
+		let replayed = projects.restore(rep,read)?
+		assert run.step(replayed)&&run.checksum(replayed)==run.checksum(r)
+		for _ in 1..4 {
+			assert run.step(r)&&run.step(fresh)&&run.step(replayed)
+			assert run.checksum(r)==run.checksum(fresh)&&run.checksum(r)==run.checksum(replayed)
+		}
+		for role in [run.Role.Authority,run.Role.LockstepPeer,run.Role.ReplicaClient,run.Role.Mirror] {
+			if let _ = projects.restore_role(rep,read,0,-1,0,role) { assert false } else why {
+				assert contains(why,"fledgeRules")
+			}
+		}
+	}
+}
+
+fn _game_rejected(files:{str:[u8]},reason:str) -> ! {
+	let args = options.parse([],"p")?
+	let read:fn(str)->str! = name=>has(files,name) ? str(files[name]) : fail("unexpected read: "+name)
+	if let _ = projects.open(args,read) { assert false } else why { assert contains(why,reason) }
+}
+
+test "offline game requires grid content and rejects duplicated or mixed shared handlers" {
+	for path in ["p/rules.json","p/map.json"] {
+		let files = _game_files(false)
+		_bench_registration(files,path,"fledgeRules",@"[""bench""]")?
+		_game_rejected(files,"actor: fledgeRules are not supported")?
+	}
+	for path in ["p/rules.json","p/mixed.json"] {
+		let other = path=="p/rules.json" ? "p/mixed.json" : "p/rules.json"
+		let files = _game_files(true)
+		_bench_registration(files,path,"fledgeRules",@"[""bench""]")?
+		_bench_registration(files,other,"fledgeRules",@"[""bench""]")?
+		_game_rejected(files,"duplicate fledgeRules")?
+		files[other] = _game_files(true)[other]
+		_bench_registration(files,other,"scripts",@"[""scripts/custom.lua""]")?
+		_game_rejected(files,"cannot mix fledgeRules and scripts")?
+		files[other] = _game_files(true)[other]
+		_bench_registration(files,"p/rules.json","$scriptSources",@"{""scripts/std/waves.lua"":""return false""}")?
+		_game_rejected(files,"cannot mix fledgeRules with simulation script overrides")?
+	}
+}
+
+test "offline shared game checks dependencies after embedding the view" {
+	let files = _game_files(true)
+	_bench_registration(files,"p/rules.json","fledgeRules",@"[""bench""]")?
+	_bench_registration(files,"p/mixed.json","viewScripts",@"[""scripts/view/main.fdg""]")?
+	files["p/scripts/view/main.fdg"] = match_bytes.letters("require('std.waves')")
+	files["p/scripts/std/waves.lua"] = match_bytes.letters("return false")
+	_game_rejected(files,"cannot mix fledgeRules with simulation script overrides")?
+	files["p/scripts/view/main.fdg"] = match_bytes.letters("// local view only")
+	_bench_registration(files,"p/rules.json","voxelGame","{}")?
+	_game_rejected(files,"actor: fledgeRules are not supported")?
+}

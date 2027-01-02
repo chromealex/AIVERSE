@@ -1,0 +1,201 @@
+// Script.cpp kPrelude and Lua 5.4 lstrlib.c. Only literal formats can be
+// checked before AUTO selects the project. Serial VM work, GPU/SIMD exempt.
+use game/twin_tick as vm
+use game/twin_base as base
+use game/twin_syntax as syntax
+use game/game
+use script_numbers
+
+fn _digit(c:int) -> bool = c>='0'&&c<='9'
+fn _flag(c:int) -> bool = c=='-'||c=='+'||c==' '||c=='#'||c=='0'
+
+// Keep Lua's prelude check separate. Even the second '%' in '%%p'
+// begins a match, and the check precedes all __tostring conversions.
+fn _addresses(s:str) -> bool {
+	for i in 0..len(s) {
+		if s[i]!='%' { continue }
+		var j=i+1
+		while j<len(s)&&(_flag(s[j])||_digit(s[j])||s[j]=='.') { j++ }
+		if j<len(s)&&s[j]=='p' { return true }
+	}
+	return false
+}
+
+// Each entry is either constant text or a checked specifier with its
+// flags, width and optional precision. These are private operand nodes,
+// never visited by the evaluator. Their two integer slots carry width
+// and precision, leaving the actual call site line on the parent.
+fn compile(s:str) -> [syntax.Node]! {
+	let parts:[syntax.Node]=[]
+	if _addresses(s) { return [syntax.Node {line:0,op:"addresses",text:"",args:[]}] }
+	var i=0
+	var start=0
+	while i<len(s) {
+		if s[i]!='%' {
+			i++
+			continue
+		}
+		// Cap the plan as well as result bytes. A single token can contain
+		// thousands of escapes without hitting the syntax node limit.
+		if len(parts)>=4096 { fail("string.format has too many conversions") }
+		if i>start { push(parts,syntax.Node {line:0,op:"literal",text:s[start..i],args:[]}) }
+		i++
+		if i<len(s)&&s[i]=='%' {
+			start=i
+			i++
+			continue
+		}
+		let first=i
+		while i<len(s)&&_flag(s[i]) { i++ }
+		let flags=s[first..i]
+		let from=i
+		var width=0
+		while i<len(s)&&i-from<2&&_digit(s[i]) {
+			width=10*width+s[i]-'0'
+			i++
+		}
+		var precision= -1
+		if i<len(s)&&s[i]=='.' {
+			i++
+			let at=i
+			precision=0
+			while i<len(s)&&i-at<2&&_digit(s[i]) {
+				precision=10*precision+s[i]-'0'
+				i++
+			}
+		}
+		if i>=len(s)||i-first>20 { fail("unsupported string.format") }
+		let kind=s[i..i+1]
+		if !contains("cdiuoxXqs",kind)||kind=="q"&&first!=i||kind=="c"&&precision>=0 {
+			fail("unsupported string.format conversion")
+		}
+		let allowed=contains("di",kind) ? "-+0 " : contains("oxX",kind) ? "-#0" : kind=="u" ? "-0" : "-"
+		for j in 0..len(flags) {
+			if !contains(allowed,flags[j..j+1]) { fail("unsupported string.format flag") }
+		}
+		let spec=syntax.Node {line:precision,op:"precision",text:"",args:[]}
+		push(parts,syntax.Node {line:width,op:kind,text:flags,args:[spec]})
+		i++
+		start=i
+	}
+	if start<len(s) { push(parts,syntax.Node {line:0,op:"literal",text:s[start..],args:[]}) }
+	return parts
+}
+
+fn _pad(c:str,n:int) -> str = n>0 ? join(array(n,c),"") : ""
+
+fn _quote(h:vm.Hook,s:str) -> str! {
+	let bytes:[u8]=[34]
+	vm._slots(h,len(s))?
+	for i in 0..len(s) {
+		let c=s[i]
+		if c==34||c==92||c==10 {
+			push(bytes,92)
+			push(bytes,c)
+		} else if c<32||c==127 {
+			push(bytes,92)
+			let d=str(c)
+			if i+1<len(s)&&_digit(s[i+1]) {
+				for j in 0..3-len(d) { push(bytes,48) }
+			}
+			for j in 0..len(d) { push(bytes,d[j]) }
+		} else { push(bytes,c) }
+		if len(bytes)>=h.strings.left { fail("twin string budget exceeded") }
+	}
+	push(bytes,34)
+	return str(bytes)
+}
+
+fn _digits(n:u64,kind:str) -> str {
+	if !contains("oxX",kind) { return str(n) }
+	let radix:u64=kind=="o" ? 8 : 16
+	let alphabet=kind=="X" ? "0123456789ABCDEF" : "0123456789abcdef"
+	var x=n
+	var s=""
+	while true {
+		let i=int(x%radix)
+		s=alphabet[i..i+1]+s
+		x/=radix
+		if x==0 { return s }
+	}
+}
+
+fn _field(h:vm.Hook,spec:syntax.Node,v:vm.Value,index:int) -> str! {
+	let kind=spec.op
+	let width=spec.line
+	let prec=spec.args[0].line
+	let flags=spec.text
+	let left=contains(flags,"-")
+	let error="prelude:31: bad argument #"+str(index)+" to 'fmt' ("
+	if kind=="q" {
+		if v.kind==vm.STRING { return _quote(h,v.text)? }
+		if v.kind==vm.INTEGER&&v.n==(-9223372036854775807-1) { return "0x8000000000000000" }
+		return vm._display(v,false)
+	}
+	var digits=""
+	var prefix=""
+	if kind=="s" {
+		digits=vm._display(v,false)
+		if (flags!=""||width!=0||prec>=0)&&contains(digits,"\0") { fail(error+"string contains zeros)") }
+		if prec>=0&&len(digits)>prec { digits=digits[..prec] }
+	} else {
+		var n=v.n
+		if v.kind==vm.STRING {
+			let parsed=script_numbers.scan(v.text,0)
+			if parsed.valid { n=parsed.value }
+			else if is_f64(v.text) {
+				let f=f64(v.text)
+				if !(f>= -9223372036854775808.0&&f<9223372036854775808.0)||f64(long(f))!=f {
+					fail(error+"number has no integer representation)")
+				}
+				n=long(f)
+			} else { fail(error+"number expected, got string)") }
+		} else if v.kind!=vm.INTEGER { fail(error+"number expected, got "+base.kind(v)+")") }
+		if kind=="c" {
+			let bytes:[u8]=[int(n&255)]
+			digits=str(bytes)
+		} else {
+			let signed=contains("di",kind)
+			let mag=signed&&n<0 ? unchecked(u64(0)-u64(n)) : unchecked(u64(n))
+			if signed {
+				if n<0 { prefix="-" }
+				else if contains(flags,"+") { prefix="+" }
+				else if contains(flags," ") { prefix=" " }
+			} else if contains(flags,"#")&&n!=0&&kind!="o" { prefix="0"+kind }
+			if n!=0||prec!=0 { digits=_digits(mag,kind) }
+			digits=_pad("0",prec-len(digits))+digits
+			if kind=="o"&&contains(flags,"#")&&!starts_with(digits,"0") { digits="0"+digits }
+			if !left&&prec<0&&contains(flags,"0") { digits=_pad("0",width-len(prefix)-len(digits))+digits }
+		}
+	}
+	let space=_pad(" ",width-len(prefix)-len(digits))
+	return left ? prefix+digits+space : space+prefix+digits
+}
+
+fn render(h:vm.Hook,g:game.Game,parts:[syntax.Node],values:[vm.Value]) -> vm.Value! {
+	if len(parts)>0&&parts[0].op=="addresses" { fail("string.format: %p shows addresses") }
+	for i in 0..len(values) {
+		let v=values[i]
+		if v.kind!=vm.STRING&&v.kind!=vm.INTEGER&&v.kind!=vm.BOOLEAN&&v.kind!=vm.NIL {
+			values[i]=vm._tostring(h,g,v)?
+		}
+	}
+	let out:[str]=[]
+	var index=0
+	let line=h.line
+	h.line=0
+	for p in parts {
+		vm._spend(h)?
+		var s=p.text
+		if p.op!="literal" {
+			if index>=len(values) { fail("prelude:31: bad argument #"+str(index+2)+" to 'fmt' (no value)") }
+			s=_field(h,p,values[index],index+2)?
+			index++
+		}
+		if len(s)>h.strings.left { fail("twin string budget exceeded") }
+		h.strings.left-=len(s)
+		push(out,s)
+	}
+	h.line=line
+	return vm._text(join(out,""))
+}

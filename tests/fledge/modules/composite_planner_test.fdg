@@ -1,0 +1,143 @@
+use game/composite_planner as plan
+use game/vec
+use game/num
+
+fn pt(x:int) -> vec.V2 = vec.V2 {x:num.of(x),y:num.zero()}
+
+test "composite planner accepts the complete unsigned visit budget" {
+	let p=plan.new_composite_planner()
+	let q=plan.new_composite_query()
+	q.max_visits=0xffffffff
+	let crossing=plan.CompositeTransition {region_a:0,region_b:1,a:pt(3),b:pt(4),cost:0}
+	plan.composite_planner_build(p,[0,0],v=>num.steps(v.x)>>18,none,[crossing],[])
+	let r=plan.find_path(p,pt(3),pt(4),q)
+	assert r.reached&&r.cost==256
+}
+
+fn _region(v:vec.V2) -> long = (num.steps(v.x)>>18)&0xffffffff
+fn _solve(k:long,a,b:vec.V2,budget:long,leg:plan.CompositeLeg) -> bool {
+	if budget==0||k==3 { return false }
+	// The planner owns the exact endpoints, even if an algorithm returns cell centres.
+	leg.points=[pt(11),vec.V2 {x:a.x,y:num.of(k)},pt(12)]
+	leg.cost=k*912
+	return true
+}
+fn _edge(a,b:int,cost:long,both:bool) -> plan.CompositeLink =
+	plan.CompositeLink {from:pt(a),to:pt(b),region_from:a>>2,region_to:b>>2,cost,bidirectional:both,enabled:true}
+fn _door(a,b:int,cost:long) -> plan.CompositeTransition =
+	plan.CompositeTransition {a:pt(a),b:pt(b),region_a:a>>2,region_b:b>>2,cost}
+
+fn _add(h,v:long) -> long = ((h^(v&0xffffffff))*16777619)&0xffffffff
+fn _sum(hash:long,p:plan.CompositePlanner,r:plan.CompositePath) -> long {
+	var h=_add(hash,r.reached ? 1 : 0)
+	h=_add(h,r.abstract_unreachable ? 1 : 0)
+	h=_add(h,r.cost)
+	h=_add(h,len(r.points))
+	for v in r.points { h=_add(h,num.steps(v.x)); h=_add(h,num.steps(v.y)) }
+	h=_add(h,len(r.steps))
+	for s in r.steps {
+		h=_add(h,s.kind)
+		h=_add(h,s.region)
+		h=_add(h,s.link_)
+		h=_add(h,s.cost)
+		h=_add(h,s.first)
+		h=_add(h,s.last)
+	}
+	h=_add(h,plan.cached_legs(p))
+	return _add(h,long(p.leg_searches))
+}
+
+test "composite planner reproduces C++ route steps and cache activity across live edits" {
+	let p=plan.new_composite_planner()
+	plan.use_cache(p,plan.new_composite_leg_cache())
+	let doors=[_door(3,4,1),_door(7,8,0),_door(3,4,888)]
+	let links=[_edge(1,1,1,false),_edge(2,9,16,false),_edge(10,3,1025,true),_edge(4,7,0,true)]
+	plan.composite_planner_build(p,[0,1,2],_region,_solve,doors,links)
+	// Rolling FNV of the scalar fields in CompositePlanner.h, fixed and float.
+	let expected:[long]=[900213560,2499860931,3366541082,1055810121,869551655,1358598949,3562211480,613631123]
+	var hash:long=2166136261
+	for k in 0..8 {
+		let q=plan.new_composite_query()
+		if k==0 { q.max_visits=0xffffffff }
+		if k==1 { q.max_visits=1 }
+		if k==2 { plan.set_link_enabled(p,1,false) }
+		if k==3 { plan.set_region(p,1,3) }
+		if k==4 { plan.set_transitions(p,[]) }
+		if k==5 { plan.set_links(p,[]); plan.set_transitions(p,doors); plan.set_region(p,1,1) }
+		if k==6 { plan.set_links(p,links); q.line_of_sight=(a,b)=>true }
+		if k==7 {
+			plan.set_region(p,0,plan.COMPOSITE_NONE)
+			plan.mark_dirty(plan.cache(p),2)
+			q.leg_budget=0
+		}
+		for i in 0..7 {
+			for j in 0..7 {
+				hash=_sum(hash,p,plan.find_path(p,pt(i*2-1),pt(12-j*2),q))
+			}
+		}
+		if hash!=expected[k] { fail($"stage {k}, got {hash}, expected {expected[k]}") }
+	}
+	assert p.leg_searches==41&&plan.cached_legs(p)==17
+}
+
+test "composite planner owns definitions, drops stale failures and preserves external legs" {
+	let p=plan.new_composite_planner()
+	let q=plan.new_composite_query()
+	let selectors:[u32]=[0,1]
+	let door=_door(3,4,0)
+	let jump=_edge(2,5,8,false)
+	plan.composite_planner_build(p,selectors,_region,_solve,[door],[jump])
+	selectors[0]=3
+	door.cost=777
+	jump.enabled=false
+	assert plan.region_count(p)==2&&plan.region(p,0)==0&&plan.region(p,2)==plan.COMPOSITE_NONE
+	assert p.transitions[0].cost==0&&p.links[0].enabled
+	plan.set_link_enabled(p,7,false)
+	plan.set_region(p,2,0)
+	let a=pt(1)
+	let b=pt(2)
+	plan.set_links(p,[])
+	plan.set_transitions(p,[])
+	assert plan.find_path(p,a,b,q).reached
+	assert plan.find_path(p,b,a,q).reached&&p.leg_searches==1
+	plan.set_region(p,0,3)
+	assert !plan.find_path(p,a,b,q).reached&&p.leg_searches==2
+	assert !plan.find_path(p,b,a,q).reached&&p.leg_searches==2
+	plan.set_region(p,0,0)
+	assert plan.find_path(p,b,a,q).reached&&p.leg_searches==3
+	let external=plan.copy_cache(plan.cache(p))
+	let key=plan.key(0,a,b)
+	if let e=plan.cache_find(external,key) { e.leg.points[1]=pt(12) }
+	else { assert false }
+	assert plan.find_path(p,a,b,q).points[1]==a
+	plan.use_cache(p,external)
+	plan.composite_planner_build(p,[0,1],_region,_solve,[],[])
+	assert plan.find_path(p,a,b,q).points[1]==pt(12)&&p.leg_searches==3
+	plan.use_cache(p,none)
+	assert plan.cached_legs(p)==0&&plan.cache_find(external,key)!=none
+	let graph=plan.crossings([0,1],[])
+	let fast=plan.for_crossings(graph,external,_region,_solve)
+	plan.set_region(fast,0,0)
+	assert plan.cached_legs(fast)==0
+	plan.set_region(fast,0,1)
+	assert graph.regions[0]==0&&plan.region(fast,0)==1
+}
+
+test "composite planner favours a walk then a crossing on equal link costs" {
+	let p=plan.new_composite_planner()
+	let q=plan.new_composite_query()
+	plan.composite_planner_build(p,[0],_region,_solve,[_door(1,2,0)],[_edge(1,2,256,true)])
+	let a=pt(1)
+	let b=pt(2)
+	let walk=plan.find_path(p,a,b,q)
+	assert walk.cost==256&&walk.steps[0].kind==plan.LEG
+	plan.set_region(p,0,3)
+	let crossing=plan.find_path(p,a,b,q)
+	assert crossing.cost==256&&crossing.steps[0].kind==plan.CROSS
+	plan.set_transitions(p,[])
+	let back=plan.find_path(p,b,a,q)
+	assert back.cost==256&&back.steps[0].kind==plan.LINK&&back.steps[0].link_==0
+	assert !plan.find_path(p,a,pt(13),q).abstract_unreachable
+	q.max_visits=0
+	assert plan.find_path(p,a,a,q).abstract_unreachable
+}

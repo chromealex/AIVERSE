@@ -1,0 +1,259 @@
+// WorldProcessesPlanetBankPipeline.h. The system runs at the ordered ECS
+// barrier. Undo records live only for one batch, never in the saved state.
+// GPU-TWIN and SIMD exempt for serial publication of up to 16 edits.
+use ecs_world as world
+use fracture
+use forest
+use nature_falls as terra
+use game/process_forest_authority as authority
+use game/process_roots as roots
+use game/archive as ar
+use game/crossing
+use game/game
+use game/game_state as state
+use game/match_run as run
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/planet_surface_state as terrain
+use game/planets
+use game/pools
+use game/process_bank as bank
+use game/process_bank_config as settings
+use game/process_foundation as support
+use game/process_frame as frames
+use game/process_sediment as sediment
+use game/surface
+use processes
+use game/common_components
+use game/nereid_sphere_water
+use game/planet_sea_volume
+use shatter
+
+const ID = "worldprocess.planet_bank_pipeline"
+const MAXIMUM: u64 = 18446744073709551615
+
+struct Status {
+	attempt,success: long
+	rejected,completed,moved,transported: u64
+}
+
+struct Runtime {
+	cfg: settings.Config
+	graph: fracture.Structure?
+	soils: pools.Pool[bank.Soil]
+	rows: pools.Pool[sediment.Transport]
+	status: Status?
+	trees: authority.Runtime?
+	roots_owner: roots.Runtime?
+}
+
+fn fresh() -> Status = Status {attempt:processes.NEVER,success:processes.NEVER,rejected:0,completed:0,moved:0,transported:0}
+
+fn io(a: ar.Archive,x: Status) -> Status {
+	let attempt = ar.half(a,x.attempt)
+	let success = ar.half(a,x.success)
+	let rejected = ar.unsigned(a,x.rejected)
+	let completed = ar.unsigned(a,x.completed)
+	let moved = ar.unsigned(a,x.moved)
+	let transported = ar.unsigned(a,x.transported)
+	if !a.writing&&success!=processes.NEVER&&(attempt==processes.NEVER||success>attempt) { ar.fail(a) }
+	return Status {attempt,success,rejected,completed,moved,transported}
+}
+
+fn _order(g: game.Game,p: Runtime,s: surface.Surface) -> [settings.Entry]? {
+	let cfg = p.cfg
+	if len(cfg.banks)==0||len(cfg.banks)>16||len(p.rows.owner)!=len(cfg.banks)||cfg.ms<=0||cfg.ms>1000 { return none }
+	let bodies: {int:bool} = {}
+	let cells: {int:bool} = {}
+	let fixed: {u64:bool} = {}
+	let seen: {u64:bool} = {}
+	let order: [settings.Entry] = []
+	for row in cfg.banks {
+		let e = row.entity
+		if has(seen,pools.packed(e))||!processes.within(row.wave,1000)||!processes.within(row.slope,8000)||!processes.within(row.shield,1000) { return none }
+		seen[pools.packed(e)] = true
+		if !pools.alive(g.living,e)||!pools.has(p.rows,e)||!pools.has(p.soils,e) { return none }
+		let b = pools.get(p.soils,e)
+		let i = bank.body(g,s,b)
+		if i<0||has(cells,b.cell)||len(bank.footprint(s,i,b.cell))==0 { return none }
+		bodies[i] = true
+		cells[b.cell] = true
+		push(order,settings.Entry {entity:e,soil:b,wave:row.wave,slope:row.slope,shield:row.shield})
+	}
+	if let graph = p.graph {
+		let members = graph.members
+		for f in cfg.foundations {
+			if !world.alive(g.world.entities,f.member)||!world.has(members,f.member) { return none }
+			let id = pools.packed(pools.of_world(f.member))
+			if has(fixed,id) { return none }
+			fixed[id] = true
+		}
+		for i in 0..len(members.owner) {
+			let m = members.data[i]
+			let e = pools.of_world(members.owner[i])
+			if !m.anchored||m.detached||m.broken||!pools.alive(g.living,e) { continue }
+			let tr = pools.find(g.transform,e)?
+			if let f = frames.frame(s,tr.pos) {
+				if has(bodies,f.body)&&!has(fixed,pools.packed(e)) { return none }
+			}
+		}
+	} else if len(cfg.foundations)!=0 { return none }
+	sort_by(order,(a,b)=>a.soil.body_id==b.soil.body_id ? a.soil.cell<b.soil.cell : surface.body_of_cell(s,a.soil.cell)<surface.body_of_cell(s,b.soil.cell))
+	return order
+}
+
+// No geometry copy on a quiet step. Preserve canonical bindings and terrain
+// caches as well as sea volume residuals when rolling back a later failure.
+struct RootState {
+	land: terra.Land
+	delivery: roots.Delivery
+	plants: [terra.Rooted]
+	revision: u64
+	events: [roots.Record]
+}
+
+// Re-read owners after every restore. Root reconciliation replaces the
+// plant and receipt lists, so retaining their old references suffices.
+fn _capture(p: Runtime,all: [RootState]) -> bool {
+	if let trees = p.trees {
+		if let state_ = trees.state {
+			let land = state_.land
+			if len(land.plants)==0 { return true }
+			if !p.cfg.root_falls { return false }
+			if let owner = p.roots_owner {
+				if let d = owner.delivery {
+					if len(land.plants)!=len(d.bindings) { return false }
+					let ids = map(land.plants,x=>x.id)
+					sort_by(ids,(a,b)=>forest.plant_before(a,b))
+					let bindings = roots._sorted(d.bindings)
+					for i in 0..len(ids) {
+						if i>0&&roots._same(ids[i-1],ids[i])||!roots._same(ids[i],bindings[i].id) { return false }
+					}
+					push(all,RootState {land,delivery:d,plants:land.plants,revision:land.revision,events:d.events})
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return true
+}
+
+struct Undo {
+	words: [long]
+	surf: surface.Surface?
+	revision,token: u64
+	lanes: state.LaneNetwork?
+	dirty: bool
+	sea: [nereid_sphere_water.WaterSphereComponent]
+	volumes: [planet_sea_volume.PlanetSeaVolumeComponent]
+	transforms: [common_components.Transform]
+	members: [shatter.ShatterMember]
+	notes: [shatter.ShatterNote]
+}
+
+fn _remember(g: game.Game,p: Runtime) -> Undo {
+	let gs = pairs.the(g.state)
+	let words: [long] = []
+	crossing.give_grid_payload(words,gs.grid)
+	let out = Undo {words,surf:gs.grid.surf,revision:state.planet_surface_state2(g).revision,token:gs.vision_token,
+		lanes:g.lane_network,dirty:g.lane_network!=none&&pairs.the(g.lane_network).lanes_dirty,
+		sea:copy(g.water_sphere_component.data),volumes:copy(g.planet_sea_volume_component.data),
+		transforms:copy(g.transform.data),members:[],notes:[]}
+	if let graph = p.graph {
+		out.members = copy(graph.members.data)
+		out.notes = copy(graph.falls.data)
+	}
+	return out
+}
+
+fn _undo(g: game.Game,p: Runtime,u: Undo) {
+	let gs = pairs.the(g.state)
+	crossing.fill_grid_payload(crossing.Row {w:u.words,at:0},gs.grid)
+	terrain.bind_planet_surface(g,gs,u.surf,u.revision)
+	gs.vision_token = u.token
+	g.lane_network = u.lanes
+	if let l = u.lanes { l.lanes_dirty = u.dirty }
+	g.water_sphere_component.data = u.sea
+	g.planet_sea_volume_component.data = u.volumes
+	g.transform.data = u.transforms
+	if let graph = p.graph {
+		graph.members.data = u.members
+		graph.falls.data = u.notes
+		graph.memory = fracture._forgotten(0)
+	}
+}
+
+fn _batch(g: game.Game,p: Runtime,undos: [Undo],trees: [RootState]) -> Status? {
+	let gs = g.state?
+	if !gs.grid.hf { return none }
+	let order = _order(g,p,gs.grid.surf?)?
+	let tick = g.tick
+	let seconds = g.dt*num.of(tick)
+	var moved: u64 = 0
+	for entry in order {
+		let s = gs.grid.surf?
+		let revision = state.planet_surface_state2(g).revision
+		let edit = bank.plan(g,s,entry.soil,revision,tick,p.cfg.ms,seconds,entry.wave,entry.slope,entry.shield)?
+		if let geo = edit.geometry {
+			if len(undos)==0 { push(undos,_remember(g,p)) }
+			if !planets.stage_planet_terrain(g,s,revision,geo.next) { return none }
+			var preserve: [u64] = []
+			if let graph = p.graph {
+				let change = support.reconcile(graph,s,gs.grid.surf?,p.cfg.foundations,tick)?
+				preserve = change.preserve_pose
+			}
+			if !planets.reconcile_planet_ground_units(g,s,preserve)||moved>MAXIMUM-geo.moved { return none }
+			for t in trees {
+				if roots.reconcile(g,gs.grid.surf?,t.land,t.delivery,t.delivery.bindings,revision+1,tick)==none { return none }
+			}
+			moved += geo.moved
+		}
+		pools.put(p.soils,entry.entity,edit.bank)
+	}
+	let receipt = sediment.move_current(g,state.planet_surface_state2(g).revision,p.soils,p.rows,tick,p.cfg.ms,seconds,p.cfg.limit,e=>false)?
+	let before = p.status?
+	return Status {attempt:tick,success:tick,rejected:before.rejected,completed:before.completed+1,moved,transported:receipt.moved}
+}
+
+fn advance(g: game.Game,p: Runtime) -> bool {
+	if p.status==none||g.tick>=processes.NEVER||p.cfg.interval<=0||g.tick%p.cfg.interval!=0 { return false }
+	let st = pairs.the(p.status)
+	if st.attempt!=processes.NEVER&&st.attempt>=g.tick { return false }
+	st.attempt = g.tick
+	let trees: [RootState] = []
+	if st.completed!=MAXIMUM&&_capture(p,trees) {
+		let soils = copy(p.soils.data)
+		let undos: [Undo] = []
+		if let done = _batch(g,p,undos,trees) {
+			p.status = done
+			return true
+		}
+		p.soils.data = soils
+		for t in trees {
+			t.land.plants = t.plants
+			t.land.revision = t.revision
+			t.delivery.events = t.events
+		}
+		for undo in undos { _undo(g,p,undo) }
+	}
+	if st.rejected!=MAXIMUM { st.rejected += 1 }
+	return false
+}
+
+fn _set(p: Runtime,x: Status?) { p.status = x }
+fn _tick(g: game.Game,p: Runtime) { advance(g,p) }
+
+fn install(r: run.Run,cfg: settings.Config,graph: fracture.Structure?) -> Runtime! {
+	var owner: roots.Runtime? = none
+	if cfg.root_falls { owner = roots.install(r)? }
+	let p = Runtime {cfg,graph,soils:bank.install(r),rows:sediment.install(r),status:fresh(),trees:none,roots_owner:owner}
+	kept.resource(r.parts,ID,1,()=>p.status,x=>_set(p,x),fresh,io)
+	for b in cfg.banks {
+		pools.put(p.soils,b.entity,bank.copy_soil(b.soil))
+		pools.put(p.rows,b.entity,sediment.fresh())
+	}
+	run.add(r,ID,false,g=>_tick(g,p))
+	return p
+}

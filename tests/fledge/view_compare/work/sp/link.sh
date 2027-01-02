@@ -1,0 +1,1 @@
+cd @WORK@/sp; S=@REPO@; cp try_splash.fdg $S/engine/fledge/try_splash.fdg; @FLEDGE@ build --release --lib static $S/engine/fledge/try_splash.fdg -o try.a 2>&1 | cut -c1-900 | grep -v '"ok":true'; cp try.h try_splash.h 2>/dev/null; rm $S/engine/fledge/try_splash.fdg; ld -r --whole-archive try.a -o try.o

@@ -1,0 +1,36 @@
+// Filesystem spelling at the headless boundary. The pinned fs.base and
+// game_data.folder_of use '/'. POSIX permits a literal backslash in a name.
+use fs
+use game_data as data
+
+fn generic(path:str,windows:bool) -> str = windows ? replace(path,"\\","/") : path
+
+fn slash(path:str, at:int) -> bool = at<len(path)&&(path[at]=='/'||path[at]==92)
+
+fn windows_root(path:str) -> str {
+	if len(path)>=2&&path[1]==':'&&(path[0]|32)>='a'&&(path[0]|32)<='z' { return path[0..2] }
+	if slash(path,0)&&slash(path,1) {
+		var end = 2
+		while end<len(path)&&!slash(path,end) { end += 1 }
+		return path[0..end]
+	}
+	return ""
+}
+
+// Match std::filesystem::path::filename, including drive-relative names.
+fn filename(path:str,windows:bool) -> str {
+	let full=generic(path,windows)
+	if ends_with(full,"/") { return "" }
+	let root=windows ? windows_root(full) : ""
+	return fs.base(full[len(root)..])
+}
+
+fn assets(rules:str,windows:bool) -> str {
+	let full=generic(rules,windows)
+	let parent=data.folder_of(full)
+	if windows&&parent=="" {
+		let drive=windows_root(full)
+		if drive!="" { return drive+"/" }
+	}
+	return parent
+}

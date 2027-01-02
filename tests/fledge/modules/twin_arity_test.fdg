@@ -1,0 +1,63 @@
+use game/command
+use game/game
+use game/twin_tick as twin
+
+test "twin arity adjusts all four calls like NativeLua Scope" {
+	let sources = [
+		"function tick() end function command(s) s.v.direct=10 end function filter_command() return false end function script_command(s,id) if id=='buy' then s.v.card=42 end return true end",
+		"function tick(s,a,b,...) if a==nil and b==nil then s.v.tick=select('#',...)+7 end end function command(s,c,z) if z==nil then s.v.direct=c.param end end function filter_command(s,c,z,...) s.v.filters=select('#',...) return z~=nil end function script_command(s,id,c,z) s.v.card=c.args[1] return z==nil end",
+		"function tick(...) local s=... s.v.tick=select('#',...) end function command(s,...) local c=... s.v.direct=c.param+select('#',...) end function filter_command(...) local s,c=... s.v.filters=select('#',...)+c.param return true end function script_command(s,...) local id,c=... if id=='buy' then s.v.card=select('#',...)+c.args[1] end return true end",
+		"local function apply(s,id,c) s.v.card=c.param return id=='buy' end function tick(...) local s=... s.v.tick=select('#',...) end function command(...) local s,c=... s.v.direct=c.param end function filter_command(s,...) return select('#',...)==1 end function script_command(...) return apply(...) end",
+		"function command(s,...) s.v.direct=select('#',...) error('stop') end function filter_command(s,c,...) s.v.filters=select('#',...) return false end function script_command(s,id,...) local c=... s.v.card=c.param return true end"
+	]
+	// Native meter probe, in fixed and float. Fields followed by
+	// filter result, script result and cumulative hook error count.
+	let expected:[[long]] = [
+		[0,10,0,42,0,1,0],
+		[7,3,0,1,0,1,0],
+		[1,4,5,3,1,1,0],
+		[1,3,0,3,1,1,0],
+		[0,1,0,3,0,1,1]
+	]
+	let g = game.new_game()
+	let c = command.new_command()
+	c.param = 3
+	c.args_ = [1]
+	for i in 0..len(sources) {
+		let h = twin.prepare_module(sources[i],"meter",{})?
+		if twin.has_tick(h) { twin.tick(h,g) }
+		twin.invoke(h,g,"command","",c)
+		assert len(h.extra)==0&&len(h.locals)==0
+		let allowed = twin.invoke(h,g,"filter_command","",c)
+		let accepted = twin.invoke(h,g,"script_command","buy",c)
+		let row = expected[i]
+		let keys_ = ["tick","direct","filters","card"]
+		for k in 0..4 {
+			if get(h.fields,keys_[k],long(0))!=row[k] { fail(str(i)+" "+keys_[k]+" "+h.last) }
+		}
+		assert allowed==(row[4]==1)&&accepted==(row[5]==1)&&h.errors==row[6]
+		assert len(h.extra)==0&&len(h.locals)==0&&h.depth==0
+		if i==4 { assert h.last=="command: meter.twin.lua:1: stop" }
+	}
+}
+
+test "twin arity keeps the omitted definition private and binds extras above file locals" {
+	let h = twin.prepare_module(@"local a=14
+		function tick(s,a)
+			if a==nil then s.v.empty=1 end
+		end
+		function script_command(s,...)
+			local definition,c=...
+			c.args[1]=99
+			return definition=='buy' and c.args[1]==99
+		end","meter",{})?
+	let g = game.new_game()
+	let c = command.new_command()
+	c.args_ = [4]
+	twin.tick(h,g)
+	assert h.fields["empty"]==1&&twin.invoke(h,g,"script_command","buy",c)
+	assert c.args_[0]==4&&len(h.extra)==0
+	for src in ["function script_command(s) return id end","function tick() s.v.x=1 end","function command(s) s.v.x=c.param end"] {
+		if let _ = twin.prepare_module(src,"meter",{}) { assert false } else why { assert contains(why,"unknown local") }
+	}
+}

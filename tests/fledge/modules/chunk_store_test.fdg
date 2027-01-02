@@ -1,0 +1,237 @@
+// tests/tests_content.cpp pack_chunk_manager_sources_cache_and_tampering
+use chunk_store as store
+use chunk_loads as loads
+use digests
+use hashes
+use encoding
+use pack_file as pack
+use fs
+
+fn _bytes(index:int,body:str) -> str = str(pack.chunk_head(index,7))+body
+fn _part(name,data:str) -> store.Part = store.Part {name,size:len(data),sha:digests.sha256(encoding.bytes(data))}
+fn _all(m:store.Manager) {
+	store.request_all(m)
+	for _ in 0..100 {
+		if !store.progress(m).busy { return }
+		store.poll(m)
+	}
+	assert false
+}
+
+test "chunk store copies the second mirror after missing or damaged files and remounts" {
+	let root = fs.temp_dir()?
+	let good = fs.join(root,"cdn")
+	let bad = fs.join(root,"bad")
+	let cache = fs.join(root,"saved")
+	fs.make_dir(good)?
+	fs.make_dir(bad)?
+	let parts:[store.Part] = []
+	for i in 1..4 {
+		let name = $"part-{i}.rpkc"
+		let payload:[u8] = array(65536+5,i)
+		let data = _bytes(i,str(payload))
+		push(parts,_part(name,data))
+		fs.write(fs.join(good,name),data)?
+		if i==2 {
+			payload[17] = 9
+			fs.write(fs.join(bad,name),_bytes(i,str(payload)))?
+		}
+	}
+	let m = store.manager(cache,[bad,"file://"+good+"/{file}"],none)
+	m.step = 1
+	m.limit = 1
+	let pkg = store.mount(7,parts)
+	let id = store.add(m,pkg)
+	store.request_all(m)
+	store.poll(m)
+	assert store.progress(m).active==1&&store.status(m,id,1)==loads.LoadState.LOADING
+	store.poll(m)
+	assert store.standing(m)[0].got==65536&&store.status(m,id,1)==loads.LoadState.CHECKING
+	_all(m)
+	let p = store.progress(m)
+	assert p.ready==3&&p.failed==0&&p.here==p.total
+	assert fs.read(pkg.paths[2],49,1)?==chr(2)
+	let other = store.manager(cache,[],none)
+	let restored = store.mount(7,parts)
+	store.add(other,restored)
+	assert store.progress(other).ready==3
+	assert fs.read(restored.paths[3],pack.CHUNK_HEAD,1)?==chr(3)
+	let missing = store.manager(fs.join(root,"empty"),[fs.join(root,"nowhere")],none)
+	store.add(missing,store.mount(7,parts))
+	_all(missing)
+	assert store.progress(missing).failed==3&&missing.items[0].error!=""
+	missing.sources = [good]
+	_all(missing)
+	assert store.progress(missing).ready==3
+	store.reset(missing)
+	assert store.progress(missing).chunks==0
+}
+
+fn _fetch(value:store.Transfer,data,url,dest:str) -> store.Download! {
+	assert url=="https://example.invalid/0000000000000007/a"
+	fs.write(dest,data)?
+	return store.Download {state:advance=>value}
+}
+
+test "chunk store observes pending transfer, rejects wrong header and rejects invalid cache names" {
+	let dir = fs.temp_dir()?
+	let data = _bytes(2,"wrong")
+	let v = store.Transfer {done:false,ok:true,bytes:12,error:""}
+	let http = store.Fetcher {start:(url,dest)=>_fetch(v,data,url,dest)?}
+	let m = store.manager(dir,["https://example.invalid/{hash}"],http)
+	let pkg = store.mount(7,[_part("a",data),_part("../outside",data)])
+	let id = store.add(m,pkg)
+	store.request(m,id,1)
+	store.poll(m)
+	store.poll(m)
+	assert store.progress(m).here==6
+	v.done = true
+	store.poll(m)
+	assert store.status(m,id,1)==loads.LoadState.FAILED&&contains(m.items[0].error,"wrong chunk index")
+	store.request(m,id,2)
+	store.poll(m)
+	assert store.status(m,id,2)==loads.LoadState.FAILED&&len(pkg.paths)==0
+	assert store.status(m,id,3)==loads.LoadState.ABSENT
+}
+
+test "chunk store adjacent packs prefer chunks directory and preserve failure reasons" {
+	let dir = fs.temp_dir()?
+	let base = fs.join(dir,"content.rpak")
+	let data = _bytes(1,"ok")
+	let pkg = store.mount(7,[_part("a",data),_part("b",data)])
+	fs.write(fs.join(dir,"a"),data)?
+	let errors:[str] = []
+	assert store.next_to(pkg,base,errors)==1&&len(errors)==1&&errors[0]=="b: not found next to the pack"
+	fs.make_dir(fs.join(dir,"chunks"))?
+	fs.write(fs.join(dir,"chunks/a"),"invalid")?
+	assert store.next_to(pkg,base,errors)==0&&errors[1]=="a: SHA-256 mismatch"
+}
+
+// Repeat the 150 deterministic C++ sessions from tests/fledge/pack_loads.cpp.
+// The bytes in each fixture only affect the expected chunk hash. Use the
+// native generator here too so addresses containing the build ID match.
+struct Trial { seed,sum:u64, root:str }
+fn _r(t:Trial,a,b:int) -> int {
+	t.seed = t.seed^(t.seed<<13)
+	t.seed = t.seed^(t.seed>>7)
+	t.seed = t.seed^(t.seed<<17)
+	return a+int(t.seed%u64(b-a+1))
+}
+fn _add(t:Trial,v:long) { t.sum = unchecked((t.sum^u64(v))*1099511628211) }
+fn _string(t:Trial,s:str) {
+	let value = replace(replace(s,t.root,"@"),"\\","/")
+	for c in value { _add(t,c) }
+	_add(t,len(value))
+}
+
+struct Play { count,rounds,how:int, data,dest:str }
+fn _played(p:Play,advance:bool) -> store.Transfer {
+	if advance { p.count++ }
+	let done = p.count>p.rounds
+	if advance&&done&&p.how!=3 {
+		if fs.exists(p.dest) { if let _ = fs.remove(p.dest) {} else _ { assert false } }
+		if p.how!=4 {
+			let bytes = encoding.bytes(p.data)
+			if p.how==2 { bytes[len(bytes)/2] = int(bytes[len(bytes)/2])^1 }
+			let out = p.how==1 ? p.data[..len(p.data)/2] : p.how==5 ? p.data+"more" : str(bytes)
+			if let _ = fs.write(p.dest,out) {} else _ { assert false }
+		}
+	}
+	return store.Transfer {done,ok:p.how!=3,bytes:p.count*1000,error:"played"}
+}
+
+fn _play(t:Trial,values:{str:str},url,dest:str) -> store.Download! {
+	if _r(t,0,5)==0 { fail("refused "+url) }
+	let p = Play {count:0,rounds:_r(t,0,3),how:int(url[9])-'0',data:values[fs.base(url)],dest}
+	if _r(t,0,1)!=0 { p.how = 0 }
+	return store.Download {state:advance=>_played(p,advance)}
+}
+fn _refuse(url,dest:str) -> store.Download! { fail("never") }
+
+fn _sessions(t:Trial,parts:[store.Part],content:long,blobs:[pack.PackBlob],values:{str:str}) -> ! {
+	_add(t,len(parts))
+	for n in 0..150 {
+		let pkg = store.mount(content,parts)
+		let cache = fs.join(t.root,"cache"+str(n%5))
+		if _r(t,0,3)!=0&&fs.exists(cache) { fs.remove(cache)? }
+		let m = store.manager(_r(t,0,15)!=0 ? cache : "",[],none)
+		let count = _r(t,_r(t,0,9)!=0 ? 1 : 0,4)
+		for _ in 0..count {
+			let kind = _r(t,0,9)
+			push(m.sources,kind<6 ? "Played://"+str(_r(t,0,5))+"/" : kind==6 ? "no://{file}" : kind==7 ? fs.join(t.root,"cdn") : kind==8 ? "file://"+fs.join(t.root,"cdn")+"/{file}" : "none://x/{hash}/{file}?a={hash}")
+		}
+		m.limit = _r(t,0,4)
+		m.step = _r(t,1,200000)
+		m.schemes["played"] = store.Fetcher {start:(url,to)=>_play(t,values,url,to)?}
+		m.schemes["no"] = store.Fetcher {start:_refuse}
+		let id = store.add(m,pkg)
+		for _ in 0..40 {
+			if _r(t,0,9)==0 { store.request_all(m) }
+			else if _r(t,0,3)==0 { store.request(m,id,_r(t,0,len(parts)+1)) }
+			store.poll(m)
+			let p = store.progress(m)
+			_add(t,p.chunks)
+			_add(t,p.ready)
+			_add(t,p.active)
+			_add(t,p.failed)
+			_add(t,p.total)
+			_add(t,p.here)
+			_add(t,p.busy ? 1 : 0)
+			let rows = store.standing(m)
+			for i in 0..len(parts) {
+				_add(t,i+1)
+				_add(t,rows[i].got)
+				_string(t,loads.state_name(_code(rows[i].state)))
+				_string(t,m.items[i].error)
+				_add(t,_code(store.status(m,id,i+1)))
+			}
+		}
+		for source in m.sources { _string(t,loads.address(source,loads.content_name(content),parts[0].name)) }
+		for b in blobs { _add(t,b.chunk==0||has(pkg.paths,b.chunk) ? 1 : 0) }
+	}
+}
+
+test "chunk store recorded C++ transfer sequence" {
+	let t = Trial {root:fs.temp_dir()?,seed:88172645463325252,sum:14695981039346656037}
+	let files:{str:str} = {"start.json":"{}"}
+	for i in 0..12 {
+		let bytes:[u8] = array(_r(t,9000,90000),0)
+		for j in 0..len(bytes) { bytes[j] = _r(t,0,255) }
+		files[$"m/{i}.ogg"] = str(bytes)
+	}
+	let names = keys(files)
+	sort(names)
+	let blobs = map(names,k=>pack.PackBlob {stored:len(files[k]),same:-1,chunk:0})
+	assert pack.place(names,blobs,["start.json"],[],100000,0,false)[0]==""
+	let offsets = pack.offsets(blobs)
+	let content = pack.content_hash(names,map(names,k=>unchecked(long(hashes.fnv64(files[k])))))
+	let parts:[store.Part] = []
+	let values:{str:str} = {}
+	let dir = fs.join(t.root,"cdn")
+	fs.make_dir(dir)?
+	for i in 1..len(offsets)-len(names) {
+		let name = pack.chunk_name("content",i)
+		var data = str(pack.chunk_head(i,content))
+		for j in 0..len(blobs) {
+			if blobs[j].chunk!=i { continue }
+			while len(data)<offsets[j] { data+=chr(0) }
+			data+=files[names[j]]
+		}
+		values[name] = data
+		push(parts,_part(name,data))
+		fs.write(fs.join(dir,name),data)?
+	}
+	_sessions(t,parts,content,blobs,values)?
+	assert t.sum==0x58debeb6ca0a226b
+}
+
+fn _code(s:loads.LoadState) -> int {
+	return match s {
+		loads.LoadState.ABSENT=>0
+		loads.LoadState.QUEUED=>1
+		loads.LoadState.LOADING=>2
+		loads.LoadState.CHECKING=>3
+		loads.LoadState.READY=>4
+		loads.LoadState.FAILED=>5
+	}
+}

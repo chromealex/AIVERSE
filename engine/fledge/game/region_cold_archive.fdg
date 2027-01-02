@@ -1,0 +1,72 @@
+// registerRegionColdState in engine/mechanics/world/RegionColdStore.h.
+// GPU-TWIN and SIMD exempt for serial save schema dispatch.
+use archive
+use ecs_world as world
+use game/archive as stream
+use game/persistent_ecs as kept
+use game/region_pending as pending
+use game/vec
+use region_cold as cold
+use region_dormancy as d
+use world_saves as saves
+
+const PREFIX = "aiverse.world.region_"
+
+fn _store(a:archive.Archive,c:d.Controller) {
+	let present = saves.once(a,c.store_present,() => cold.through(a,c.store))
+	if a.ok&&!a.writing {
+		if !present { c.store.rows = [] }
+		c.store_present = present
+	}
+}
+
+fn _markers(a:archive.Archive,c:d.Controller) {
+	saves.pool(a,c.registry_.scene,c.markers,1,(e,x) => int(archive.wide(a,x,1)))
+}
+
+fn _anchors(a:archive.Archive,c:d.Controller) {
+	if let p = c.anchors {
+		saves.pool(a,c.registry_.scene,p,vec.new_v3(),(e,x) => pending.point(a,x))
+	} else { a.ok = false }
+}
+
+// Resolve the current controller for every callback. A host may replace the
+// entire world during recovery. Its opt-in schema must stay fixed.
+fn register(parts:kept.Registry,current:fn()->d.Controller) {
+	register_with_store(parts,current,a => _store(a,current()))
+}
+
+fn register_with_store(parts:kept.Registry,current:fn()->d.Controller,go:fn(archive.Archive)) {
+	kept.part(parts,saves.Part {name:PREFIX+"cold_store",version:cold.SCHEMA,go},kept.RESOURCE)
+	kept.part(parts,saves.Part {name:PREFIX+"dormant",version:1,go:a => _markers(a,current())},kept.COMPONENT)
+	if current().anchors!=none {
+		kept.part(parts,saves.Part {name:PREFIX+"dormant_anchor",version:1,go:a => _anchors(a,current())},kept.COMPONENT)
+	}
+	kept.validator(parts,PREFIX+"cold_consistency",() => d.consistency(current()))
+}
+
+// For an isolated cold-state archive. A full match uses register above and
+// owns the rollback of every registered system together.
+fn restore(c:d.Controller,a:stream.Archive)->str {
+	if a.writing { stream.fail(a); return "expected a region cold reader" }
+	let parts = kept.registry()
+	register(parts,() => c)
+	kept.seal(parts)
+	let old = c.store.rows
+	let present = c.store_present
+	let markers = world.keep(c.markers)
+	var why = ""
+	if let anchors = c.anchors {
+		let k = world.keep(anchors)
+		why = kept.through(parts,a,none)
+		if why!="" { world.restore(anchors,k) }
+		world.release(anchors,k)
+	} else { why = kept.through(parts,a,none) }
+	if why!="" {
+		world.restore(c.markers,markers)
+		c.store.rows = old
+		c.store_present = present
+	}
+	world.release(c.markers,markers)
+	return why
+}

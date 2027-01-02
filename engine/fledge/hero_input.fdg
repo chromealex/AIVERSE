@@ -50,6 +50,34 @@ value struct HeroButton {
 
 fn button(p: long) -> HeroButton = HeroButton { which: p<0||p>>42!=0 ? -1 : int(p&255), touch: int((p>>8)&3), way: p&1024!=0 ? int((p>>16)&65535) : -1 }
 
+const ESCAPE = 255 // the button that saves a hero, not one of its kind
+
+// What a button says as a number: `way` -1 for none, `far` in 1/1000 of the reach (0: all of it); `aimed`: the point of the command counts, also at 0.
+fn button_said(which, touch, way, far: int, aimed: bool) -> long {
+	let at = long(which&255)|(long(touch&3)<<8)|(min(max(long(far), 0), FULL)<<32)
+	return at|(way>=0 ? 1024|(long(way&65535)<<16) : 0)|(aimed ? 2048 : 0)
+}
+
+// The sticks of a player: only a change has to be sent, since a hero does what it was told last until it is told something else.
+struct Hands {
+	sectors: int // ways around
+	steps: int   // lengths of the stick
+	dead: f32
+	last: long   // what was said
+	spoke: bool
+}
+
+fn hands() -> Hands = Hands { sectors: 45, steps: 1, dead: 0.05, last: 0, spoke: false }
+
+// The number for a command, if it is another than before.
+fn moved(h: Hands, mx, mz, ax, az: f32, fire: bool) -> long? {
+	let now = pack(stick(mx, mz, ax, az, fire, h.sectors, h.steps, h.dead))
+	if h.spoke&&now==h.last { return none }
+	h.last = now
+	h.spoke = true
+	return now
+}
+
 fn way_of(x, z: f32) -> int {
 	let a = math.atan2(f64(x), f64(z))/6.283185307179586
 	return int(long(math.round((a<0.0 ? a+1.0 : a)*65536.0))&65535)
@@ -74,6 +102,11 @@ test "a stick there and back" {
 }
 
 test "a button" {
+	let p = button_said(3, 2, 512, 400, true)
+	assert button(p).which==3&&button(p).touch==2&&button(p).way==512&&(p>>32)==400&&p&2048!=0
+	assert button(button_said(ESCAPE, 0, -1, 0, false)).way==-1
+	let h = hands()
+	assert moved(h, 0.0, 0.0, 0.0, 0.0, false)?==0&&moved(h, 0.01, 0.0, 0.0, 0.0, false)==none&&moved(h, 1.0, 0.0, 0.0, 0.0, false)!=none
 	assert button(0).which==0&&button(0).way==-1
 	assert button(1024|(512<<16)|512).touch==2&&button(1024|(512<<16)).way==512
 	assert button(-5).which==-1

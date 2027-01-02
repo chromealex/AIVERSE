@@ -25,6 +25,6 @@ void loadTriggers(const Rules& rules, const Json& rulesJson, const Json& mapJson
     out = readRules<TriggerSet>(doc, NEMI_RULES_READER(rules_triggers), rulesPacked(rules));
 }
 
-// runtime: engine/game/lua/triggers.lua (standard Lua library, std.triggers)
+// runtime: engine/fledge/game/triggers.fdg (also called by std.triggers)
 
 } // namespace nemi::game

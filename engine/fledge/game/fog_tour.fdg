@@ -1,0 +1,98 @@
+// demos/fog-memory/native/FogTour.cpp.
+// GPU-TWIN and SIMD exempt for serial scenario events and command dispatch.
+use game/combat
+use game/command
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/gameplay_actions as actions
+use game/num
+use game/pools
+use game/rule_api as api
+use game_data as data
+use game_access as access
+use game_rows as doc
+use rule_rows as rows
+
+fn setup(g: game.Game, config: data.Node) -> {str:long}! {
+	let s = rows.sheet(access.flatten(config), !feature("float"))
+	let root = doc.At { row: 0 }
+	let fields: {str:long} = {
+		"player":rows.loose(s,rows.below(s,root,"player"),1),
+		"enemy":rows.loose(s,rows.below(s,root,"enemy"),2),
+		"step":0,"towerIndex":-1,"towerGen":0
+	}
+	for id in ["scout","grunt","barracks","tower"] {
+		let t = defs.find_type(core.rules(g),id)
+		if t<0 { fail("native module 'fogtour': unknown type "+id) }
+		fields[id] = long(t)
+	}
+	return fields
+}
+
+fn valid(current,saved: {str:long}) -> bool {
+	if len(current)!=len(saved) { return false }
+	for k in keys(current) {
+		if !has(saved,k) { return false }
+		let n = saved[k]
+		if k=="step" {
+			if n<0||n>4 { return false }
+		} else if k=="towerGen"||k=="towerIndex" {
+			if n<(k=="towerGen" ? 0 : -1)||n>4294967295 { return false }
+		} else if n!=current[k] { return false }
+	}
+	return true
+}
+
+// Pass even a dead entity through to the engine's fog memory lookup.
+fn _order(g: game.Game, player,kind: int, units: [pools.Entity], target: pools.Entity, x,z: long) {
+	let c = command.new_command()
+	c.tick = g.tick
+	c.player = player
+	c.type_ = kind
+	c.units = units
+	c.target_ = target
+	c.point = api.at(num.of(x),num.of(z))
+	core.apply_command(g,c)
+}
+
+fn _message(g: game.Game, player: int, text: str) {
+	actions.post_message(g,player,text,api.at(num.zero(),num.zero()),-1.0,"")
+}
+
+fn tick(g: game.Game, fields: {str:long}) {
+	let me = int(fields["player"]&255)
+	let foe = int(fields["enemy"]&255)
+	let elapsed = g.tick/g.tick_rate
+	let step = fields["step"]
+	if step==0||step==1&&elapsed>=7 {
+		if step==0 { _message(g,me,"The scout looks at the fort, then comes home.") }
+		let scouts = actions.units_of(g,me,int(fields["scout"]))
+		if len(scouts)>0 {
+			_order(g,me,unit.CMD_MOVE,[scouts[0]],pools.nobody(),step==0 ? 33 : 9,step==0 ? 9 : 21)
+		}
+		fields["step"] += 1
+	} else if step==2&&elapsed>=13 {
+		let towers = actions.units_of(g,foe,int(fields["tower"]))
+		if len(towers)>0 {
+			fields["towerIndex"] = long(towers[0].index)
+			fields["towerGen"] = long(towers[0].gen)
+			combat.deal_damage(g,towers[0],num.of(1000000),0,pools.nobody(),0,none)
+		}
+		_message(g,me,"Out of sight, the fort's tower fell. You still see its ghost.")
+		fields["step"] = 3
+	} else if step==3&&elapsed>=17 {
+		let grunts = actions.units_of(g,me,int(fields["grunt"]))
+		if len(grunts)<4 { return }
+		let barracks = actions.units_of(g,foe,int(fields["barracks"]))
+		_message(g,me,"Two grunts attack the barracks ghost, two the tower ghost.")
+		if len(barracks)>0 { _order(g,me,unit.CMD_ATTACK,grunts[0..2],barracks[0],34,6) }
+		let index = fields["towerIndex"]
+		if index>=0&&index!=4294967295 {
+			let tower = pools.Entity { index,gen:fields["towerGen"] }
+			_order(g,me,unit.CMD_ATTACK,grunts[2..4],tower,36,12)
+		}
+		fields["step"] = 4
+	}
+}

@@ -1,0 +1,168 @@
+// Command sequence and invariants from examples/native/strategy/Probe.cpp.
+use bignum
+use card_stack as cards
+use game/pairs
+use game/num
+use game_data as data
+use game/system_access as access
+use game/command
+use game/match_run as run
+use game/match_setup as setup
+use game/native_registry as reg
+use game/native_fields as wire
+use game/project_modules as mods
+use game/strategy_demo as demo
+use game/strategy_state as state
+use game/strategy_wire as saved
+use puzzle_boxes
+use rhythm
+use room_run
+
+fn _configured(rate:int,cmd:str) -> run.Run! {
+	let wish = setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}")
+	wish.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""strategy_demo"","+cmd+@"""config"":{""rate"":"+str(rate)+"}}]}"
+	wish.seed = 3
+	wish.delay = 0
+	let def = reg.Definition {id:demo.ID,version:4,create:x=>demo.install(x.r,x.config,x.command)}
+	let m = setup.begin_with(wish,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,[def]))?
+	return m.run
+}
+
+fn _begin(rate:int) -> run.Run! = _configured(rate,@"""command"":32768,")
+
+fn _send(r:run.Run,player:int,action:long) {
+	let c = command.new_command()
+	c.player = player
+	c.type_ = 32768
+	c.tick = r.g.tick
+	c.seq = c.tick+1
+	c.param = action
+	assert run.submit(r,c)==c.tick
+	assert run.step(r)
+}
+
+fn _state(r:run.Run) -> state.State {
+	let project = r.g.core.native.encoded[demo.ID].project
+	let x = project()
+	let s = state.initial(1,n=>long(1))
+	assert saved.decode(x,s)&&wire.same(saved.encode(s),x)
+	return s
+}
+
+test "strategy demo admission and canonical v4 archives" {
+	assert demo.rate(data.parse(@"{}")?)?==1
+	assert demo.rate(data.parse(@"{""rate"":1.9999999}")?)?==(num.FLOAT ? 1 : 2)
+	for rate in [0,1001] {
+		if let _ = _begin(rate) { assert false }
+		else why { assert contains(why,"strategy_demo.rate: expected 1..1000") }
+	}
+	let r = _begin(1)?
+	assert r.g.core.native.entries[0].version==4
+	assert any(r.systems,t=>t.name=="native.strategy_demo")
+	let codec = r.g.core.native.encoded[demo.ID]
+	let project = codec.project
+	let stage = codec.stage
+	let before = project()
+	assert len(before.arrays)==10&&len(before.fields)==1
+	for key in keys(before.arrays) {
+		let x = wire.clone(before)
+		x.arrays[key][9] = 2 // revision
+		assert stage(x)==none
+		x.arrays[key][9] = 1
+		push(x.arrays[key],0)
+		assert stage(x)==none
+	}
+	let bad = wire.clone(before)
+	bad.fields["rate"] = 2
+	assert stage(bad)==none&&wire.same(before,project())
+	let snapshot = run.moment(r)
+	_send(r,1,1)
+	run.go_back(r,snapshot)
+	assert wire.same(before,project())
+}
+
+test "strategy demo pending reactions survive the native probe sequence" {
+	let a = _begin(1)?
+	let b = _begin(1)?
+	_send(a,2,1)
+	let start = _state(a)
+	assert start.position.player==6&&len(start.past)==0
+	for k in [1,4,2,-2,6,9,10,13] { _send(a,k<0 ? 2 : 1,abs(k)) }
+	let s = _state(a)
+	assert puzzle_boxes.solved(state.board(),s.position.boxes)
+	assert s.deck.t.waiting==2&&len(s.pending)==1
+	assert s.zone[0]==1&&s.zone[2]==1
+	assert s.results[0]==rhythm.HOLDING&&s.run.phase==room_run.REWARD
+	assert s.now.at==1&&s.registers[0]==3
+	assert run.read(b,run.write(a))==""
+	assert run.checksum(a)==run.checksum(b)
+	for k in [3,-3,3,-3,5,7,8,11,11,12,10,11,12,10,11] {
+		_send(a,k<0 ? 2 : 1,abs(k))
+		_send(b,k<0 ? 2 : 1,abs(k))
+		assert run.checksum(a)==run.checksum(b)
+	}
+	let left = _state(a)
+	let right = _state(b)
+	for i in 0..200 {
+		state.tick(left,a.g.tick+i)
+		state.tick(right,b.g.tick+i)
+		assert wire.same(saved.encode(left),saved.encode(right))
+	}
+	assert left.deck.t.waiting==0&&left.deck.seats[1].health==28
+	assert left.offline==224&&left.built==224&&bignum.text(left.number)=="225"
+	assert left.zone[0]==2&&left.beat.score==1000&&left.results[0]==rhythm.PERFECT
+	assert left.run.phase==room_run.COMPLETED&&len(left.run.claims)==3
+	assert len(left.output)==2&&left.output[0]==6&&left.output[1]==8
+}
+
+test "strategy demo empty room offers never grant a reward or reach beyond the list" {
+	let s = state.initial(1,n=>long(1))
+	state.command(s,0,1,10)
+	assert s.run.phase==room_run.REWARD
+	let x = saved.encode(s)
+	// NativeBytes tag, 16-byte envelope, count, layer, cost and encounter.
+	for i in 37..41 { x.arrays["run"][i] = 0 }
+	assert !saved.decode(x,saved.candidate(s))
+	s.run.offers = []
+	state.command(s,1,1,11)
+	assert s.reward==none&&s.run_last==1
+	var room = s.run.rooms[0]
+	room.offers = 0
+	s.run.rooms[0] = room
+	state.command(s,2,1,11)
+	assert s.reward==none&&s.run_last==1&&s.run.phase==room_run.REWARD
+}
+
+test "strategy demo access remains ordered without routing a command number" {
+	let r = _configured(1,"")?
+	let key = "native.strategy_demo.State"
+	let declared = pairs.the(r.command_access)
+	assert declared.ordered&&access.may_write_world(declared,key)
+	assert !has(r.g.core.native.commands,demo.ID)
+	for step in r.systems {
+		if step.name=="native.strategy_demo" {
+			let a = pairs.the(step.access)
+			assert a.ordered&&access.may_write_world(a,key)
+		}
+	}
+}
+
+test "strategy demo one-sided actions and failed card effects cannot alter state" {
+	let s = state.initial(1,n=>long(1))
+	let initial = saved.encode(s)
+	for k in 1..14 {
+		state.command(s,0,0,k)
+		state.command(s,0,3,k)
+		if k!=2&&k!=3&&k!=4 { state.command(s,0,2,k) }
+	}
+	assert wire.same(initial,saved.encode(s))
+	state.command(s,0,1,2)
+	state.command(s,1,2,2)
+	state.command(s,2,1,3)
+	var seat = s.deck.seats[1]
+	seat.guard = cards.MOST
+	s.deck.seats[1] = seat
+	let before = saved.encode(s)
+	state.command(s,3,2,3)
+	assert wire.same(before,saved.encode(s))
+}

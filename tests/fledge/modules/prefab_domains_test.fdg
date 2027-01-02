@@ -1,0 +1,309 @@
+// tests/ecs_static_scene_multidomain_test.cpp. Finish each read on the first
+// poll so the same scene commits and restore jobs run without a file system.
+use archive
+use digests
+use ecs
+use ecs_registry as registry
+use ecs_world as world
+use game/pairs
+use game_data as data
+use scene_configs as cfg
+use scene_loading as loading
+use scene_owners as owners
+use scene_supplies as supplies
+use world_saves as saves
+
+struct Weapon { damage: int, ballistics: [int] }
+struct Brain { aggression, awareness: int }
+struct Inventory { slots, capacity: int }
+value struct Instance { hp, ammo: int }
+
+fn _weapon(n: int) -> Weapon = Weapon { damage: n, ballistics: range(n,n+12) }
+
+fn _weapon_io(a: archive.Archive, x: Weapon) {
+	archive.signed(a,x.damage,4)
+	for n in x.ballistics { archive.signed(a,n,4) }
+}
+
+fn _brain_io(a: archive.Archive, x: Brain) {
+	archive.signed(a,x.aggression,4)
+	archive.signed(a,x.awareness,4)
+}
+
+fn _inventory_io(a: archive.Archive, x: Inventory) {
+	archive.signed(a,x.slots,4)
+	archive.signed(a,x.capacity,4)
+}
+
+struct Catalogs {
+	weapons: cfg.Catalog[Weapon]
+	brains: cfg.Catalog[Brain]
+	items: cfg.Catalog[Inventory]
+}
+
+fn _catalogs(remap: bool) -> Catalogs! {
+	let weapons = cfg.catalog(["prefabs/turret","prefabs/soldier","prefabs/archer"],[_weapon(30),_weapon(50),_weapon(30)],_weapon_io)?
+	let brains = cfg.catalog(["prefabs/turret","prefabs/archer","prefabs/soldier"],[
+		Brain { aggression: remap ? 11 : 7, awareness: 100 },
+		Brain { aggression: 7, awareness: 100 },
+		Brain { aggression: 11, awareness: 100 }
+	],_brain_io)?
+	let items = cfg.catalog(["prefabs/soldier"],[Inventory { slots: 8, capacity: 1000 }],_inventory_io)?
+	return Catalogs { weapons, brains, items }
+}
+
+struct Fixture {
+	r: registry.Registry
+	d: cfg.Domains
+	weapons: cfg.Configs[Weapon]
+	brains: cfg.Configs[Brain]
+	items: cfg.Configs[Inventory]
+	instances: world.Pool[Instance]
+}
+
+fn _fixture(c: Catalogs, reverse: bool) -> Fixture! {
+	let r = registry.registry(registry.types())
+	let w = r.scene
+	let d = cfg.domains(w)
+	let weapons = cfg.registered(r,"test.prefab.weapon",c.weapons)?
+	let brains = cfg.registered(r,"test.prefab.brain",c.brains)?
+	let items = cfg.registered(r,"test.prefab.inventory",c.items)?
+	let instances = registry.component[Instance](r,"test.prefab.instance",none)?
+	let weapon = cfg.domain("combat/weapon","test.prefab.weapon",weapons,false)
+	let brain = cfg.domain("ai/brain","test.prefab.brain",brains,false)
+	let inventory = cfg.domain("items/inventory","test.prefab.inventory",items,true)
+	if reverse {
+		assert cfg.add(d,inventory)&&cfg.add(d,weapon)&&cfg.add(d,brain)
+	} else {
+		assert cfg.add(d,brain)&&cfg.add(d,inventory)&&cfg.add(d,weapon)
+	}
+	assert !cfg.add(d,cfg.domain("other/weapon","test.prefab.weapon2",weapons,false))
+	let other = cfg.configs(w,c.brains)
+	assert !cfg.add(d,cfg.domain("../bad","test.prefab.other",other,false))
+	assert !cfg.add(d,cfg.domain("other/brain","test.prefab.brain",other,false))
+	assert !cfg.add(d,cfg.domain("ai/brain","test.prefab.other",other,false))
+	let foreign = cfg.configs(world.world(),c.items)
+	assert !cfg.add(d,cfg.domain("other/items","test.prefab.foreign",foreign,true))
+	assert len(d.all)==3&&!cfg.bind_all(d)
+	assert d.all[0].name=="ai/brain"&&d.all[1].name=="combat/weapon"&&d.all[2].name=="items/inventory"
+	assert cfg.seal(d)&&!cfg.seal(d)
+	assert !cfg.add(d,cfg.domain("after/seal","test.prefab.late",other,false))
+	return Fixture { r, d, weapons, brains, items, instances }
+}
+
+fn _initialize(f: Fixture, e: ecs.Entity, t: loading.Thing) -> ! {
+	let weapon = pairs.the(cfg.of(f.weapons,e))
+	assert cfg.of(f.brains,e)!=none
+	if let item = cfg.of(f.items,e) { assert item.capacity==1000&&item.slots==8 }
+	let ammo = data.member(t.properties,"ammo")
+	assert world.put(f.instances,e,Instance { hp: 2*weapon.damage, ammo: ammo.kind==data.NUMBER ? int(ammo.text) : weapon.damage })>=0
+}
+
+test "prefab domains preflight all bindings and attachments before mutation" {
+	let c = _catalogs(false)?
+	let changed = _catalogs(true)?
+	assert c.brains.table==changed.brains.table&&c.brains.mark!=changed.brains.mark
+	let f = _fixture(c,false)?
+	let stale = cfg.configs(f.r.scene,changed.brains)
+	assert cfg.bind(stale)
+	cfg.restore_bound(f.brains,cfg.current(stale))
+	assert !cfg.bind_all(f.d)&&!cfg.current(f.weapons).there&&!cfg.current(f.items).there
+	// A stale last domain catches a partial commit in a one-pass binder.
+	let last = _fixture(c,false)?
+	cfg.restore_bound(last.items,cfg.current(stale))
+	assert !cfg.bind_all(last.d)&&!cfg.current(last.brains).there&&!cfg.current(last.weapons).there
+
+	let scratch = _fixture(c,false)?
+	assert cfg.bind_all(scratch.d)
+	let e = world.create(scratch.r.scene.entities)
+	let make = cfg.spawner_of(scratch.d,(who,t) => _initialize(scratch,who,t))
+	let thing = loading.Thing { id: 1, parent: 0, prefab: "prefabs/unknown", properties: data.new_object() }
+	if let _ = make(e,thing) { assert false } else why { assert why!="" }
+	assert !world.has(scratch.weapons.numbers,e)&&!world.has(scratch.brains.numbers,e)
+	assert !world.has(scratch.items.numbers,e)&&!world.has(scratch.instances,e)
+	thing.prefab = "prefabs/soldier"
+	assert cfg.attach(scratch.items,e,thing.prefab)
+	if let _ = make(e,thing) { assert false } else why { assert why=="duplicate static component for domain: items/inventory" }
+	assert !world.has(scratch.weapons.numbers,e)&&!world.has(scratch.brains.numbers,e)
+	assert !world.has(scratch.instances,e)&&cfg.are_valid(scratch.d)
+}
+
+fn _read(asset: str) -> supplies.Work[loading.Manifest] {
+	var objects = "{\"id\":1,\"prefab\":\"prefabs/soldier\"}"
+	if asset=="scenes/field" {
+		objects = "{\"id\":3,\"prefab\":\"prefabs/turret\"},{\"id\":2,\"prefab\":\"prefabs/soldier\",\"properties\":{\"ammo\":17}},{\"id\":1,\"prefab\":\"prefabs/archer\"}"
+	} else if asset=="scenes/dungeon" { objects = "{\"id\":1,\"prefab\":\"prefabs/turret\"}" }
+	else if asset=="scenes/bad" { objects = "{\"id\":1,\"prefab\":\"prefabs/unknown\"}" }
+	else if asset!="scenes/global" { return supplies.broken("scene not found") }
+	let doc = $"{{\"version\":1,\"id\":\"{asset}\",\"dependencies\":[],\"objects\":[{objects}]}}"
+	if let m = loading.opened(asset,doc) { return supplies.done(m) } else why { return supplies.broken(why) }
+}
+
+fn _clone(s: owners.SceneState) -> owners.SceneState {
+	let a = archive.writer()
+	owners.state(a,s)
+	let b = archive.reader(a.data)
+	let copy = owners.new_state()
+	owners.state(b,copy)
+	assert a.ok&&b.ok&&b.at==len(a.data)
+	return copy
+}
+
+struct Host {
+	f: Fixture
+	state: registry.Resource[owners.SceneState]
+	loader: loading.Loader
+}
+
+fn _acquire(_key: str) -> ! { fail("unexpected dependency") }
+fn _release(_key: str) { assert false }
+
+fn _host(c: Catalogs, reverse: bool) -> Host! {
+	let f = _fixture(c,reverse)?
+	assert cfg.bind_all(f.d)
+	let owner = registry.component[long](f.r,"SceneOwner",none)?
+	let state = registry.resource[owners.SceneState](f.r,"SceneState",_clone)?
+	registry.set_resource(state,owners.new_state())
+	let scenes = owners.Scenes { w: f.r.scene, owner, state: pairs.the(registry.write(state)), tree: none }
+	let make = cfg.spawner_of(f.d,(e,t) => _initialize(f,e,t))
+	let loader = loading.loader(scenes,asset => (() => _read(asset)),_acquire,_release,make)
+	return Host { f, state, loader }
+}
+
+fn _field(h: Host, global: bool) -> long {
+	var first = loading.refused()
+	if global { first = loading.request(h.loader,"scenes/global",false,true) }
+	let field = loading.request(h.loader,"scenes/field",false,false)
+	loading.poll(h.loader)
+	if global { assert first.scene==1&&loading.commit(h.loader,first) }
+	assert field.scene!=0&&loading.commit(h.loader,field)&&cfg.are_valid(h.f.d)
+	return field.scene
+}
+
+fn _owned(h: Host, id: long) -> [ecs.Entity] {
+	let s = h.loader.scenes
+	return filter(s.owner.owner,e => owners.owner_of(s,e)==id)
+}
+
+fn _refs[T](a: archive.Archive, c: cfg.Configs[T]) {
+	let binding = cfg.current(c)
+	cfg.bound(a,binding)
+	if !a.writing { cfg.restore_bound(c,binding) }
+	saves.pool(a,c.w,c.numbers,0,(_e,n) => cfg.number(a,n))
+}
+
+fn _instance_io(a: archive.Archive, x: Instance) -> Instance {
+	let hp = archive.signed(a,x.hp,4)
+	let ammo = archive.signed(a,x.ammo,4)
+	return Instance { hp, ammo }
+}
+
+// Save only the scene resources and columns under test. At this checkpoint
+// every entity is alive, allocated consecutively, still at generation zero.
+fn _through(a: archive.Archive, h: Host) {
+	let f = h.f
+	let w = f.r.scene
+	let count = archive.count(a,len(w.entities.gens),1)
+	for i in 0..count {
+		if !a.writing { world.create(w.entities) }
+		assert w.entities.gens[i]==0&&w.entities.alive[i]!=0
+	}
+	owners.state(a,h.loader.scenes.state)
+	saves.pool(a,w,h.loader.scenes.owner,long(0),(_e,n) => owners.owner(a,n))
+	for d in f.d.all {
+		let name = archive.text(a,d.saved)
+		assert name==d.saved
+		if name=="test.prefab.brain" { _refs(a,f.brains) }
+		else if name=="test.prefab.weapon" { _refs(a,f.weapons) }
+		else { assert name=="test.prefab.inventory"; _refs(a,f.items) }
+	}
+	saves.pool(a,w,f.instances,Instance { hp: 0, ammo: 0 },(_e,x) => _instance_io(a,x))
+	assert a.ok
+}
+
+fn _save(h: Host) -> [u8] {
+	let a = archive.writer()
+	_through(a,h)
+	return a.data
+}
+
+fn _restore(h: Host, bytes: [u8]) {
+	let a = archive.reader(bytes)
+	_through(a,h)
+	assert a.at==len(bytes)
+}
+
+fn _instance(h: Host, e: ecs.Entity) -> Instance = world.data_at(h.f.instances,world.row(h.f.instances,e))
+
+test "prefab domains share catalogs and restore scenes after accepted and rejected replacement" {
+	let c = _catalogs(false)?
+	let ordered = _catalogs(false)?
+	assert c.weapons.mark==ordered.weapons.mark&&c.brains.mark==ordered.brains.mark
+	assert len(c.weapons.values)==2&&len(c.brains.values)==2&&len(c.items.values)==1
+	let game = _host(c,false)?
+	let preview = _host(c,false)?
+	let other = _host(ordered,true)?
+	let field = _field(game,true)
+	let preview_field = _field(preview,false)
+	assert _field(other,true)==field&&digests.equal(_save(game),_save(other))
+	let f = game.f
+	let l = game.loader
+	assert len(l.scenes.state.scenes)==2&&len(_owned(game,1))==1
+	let main = _owned(game,field)
+	let shown = _owned(preview,preview_field)
+	assert len(main)==3&&len(shown)==3
+	assert len(f.weapons.numbers.owner)==4&&len(f.brains.numbers.owner)==4
+	assert len(f.items.numbers.owner)==2&&len(f.instances.owner)==4
+	assert cfg.of(f.items,main[0])==none&&cfg.of(f.items,main[1])!=none&&cfg.of(f.items,main[2])==none
+	assert pairs.the(cfg.of(f.weapons,main[0])).damage==30&&pairs.the(cfg.of(preview.f.weapons,shown[0])).damage==30
+	assert pairs.the(cfg.of(f.brains,main[1])).aggression==11&&pairs.the(cfg.of(preview.f.brains,shown[1])).aggression==11
+	assert _instance(game,main[0]).ammo==30&&_instance(game,main[1]).ammo==17
+	assert _instance(game,main[1]).hp==100&&_instance(game,main[2]).hp==60
+	world.put(f.instances,main[1],Instance { hp: 100, ammo: 999 })
+	assert pairs.the(cfg.of(f.weapons,main[1])).damage==50&&_instance(preview,shown[1]).ammo==17
+
+	registry.enable_cow(f.r,true)?
+	let before = registry.keep(f.r)?
+	l.scenes.state = pairs.the(registry.write(game.state))
+	let bytes = _save(game)
+	assert len(bytes)>0
+	let replacement = loading.request(l,"scenes/dungeon",true,false)
+	loading.poll(l)
+	assert loading.is_ready(l,replacement)&&loading.commit(l,replacement)
+	assert len(l.scenes.state.scenes)==2&&len(_owned(game,field))==0&&len(_owned(game,1))==1
+	assert len(f.items.numbers.owner)==1&&len(_owned(preview,preview_field))==3&&cfg.are_valid(f.d)
+	let bad = loading.request(l,"scenes/bad",true,false)
+	loading.poll(l)
+	assert loading.is_ready(l,bad)&&!loading.commit(l,bad)&&loading.error(l,bad)!=""
+	assert len(l.scenes.state.scenes)==2&&len(_owned(game,replacement.scene))==1&&cfg.are_valid(f.d)
+
+	// The catalog bindings are resources of the same snapshot as the refs.
+	cfg.restore_bound(f.brains,cfg.current(f.items))
+	assert !cfg.are_valid(f.d)
+	registry.restore(before)?
+	l.scenes.state = pairs.the(registry.write(game.state))
+	world.unpack(l.scenes.owner)
+	world.unpack(f.instances)
+	world.unpack(f.weapons.numbers)
+	world.unpack(f.brains.numbers)
+	world.unpack(f.items.numbers)
+	loading.restored(l)
+	assert len(l.resident)==1&&has(l.resident,long(1))
+	assert len(f.weapons.numbers.owner)==4&&_instance(game,main[1]).ammo==999&&cfg.are_valid(f.d)
+	assert digests.equal(bytes,_save(game))
+	let jobs = loading.queue_restored(l)
+	assert len(jobs)==1&&jobs[0].scene==field
+	loading.poll(l)
+	assert loading.commit(l,jobs[0])&&digests.equal(bytes,_save(game))
+	registry.release(before)
+
+	let cold = _host(c,false)?
+	_restore(cold,bytes)
+	assert len(cold.loader.scenes.state.scenes)==2&&cfg.are_valid(cold.f.d)&&digests.equal(bytes,_save(cold))
+	let remapped = _host(_catalogs(true)?,false)?
+	_restore(remapped,bytes)
+	assert !cfg.are_valid(remapped.f.d)&&!cfg.bind_all(remapped.f.d)
+	assert loading.unload(l,field)&&loading.unload(l,1)&&loading.unload(preview.loader,preview_field)
+	assert len(f.weapons.numbers.owner)==0&&len(f.brains.numbers.owner)==0&&len(f.items.numbers.owner)==0
+	assert len(f.instances.owner)==0&&len(c.weapons.values)==2&&cfg.are_valid(f.d)
+}

@@ -1,0 +1,48 @@
+// Standalone host for apps/battle. The simulation owns the virtual network of load.
+// GPU-TWIN and SIMD exempt for command dispatch, clocks, files and sockets.
+use battle_commands
+use cli
+use fs
+use game/battle_cli
+use headless_binding
+use lines
+use net_ways
+use sockets
+use time
+
+link "SocketHost.c"
+link "NativeCall.c"
+link "AppleCalls.c"
+
+// The standard cli module writes its diagnostics through this function.
+extern fn _stderr(text: str) = "fdg_cli_eprint"
+
+fn _read(file: str) -> str! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return fs.read(file, 0, info.size)?
+}
+
+fn _content(file: battle_cli.ProjectFile) -> str! {
+	let root = fs.real(file.project)?
+	let path = fs.real(fs.join(root, file.name))?
+	if !starts_with(path, ends_with(root, "/") ? root : root+"/") { fail("file outside project") }
+	return _read(path)?
+}
+
+fn main() {
+	let a = args()
+	let cmd = len(a)>0 ? a[0] : ""
+	let rest = len(a)>0 ? a[1..len(a)] : []
+	let tools = battle_commands.BattleTools {
+		read: _read, random: net_ways.random, wall: net_ways.wall
+		now: () => time.monotonic()/1_000_000, sleep: ms => time.sleep(long(ms))
+		tcp: lines.reach(lines.system_trust(), 10000)
+		resolve: (host, port) => net_ways.address(host, port, false)
+		port: address => net_ways._udp(0, sockets.family(address), false)
+	}
+	let reply = battle_cli.run(tools, cmd, rest, _content, project => headless_binding.compiled())
+	if reply.out!="" { print(reply.out) }
+	if reply.error!="" { _stderr(reply.error+"\n") }
+	exit(reply.code)
+}

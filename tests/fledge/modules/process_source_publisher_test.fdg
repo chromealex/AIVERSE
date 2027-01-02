@@ -1,0 +1,233 @@
+use body_rules as rules
+use ecs
+use ecs_world as world
+use fracture
+use game/game
+use game/common_components as common
+use game/pools
+use game/scene_hierarchy as hierarchy
+use game/process_structure_sources as structures
+use game/num
+use game/pairs
+use game/process_consequences as bodies
+use game/process_deadwood as wood
+use game/process_forest_authority as auth
+use game/process_forest_config as policy
+use game/process_forest_sources as sources
+use game/process_roots as roots
+use game/process_source_publisher as pub
+use game/surface
+use game/vec
+use game_data as data
+use nature_falls as terra
+use plant_soil as soil
+
+// The transaction test owns only ECS descriptors. No movement or contacts.
+struct Store {
+	w:world.World
+	pool:world.Pool[pub.Descriptor]
+	created:[ecs.Entity]
+	limit,refuse:int
+}
+
+fn _create(a:Store,c:pub.Descriptor) -> long! {
+	if !rules.possible(c.body)||!rules.straight([c.rotation]) { return 0 }
+	if a.refuse==len(a.created)+1 { fail("creation error") }
+	let e = world.create(a.w.entities)
+	world.put(a.pool,e,c)
+	push(a.created,e)
+	return long(len(a.created))
+}
+
+fn _owner(a:Store,token:u64) -> pub.Owner = pub.Owner {
+	token,available:()=>a.limit-len(a.pool.data),
+	valid:h=>world.alive(a.w.entities,a.created[int(h)-1]),
+	create:c=>_create(a,c),destroy:h=>world.destroy(a.w,a.created[int(h)-1])
+}
+
+struct Fixture {
+	s:surface.Surface
+	scene:sources.Scene
+	d:roots.Delivery
+	r:bodies.Resource
+	p:pub.Publisher
+	a:Store
+	o:pub.Owner
+}
+
+fn _fixture() -> Fixture! {
+	let body = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let s = surface.Surface {bodies:[body],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	let d = roots.fresh()
+	let land = terra.Land {plants:[],revision:0,ground:0}
+	for i in [2,1] {
+		var tree = auth.fresh()
+		tree.id = soil.PlantId {key:u64(i),species:1}
+		push(land.plants,tree)
+		let pos = surface.cell_center(s,surface.grid_cell(s,0,0,i,3))
+		push(d.bindings,roots.Binding {id:tree.id,body_id:"terra",planted:pos})
+	}
+	let cfg = policy.parse(data.parse(@"{""species"":[{""id"":1,""naturalFallBody"":{""radiusCm"":15,""halfHeightCm"":100}}],""plants"":[]}")?,data.new_object())?
+	let r = bodies.fresh()
+	let dead = pairs.the(wood.init(s,500))
+	let scene = pairs.the(sources.plan(bodies.Runtime {value:r},s,3,20,land,d,dead,cfg,id=>false))[0]
+	let w = world.world()
+	let a = Store {w,pool:world.member(w),created:[],limit:4,refuse:0}
+	return Fixture {s,scene,d,r,p:pub.fresh(),a,o:_owner(a,1)}
+}
+
+fn _publish(f:Fixture,replace:bool) -> bool! = pub.publish(f.p,f.o,f.s,f.scene,f.d,f.r,replace)?
+
+test "source publisher reuses handles and commits growth only after preflight" {
+	let f = _fixture()?
+	assert _publish(f,true)?&&len(f.a.pool.data)==2
+	let c = f.scene.sources[0]
+	let old = pub.handle(f.p,c.id)
+	assert old==1&&f.o.valid(old)
+	c.shape.density = num.of(123)
+	assert _publish(f,true)?&&pub.handle(f.p,c.id)==old&&len(f.a.created)==2
+	c.shape.radius = num.of(1)
+	assert !_publish(f,false)?&&f.o.valid(old)
+	f.a.limit = 2
+	assert !_publish(f,true)?&&f.o.valid(old)&&len(f.a.created)==2
+	f.a.limit = 3
+	assert _publish(f,true)?&&!f.o.valid(old)&&pub.handle(f.p,c.id)==3
+	let other = _owner(f.a,2)
+	assert !pub.reset(f.p,other)&&!pub.publish(f.p,other,f.s,f.scene,f.d,f.r,true)?
+	assert pub.reset(f.p,f.o)&&len(f.a.pool.data)==0&&pub.handle(f.p,c.id)==0
+}
+
+test "source publisher discards partial additions on error and zero handle" {
+	let f = _fixture()?
+	assert _publish(f,true)?
+	for c in f.scene.sources { c.shape.radius = num.of(1) }
+	f.a.refuse = 4
+	if let _ = _publish(f,true) { assert false } else why { assert why=="creation error" }
+	assert len(f.a.pool.data)==2&&!f.o.valid(3)&&f.o.valid(1)&&f.o.valid(2)
+	f.a.refuse = 0
+	f.scene.sources[1].shape.radius = num.zero()
+	assert !_publish(f,true)?&&len(f.a.pool.data)==2&&!f.o.valid(4)
+	assert pub.handle(f.p,f.scene.sources[0].id)==1&&pub.handle(f.p,f.scene.sources[1].id)==2
+}
+
+test "source publisher checks bindings and retires only owned handles" {
+	let f = _fixture()?
+	let other = f.o.create(pub._desc(f.scene.sources[0]))?
+	assert _publish(f,true)?
+	push(f.scene.sources,f.scene.sources[0])
+	assert !_publish(f,true)?&&len(f.a.created)==3
+	pop(f.scene.sources)
+	f.d.bindings[0].body_id = "moon"
+	assert !_publish(f,true)?
+	f.d.bindings[0].body_id = "terra"
+	let center = f.scene.sources[0].position
+	f.scene.sources[0].position = vec.new_v3()
+	assert !_publish(f,true)?&&len(f.a.created)==3
+	f.scene.sources[0].position = center
+	let b = bodies.blank()
+	b.body = "terra"
+	b.key = bodies.Key {kind:bodies.PLANT,source:2,event:0,revision:1,species:1,tick:3}
+	b.motion.position = f.d.bindings[0].planted
+	assert bodies.stage(f.r,f.s,b)
+	assert _publish(f,true)?&&len(f.p.entries)==1&&!f.o.valid(2)
+	f.o.destroy(3)
+	assert !_publish(f,true)?
+	assert pub.reset(f.p,f.o)&&f.o.valid(other)&&len(f.a.pool.data)==1
+}
+
+struct Structure { bindings:structures.Bindings,member:pools.Entity,box:pub.Source }
+
+fn _structure(f:Fixture) -> Structure {
+	let g = game.new_game()
+	let graph = fracture.structure(g.world)
+	let member = game.create(g)
+	let e = pools.in_world(member)
+	var t = common.new_transform()
+	t.pos = f.d.bindings[0].planted
+	pools.put(g.transform,member,t)
+	world.put(graph.members,e,fracture.no_member())
+	world.put(graph.falls,e,fracture.no_note())
+	let p = t.pos-surface.anchor(0)
+	let center = vec3(pub._f(p.x),pub._f(p.y),pub._f(p.z))
+	let box = pub.Source {id:pub.building(pools.packed(member)),desc:pub.box(center,vec3(1.0,1.0,1.0))}
+	return Structure {bindings:structures.Bindings {g,graph,tree:none},member,box}
+}
+
+fn _set(f:Fixture,b:Structure,wanted:[pub.Source]) -> bool! =
+	pub.publish_set(f.p,f.o,f.s,"terra",wanted,f.d,f.r,b.bindings,true)?
+
+// checkConsequenceOwner in tests/world_processes_planet_host_test.cpp.
+test "source publisher hides a structural collider on delivery and restores it on repair" {
+	let f = _fixture()?
+	let b = _structure(f)
+	let graph = b.bindings.graph
+	assert fracture.advance(graph,7)
+	let event = fracture.pending(graph)[0]
+	let plant = f.scene.sources[0]
+	let tree = pub.Source {id:pub.plant(plant.id),desc:pub._desc(plant)}
+	let all = [tree,b.box]
+	assert _set(f,b,all)?&&len(f.p.entries)==2
+	let old = pub.lookup(f.p,b.box.id)
+	assert old==2&&pub.handle(f.p,plant.id)==1
+	let body = bodies.blank()
+	body.body = "terra"
+	body.key = bodies.Key {kind:bodies.STRUCTURE,source:b.box.id.source,event:event.key,revision:0,species:0,tick:7}
+	body.motion.position = f.d.bindings[0].planted
+	assert bodies.stage(f.r,f.s,body)&&_set(f,b,all)?
+	assert !f.o.valid(old)&&pub.lookup(f.p,b.box.id)==0&&f.o.valid(1)
+	assert fracture.told(graph,event)
+	f.r = bodies.fresh()
+	assert _set(f,b,all)?&&len(f.p.entries)==1
+	assert fracture.mended(graph,event,8)&&_set(f,b,all)?
+	assert pub.lookup(f.p,b.box.id)==3&&pub.handle(f.p,plant.id)==1
+}
+
+test "source publisher honors world transform and rejects recycled structural owners" {
+	let f = _fixture()?
+	let b = _structure(f)
+	let g = b.bindings.g
+	let e = pools.in_world(b.member)
+	let h = hierarchy.hierarchy(g.world)
+	b.bindings.tree = h
+	let tr = hierarchy.identity()
+	assert hierarchy.attach(h,e,tr)
+	hierarchy.update(h)
+	assert !_set(f,b,[b.box])?
+	let pos = f.d.bindings[0].planted
+	tr[0] = pos.x
+	tr[1] = pos.y
+	tr[2] = pos.z
+	assert hierarchy.set_local(h,e,tr)
+	hierarchy.update(h)
+	assert _set(f,b,[b.box])?
+	game.destroy(g,b.member)
+	let other = game.create(g)
+	assert other.index==b.member.index&&other.gen!=b.member.gen
+	assert !_set(f,b,[b.box])?&&f.o.valid(1)
+	assert _set(f,b,[])?&&!f.o.valid(1)
+}
+
+test "source publisher freezes structural mesh geometry until explicit retirement" {
+	let f = _fixture()?
+	let b = _structure(f)
+	let d = b.box.desc
+	d.body.shape = rules.MESH
+	d.vertices = [vec3(0.0,0.0,0.0),vec3(1.0,0.0,0.0),vec3(0.0,1.0,0.0)]
+	d.indices = [0,1,2]
+	d.body.sensor = true
+	assert !_set(f,b,[b.box])?
+	d.body.sensor = false
+	assert !_set(f,b,[b.box,b.box])?
+	assert _set(f,b,[b.box])?
+	d.vertices[0] = vec3(0.0,0.0,1.0)
+	assert !_set(f,b,[b.box])?&&f.o.valid(1)
+	assert _set(f,b,[])?&&!f.o.valid(1)
+	assert _set(f,b,[b.box])?&&f.o.valid(2)
+	d.mask = 0
+	assert !_set(f,b,[b.box])?&&f.o.valid(2)
+}

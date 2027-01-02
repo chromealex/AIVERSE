@@ -17,6 +17,8 @@ struct Seats[T] {
 	outs: [T]
 }
 
+const MAX_SEATS = 32
+const MAX_REQUESTS = 256
 const LARGEST = 1000
 const FAR = 100000
 const FASTEST = 1000
@@ -76,15 +78,41 @@ fn _within[T: real.Real](n: [T], at: int, most: long) -> bool {
 
 fn _speed[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, FASTEST))
 
+// The typed host can validate an idle vehicle in place. Keep the limits,
+// seat ordering and occupancy rules shared with the flat request protocol.
+fn sound_limits[T: real.Real](count:int, quick_in,quick_out:T) -> bool =
+	count<=MAX_SEATS&&_speed(quick_in)&&_speed(quick_out)
+
+fn sound_point[T: real.Real](x,y,z:T) -> bool {
+	let high = real.whole(x,LARGEST)
+	let low = real.whole(x,-LARGEST)
+	return real.in_range(x,low,high)&&real.in_range(y,low,high)&&real.in_range(z,low,high)
+}
+
+fn sound_seat[T: real.Real](previous,id:long,role:int,x,y,z,near:T,ways:int) -> bool =
+	id>previous&&role<=2&&ways<=16&&sound_point(x,y,z)&&real.whole(near,0)<near&&!(real.whole(near,LARGEST)<near)
+
 fn sound[T: real.Real](s: Seats[T], quick_in, quick_out: T) -> bool {
-	if len(s.many)>32||!_speed(quick_in)||!_speed(quick_out) { return false }
+	if !sound_limits(len(s.many),quick_in,quick_out) { return false }
+	var previous:long = 0
 	for i in 0..len(s.many) {
 		let a = s.step*i
-		let near = s.n[a+S_NEAR]
-		if s.words[a]<=0||i>0&&s.words[a]<=s.words[a-s.step]||s.marks[8*a+S_ROLE]>2||!_within(s.n, a+S_ENTRY, LARGEST)||s.many[i]>16 { return false }
-		if !(real.whole(near, 0)<near)||real.whole(near, LARGEST)<near { return false }
+		let at = a+S_ENTRY
+		if !sound_seat(previous,s.words[a],s.marks[8*a+S_ROLE],s.n[at],s.n[at+1],s.n[at+2],s.n[a+S_NEAR],s.many[i]) { return false }
+		previous = s.words[a]
 	}
-	for i in 0..len(s.outs)/3 { if !_within(s.outs, 3*i, LARGEST) { return false } }
+	for i in 0..len(s.outs)/3 { if !sound_point(s.outs[3*i],s.outs[3*i+1],s.outs[3*i+2]) { return false } }
+	return true
+}
+
+fn sound_identity(team,last:long) -> bool = team>=0&&last>=0
+
+fn sound_occupants(who:[long]) -> bool {
+	for i in 0..len(who) {
+		if who[i]<0 { return false }
+		if who[i]==0 { continue }
+		for k in 0..i { if who[k]==who[i] { return false } }
+	}
 	return true
 }
 
@@ -119,11 +147,8 @@ fn _way[T: real.Real](s: Seats[T], seat: int, v, point: [T], free: fn(long) -> b
 // Requests in the order of their ids; `who` is who sits in each seat, 0 for a free one. Writes `who`, `state` and the places of those who got out
 // to `places`. Gives how many events there are, the events, then who got out and of which seat; nothing if something is not sound.
 fn step[T: real.Real](s: Seats[T], v: [T], who, state: [long], asks: [long], n: [T], marks: [u8], point: [T], free: fn(long) -> bool, places: [T]) -> [long] {
-	if !sound(s, v[V_IN], v[V_OUT])||state[T_TEAM]<0||state[T_LAST]<0||len(asks)/REQUEST>256 { return [] }
-	for i in 0..len(who) {
-		if who[i]<0 { return [] }
-		for k in 0..i { if who[i]!=0&&who[k]==who[i] { return [] } }
-	}
+	if !sound(s,v[V_IN],v[V_OUT])||!sound_identity(state[T_TEAM],state[T_LAST])||!sound_occupants(who)||len(asks)/REQUEST>MAX_REQUESTS { return [] }
+	if len(asks)==0 { return [long(0)] }
 	let many = len(asks)/REQUEST
 	let order = array(many, 0)
 	for i in 0..many {

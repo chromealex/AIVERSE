@@ -1,0 +1,134 @@
+// EchoEcs.h and WorldProcessesMapHydration.h. process_map resolves the
+// authored IDs before installation. Only the hearing column is written
+// after setup. GPU-TWIN and SIMD exempt for registration and archive IO.
+use archive as ar
+use echo
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use world_saves as saves
+
+struct Runtime {
+	zones: world.Pool[echo.EchoZone]
+	portals: world.Pool[echo.EchoPortal]
+	emitters: world.Pool[echo.EchoEmitter]
+	receivers: world.Pool[echo.EchoReceiver]
+	hearings: world.Pool[echo.EchoHearing]
+}
+
+fn _empty() -> echo.EchoHearing = echo.EchoHearing {
+	source:ecs.nobody(), loudness:-1, tick:0, audible:false, valid:false
+}
+
+fn _level(a: ar.Archive, x, low: long) -> long {
+	let value = ar.wide(a,x,8)
+	if !a.writing&&(value<low||value>echo.LOUDEST) { a.ok = false }
+	return value
+}
+
+fn _portal(a: ar.Archive, p: echo.EchoPortal) -> echo.EchoPortal {
+	let source = ar.entity(a,p.source)
+	let target = ar.entity(a,p.target)
+	let loss = _level(a,p.loss,0)
+	let both_ways = ar.flag(a,p.both_ways)
+	return echo.EchoPortal { source, target, loss, both_ways, on:ar.flag(a,p.on) }
+}
+
+fn _emitter(a: ar.Archive, x: echo.EchoEmitter) -> echo.EchoEmitter {
+	let zone = ar.entity(a,x.zone)
+	let loudness = _level(a,x.loudness,0)
+	return echo.EchoEmitter { zone, loudness, on:ar.flag(a,x.on) }
+}
+
+fn _receiver(a: ar.Archive, x: echo.EchoReceiver) -> echo.EchoReceiver {
+	let zone = ar.entity(a,x.zone)
+	let threshold = _level(a,x.threshold,0)
+	return echo.EchoReceiver { zone, threshold, on:ar.flag(a,x.on) }
+}
+
+fn _hearing(a: ar.Archive, x: echo.EchoHearing) -> echo.EchoHearing {
+	let source = ar.entity(a,x.source)
+	let loudness = _level(a,x.loudness,-1)
+	let tick = ar.wide(a,x.tick,4)
+	let audible = ar.flag(a,x.audible)
+	return echo.EchoHearing { source, loudness, tick, audible, valid:ar.flag(a,x.valid) }
+}
+
+fn _register(r: run.Run, s: Runtime) {
+	let none_ = ecs.nobody()
+	parts.save_pool(r.g,r.parts,"echo.zone",s.zones,echo.EchoZone { on:true },(a,x)=>echo.EchoZone { on:ar.flag(a,x.on) })
+	parts.save_pool(r.g,r.parts,"echo.portal",s.portals,echo.EchoPortal { source:none_, target:none_, loss:0, both_ways:true, on:true },_portal)
+	parts.save_pool(r.g,r.parts,"echo.emitter",s.emitters,echo.EchoEmitter { zone:none_, loudness:0, on:true },_emitter)
+	parts.save_pool(r.g,r.parts,"echo.receiver",s.receivers,echo.EchoReceiver { zone:none_, threshold:1, on:true },_receiver)
+	parts.save_pool(r.g,r.parts,"echo.hearing",s.hearings,_empty(),_hearing)
+}
+
+fn propagate(s: Runtime, tick: long) -> bool {
+	if len(s.hearings.data)==0 { return true }
+	// The solver clears every output first, even on a budget refusal.
+	for i in 0..len(s.hearings.data) { world.changes(s.hearings,i) }
+	return echo.propagate(saves.column(s.zones),saves.column(s.portals),saves.column(s.emitters),
+		saves.column(s.receivers),saves.column(s.hearings),tick)
+}
+
+fn _link(s: Runtime, x: doc.Item, key: str) -> ecs.Entity! {
+	if !has(x.links,key)&&!doc.flag(x.config,"enabled") { return ecs.nobody() }
+	let e = pools.in_world(get(x.links,key,pools.nobody()))
+	if !world.has(s.zones,e) { fail("ECHO requires a live zone") }
+	return e
+}
+fn _echo(x: doc.Item) -> bool = x.kind=="EchoZone"||x.kind=="EchoPortal"||x.kind=="EchoEmitter"||x.kind=="EchoReceiver"
+
+// Called only for a map that opted in. The runtime exposes the original
+// hearing pool to gameplay consumers without keeping a second graph.
+fn attach(r: run.Run, items: [doc.Item]) -> Runtime! {
+	for id in ["echo.zone","echo.portal","echo.emitter","echo.receiver","echo.hearing"] {
+		if kept._find(r.parts,id)>=0 { fail("ECHO already installed") }
+	}
+	let w = r.g.world
+	let s = Runtime {
+		zones:world.member(w), portals:world.member(w), emitters:world.member(w),
+		receivers:world.member(w), hearings:world.member(w)
+	}
+	for item in items {
+		if item.kind!="EchoZone" { continue }
+		let e = pools.in_world(item.entity)
+		if !world.alive(w.entities,e)||world.has(s.zones,e) { fail("Invalid EchoZone owner") }
+		world.put(s.zones,e,echo.EchoZone { on:doc.flag(item.config,"enabled") })
+	}
+	// The map may list a portal or a listener before either room.
+	for item in items {
+		if !_echo(item)||item.kind=="EchoZone" { continue }
+		let e = pools.in_world(item.entity)
+		let cfg = item.config
+		let on = doc.flag(cfg,"enabled")
+		if !world.alive(w.entities,e) { fail("Invalid ECHO owner") }
+		if item.kind=="EchoPortal" {
+			if world.has(s.portals,e) { fail("Duplicate EchoPortal") }
+			world.put(s.portals,e,echo.EchoPortal {
+				source:_link(s,item,"from")?, target:_link(s,item,"to")?,
+				loss:doc.integer(cfg,"loss"), both_ways:doc.flag(cfg,"bidirectional"), on
+			})
+		} else if item.kind=="EchoEmitter" {
+			if world.has(s.emitters,e) { fail("Duplicate EchoEmitter") }
+			world.put(s.emitters,e,echo.EchoEmitter { zone:_link(s,item,"zone")?, loudness:doc.integer(cfg,"intensity"), on })
+		} else {
+			if world.has(s.receivers,e) { fail("Duplicate EchoReceiver") }
+			world.put(s.receivers,e,echo.EchoReceiver { zone:_link(s,item,"zone")?, threshold:doc.integer(cfg,"threshold"), on })
+			world.put(s.hearings,e,_empty())
+		}
+	}
+	_register(r,s)
+	run.add(r,"echo.propagation",false,g=>_tick(s,g.tick))
+	return s
+}
+
+fn _tick(s: Runtime, tick: long) { propagate(s,tick) }
+
+fn install(r: run.Run, items: [doc.Item]) -> ! {
+	if any(items,_echo) { attach(r,items)? }
+}

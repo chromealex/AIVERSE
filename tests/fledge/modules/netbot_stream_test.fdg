@@ -1,0 +1,170 @@
+use fs
+use game/chance
+use game/command
+use game/match_client as client
+use game/match_letters as letters
+use game/match_peer as peer
+use game/match_run as run
+use game/netbot as bot
+use game/num
+use game/pairs
+use game_texts as texts
+use map_info
+use match_host as host
+use net_conn
+use process
+
+const ROOT = "examples/world/streamed"
+
+fn _read(file:str) -> str! {
+	if file==ROOT+"/game.json" { return @"{""module"":""game""}" }
+	let path = (process.env("CPATH")??"../..")+"/"+file
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _state(read:fn(str)->str!,log:[str]) -> bot.State! {
+	let chart = map_info.MapInfo {file:"map.json",title:"Terrain",sum:1,teams:[1,2]}
+	let a = bot.parse(["--create","stream","--bots","1"],ROOT)?
+	return bot.State {a,bots:[],maps:[chart],chosen:chart,loc:texts.nothing(),read,random:()=>u64(9),out:x=>push(log,x),last:0,code:0}
+}
+
+fn _open(read:fn(str)->str!,log:[str]) -> bot.State! {
+	let s = _state(read,log)?
+	bot.start(s,"world",name=>net_conn.pair(net_conn.usual_pair())[0])?
+	let b = s.bots[0]
+	var rules = host.usual_rules()
+	rules.ticks = 60
+	let m = letters.Start {room:1,seed:9,rules,chart:s.chosen,game:"world",players:[],slot:1,slots:[1],goes_on:false}
+	b.net.start = m
+	bot._attach(s,b,m)?
+	return s
+}
+
+// Rollback.cpp before 46e8771bdf, with ActorRunner's project reader.
+test "netbot stream admits one frame per tick and replays the corrected command" {
+	if num.FLOAT { return }
+	let s = _open(_read,[])?
+	let b = s.bots[0]
+	let p = pairs.the(b.net.peer)
+	let frames:[long] = []
+	p.wire.frame = (tick,all)=>push(frames,tick*10+len(all))
+	let c = command.new_command()
+	c.player = 1
+	c.seq = 1
+	c.type_ = 1
+	c.args_ = [1000,0,0,0,0,0,0,0]
+	assert run.submit(p.run,c)==2
+	bot._advance(s,b,1,1.0/60.0)
+	assert p.run.g.tick==0&&len(frames)==0&&len(p.waiting)==1
+	for t in 2..66 {
+		bot._advance(s,b,t,0.0)
+		if p.run.g.tick!=0 { break }
+	}
+	assert p.counts[0].stalls>0&&len(frames)==1&&frames[0]==21
+	assert unchecked(u64(run.checksum(p.run)))==5388028460447097912
+	bot._advance(s,b,70,1.0/60.0)
+	assert unchecked(u64(run.checksum(p.run)))==11118301913665453022
+	bot._advance(s,b,90,1.0/60.0)
+	assert unchecked(u64(run.checksum(p.run)))==6179498716618788169
+	assert len(frames)==3&&frames[1]==30&&frames[2]==40
+	peer.confirm(p,0,2,[])
+	peer.send_again(p)
+	assert len(frames)==6&&frames[3]==21&&frames[4]==30&&frames[5]==40
+	peer.confirm(p,2,1,[])
+	bot._advance(s,b,100,0.0)
+	assert !p.now[0].broken&&p.counts[0].rollbacks==1&&p.counts[0].again==1
+	assert p.run.g.tick==3&&unchecked(u64(run.checksum(p.run)))==12746915764554517327
+	bot.close(s)
+	assert !p.run.session
+}
+
+fn _missing(name:str) -> str! {
+	if starts_with(name,ROOT+"/chunks/") { fail("missing test chunk") }
+	return _read(name)?
+}
+
+fn _released(close:fn(),calls:[int]) {
+	close()
+	calls[0]++
+}
+
+fn _track(p:peer.Peer) -> [int] {
+	let stream = pairs.the(p.stream)
+	let release = stream.release
+	let calls = [0]
+	stream.release = ()=>_released(release,calls)
+	return calls
+}
+
+test "netbot stream times out only its own blocked peer and releases it once" {
+	if num.FLOAT { return }
+	let log:[str] = []
+	let s = _open(_missing,log)?
+	let b = s.bots[0]
+	let p = pairs.the(b.net.peer)
+	let calls = _track(p)
+	bot._advance(s,b,1,1.0/60.0)
+	bot._advance(s,b,30001,0.0)
+	assert calls[0]==0&&s.code==0&&p.run.g.tick==0
+	bot._advance(s,b,30002,0.0)
+	assert s.code==1&&b.done==1&&calls[0]==1
+	assert b.net.peer==none&&p.stream==none&&!p.run.session
+	assert contains(log[len(log)-1],"collision loading stalled")
+	bot.close(s)
+	assert calls[0]==1
+}
+
+fn _fill(rng:chance.Random,bytes:[u8]) {
+	for i in 0..len(bytes) { bytes[i] = int(chance.next(rng)&255) }
+}
+
+fn _connect(server:host.Server) -> net_conn.Conn? {
+	let pair = net_conn.pair(net_conn.usual_pair())
+	host.add(server,pair[1])
+	return pair[0]
+}
+
+test "netbot stream retains a loading peer across delta reconnect and releases on disconnect" {
+	if num.FLOAT { return }
+	let rng = chance.new_random()
+	let cfg = host.usual(bytes=>_fill(rng,bytes))
+	cfg.logs = false
+	cfg.udp_port = 0
+	cfg.web_port = 0
+	let server = host.new_server(cfg)
+	let log:[str] = []
+	let s = _state(_read,log)?
+	bot.start(s,"world",name=>_connect(server))?
+	let b = s.bots[0]
+	for i in 0..40 {
+		let now = long(1000+i*10)
+		host.update(server,now)
+		bot.update(s,now)?
+		if b.net.peer!=none { break }
+	}
+	let p = pairs.the(b.net.peer)
+	let calls = _track(p)
+	assert p.run.g.tick==0
+	client.reconnect(b.net,()=>_connect(server),5000)
+	pairs.the(b.net.conn).close()
+	for i in 0..80 {
+		let now = long(1500+i*20)
+		host.update(server,now)
+		bot.update(s,now)?
+		if p.run.g.tick>=2 { break }
+	}
+	assert client.phase(b.net)==client.Phase.Online&&p.run.g.tick>=2
+	assert calls[0]==0&&!p.now[0].broken&&s.code==0
+	assert len(filter(log,x=>contains(x,"match started")))==1
+	client.reconnect(b.net,()=>none,1)
+	pairs.the(b.net.conn).close()
+	for now in [long(4000),4010,4020] {
+		host.update(server,now)
+		bot.update(s,now)?
+	}
+	assert client.phase(b.net)==client.Phase.Gone&&calls[0]==1
+	assert b.net.peer==none&&!p.run.session&&s.code==1
+	bot.close(s)
+	assert calls[0]==1
+	host.close(server)
+}

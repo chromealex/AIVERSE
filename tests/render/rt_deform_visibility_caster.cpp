@@ -2,7 +2,6 @@
 // encoding. It deliberately does not pretend to execute Metal kernels.
 #include "engine/render/RtDeformCasterSource.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
-#include "engine/render/LumaRtDeformCasterSource.h"
 #include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/render/GeometryClipmapLumaPublication.h"
 #include "engine/render/LumaMixedSceneOwners.h"

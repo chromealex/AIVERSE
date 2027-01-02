@@ -1,0 +1,109 @@
+use game/native
+use game/simulation
+use game/native_views as views
+use game/pools
+use game_data as data
+use ecs_world as world
+
+fn _seats(slot:int) -> [simulation.PlayerInfo] {
+	let seat = simulation.new_player_info()
+	seat.slot = slot
+	return [seat]
+}
+
+fn _modules() -> native.NativeModules {
+	let m = native.new_native_modules()
+	for id in ["one","two","off"] {
+		push(m.entries,native.Entry {id,config:"{}",version:1,command:0,fields:{},valid:(a,b)=>true})
+		m.declared[id] = id=="off" ? 0 : native.HOOK_SCENE
+	}
+	return m
+}
+
+test "native views separate legacy state from typed seats" {
+	let m = _modules()
+	let v = views.scene[int]()
+	v.viewers["one"] = (who,out)=>push(out,who)
+	v.legacy["one"] = out=>push(out,99)
+	v.legacy["two"] = out=>push(out,2)
+	v.legacy["off"] = out=>push(out,42)
+	let out:[int] = []
+	views.bodies(m,v,1,_seats(1),3,out)
+	assert len(out)==2&&out[0]==1&&out[1]==2
+	views.bodies(m,v,0,[],3,out)
+	assert len(out)==3&&out[2]==2
+	views.bodies(m,v,1,_seats(2),1,out)
+	assert len(out)==3
+}
+
+test "native views detach a bounded snapshot only for a loaded producer" {
+	let m = _modules()
+	let v = views.views()
+	let obj = data.new_object()
+	v.snapshots["one"] = who=>obj
+	v.snapshots["absent"] = who=>obj
+	assert views.snapshot(m,v,0,_seats(0),"one").kind==data.NOTHING
+	assert views.snapshot(m,v,1,_seats(2),"one").kind==data.NOTHING
+	assert views.snapshot(m,v,1,_seats(1),"absent").kind==data.NOTHING
+	let taken = views.snapshot(m,v,1,_seats(1),"one")
+	assert taken.kind==data.OBJECT
+	data.put(obj,"x",data.text_of(join(array(513,"x"),"")))
+	assert !data.has_name(taken,"x")
+	assert views.snapshot(m,v,1,_seats(1),"one").kind==data.NOTHING
+}
+
+fn _report(n:int,fields,schemas:data.Node) {
+	let f = data.new_object()
+	data.put(f,"x",data.number_of(n))
+	data.put(fields,"test",f)
+	data.put(schemas,"test",f)
+}
+
+test "native views inspect living entities in module order" {
+	let m = _modules()
+	let v = views.views()
+	v.inspectors["two"] = (e,c,s)=>_report(2,c,s)
+	v.inspectors["one"] = (e,c,s)=>_report(1,c,s)
+	let w = world.entities()
+	let e = world.create(w)
+	let c = data.new_object()
+	let s = data.new_object()
+	views.components(m,v,w,pools.of_world(e),c,s)
+	assert data.write(c)=="{\"test\":{\"x\":1}}"&&data.write(s)==data.write(c)
+	world.gone(w,e)
+	let fresh = data.new_object()
+	views.components(m,v,w,pools.of_world(e),fresh,s)
+	assert len(fresh.names)==0
+}
+
+fn _decline(value,old,candidate:data.Node) -> bool {
+	value.text = "changed"
+	data.put(old,"bad",value)
+	data.put(candidate,"bad",value)
+	return false
+}
+fn _accept(k:str,value,old,candidate:data.Node) -> bool {
+	if data.has_name(old,"bad") { return false }
+	data.put(candidate,k,value)
+	return true
+}
+fn _broken(candidate:data.Node) -> bool {
+	candidate.kind = data.NOTHING
+	return true
+}
+
+test "native views isolate writeback until a handler accepts" {
+	let m = _modules()
+	let v = views.views()
+	v.edits["one"] = (c,k,x,old,out)=>_decline(x,old,out)
+	v.edits["two"] = (c,k,x,old,out)=>_accept(k,x,old,out)
+	let old = data.new_object()
+	let x = data.number_of(3)
+	assert views.writeback(m,v,"","k",x,old)==none
+	if let next = views.writeback(m,v,"c","k",x,old) {
+		assert data.write(next)=="{\"k\":3}"
+	} else { assert false }
+	assert x.text=="3"&&len(old.names)==0
+	v.edits["one"] = (c,k,x,old,out)=>_broken(out)
+	assert views.writeback(m,v,"c","k",x,old)==none
+}

@@ -1,0 +1,121 @@
+// games/voxel-sandbox/native/Project.h and apps/server.cpp.
+// GPU-TWIN and SIMD exempt for serial file, clock and listener dispatch.
+use actor_project
+use game/match_run
+use game/voxel_session as session
+use game_data as data
+use headless_options as decimal
+use net_conn as net
+
+const USAGE = "usage: nemi_voxel_server [--project DIR] [--port 27200] [--ticks N] [--loopback]"
+struct Project { manifest,rules,map_:data.Node }
+struct Args { project:str, port:int, ticks:long, loopback:bool }
+struct Listeners { udp,web:fn(long)->[net.Conn], close:fn() }
+struct Host {
+	read:fn(str)->str!
+	listen:fn(int,int,bool)->Listeners?
+	now:fn()->long
+	sleep:fn(long)
+	out,err:fn(str)
+}
+
+fn read_project(read:fn(str)->str!) -> Project! {
+	let text = match read("game.json") { ok(s)=>s,err(_)=>fail("voxel project: game.json not found") }
+	let manifest = data.parse(text)?
+	if data.text_in(manifest,"module","")!="voxel" { fail("game.module: expected voxel") }
+	let path = data.text_in(manifest,"rules","rules.json")
+	let maps = data.member(manifest,"maps")
+	let first = maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0],"file","") : ""
+	if !actor_project._within(path)||!actor_project._within(first) { fail("voxel project: invalid relative content path") }
+	let rules = actor_project.rules_of(path,read)?
+	let raw = match read(first) { ok(s)=>s,err(_)=>fail("voxel project: cannot read "+first) }
+	return Project {manifest,rules,map_:data.parse(raw)?}
+}
+
+fn parse(argv:[str],project:str) -> Args! {
+	let a = Args {project,port:27200,ticks:0,loopback:false}
+	var i = 0
+	while i<len(argv) {
+		let k = argv[i]
+		i += 1
+		if k=="--loopback" { a.loopback = true; continue }
+		if i>=len(argv) { fail(USAGE) }
+		let v = argv[i]
+		i += 1
+		if k=="--project" { a.project = v }
+		else if k=="--port"||k=="--ticks" {
+			if let number = decimal._integer(k,v,k=="--port") {
+				if k=="--port" { a.port = int(number&65535) }
+				else { a.ticks = long(number&4294967295) }
+			} else why {
+				let name = k=="--port" ? "stoi" : "stoul"
+				let cause = ends_with(why,"out of range") ? "out of range" : "no conversion"
+				fail(name+": "+cause)
+			}
+		} else { fail(USAGE) }
+	}
+	return a
+}
+
+fn _admit(s:session.Server,clients:[net.Conn]) {
+	let slots = s.session.h.s.c.max_players
+	for link in clients {
+		var slot = 1
+		while slot<=slots&&session.occupied(s,slot) { slot += 1 }
+		if slot>slots||!session.attach(s,slot,link) { link.close() }
+	}
+}
+
+fn _serve(h:Host,s:session.Server,a:Args,l:Listeners) -> bool {
+	let m = s.session.m
+	let cfg = s.session.h.s.c
+	h.out($"Voxel authority: UDP {a.port}, WebSocket {a.port+1}; {cfg.tick_rate} Hz; {cfg.max_players} slots")
+	var previous = h.now()
+	var accumulated = 0.0
+	let interval = 1000.0/f64(cfg.tick_rate)
+	while a.ticks==0||m.g.tick<a.ticks {
+		let now = h.now()
+		accumulated += f64(now-previous)
+		previous = now
+		_admit(s,l.udp(now))
+		_admit(s,l.web(now))
+		session.poll_server(s,now)
+		var budget = 8
+		while accumulated>=interval&&budget>0&&(a.ticks==0||m.g.tick<a.ticks) {
+			budget -= 1
+			if !session.step(s) { return false }
+			accumulated -= interval
+		}
+		h.sleep(1)
+	}
+	let sum = unchecked(u64(match_run.checksum(m)))
+	h.out($"ticks={m.g.tick} checksum={sum} sent={s.sent}")
+	return true
+}
+
+fn _start(h:Host,a:Args) -> ! {
+	let p = read_project(name=>h.read(a.project+"/"+name))?
+	// VoxelHostRegistration.cpp selects the host by the rules object.
+	// The manifest alone cannot turn grid content into a default voxel world.
+	if data.member(p.rules,"voxelGame").kind!=data.OBJECT {
+		if len(data.member(p.rules,"types").names)==0 { fail("rules: no types defined") }
+		fail("voxelgame::host: the simulation does not run a voxel world")
+	}
+	let s = session.server(p.rules,p.map_,1)?
+	if let l = h.listen(a.port,(a.port+1)&65535,a.loopback) {
+		let done = _serve(h,s,a,l)
+		for peer in s.peers { peer.conn.close() }
+		l.close()
+		if !done { fail("voxel server: simulation step failed") }
+	} else { fail("cannot bind voxel listeners") }
+}
+
+fn run(h:Host,argv:[str],project:str) -> int {
+	if let a = parse(argv,project) {
+		match _start(h,a) {
+			ok=>return 0
+			err(why)=>h.err(why)
+		}
+	} else why { h.err(why) }
+	return 1
+}

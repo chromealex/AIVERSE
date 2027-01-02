@@ -1,0 +1,85 @@
+// tests/shared_match_test.cpp eventsStayApart and result on a short open lane.
+use game/actor
+use game/actor_host
+use game/actor_run
+use game/command
+use game/components
+use game/game_core as core
+use game/game_state
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use match_people as buttons
+
+const RULES = @"{""actor"":{""tickRate"":20,""snapshotRate"":20,""maxPlayers"":2,""worldLimit"":128,""mode"":""deathmatch"",""roundTicks"":7200,
+""weapon"":{""intervalTicks"":3,""reloadTicks"":40}},
+""types"":{""character"":{""health"":{""max"":100}},""hall"":{""health"":{""max"":200},""structure"":{""footprint"":[2,2]}}},
+""victory"":""noStructures"",
+""triggers"":[{""id"":""lost"",""event"":{""type"":""unitDied"",""kind"":""unit""},""actions"":[{""type"":""addVariable"",""name"":""dead"",""value"":1}]}]}"
+const MAP = @"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],
+""entities"":[{""type"":""hall"",""owner"":1,""pos"":[2,2]},{""type"":""hall"",""owner"":2,""pos"":[13,13]}],
+""spawns"":[[8,0.01,5],[8,0.01,11]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[16,0,16]}]}"
+
+fn _join(r:run.Run,rules:str) -> ! {
+	let h = actor.begin(r.g,rules,MAP,map(run.seats(r),p=>p.team),r.g.shared_match)?
+	actor_run.shared(r,h)
+}
+
+fn _open(mode:str) -> run.Run! {
+	let rules = replace(RULES,"deathmatch",mode)
+	let host = setup.Host {characters:true,begin:(s,r)=>_join(r,rules)}
+	return setup.begin(setup.Wish {rules,map_:MAP,seed:7,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline})?.run
+}
+
+fn _fire(r:run.Run) {
+	let c = command.new_command()
+	c.player = 1
+	c.seq = r.g.tick+1
+	c.tick = r.g.tick
+	c.type_ = 1
+	c.args_ = [0,0,0,0,buttons.FIRE,r.g.tick,0,0]
+	run.inject(r,c)
+	assert run.step(r)
+}
+
+fn _dead(r:run.Run) -> num.Num = get(game_state.trigger_state2(r.g).vars,"dead",num.zero())
+
+test "shared result separates character events from the grid death trigger" {
+	let r = _open("deathmatch")?
+	let before = _dead(r)
+	var shot = false
+	var died = false
+	var units = 0
+	while r.g.tick<200&&!died {
+		_fire(r)
+		for e in r.g.events {
+			if e.type_==actor_host.HOST_EVENTS+1 { shot = true }
+			if e.type_==actor_host.HOST_EVENTS+2 { died = true }
+			if e.type_==components.EV_DIED { units++ }
+		}
+	}
+	assert shot&&died
+	assert units==1
+	assert _dead(r)==before+num.one()
+}
+
+test "shared result freezes an actor elimination while both halls stand" {
+	let r = _open("elimination")?
+	assert run.result(r)==0
+	while r.g.tick<200&&run.result(r)==0 { _fire(r) }
+	assert run.result(r)==1&&core.live_result(r.g)==0
+	let o = pairs.the(core.outcome(r.g))
+	assert o.result==1&&len(o.blob)>0
+}
+
+test "shared result freezes grid surrender before a character dies" {
+	let r = _open("deathmatch")?
+	let c = command.new_command()
+	c.type_ = components.CMD_SURRENDER
+	c.player = 1
+	c.seq = 1
+	run.inject(r,c)
+	assert run.step(r)
+	assert run.result(r)==2&&pairs.the(core.outcome(r.g)).result==2
+}

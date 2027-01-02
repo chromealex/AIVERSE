@@ -1,0 +1,283 @@
+// ReplicaServer.cpp for standalone programs. The caller admits each
+// connection before attach. The shared host owns wire state and scheduling.
+// GPU-TWIN and SIMD exempt for serial transport and callback dispatch.
+use c
+use encoding
+use match_bytes as bytes
+use net_conn as net
+use replica_host as core
+use replica_layout as wire
+use replica_schema as schema
+
+extern fn _floats_at(a:[f32],from:long) -> ptr = "fdg_c_offset"
+
+struct Options {
+	ticks,rate,budget,most,history,inputs,gap,most_input,most_message,messages:int
+	hello_ms:long
+	radius,cell:f32
+	deep:bool
+}
+
+fn defaults() -> Options = Options {ticks:60,rate:20,budget:48000,most:16000,history:32,inputs:4,gap:3,
+	most_input:256,most_message:8192,messages:30,hello_ms:5000,radius:64.0,cell:32.0,deep:true}
+
+struct Server {
+	h:core.Host
+	conns:[net.Conn?]
+	given:[[schema.Value]]
+	pending,inputs:int
+	polling:bool
+	polled:long
+	point:[f32]
+	join,leave:fn(int)
+	input:fn(int,long,[u8])
+	message,limited:fn(int,int,[u8])
+}
+
+fn _quiet() {}
+
+fn _sent(conns:[net.Conn?],slot:int,latest:bool,packet:[u8],n:int) {
+	if let conn=conns[slot] {
+		if latest { conn.show(bytes.at(packet),n) } else { conn.say(bytes.at(packet),n) }
+	}
+}
+
+fn server(defs:schema.Schema,o:Options) -> Server {
+	let layout=schema.layout(defs)
+	let usual=o.radius>0.0 ? o.radius : f32(64.0)
+	var most=usual
+	let radius:[f32]=[]
+	let priority:[f32]=[]
+	let position:[int]=[]
+	for d in defs.classes {
+		most=max(most,d.radius)
+		push(radius,d.always||d.position<0 ? 0.0 : d.radius>0.0 ? d.radius : usual)
+		push(priority,d.priority)
+		push(position,d.position)
+	}
+	let cfg=core.ReplicaHost {hash:layout.hash,budget:o.budget,class_bits:layout.class_bits,
+		ticks:min(10000,max(1,o.ticks)),rate:min(1000,max(1,o.rate)),most:min(120000,max(64,o.most)),
+		history:min(1024,max(2,o.history)),gap:max(0,o.gap),most_input:min(65535,max(0,o.most_input)),
+		most_message:min(net.MOST_MESSAGE,max(0,o.most_message)),messages:o.messages,
+		hello_ms:int(min(2147483647,max(0,o.hello_ms))),usual,
+		cell:max(o.cell>0.0 ? o.cell : f32(32.0),most*f32(1.15)/f32(64.0)),deep:o.deep}
+	let conns:[net.Conn?]=array(core.SLOTS,none)
+	let h=core.new_host(cfg,layout.rows,layout.fields,layout.snaps,layout.patched,radius,priority,position,
+		(slot,latest,packet,n)=>_sent(conns,slot,latest,packet,n),(a,b,d,e,f,g,i)=>_quiet())
+	return Server {h,conns,given:[[]],pending:0,inputs:max(o.inputs,1),polling:false,polled:0,point:[0.0,0.0,0.0],
+		join:i=>_quiet(),leave:i=>_quiet(),input:(slot,seq,b)=>_quiet(),message:(slot,channel,b)=>_quiet(),limited:(slot,channel,b)=>_quiet()}
+}
+
+fn close(s:Server) {
+	for slot in 1..core.SLOTS {
+		if let conn=s.conns[slot] { conn.close(); s.conns[slot]=none }
+	}
+}
+
+fn _settle(s:Server) {
+	if s.pending==0 { return }
+	core._change(s.h,s.pending)
+	s.pending=0
+}
+
+fn create(s:Server,kind:int) -> int {
+	let id=core._create(s.h,kind)
+	if id==0 { return 0 }
+	if id==len(s.given) { push(s.given,[]) }
+	s.given[id]=map(range(0,s.h.classes[kind].fields),i=>schema.number(core.NO_VALUE))
+	return id
+}
+
+fn exists(s:Server,id:int) -> bool = core._is(s.h,id)
+
+fn destroy(s:Server,id:int) {
+	if !exists(s,id) { return }
+	_settle(s)
+	core._destroy(s.h,id)
+	s.given[id]=[]
+}
+
+struct Update { field:int, value:schema.Value }
+
+fn _set(s:Server,id:int,k:wire.ReplicaClass,field:int,v:schema.Value) {
+	if field<0||field>=k.fields { return }
+	let f=s.h.fields[k.first+field]
+	let mine=s.given[id][field]
+	if f.parts==0 {
+		if bytes.same(mine.text,v.text) { return }
+		let n=min(len(v.text),wire.MOST_TEXT)
+		core._text(s.h,id,field,n,bytes.at(v.text))
+		mine.text=v.text[..n]
+		return
+	}
+	mine.number=v.number
+	if len(v.text)>0||len(mine.text)>0 { mine.text=v.text[..] }
+	var row=v.number
+	row.field=field
+	row.thing=id
+	if f.snap<0 { core._reliable(s.h,id,field,row); return }
+	s.h.values[s.pending]=row
+	s.pending+=1
+	if s.pending==core.MOST_VALUES { _settle(s) }
+}
+
+fn set(s:Server,id,field:int,v:schema.Value) {
+	if exists(s,id) { _set(s,id,s.h.classes[s.h.things[id].kind],field,v) }
+}
+
+fn set_fields(s:Server,id:int,updates:[Update]) {
+	if !exists(s,id) { return }
+	let k=s.h.classes[s.h.things[id].kind]
+	for u in updates { _set(s,id,k,u.field,u.value) }
+}
+
+fn value_of(s:Server,id,field:int) -> schema.Value {
+	if !exists(s,id)||field<0||field>=len(s.given[id]) { return schema.number(core.NO_VALUE) }
+	return schema.copy(s.given[id][field])
+}
+
+fn set_interest(s:Server,id:int,radius,priority:f32,position:int) -> bool {
+	if exists(s,id)&&position!= -1&&position!=s.h.things[id].position { _settle(s) }
+	return core._interest(s.h,id,position,radius,priority)
+}
+
+fn owner_of(s:Server,id:int) -> int = exists(s,id) ? int(s.h.things[id].owner) : 0
+fn incarnation(s:Server,id:int) -> u64 = exists(s,id) ? s.h.more[id].birth : 0
+fn owner_lease(s:Server,id:int) -> u64 = core._lease(s.h,id)
+fn _slot(slot:int) -> bool = slot>=0&&slot<core.SLOTS
+fn _channel(channel:int) -> bool = channel>=0&&channel<=65535
+
+fn set_owner(s:Server,id,slot:int) {
+	if !_slot(slot)||owner_of(s,id)==slot { return }
+	_settle(s)
+	core._owner(s.h,id,slot)
+}
+
+fn send_owner(s:Server,id,channel:int,b:[u8]) -> bool =
+	_channel(channel)&&len(b)<=core.MOST_PRIVATE&&core._private(s.h,id,channel,len(b),bytes.at(b))
+
+fn set_visible_to(s:Server,id,slot:int,on:bool) {
+	if _slot(slot) { core._see(s.h,id,slot*2+(on ? 1 : 0)) }
+}
+
+fn reset_visibility(s:Server,id,slot:int) {
+	if _slot(slot) { core._see_again(s.h,id,slot) }
+}
+
+fn attach(s:Server,conn:net.Conn,now:long) -> int {
+	for slot in 1..core.SLOTS {
+		if s.conns[slot]!=none { continue }
+		s.conns[slot]=conn
+		core._attach(s.h,slot)
+		return slot
+	}
+	net.say(conn,[core.REJECT,3])
+	conn.update(now)
+	conn.close()
+	return 0
+}
+
+fn _drop(s:Server,slot:int) {
+	if let conn=s.conns[slot] {
+		let welcomed=s.h.status[slot]&core.WELCOMED!=0
+		conn.close()
+		_settle(s)
+		core._drop(s.h,slot)
+		s.conns[slot]=none
+		if welcomed { s.leave(slot) }
+	}
+}
+
+fn kick(s:Server,slot:int) {
+	if !_slot(slot)||s.h.status[slot]&core.CLOSING!=0 { return }
+	if let conn=s.conns[slot] {
+		core._refuse(s.h,slot,5)
+		if !s.polling { conn.update(s.polled); _drop(s,slot) }
+	}
+}
+
+fn clients(s:Server) -> [int] = filter(range(1,core.SLOTS),slot=>core._hears(s.h,slot))
+
+fn peer_stats(s:Server,slot:int) -> core.ReplicaPeerCounts? {
+	if _slot(slot)&&core._hears(s.h,slot) { return s.h.peer_counts[slot] }
+	return none
+}
+
+fn set_peer_budget(s:Server,slot,budget:int) -> bool = _slot(slot)&&core._budget(s.h,slot,budget)
+
+// Consecutive xyz triples, as on the native wire.
+fn set_viewers(s:Server,slot:int,points:[f32]) {
+	if _slot(slot) { core._viewers(s.h,slot,len(points)/3,_floats_at(points,0)) }
+}
+
+fn set_viewer(s:Server,slot:int,x,y,z:f32) {
+	s.point[0]=x
+	s.point[1]=y
+	s.point[2]=z
+	set_viewers(s,slot,s.point)
+}
+
+fn rtt_ms(s:Server,slot:int) -> int {
+	if !_slot(slot) { return 0 }
+	if let conn=s.conns[slot] {
+		let n=conn.round()
+		return n!=0 ? n : s.h.peer_counts[slot].way_ms
+	}
+	return 0
+}
+
+fn send(s:Server,slot,channel:int,b:[u8]) {
+	if _slot(slot)&&_channel(channel) { core._send(s.h,slot,channel,len(b),bytes.at(b)) }
+}
+
+fn _got(s:Server,slot:int,b:[u8]) {
+	let news=core._got(s.h,slot,len(b),bytes.at(b))
+	if news==0 { return }
+	if news==1 { s.join(slot); return }
+	let channel=int(encoding.get_le(b,1,2))
+	if news==2 { s.message(slot,channel,b[core.REMOTE_HEAD..]) }
+	else { s.limited(slot,channel,b[core.REMOTE_HEAD..]) }
+}
+
+fn poll(s:Server,now:long) {
+	s.polling=true
+	s.polled=now
+	core._begin(s.h,u64(now))
+	for slot in 1..core.SLOTS {
+		if let conn=s.conns[slot] {
+			conn.update(now)
+			if s.h.status[slot]&core.CLOSING!=0||conn.state()==net.ConnState.Closed { _drop(s,slot); continue }
+			for _ in 0..512 {
+				if s.h.status[slot]&core.CLOSING!=0 { break }
+				if let b=net.hear(conn) { _got(s,slot,b) } else { break }
+			}
+			if s.h.status[slot]&core.CLOSING!=0 { continue }
+			if s.h.status[slot]&core.LATE!=0 { core._refuse(s.h,slot,core.TOO_LATE); continue }
+			for _ in 0..s.inputs {
+				if s.h.status[slot]&(core.HAS_INPUT|core.CLOSING)!=core.HAS_INPUT { break }
+				let n=core._next(s.h,slot)
+				if n<0 { break }
+				s.input(slot,s.h.counts[0].input,s.h.packet[..int(n)])
+			}
+		}
+	}
+	s.polling=false
+}
+
+fn tick(s:Server) { core._call(s.h,core.HostOp.TICK,0,0,c.null()) }
+
+fn broadcast(s:Server,now:long) {
+	_settle(s)
+	core._call(s.h,core.HostOp.CHANGED,0,0,c.null())
+	for slot in 1..core.SLOTS {
+		if let conn=s.conns[slot] {
+			if s.h.status[slot]&core.CLOSING!=0 { continue }
+			core._snapshot(s.h,slot,u64(now))
+			conn.update(now)
+		}
+	}
+	core._call(s.h,core.HostOp.DONE,0,0,c.null())
+}
+
+fn server_tick(s:Server) -> long = s.h.counts[0].tick
+fn stats(s:Server) -> core.ReplicaCounts = s.h.counts[0]

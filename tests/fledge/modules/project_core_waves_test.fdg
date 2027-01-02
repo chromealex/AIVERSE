@@ -1,0 +1,66 @@
+use game/headless_cli as cli
+use game/num
+use game/twin_tick as vm
+use match_bytes as bytes
+
+const MAP=@"{""size"":[18,18],""players"":[{""team"":1},{""team"":2}],
+""entities"":[{""type"":""hall"",""owner"":1,""pos"":[3,3]},{""type"":""hall"",""owner"":2,""pos"":[14,14]}],
+""waves"":[{""player"":2,""at"":[10,11],""route"":[[9,9],[7,7]],""time"":1,""every"":2,""growth"":1.5,""repeats"":3,""spread"":0,
+""spawn"":[{""type"":""scout"",""count"":2},{""type"":""hall"",""count"":1}]}]}"
+const RULES=@"{""scripts"":[""scripts/game.lua"",""scripts/std/waves.lua""],""waveClock"":4,""victory"":{""mode"":""survive"",""seconds"":600},
+""types"":{""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500},""waveSpawn"":{""unit"":""scout"",""count"":3}},
+""scout"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.25}}}}"
+const WAVES=@"function std.waves(t)
+  if t~=0 then return end
+  local w=core.waves()[1]
+  game.log('wave',w.player,w.tick,w.every,w.repeats,w.growth,w.spread,w.x,w.y,w.z)
+  game.log('spawn',w.spawn[1].type,w.spawn[1].count,w.spawn[2].type,w.spawn[2].count)
+  w.spawn[1].count=99
+  assert(core.waves()[1].spawn[1].count==2)
+  local lanes=core.lane_wave_sources()
+  for i,s in ipairs(lanes) do game.log('lane',i,s.from,s.type,s.count,s.owner) end
+  game.log('clock',core.wave_clock_ticks(),core.next_wave_tick(-1),core.next_wave_tick(nil),tostring(core.wave_flow()))
+  game.log('done',core.wave_done(1),core.wave_done(1,2),core.wave_done(1,nil))
+  game.log('rng',core.rng_below(4294967303),core.rng_unit(),core.rng_below(1000))
+  local u=w.spawn[1].type
+  local e=core.spawn(u,258,w.x,w.y,w.z)
+  local a=core.spawn_on_cell(u,2,9,0,9,3)
+  game.log('unit',e,core.owner(e),a,tostring(core.is_unit(a)),tostring(core.has_orders(a)),core.pos(a))
+  local goal=lanes[1].from
+  game.log('spot',core.free_spot(goal,u))
+  local x,y,z=core.wave_objective(2,w.x,w.y,w.z)
+  game.log('target',x,y,z,tostring(core.wave_has_route(1)))
+  assert(core.order(e,core.ORDER_ATTACK_MOVE,x,z,7,goal,false,true))
+  assert(core.order(e,core.ORDER_MOVE,12,11,0,nil,true,false))
+  core.wave_route(e,1)
+  core.emit(core.EV_WAVE+65536,258,e,a,-7,w.x,w.y,w.z)
+end"
+const USER=@"on('wave',function(e) game.log('event',e.player,e.unit,e.other,e.value,e.x,e.z) end)
+on('start',function()
+  game.log('invalid',select('#',core.spawn(4294967297,1)),select('#',core.free_spot(-1,0)),select('#',core.owner(-1)),select('#',core.pos(-1)),select('#',core.wave_done(0)))
+  assert(not core.is_unit(-1) and not core.has_orders(-1) and not core.order(-1,core.ORDER_MOVE,4,5))
+  assert(not core.wave_has_route(0) and core.spawn_on_cell(-1,1)==nil)
+end)"
+
+test "core waves project Lua snapshots, clocks, spawning, route orders and events match ScriptStd" {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/game.lua":bytes.letters(USER),
+		"p/scripts/std/waves.lua":bytes.letters(WAVES)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	let expected=["wave 2 20 40 3 1.5 0 10 0 11","spawn 1 2 0 1","lane 1 2 1 3 1","lane 2 3 1 3 2",
+		"clock 80 4294967295 4294967295 false","done 0 2 2","rng 6 0.2689 104","unit 5 2 6 true true 9.5 0 9.5",
+		"spot 1.5 0 1.5","target 3 0 3 true","invalid 1 0 1 0 0","event 2 5 6 -7 10 11"]
+	let rows=split(reply.out,"[script t=0] ")
+	if len(rows)!=len(expected)+1 { fail(reply.out[..min(len(reply.out),700)]) }
+	for i in 0..len(expected) {
+		if !starts_with(rows[i+1],expected[i]+"\n") { fail(rows[i+1]) }
+	}
+	if !contains(reply.out,num.FLOAT ? "5fb98eee6d1c4fbb" : "aecd3055cf45726f") { fail(reply.out) }
+}
+
+test "core waves project calls are unavailable to native twins" {
+	for code in ["core.spawn(1,1,1,0,1)","core.emit(5,1)","core.wave_done(1,0)"] {
+		if let _=vm.prepare_module("function tick(s) "+code+" end","test",{}) { fail(code) }
+	}
+}

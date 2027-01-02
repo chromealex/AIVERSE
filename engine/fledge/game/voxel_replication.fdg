@@ -1,0 +1,185 @@
+// VoxelReplication.h. Per-peer streaming outside the simulation. The shared
+// voxel codec owns palette packing, varints and chunk validation.
+// GPU-TWIN and SIMD exempt for ordered wire records.
+use game/voxel_world as world
+use game/pairs
+use voxel_files as files
+
+const CHUNK = 1
+const UNLOAD = 2
+const EDITS = 3
+const LIMIT = 134217728
+
+struct Pos { x,y,z:int }
+struct Message { kind:int, pos:Pos, bytes:[u8], edits:[world.Edit] }
+struct Result { inserted:int, added,removed:[Pos], applied:[world.Edit], old:[int] }
+struct Stats { chunks,unloads,edits,resends,bytes,pending:int }
+struct Peer { sent:{long:long}, stats:Stats }
+struct View { x,y,z,radius,below,above:int }
+struct _Wanted { distance,key:long, c:world.Chunk }
+
+fn _stats() -> Stats = Stats {chunks:0,unloads:0,edits:0,resends:0,bytes:0,pending:0}
+fn peer() -> Peer = Peer {sent:{},stats:_stats()}
+fn _pos(x,y,z:int) -> Pos = Pos {x,y,z}
+
+fn _coords(b:[u8],x,y,z:int) {
+	files._signed(b,x)
+	files._signed(b,y)
+	files._signed(b,z)
+}
+
+fn encode(m:Message) -> [u8] {
+	let b:[u8] = ['V','M',m.kind]
+	if m.kind!=EDITS { _coords(b,m.pos.x,m.pos.y,m.pos.z) }
+	if m.kind==CHUNK {
+		files._number(b,len(m.bytes))
+		pairs.append(b,m.bytes)
+	}
+	if m.kind==EDITS {
+		files._number(b,len(m.edits))
+		for e in m.edits {
+			_coords(b,e.x,e.y,e.z)
+			files._number(b,e.id)
+			push(b,e.carried)
+			files._number(b,e.revision)
+		}
+	}
+	return b
+}
+
+fn _coord(t:files.Taker) -> int? {
+	let n = files._take_signed(t)
+	if !t.ok||n< -LIMIT||n>LIMIT { return none }
+	return int(n)
+}
+
+fn decode(b:[u8],known,max_edits:int) -> Message? = _decode(b,known,max_edits,none)
+
+fn _decode(b:[u8],known,max_edits:int,mirror:world.World?) -> Message? {
+	let t = files.Taker {b,at:0,end:len(b),ok:true}
+	if files._byte(t)!='V'||files._byte(t)!='M' { return none }
+	let kind = files._byte(t)
+	if kind<CHUNK||kind>EDITS { return none }
+	let m = Message {kind,pos:_pos(0,0,0),bytes:[],edits:[]}
+	if kind!=EDITS { m.pos = _pos(_coord(t)?,_coord(t)?,_coord(t)?) }
+	if kind==CHUNK {
+		let n = files._take(t)
+		if !t.ok||n!=u64(t.end-t.at) { return none }
+		// Exact remaining size was checked before touching the mirror.
+		let c = world.empty(m.pos.x,m.pos.y,m.pos.z)
+		c.revision = files.unpack(b,t.at,t.end,known,c.blocks,c.meta)
+		if c.revision<0 { return none }
+		if let w = mirror {
+			if !world.insert(w,c) { return none }
+		} else { m.bytes = b[t.at..] }
+		t.at = t.end
+	}
+	if kind==EDITS {
+		let n = files._take(t)
+		if !t.ok||max_edits<0||n>u64(max_edits)||n>u64((t.end-t.at)/6) { return none }
+		for _ in 0..int(n) {
+			let x = _coord(t)?
+			let y = _coord(t)?
+			let z = _coord(t)?
+			let id = files._take(t)
+			let carried = files._byte(t)
+			let rev = files._take(t)
+			if !t.ok||id>=u64(known)||rev>4294967295 { return none }
+			push(m.edits,world.Edit {x,y,z,id:int(id),carried,revision:long(rev),sequence:0})
+		}
+	}
+	if !t.ok||t.at!=t.end { return none }
+	return m
+}
+
+fn _flat(v:View,x,z:int) -> long {
+	let dx = long(x)-v.x
+	let dz = long(z)-v.z
+	return dx*dx+dz*dz
+}
+fn in_view(v:View,x,y,z:int) -> bool = _flat(v,x,z)<=long(v.radius)*v.radius&&y>=v.y-v.below&&y<=v.y+v.above
+fn _key(w:world.World,e:world.Edit) -> long = world.key_of(w,e.x>>4,e.y>>4,e.z>>4)
+fn _before(a,b:_Wanted) -> bool = a.distance==b.distance ? a.key<b.key : a.distance<b.distance
+
+fn pump_view(p:Peer,w:world.World,v:View,edits:[world.Edit],max_chunks,max_bytes:int) -> [[u8]] {
+	let st = _stats()
+	p.stats = st
+	let out:[[u8]] = []
+	for k in pairs.in_order_of_keys(p.sent) {
+		let at = world._place(w,k)
+		if has(w.chunks,k)&&in_view(v,at[0],at[1],at[2]) { continue }
+		push(out,encode(Message {kind:UNLOAD,pos:_pos(at[0],at[1],at[2]),bytes:[],edits:[]}))
+		st.unloads += 1
+		remove(p.sent,k)
+	}
+	let changes:[world.Edit] = []
+	for e in edits {
+		let k = _key(w,e)
+		if !has(p.sent,k)||e.revision<=p.sent[k] { continue }
+		if e.revision!=p.sent[k]+1 { remove(p.sent,k); st.resends += 1; continue }
+		push(changes,e)
+		p.sent[k] = e.revision
+	}
+	for k in keys(p.sent) {
+		if w.chunks[k].revision!=p.sent[k] { remove(p.sent,k); st.resends += 1 }
+	}
+	let kept = filter(changes,e=>has(p.sent,_key(w,e)))
+	if len(kept)>0 {
+		let b = encode(Message {kind:EDITS,pos:_pos(0,0,0),bytes:[],edits:kept})
+		push(out,b)
+		st.edits = len(kept)
+		st.bytes += len(b)
+	}
+	let wanted:[_Wanted] = []
+	for k in keys(w.chunks) {
+		let c = w.chunks[k]
+		if has(p.sent,k)||!in_view(v,c.x,c.y,c.z) { continue }
+		let dy = long(c.y)-v.y
+		push(wanted,_Wanted {distance:_flat(v,c.x,c.z)+dy*dy*4,key:k,c})
+	}
+	pairs.sort_with(wanted,_before)
+	for item in wanted {
+		if st.chunks>=max_chunks||st.bytes>=max_bytes { st.pending += 1; continue }
+		let c = item.c
+		let bytes = files.pack(c.blocks,c.meta,c.revision)
+		let b = encode(Message {kind:CHUNK,pos:_pos(c.x,c.y,c.z),bytes,edits:[]})
+		st.bytes += len(b)
+		st.chunks += 1
+		p.sent[item.key] = c.revision
+		push(out,b)
+	}
+	return out
+}
+
+fn pump(p:Peer,w:world.World,x,y,z,radius,vertical,max_chunks,max_bytes:int) -> [[u8]] {
+	return pump_view(p,w,View {x,y,z,radius,below:vertical,above:vertical},w.edits,max_chunks,max_bytes)
+}
+
+fn apply(w:world.World,b:[u8]) -> Result? {
+	let m = _decode(b,w.known,65536,w)?
+	let r = Result {inserted:0,added:[],removed:[],applied:[],old:[]}
+	let p = m.pos
+	if m.kind==CHUNK {
+		push(r.added,p)
+		r.inserted = 1
+	} else if m.kind==UNLOAD {
+		if let c = world.chunk(w,p.x,p.y,p.z) { c.edited = false }
+		if world.unload(w,p.x,p.y,p.z) { push(r.removed,p) }
+	} else {
+		for e in m.edits {
+			if let c = world.chunk(w,e.x>>4,e.y>>4,e.z>>4) {
+				if e.revision!=((c.revision+1)&4294967295)||e.y<= -LIMIT||e.y>=LIMIT { continue }
+				let i = world._at(e.x,e.y,e.z)
+				let old = int(c.blocks[i])
+				c.non_air += (e.id!=0 ? 1 : 0)-(old!=0 ? 1 : 0)
+				c.blocks[i] = e.id
+				c.meta[i] = e.carried
+				c.revision = e.revision
+				world.mark(w,e.x,e.y,e.z)
+				push(r.applied,e)
+				push(r.old,old)
+			}
+		}
+	}
+	return r
+}

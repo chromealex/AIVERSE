@@ -1,0 +1,28 @@
+use game/authored_plans
+use mind_plans as plans
+use rule_rows as rows
+
+// The first five fields identify a GOAP definition and its action count.
+// Each action then contributes id, cost, positive/negative requirements,
+// facts set and facts cleared in the same order as rule_minds.plans.
+fn _row(raw: [long]) -> rows.Row = rows.Row { row: raw, at: 0, exact: true }
+
+test "shared authored plans preserve sorted actions and caller vocabulary" {
+	let a = _row([9,0,32,128,2, 2,1,1,0,2,0, 1,1,0,0,1,0])
+	let p = authored_plans.read(a,2,"labels")?
+	assert a.at==len(a.row)&&p.head[0]==9&&p.actions[0]&4294967295==1
+	let s = plans.no_sight()
+	s.yes = 3
+	assert plans._decide(p,s,none)[1]==1
+	s.facts = 1
+	assert plans._decide(p,s,none)[1]==2
+	let b = _row([1,0,32,128,1, 1,1,0,1,1,0])
+	let gather = authored_plans.read(b,1,"gather")?
+	s.facts = 0
+	s.yes = 1
+	assert plans._decide(gather,s,none)[1]==1
+	let c = _row([1,0,32,128,1, 2,1,0,1,1,0])
+	if let _ = authored_plans.read(c,1,"bad id") { assert false } else why { assert why=="bad id" }
+	let d = _row([1,0,32,128,1, 1,1,0,1,1,0])
+	if let _ = authored_plans.read(d,2,"bad count") { assert false } else why { assert why=="bad count" }
+}

@@ -293,6 +293,12 @@ fn _row(p: _Pen, text: int, color: long, wrap: f32, a, b, c, d: int) {
 
 fn _say(p: _Pen, text: int) { _row(p, text, 0, 0.0, 0, 0, 0, 0) }
 
+// Short notes must stay on the preceding line above the touch controls.
+fn _note(p: _Pen, s: ScreenPanel, text: int) {
+	if s.touch&&!s.race&&p.count>0&&p.count<len(p.marks) { p.marks[p.count-1].kind = JOIN }
+	_say(p, text)
+}
+
 // The lines in the corner. `bag`: kind and count of each item.
 fn panel(marks: [ScreenMark], from: [ScreenPanel], bag: [int]) -> int {
 	let s = from[0]
@@ -302,18 +308,18 @@ fn panel(marks: [ScreenMark], from: [ScreenPanel], bag: [int]) -> int {
 	if s.loading { _say(p, _LOADING) }
 	if !s.race {
 		_row(p, _WEAPON, 0, 0.0, s.weapon, 0, 0, 0)
-		if s.reloading { _say(p, _RELOADING) } else if s.ammo==0 { _say(p, _EMPTY) }
+		if s.reloading { _note(p, s, _RELOADING) } else if s.ammo==0 { _note(p, s, _EMPTY) }
 		if !s.touch {
 			for i in 0..s.weapons { _row(p, _SLOT, i==s.weapon ? _rgba(255, 204, 77, 255) : _rgba(153, 166, 179, 255), 0.0, i+1, i, 0, 0) }
 		}
 	}
 	if !s.ready { _row(p, _CONNECTING, 0, 1.0, 0, 0, 0, 0) } else if !s.touch { _row(p, s.race ? _RACE : _CONTROLS, 0, 1.0, 0, 0, 0, 0) }
 	if !s.connected { _say(p, _DISCONNECTED) }
-	if s.won { _say(p, _FINISHED) }
+	if s.won { _note(p, s, _FINISHED) }
 	if !s.systems||s.race { return p.count }
 	_row(p, _SYSTEMS, 0, 0.0, s.armor, s.money, 0, 0)
-	if s.downed { _say(p, _DOWNED) }
-	if s.health<=0 { _say(p, _DEAD) }
+	if s.downed { _note(p, s, _DOWNED) }
+	if s.health<=0 { _note(p, s, _DEAD) }
 	if s.action>=0 { _row(p, _ACTION, 0, 0.0, s.action, 0, 0, 0) }
 	if !s.touch { _row(p, _SYSTEM_KEYS, 0, 1.0, 0, 0, 0, 0) }
 	if s.bag {
@@ -408,4 +414,22 @@ test "the wall goes round a small zone" {
 	for i in 0..n { assert math.abs(math.sqrt(out[i].x*out[i].x+out[i].z*out[i].z)-30.0)<0.001 }
 	assert wall(out, ScreenCircle { x: 0.0, z: 0.0, r: 0.0 }, 0.0, 10.0, 400.0)==0
 	assert len(texts())==_PLACED+1
+}
+
+
+test "touch notes continue the weapon and armor lines except in races" {
+	let marks = array(12,_shape(ROW,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0))
+	var p = ScreenPanel {health:0,ammo:0,reserve:0,tick:0,weapon:0,weapons:1,armor:0,money:0,action:-1,round:0,score_a:0,score_b:0,bomb:0,
+		race:false,touch:true,ready:true,connected:true,won:true,loading:false,reloading:true,systems:true,downed:true,bag:false,bombs:false}
+	assert panel(marks,[p],[])==8
+	assert marks[2].kind==JOIN&&marks[3].kind==JOIN&&marks[4].kind==ROW
+	assert marks[5].kind==JOIN&&marks[6].kind==JOIN&&marks[7].kind==ROW
+	p.reloading=false
+	assert panel(marks,[p],[])==8&&marks[3].text==_EMPTY&&marks[2].kind==JOIN
+	p.race=true
+	assert panel(marks,[p],[])==2&&marks[0].kind==MEASURE&&marks[1].kind==ROW
+	p.race=false
+	p.touch=false
+	let n = panel(marks,[p],[])
+	for i in 0..n { assert marks[i].kind==ROW }
 }

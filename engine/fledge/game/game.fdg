@@ -1,6 +1,7 @@
 use ecs_world
 use ground_world
 use heat_world
+use liquid_world
 use nature_parts
 use compute_choice
 use game/ability_data
@@ -95,7 +96,9 @@ use game/xp_pickups
 
 // What the game itself keeps beside the entities.
 struct Core {
+	map_source:game_core.MapSource?
 	ai_kind: ai_controllers.AIControllerKind?
+	ai_factory: ai_controllers.Factory?
 	async_device: gfx.Device?
 	async_stats: game_core.AsyncComputeStats
 	avoidance_job: avoidance.AvoidanceJob?
@@ -116,6 +119,7 @@ struct Core {
 	systems: system_registration.SystemRegistration?
 	triggers: triggers.TriggerSet?
 	vision_ref: bool
+	vision_debug: int
 	vision_token: long
 }
 
@@ -283,6 +287,7 @@ struct Game {
 	world: ecs_world.World // also of the modules that keep their own components (nature_world.fdg, heat_world.fdg); `living` is its entities
 	living: ecs_world.Entities
 	heat: heat_world.Heat[num.Num]? // of a map with "heat"
+	liquids: liquid_world.Liquids[num.Num]? // of a map with "liqua"
 	nature: nature_parts.Nature[num.Num]? // of a map with "physis"
 	soft_ground: ground_world.Ground[num.Num]? // of a map with "ground"
 	// The casts of encounters have numbers of their own.
@@ -512,6 +517,7 @@ fn _empty(world: ecs_world.World) -> Game {
 		world: world,
 		living: world.entities,
 		heat: none,
+		liquids: none,
 		nature: none,
 		soft_ground: none,
 		casting: pools.new_living(),
@@ -523,7 +529,7 @@ fn _empty(world: ecs_world.World) -> Game {
 		events: [],
 		sent: [],
 		side_roster: sides.Roster { by_slot: [] },
-		core: Core { ai_kind: none, async_device: none, async_stats: game_core.new_async_compute_stats(), avoidance_job: none, avoidance_job_seq: 0, compute: compute_choice.Context { profiler: none, policy: none }, compute_device: none, gameplay_run: false, generic_separation: false, grid: false, modes: none, native: native.new_native_modules(), native_filtering: false, orca_async: none, orca_gpu: none, path_batch: game_core.new_path_batch(), rules: none, script: none, systems: none, triggers: none, vision_ref: false, vision_token: 0 },
+		core: Core { map_source:none, ai_kind: none, ai_factory: none, async_device: none, async_stats: game_core.new_async_compute_stats(), avoidance_job: none, avoidance_job_seq: 0, compute: compute_choice.Context { profiler: none, policy: none }, compute_device: none, gameplay_run: false, generic_separation: false, grid: false, modes: none, native: native.new_native_modules(), native_filtering: false, orca_async: none, orca_gpu: none, path_batch: game_core.new_path_batch(), rules: none, script: none, systems: none, triggers: none, vision_ref: false, vision_debug: 0, vision_token: 0 },
 		ability_state: pools.pool(() => components.new_ability_state()),
 		advancer: pools.pool(() => components.new_advancer()),
 		altitude: pools.pool(() => mech.new_altitude()),

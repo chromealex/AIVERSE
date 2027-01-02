@@ -37,7 +37,7 @@ const UNITS: long = 2147483648 // with the index of a unit: what a shot has hit
 const BLADES: long = 4294967296 // with the index of a unit: what a blade has hit
 
 const SPRINT = 16 // of the keys
-const HOST_EVENTS = 16384 // beside a grid the events of the host begin here
+const HOST_EVENTS = host_systems.HOST_EVENTS // beside a grid the events of the host begin here
 
 // How the columns of a shot lie is said by match_people.fdg (F_EXPIRES and on).
 const SHOT = 12
@@ -161,7 +161,7 @@ fn body_high(h: Host, pos: vec.V3, height: num.Num) -> vec.V3 = v3(pos.x+h.rules
 
 // ---- events and numbers ----
 
-fn event_type(h: Host, kind: int) -> int = kind!=0&&h.shared!=none ? HOST_EVENTS+kind : kind
+fn event_type(h: Host, kind: int) -> int = host_systems.event_type(h.shared!=none, kind)
 
 fn tell(h: Host, kind, who: int, value: long, pos: vec.V3) { events.emit(h.g, simulation.sim_event_with(event_type(h, kind), who, pools.nobody(), pools.nobody(), value, pos)) }
 
@@ -206,12 +206,14 @@ fn lay(h: Host, t: Lying) {
 
 fn end_shot(h: Host, e: pools.Entity) {
 	pools.drop(h.shots, e)
+	actor_regions.retired(h, e)
 	pools.gone(h.g.living, e)
 }
 
 fn end_thing(h: Host, e: pools.Entity) {
 	actor_regions.mark(h, e, actor_regions.RETIRED)
 	pools.drop(h.things, e)
+	actor_regions.retired(h, e)
 	pools.gone(h.g.living, e)
 }
 

@@ -5,14 +5,11 @@ use game/pools
 use game/vehicle_controllers
 use game/vehicle_race
 use game/vehicles
+use vehicle as engine_vehicle
 
 fn pose(g: game.Game, o: int, vehicle_: pools.Entity, d: vehicles.VehicleDrive) {
-	g.vehicle_occupant.data[o].vehicle = vehicle_
-	g.vehicle_occupant.data[o].type_ = d.type_
-	g.vehicle_occupant.data[o].position = d.controller.position
-	g.vehicle_occupant.data[o].yaw = d.controller.yaw
-	g.vehicle_occupant.data[o].speed = vehicle_controllers.vehicle_forward_speed(d.controller)
-	g.vehicle_occupant.data[o].deck = d.deck
+	if !g.vehicle_occupant.whole { pools.at(g.vehicle_occupant, o) }
+	g.vehicle_occupant.data[o] = vehicles.occupant(vehicle_, d)
 }
 
 // Each collision pass is consumed before the next sweep. Capture credit
@@ -37,8 +34,19 @@ fn collision_damage(g: game.Game, rules: vehicles.DriveRules, race: vehicle_race
 	return hurt
 }
 
-fn advance(type_: vehicles.VehicleType, d: vehicles.VehicleDrive, tick: long, dt: num.Num, frame: vehicles.VehicleFrame) -> vehicle_controllers.VehicleStepResult? {
-	return vehicle_controllers.step_vehicle(type_.def, d.controller, tick, dt, frame.input, frame.contacts, vehicle_controllers.new_vehicle_performance())
+// Both hosts resolve a unique type in the same immutable DriveRules
+// table. Never retain this across a tick, a restore or a rules reload.
+struct Batch { last, tick:long, rows:vehicle_controllers.ControllerRows?, health:engine_vehicle.Health[num.Num] }
+
+fn batch() -> Batch = Batch {last:0, tick:0, rows:none, health:vehicle_controllers.performance(vehicle_controllers.new_vehicle_performance())}
+
+fn advance(b:Batch, type_: vehicles.VehicleType, d: vehicles.VehicleDrive, tick: long, dt: num.Num, frame: vehicles.VehicleFrame) -> vehicle_controllers.VehicleStepResult? {
+	if b.rows==none||b.last!=type_.type_||b.tick!=tick {
+		b.tick = tick
+		b.rows = vehicle_controllers.prepare(type_.def)
+		b.last = type_.type_
+	}
+	return vehicle_controllers.step_with_health(pairs.the(b.rows), d.controller, tick, dt, frame.input, frame.contacts, b.health)
 }
 
 // A suspended body still bouncing keeps the car awake (without suspension the slots are zero: the old rule).

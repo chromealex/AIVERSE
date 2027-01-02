@@ -1,0 +1,92 @@
+use headless_clock as clock
+use replay_checks as checks
+
+struct Trace {
+	tick,stop:long
+	bad:str
+	calls:[str]
+}
+
+fn _note(t:Trace,what:str) -> bool {
+	push(t.calls,what+str(t.tick))
+	return t.bad!=what
+}
+
+fn _step(t:Trace) -> checks.ReplayMark {
+	let ok=_note(t,"step")
+	if t.bad=="stall" { t.bad="" } else { t.tick++ }
+	return checks.ReplayMark {tick:t.tick,value:!ok ? long(-1) : t.tick==t.stop ? long(0) : long(1)}
+}
+
+fn _errors(t:Trace) -> bool {
+	return !_note(t,"errors")
+}
+
+// A one-Hz match puts the minute report, checkpoint, proof and save at 60.
+// 'step' starts on the old tick. Every callback after it sees the new tick.
+fn _trace(start,end,stop:long,quiet,verify:bool,bad:str,status:long,message:str) -> str {
+	let t=Trace {tick:start,stop,bad,calls:[]}
+	let code=[long(-1)]
+	let text=clock.run(end,60,58,2,quiet,verify,start,1,20,start==stop,true,
+		()=>_note(t,"begin"),()=>_note(t,"capture"),()=>_step(t),
+		last=>_note(t,last ? "verify" : "sample"),()=>_note(t,"mark"),
+		()=>_note(t,"report"),()=>_note(t,"save"),()=>_errors(t),code)
+	assert code[0]==status
+	assert text==message
+	return join(t.calls," ")
+}
+
+test "headless clock terminal checkpoint precedes the report and save" {
+	assert _trace(57,60,0,false,true,"",0,"")==
+		"begin57 step57 capture58 step58 sample59 step59 verify60 mark60 report60 save60 errors60"
+	assert _trace(58,61,0,true,true,"",0,"")==
+		"begin58 capture58 step58 sample59 step59 verify60 mark60 save60 step60 errors61"
+	assert _trace(59,60,0,true,false,"",0,"")=="begin59 step59 mark60 save60"
+	assert _trace(60,60,0,false,false,"",0,"")=="begin60"
+	assert _trace(57,60,57,false,false,"",0,"")=="begin57"
+}
+
+test "headless clock verifies a partial proof on victory and distinguishes a missed capture" {
+	assert _trace(58,61,59,false,true,"",0,"")=="begin58 capture58 step58 verify59 errors59"
+	assert _trace(58,61,60,false,true,"",0,"")==
+		"begin58 capture58 step58 sample59 step59 verify60 mark60 report60 save60 errors60"
+	let missed="restore verification interval was not reached"
+	assert _trace(57,61,58,false,true,"",2,missed)=="begin57 step57"
+	assert _trace(58,61,58,false,true,"",2,missed)=="begin58"
+	let invalid="restore verification requires 1..100000 ticks within the match interval"
+	assert _trace(59,61,0,false,true,"",2,invalid)==""
+	assert _trace(57,59,0,false,true,"",2,invalid)==""
+}
+
+test "headless clock preserves post-step work on a streaming stall and resumes" {
+	assert _trace(0,1,7,false,false,"stall",0,"")=="begin0 step0 mark0 report0 step0"
+	assert _trace(60,61,0,false,false,"stall",0,"")=="begin60 step60 mark60 report60 save60 step60"
+	assert _trace(58,60,0,false,true,"stall",0,"")==
+		"begin58 capture58 step58 sample58 step58 verify59 step59 mark60 report60 save60 errors60"
+}
+
+test "headless clock fails immediately at the first broken host callback" {
+	let prefix="begin58 capture58 step58"
+	assert _trace(58,60,0,false,true,"begin",2,"")=="begin58"
+	assert _trace(58,60,0,false,true,"capture",2,"")=="begin58 capture58"
+	assert _trace(58,60,0,false,true,"step",2,"")==prefix
+	assert _trace(58,60,0,false,true,"sample",1,"")==prefix+" sample59"
+	let last=prefix+" sample59 step59 verify60"
+	assert _trace(58,60,0,false,true,"verify",1,"")==last
+	assert _trace(58,60,0,false,true,"mark",2,"")==last+" mark60"
+	assert _trace(58,60,0,false,true,"report",2,"")==last+" mark60 report60"
+	assert _trace(58,60,0,false,true,"save",2,"")==last+" mark60 report60 save60"
+	assert _trace(58,60,0,false,true,"errors",1,"restore verification encountered script errors")==
+		last+" mark60 report60 save60 errors60"
+}
+
+test "headless clock keeps uint32 tick products and disabled options" {
+	assert clock.limit(2147483649,2)==2
+	assert clock.limit(4294967295,1)==4294967295
+	assert clock.checkpoint_due(40,20)&&!clock.checkpoint_due(41,20)
+	assert !clock.checkpoint_due(1,0)&&clock.checkpoint_due(0,20)
+	assert clock.report_due(1200,20,false)&&!clock.report_due(1200,20,true)
+	assert !clock.report_due(60,20,false)
+	assert clock.save_due(2,2147483649,2,true)
+	assert !clock.save_due(60,3,20,false)&&!clock.save_due(0,0,20,true)
+}

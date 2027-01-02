@@ -1,0 +1,92 @@
+use game_document as document
+use game/game
+use game/game_core as core
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/outside
+use game/pairs
+use game/resource_goal as goal
+use game/sides
+use game_data as data
+
+fn _match() -> game.Game! {
+	let m = setup.begin(setup.Wish {
+		rules: "{\"types\":{\"pawn\":{\"move\":{\"speed\":1}}},\"resources\":{\"gold\":{\"kind\":\"stock\",\"start\":17},\"wood\":{\"kind\":\"stock\",\"start\":0}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}"
+		map_: "{\"size\":[8,8],\"players\":[{\"team\":3},{\"team\":4}],\"entities\":[{\"type\":\"pawn\",\"owner\":1,\"pos\":[1,1]}]}"
+		seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+	})?
+	return m.g
+}
+
+test "ResourceGoal samples use Q16 fields and check on tick 22 after 1.125 seconds at 20 Hz" {
+	let g = _match()?
+	let gs = core.state(g)
+	let initial = gs.winner_team
+	for id in ["idle_rules","city_builder_rules","colony_rules","survival_rules"] {
+		let defaults = goal.setup(g,id,data.new_object())?
+		assert len(defaults)==4&&defaults["amount"]==250*65536&&defaults["player"]==1&&defaults["period"]==20&&defaults["resource"]==0
+		let fields = goal.setup(g,id,data.parse("{\"amount\":17,\"everySeconds\":1.125}")?)?
+		assert fields["period"]==22&&fields["amount"]==17*65536
+		gs.winner_team = initial
+		for i in 0..23 {
+			g.tick = i
+			goal.tick(g,id,fields)
+			assert gs.winner_team==(i<22 ? initial : 3)
+		}
+	}
+	let tiny = goal.setup(g,"idle_rules",data.parse("{\"resource\":\"wood\",\"player\":2,\"amount\":0.125,\"everySeconds\":0.01}")?)?
+	assert tiny["period"]==1&&tiny["resource"]==1&&tiny["amount"]==8192
+	goal.tick(g,"idle_rules",tiny)
+	assert gs.winner_team==3
+	sides.of(g,g.player_economy,2).stock[1] = num.ratio(1,8)
+	pairs.the(outside.simulation_player(g,2)).alive = false
+	goal.tick(g,"idle_rules",tiny)
+	assert gs.winner_team==4
+}
+
+test "Income.cpp grants living players at ticks zero and twenty without clamping" {
+	let g = _match()?
+	let second = pairs.the(outside.simulation_player(g,2))
+	second.alive = false
+	let p = sides.of(g,g.player_economy,1)
+	let other = sides.of(g,g.player_economy,2)
+	let before = other.stock[0]
+	let defaults = goal.setup(g,"income",data.new_object())?
+	assert len(defaults)==2&&defaults["amount"]==5*65536
+	let f = goal.setup(g,"income",data.parse("{\"amount\":2.5}")?)?
+	assert len(f)==2&&f["amount"]==163840&&f["resource"]==0
+	p.cap[0] = num.of(18)
+	for t in 0..21 {
+		g.tick = t
+		goal.tick(g,"income",f)
+		assert p.stock[0]==(t<20 ? num.ratio(39,2) : num.of(22))&&other.stock[0]==before
+	}
+}
+
+fn _bad(g: game.Game,id,text,reason: str) -> ! {
+	let config = data.parse(text)?
+	if let _ = goal.setup(g,id,config) { assert false } else why { assert why=="native module '"+id+"': "+reason }
+}
+
+test "native configuration rejects unknown resources, invalid players and invalid periods" {
+	let g = _match()?
+	_bad(g,"income","{\"resource\":\"ore\"}","unknown resource 'ore'")?
+	_bad(g,"income","{\"amount\":-1}","amount must be non-negative")?
+	_bad(g,"survival_rules","{\"player\":0}","invalid player")?
+	_bad(g,"colony_rules","{\"player\":3}","invalid player")?
+	_bad(g,"city_builder_rules","{\"everySeconds\":0}","invalid everySeconds")?
+	_bad(g,"idle_rules","{\"everySeconds\":214748365}","invalid everySeconds")?
+}
+
+test "Income config logs actual typed reads and stops at unknown resource" {
+	let g = _match()?
+	let log = document.log()
+	let x = data.parse(@"{""amount"":2.5}")?
+	let fields = goal.setup_logged(g,"income",x,log)?
+	assert fields["amount"]==163840
+	assert join(map(log.defaults,d=>d.key+"="+d.fallback)," ")=="resource=sgold amount=n327680"
+	document.set_member(x,"resource",data.text_of("ore"))
+	if let _ = goal.setup_logged(g,"income",x,log) { assert false }
+	assert join(map(log.keys,k=>k.key)," ")=="resource amount resource"
+}

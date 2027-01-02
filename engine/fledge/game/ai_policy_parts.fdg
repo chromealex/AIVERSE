@@ -1,0 +1,189 @@
+// Persistent components shared by AI installers. The IDs and binary
+// layouts follow BehaviorAdaptiveEcs.h and BehaviorSocialEcs.h.
+use archive
+use ecs_world as world
+use game/archive as save
+use game/game
+use game/persistent_ecs as kept
+use game/pools
+use habits
+use mind_turns as turns
+use tension
+use world_saves
+
+// habits reads each action as its unsigned ID followed by eight signed
+// weights. Keep one copy of the words, deriving the unsigned view on demand.
+struct Model { version: long, actions: [int] }
+struct Input { model: pools.Entity, features: [int], tick, eligible_mask: long, ready: bool }
+struct Intent { tick, action: long, accepted: bool }
+struct Learned { models: pools.Pool[Model], inputs: pools.Pool[Input], intents: pools.Pool[Intent] }
+struct SocialQuery { definition, budget: long }
+struct SocialIntent { tick: long, action: u64, accepted: bool }
+struct Social { queries: pools.Pool[SocialQuery], intents: pools.Pool[SocialIntent] }
+
+fn ids(m: Model) -> [u32] = map(m.actions, x => long(x)&0xffffffff)
+
+// Match fields are longs so that unsigned values remain positive. Reject
+// out-of-range values before writing a narrower native word.
+fn _word(a: save.Archive, x: long) -> long {
+	if a.writing&&(x<0||x>4294967295) { save.fail(a) }
+	return save.half(a, x)
+}
+
+fn _model(a: save.Archive, m: Model) -> Model {
+	if a.writing&&(len(m.actions)%habits.ACTION!=0||len(m.actions)>habits.ACTION*habits.ACTIONS||!habits.sound_policy(m.version, ids(m), m.actions)) {
+		save.fail(a)
+		return m
+	}
+	let version = _word(a, m.version)
+	let n = _word(a, len(m.actions)/habits.ACTION)
+	if !a.ok||n==0||n>habits.ACTIONS {
+		save.fail(a)
+		return m
+	}
+	let words = a.writing ? m.actions : array(int(n)*habits.ACTION, 0)
+	for i in 0..len(words) {
+		let value = save.signed(a, words[i], 4)
+		if !a.writing { words[i] = value }
+	}
+	if a.writing { return m }
+	let result = Model { version, actions: words }
+	if !habits.sound_policy(version, ids(result), words) { save.fail(a) }
+	return result
+}
+
+fn _input(a: save.Archive, x: Input) -> Input {
+	x.model = save.entity(a, x.model)
+	x.tick = _word(a, x.tick)
+	x.eligible_mask = _word(a, x.eligible_mask)
+	x.ready = save.flag(a, x.ready)
+	if len(x.features)!=habits.SITUATION||x.ready&&x.model.index==pools.NONE {
+		save.fail(a)
+		return x
+	}
+	for i in 0..habits.SITUATION { x.features[i] = save.signed(a, x.features[i], 4) }
+	if !habits.sound_situation(x.features, 0) { save.fail(a) }
+	return x
+}
+
+fn _intent(a: save.Archive, x: Intent) -> Intent {
+	x.tick = _word(a, x.tick)
+	x.action = _word(a, x.action)
+	x.accepted = save.flag(a, x.accepted)
+	if !x.accepted&&x.action!=0 { save.fail(a) }
+	return x
+}
+
+fn _social_query(a: save.Archive, x: SocialQuery) -> SocialQuery {
+	x.definition = _word(a, x.definition)
+	x.budget = _word(a, x.budget)
+	if x.definition==0||x.budget==0||x.budget>4096 { save.fail(a) }
+	return x
+}
+
+fn _social_intent(a: save.Archive, x: SocialIntent) -> SocialIntent {
+	x.tick = _word(a, x.tick)
+	x.action = save.unsigned(a, x.action)
+	x.accepted = save.flag(a, x.accepted)
+	if !x.accepted&&x.action!=0 { save.fail(a) }
+	return x
+}
+
+// Register with both the ECS lifecycle and the match's persistent registry.
+fn _component[T](g: game.Game, parts: kept.Registry, id: str, p: pools.Pool[T], io: fn(save.Archive, T) -> T) {
+	push(g.world.leave, i => pools.drop_index(p, i))
+	kept.component(parts, g.living, p, id, 1, io)
+}
+
+fn learned(g: game.Game, parts: kept.Registry) -> Learned {
+	let models = pools.pool(() => Model { version: 1, actions: [] })
+	let inputs = pools.pool(() => Input { model: pools.nobody(), features: array(habits.SITUATION, 0), tick: 0, eligible_mask: 0, ready: false })
+	let intents = pools.pool(() => Intent { tick: 0, action: 0, accepted: false })
+	_component(g, parts, "ai.learned.model", models, _model)
+	_component(g, parts, "ai.learned.input", inputs, _input)
+	_component(g, parts, "ai.learned.intent", intents, _intent)
+	return Learned { models, inputs, intents }
+}
+
+fn social(g: game.Game, parts: kept.Registry) -> Social {
+	let queries = pools.pool(() => SocialQuery { definition: 0, budget: 128 })
+	let intents = pools.pool(() => SocialIntent { tick: 0, action: 0, accepted: false })
+	_component(g, parts, "ai.social.query", queries, _social_query)
+	_component(g, parts, "ai.social.intent", intents, _social_intent)
+	return Social { queries, intents }
+}
+
+struct Director { settings, state: [int] }
+value struct DirectorInput { tick: long, health, pressure: int, ready: bool }
+value struct DirectorIntent { tick: long, difficulty, cue: int, accepted: bool }
+struct Directors {
+	directors: world.Pool[Director]
+	inputs: world.Pool[DirectorInput]
+	intents: world.Pool[DirectorIntent]
+}
+
+fn director_input(tick: long) -> DirectorInput = DirectorInput { tick, health: 0, pressure: 0, ready: false }
+fn director_intent(tick: long) -> DirectorIntent = DirectorIntent { tick, difficulty: 0, cue: 0, accepted: false }
+
+fn _director_io(a: archive.Archive, d: Director) -> Director {
+	if len(d.settings)!=9||len(d.state)!=4 {
+		a.ok = false
+		return d
+	}
+	let c = map(d.settings, x => archive.signed(a, x, 4))
+	let s = map(d.state[..3], x => archive.signed(a, x, 4))
+	let began = archive.flag(a, d.state[3]&1!=0)
+	let issued = archive.flag(a, d.state[3]&256!=0)
+	push(s, (began ? 1 : 0)+(issued ? 256 : 0))
+	if !tension.sound_settings(c)||!tension.sound(s)||s[2]<c[0]||s[2]>c[1] { a.ok = false }
+	return Director { settings: c, state: s }
+}
+
+fn _input_io(a: archive.Archive, x: DirectorInput) -> DirectorInput {
+	let tick = archive.wide(a, x.tick, 4)
+	let health = archive.signed(a, x.health, 4)
+	let pressure = archive.signed(a, x.pressure, 4)
+	if health<0||health>1000||pressure<0||pressure>1000 { a.ok = false }
+	return DirectorInput { tick, health, pressure, ready: archive.flag(a, x.ready) }
+}
+
+fn _intent_io(a: archive.Archive, x: DirectorIntent) -> DirectorIntent {
+	let tick = archive.wide(a, x.tick, 4)
+	let difficulty = archive.signed(a, x.difficulty, 4)
+	let cue = int(archive.wide(a, x.cue, 1))
+	let accepted = archive.flag(a, x.accepted)
+	if difficulty<0||difficulty>1000||cue>2||!accepted&&cue!=0 { a.ok = false }
+	return DirectorIntent { tick, difficulty, cue, accepted }
+}
+
+fn save_pool[T](g: game.Game, parts: kept.Registry, id: str, p: world.Pool[T], blank: T, io: fn(archive.Archive, T) -> T) {
+	kept.part(parts, world_saves.Part { name: id, version: 1, go: a => world_saves.pool(a, g.world, p, blank, (e, x) => io(a, x)) }, kept.COMPONENT)
+}
+
+fn directors(g: game.Game, parts: kept.Registry) -> Directors {
+	let l = Directors { directors: world.member(g.world), inputs: world.member(g.world), intents: world.member(g.world) }
+	save_pool(g, parts, "ai.director.state", l.directors, Director { settings: array(9, 0), state: array(4, 0) }, _director_io)
+	save_pool(g, parts, "ai.director.input", l.inputs, director_input(0), _input_io)
+	save_pool(g, parts, "ai.director.intent", l.intents, director_intent(0), _intent_io)
+	return l
+}
+
+fn direct(g: game.Game, minds: turns.Turns, l: Directors) {
+	for e in l.intents.owner {
+		if turns.thought(minds, e, g.tick, turns.DIRECTOR) { continue }
+		var result = director_intent(g.tick)
+		let i = world.row(l.inputs, e)
+		let j = world.row(l.directors, e)
+		if i>=0&&j>=0&&l.inputs.data[i].ready&&l.inputs.data[i].tick==g.tick&&turns.use_turn(minds, e, g.tick, turns.DIRECTOR, 1) {
+			let input = l.inputs.data[i]
+			let d = l.directors.data[j]
+			let state = copy(d.state)
+			let cue = tension.step(d.settings, state, input.health, input.pressure, g.tick)
+			if cue>=0 {
+				world.put(l.directors, e, Director { settings: d.settings, state })
+				result = DirectorIntent { tick: g.tick, difficulty: state[2], cue, accepted: true }
+			}
+		}
+		world.put(l.intents, e, result)
+	}
+}

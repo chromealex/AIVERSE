@@ -193,10 +193,7 @@ fn step[T: real.Real](g: Ground[T], place: fn(ecs.Entity) -> space.Three[T]?, ra
 	for x in _in_order(g.bodies) {
 		for i in 0..len(fields) {
 			if !ecs.same(fields[i].e, x.c.field) { continue }
-			let weight = [long(0)]
-			soft_body.step(x.c.b, f32(1.0)/f32(max(rate, 1)), fields[i].c.f, kicks[i], weight)
-			x.c.weight = weight[0]
-			x.c.version = x.c.version+1&0xFFFFFFFF
+			step_body(x.c, f32(1.0)/f32(max(rate, 1)), fields[i].c.f, kicks[i])
 			break
 		}
 	}
@@ -245,13 +242,46 @@ const _MOST_CELLS = 1048576
 
 fn _is_possible(nx, nz: int) -> bool = nx>=1&&nz>=1&&nx<=4096&&nz<=4096&&long(nx)*nz<=_MOST_CELLS
 
+// Single fields and bodies use the same state and solver as the ECS systems.
+fn field[T: real.Real](zero: T, nx, nz: int, cell: f32, name: str, depth: f32) -> Volume[T]! {
+	let material = material_of(name)
+	let f = _make(nx, nz, cell, name, material, depth, "")?
+	return Volume { f, material, depth, origin: _nowhere(zero) }
+}
+
+fn default_field[T: real.Real](zero: T) -> Volume[T]! = field(zero, 128, 128, 0.05, "snow", 0.4)
+
+fn _make(nx, nz: int, cell: f32, name: str, material: int, depth: f32, prefix: str) -> soft_ground.Field! {
+	if !_is_possible(nx, nz) { fail(prefix+"soft ground needs 1.."+str(_MOST_CELLS)+" cells") }
+	if !(cell>=f32(0.01)&&cell<=1.0) { fail(prefix+"cell: 0.01 to 1 m") }
+	if !(depth>=0.0&&depth<=soft_ground.MOST_DEPTH) { fail(prefix+"depth: 0 to 4 m") }
+	if material<0 { fail(prefix+"unknown ground '"+name+"'") }
+	return soft_ground.made(nx, nz, cell, soft_ground.materials()[material].numbers, f64(depth))
+}
+
+fn step_body(x: Lying, seconds: f32, field: soft_ground.Field?, presses: [soft_body.Press]) -> f32 {
+	if !(seconds>0.0) { return 0.0 }
+	let weight = [long(0)]
+	let push = soft_body.step(x.b, seconds, field, presses, weight)
+	x.weight = weight[0]
+	x.version = x.version+1&0xFFFFFFFF
+	return push
+}
+
+fn weight_on_ground(x: Lying) -> f32 = f32(x.weight)/1000.0
+
+fn default_body() -> Lying? = body(soft_body.Config {
+	x: 0.0, y: 0.0, z: 0.0, width: 0.5, height: 0.5, length: 0.5, nx: 6, ny: 6, nz: 6, sx: 0.0, sy: 0.0, sz: 0.0
+}, soft_material_of("jelly"))
+
 fn body(c: soft_body.Config, material: int) -> Lying? {
-	if material<0||!soft_body.possible(c) { return none }
+	let all = soft_body.materials()
+	if material<0||material>=len(all)||!soft_body.possible(c) { return none }
 	let n = (c.nx+1)*(c.ny+1)*(c.nz+1)
 	let points = array(n, soft_body.Point { x: 0, y: 0, z: 0 })
 	let speed = array(n, soft_body.Point { x: 0, y: 0, z: 0 })
 	let links = soft_body.build(c, points, speed)
-	return Lying { b: soft_body.Body { c, m: soft_body.materials()[material].numbers, points, speed, links, carried: array(n, long(0)) }, material, weight: 0, version: 1, field: ecs.nobody() }
+	return Lying { b: soft_body.Body { c, m: all[material].numbers, points, speed, links, carried: array(n, long(0)) }, material, weight: 0, version: 1, field: ecs.nobody() }
 }
 
 fn _pair[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At, key: str, low: f64) -> [f64]! {
@@ -287,12 +317,11 @@ fn _field[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At) -> Made[T]! 
 	let cell = f32(section.number(b, path, j, "cell", 0.1, 0.01, 1.0)?)
 	let size = _pair(b, path, j, "size", 0.01)?
 	let many = map(size, s => max(1, int(math.ceil(s/f64(cell)-0.001))))
-	let material = material_of(rules_doc.text(b, j, "is", "snow"))
+	let name = rules_doc.text(b, j, "is", "snow")
+	let material = material_of(name)
 	if material<0 { fail(section.wrong(path, "is: expected one of "+join(map(soft_ground.materials(), m => m.name), ", "))) }
 	let depth = f32(section.number(b, path, j, "depth", 0.4, 0.0, soft_ground.MOST_DEPTH)?)
-	if !_is_possible(many[0], many[1]) { fail(section.wrong(path, "soft ground needs 1.."+str(_MOST_CELLS)+" cells")) }
-	if !(cell>=f32(0.01)&&cell<=1.0) { fail(section.wrong(path, "cell: 0.01 to 1 m")) }
-	let f = soft_ground.made(many[0], many[1], cell, soft_ground.materials()[material].numbers, f64(depth))
+	let f = _make(many[0], many[1], cell, name, material, depth, section.wrong(path, ""))?
 	let at = section.point(b, path, j, "at", false)?
 	let heaps = rules_doc.items(b, rules_doc.at(b, j, "heaps"))
 	for i in 0..len(heaps) {
@@ -348,7 +377,7 @@ fn _real(a: archive.Archive, x: f32) -> f32 {
 
 fn _ints(a: archive.Archive, list: [int]) -> [int] = archive.many(a, list, 4, () => 0, x => archive.signed(a, x, 4))
 
-fn _io_volume[T: real.Real](a: archive.Archive, v: Volume[T]) -> Volume[T] {
+fn io_field[T: real.Real](a: archive.Archive, v: Volume[T]) -> Volume[T] {
 	let nx = archive.signed(a, v.f.nx, 4)
 	let nz = archive.signed(a, v.f.nz, 4)
 	let cell = _real(a, v.f.cell)
@@ -361,7 +390,7 @@ fn _io_volume[T: real.Real](a: archive.Archive, v: Volume[T]) -> Volume[T] {
 	var out = v
 	if !a.writing&&a.ok {
 		let material = material_of(name)
-		if material<0||!_is_possible(nx, nz)||!(cell>=f32(0.01)&&cell<=1.0)||len(height)!=nx*nz||len(top)!=nx*nz||len(marks)!=(nx+31)/32*((nz+31)/32) {
+		if material<0||!_is_possible(nx, nz)||!(cell>=f32(0.01)&&cell<=1.0)||len(height)!=nx*nz||len(top)!=nx*nz||len(marks)!=soft_ground.tiles(nx)*soft_ground.tiles(nz) {
 			a.ok = false
 			return v
 		}
@@ -374,6 +403,11 @@ fn _io_volume[T: real.Real](a: archive.Archive, v: Volume[T]) -> Volume[T] {
 		}
 		out = Volume { f, material, depth, origin: v.origin }
 	}
+	return out
+}
+
+fn _io_volume[T: real.Real](a: archive.Archive, v: Volume[T]) -> Volume[T] {
+	let out = io_field(a, v)
 	let origin = archive.point(a, v.origin)
 	return Volume { f: out.f, material: out.material, depth: out.depth, origin }
 }
@@ -384,7 +418,7 @@ fn _io_point(a: archive.Archive, p: soft_body.Point) -> soft_body.Point {
 	return soft_body.Point { x, y, z: archive.signed(a, p.z, 4) }
 }
 
-fn _io_body(a: archive.Archive, old: Lying) -> Lying {
+fn io_body(a: archive.Archive, old: Lying) -> Lying {
 	let c = old.b.c
 	let n = map([c.x, c.y, c.z, c.width, c.height, c.length, c.sx, c.sy, c.sz], x => _real(a, x))
 	let nx = archive.signed(a, c.nx, 4)
@@ -410,6 +444,11 @@ fn _io_body(a: archive.Archive, old: Lying) -> Lying {
 	out.weight = archive.wide(a, out.weight, 8)
 	out.version = archive.wide(a, out.version, 4)
 	if !a.writing&&!soft_body.sound(b.links) { a.ok = false }
+	return out
+}
+
+fn _io_body(a: archive.Archive, old: Lying) -> Lying {
+	let out = io_body(a, old)
 	out.field = archive.entity(a, out.field)
 	return out
 }

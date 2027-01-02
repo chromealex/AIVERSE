@@ -267,9 +267,8 @@ fn _component(op: tree.Tree, kind: str, whose: int, know: fn(int, str, str) -> l
 	return e
 }
 
-// The edits one after another: what, how many values, the values, three numbers of a place, how many bytes, the bytes. `names` gets the
-// component (or the type of a new thing) and the field of each. Numbers with a fraction are in 1/65536.
-fn load(whose: int, payload: str, know: fn(int, str, str) -> long, shape: fn(int, int) -> long, names: [str]) -> [long]! {
+// Typed edits for a paused Fledge match. Positions use Q16 steps.
+fn edits(whose: int, payload: str, know: fn(int, str, str) -> long, shape: fn(int, int) -> long) -> [_Edit]! {
 	if payload==""||len(payload)>MOST_BYTES { fail("payload size") }
 	if whose==NOBODY { fail("target") }
 	if whose==GONE { fail("stale entity") }
@@ -281,7 +280,7 @@ fn load(whose: int, payload: str, know: fn(int, str, str) -> long, shape: fn(int
 	let ops = tree.part(t, "ops")
 	if t.kind!=tree.OBJECT||len(t.items)!=1||ops.kind!=tree.LIST { fail("payload shape") }
 	if len(ops.items)==0||len(ops.items)>MOST_EDITS { fail("op count") }
-	let out: [long] = []
+	let out: [_Edit] = []
 	var removed = false
 	for op in ops.items {
 		if removed { fail("op after remove") }
@@ -299,6 +298,16 @@ fn load(whose: int, payload: str, know: fn(int, str, str) -> long, shape: fn(int
 			_ => { fail("unknown op") }
 		}
 		if e.what!=REMOVE&&!is_name(e.component)||e.what==SET_FIELD&&!is_name(e.field) { fail("names") }
+		push(out,e)
+	}
+	return out
+}
+
+// The edits one after another: what, how many values, the values, three numbers of a place, how many bytes, the bytes. `names` gets the
+// component (or the type of a new thing) and the field of each. Numbers with a fraction are in 1/65536.
+fn load(whose: int, payload: str, know: fn(int, str, str) -> long, shape: fn(int, int) -> long, names: [str]) -> [long]! {
+	let out: [long] = []
+	for e in edits(whose,payload,know,shape)? {
 		push(names, e.component)
 		push(names, e.field)
 		push(out, long(e.what))

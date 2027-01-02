@@ -1,0 +1,136 @@
+// WorldProcessesPlanetBankPipeline.h. Validate the entire document first.
+// GPU-TWIN and SIMD exempt for serial configuration of up to sixteen banks.
+use data_fields
+use ecs_world as world
+use fracture
+use game/game
+use game/nereid_sphere_water as sea
+use game/num
+use game/pairs
+use game/pools
+use game/process_bank as bank
+use game/process_foundation as support
+use game/process_frame as frames
+use game/surface
+use game_data as data
+
+struct Entry {
+	entity: pools.Entity
+	soil: bank.Soil
+	wave,slope,shield: int
+}
+
+struct Config {
+	interval,ms: long
+	limit: u64
+	root_falls: bool
+	banks: [Entry]
+	foundations: [support.Foundation]
+}
+
+fn _integer(o: data.Node,key: str,other,low,high: int) -> int! {
+	if !data.has_name(o,key) { return other }
+	let v = data.member(o,key)
+	if v.kind==data.NUMBER {
+		let n = data_fields.number(v,num.zero())?
+		if n>=num.of(low)&&n<=num.of(high)&&num.is_whole(n) { return int(num.cut(n)) }
+	}
+	fail("planetBanks invalid integer: "+key)
+}
+
+fn _owner(g: game.Game,ids: {str:pools.Entity},key: data.Node) -> pools.Entity! {
+	if key.kind!=data.TEXT||!has(ids,key.text)||!pools.alive(g.living,ids[key.text]) { fail("planetBanks unresolved map entity") }
+	return ids[key.text]
+}
+
+fn _sea(g: game.Game,body: int) -> pools.Entity! {
+	let all = g.water_sphere_component
+	var found = pools.nobody()
+	for i in 0..len(all.owner) {
+		let s = all.data[i]
+		if pools.alive(g.living,all.owner[i])&&sea.is_sound(s)&&s.center==surface.anchor(body) {
+			if found!=pools.nobody() { fail("planetBanks needs exactly one sea per bank body") }
+			found = all.owner[i]
+		}
+	}
+	if found==pools.nobody() { fail("planetBanks needs exactly one sea per bank body") }
+	return found
+}
+
+fn _entry(g: game.Game,s: surface.Surface,e: pools.Entity,frame: frames.Frame,item: data.Node) -> Entry! {
+	let b = bank.fresh()
+	b.body_id = s.bodies[frame.body].id
+	b.cell = frame.cell
+	b.water = _sea(g,frame.body)?
+	b.soil = _integer(item,"soil",2,0,5)?
+	b.bedrock = _integer(item,"bedrock16",-320,-32768,32767)?
+	b.ceiling = _integer(item,"ceiling16",320,-32768,32767)?
+	b.roots = _integer(item,"rootBindingPermille",0,0,1000)?
+	b.rate = _integer(item,"ratePermille",1000,0,10000)?
+	if !bank.valid(b) { fail("planetBanks invalid bank limits") }
+	let bounds = bank.heights(bank.footprint(s,frame.body,b.cell))
+	if len(bounds)!=2 { fail("planetBanks invalid terrain footprint") }
+	if bounds[0]<b.bedrock||bounds[1]>b.ceiling { fail("planetBanks authored height outside bank bounds") }
+	return Entry {entity:e,soil:b,wave:_integer(item,"waveEnergyPermille",0,0,1000)?,
+		slope:_integer(item,"bankSlopePermille",0,0,8000)?,shield:_integer(item,"shieldPermille",0,0,1000)?}
+}
+
+fn parse(g: game.Game,map_,cfg: data.Node,placed: [pools.Entity],structure: fracture.Structure?) -> Config! {
+	let items = data.member(cfg,"banks")
+	if g.state==none||!pairs.the(g.state).grid.hf||pairs.the(g.state).grid.surf==none||
+		cfg.kind!=data.OBJECT||items.kind!=data.LIST||len(items.items)<1||len(items.items)>16 {
+		fail("planetBanks requires a heightfield planet and 1..16 banks")
+	}
+	let s = pairs.the(pairs.the(g.state).grid.surf)
+	for k in cfg.names {
+		if !contains(["intervalTicks","maxTransferCm3","banks","foundations","rootFalls"],k) { fail("planetBanks unknown key: "+k) }
+	}
+	let roots = data.member(cfg,"rootFalls")
+	if data.has_name(cfg,"rootFalls")&&roots.kind!=data.TRUTH { fail("planetBanks rootFalls must be Boolean") }
+	let interval = long(_integer(cfg,"intervalTicks",1,1,240)?)
+	if g.tick_rate<=0||interval>g.tick_rate { fail("planetBanks interval must be <=1 simulated second") }
+	let ms = (interval*1000+g.tick_rate/2)/g.tick_rate
+	if ms==0 { fail("planetBanks interval below millisecond resolution") }
+	let limit = u64(_integer(cfg,"maxTransferCm3",1000000000,0,1000000000)?)
+	let out = Config {interval,ms,limit,root_falls:roots.text=="true",banks:[],foundations:[]}
+	let entities = data.member(map_,"entities")
+	if entities.kind!=data.LIST||len(entities.items)!=len(placed) { fail("planetBanks map entity pairing") }
+	let ids: {str:pools.Entity} = {}
+	for i in 0..len(placed) {
+		let id = data.text_in(entities.items[i],"id","")
+		if id=="" { continue }
+		if has(ids,id) { fail("planetBanks duplicate map ID") }
+		ids[id] = placed[i]
+	}
+	for item in items.items {
+		if item.kind!=data.OBJECT { fail("planetBanks invalid bank") }
+		for k in item.names {
+			if !contains(["entity","soil","bedrock16","ceiling16","rootBindingPermille","waveEnergyPermille",
+				"bankSlopePermille","shieldPermille","ratePermille"],k) { fail("planetBanks unknown bank key: "+k) }
+		}
+		let e = _owner(g,ids,data.member(item,"entity"))?
+		if !pools.has(g.transform,e)||any(out.banks,b=>b.entity==e) { fail("planetBanks duplicate or missing bank owner") }
+		if let f = frames.frame(s,pools.get(g.transform,e).pos) {
+			if any(out.banks,b=>b.soil.cell==f.cell) { fail("planetBanks duplicate or invalid cell") }
+			push(out.banks,_entry(g,s,e,f,item)?)
+		} else { fail("planetBanks duplicate or invalid cell") }
+	}
+	let foundations = data.member(cfg,"foundations")
+	if data.has_name(cfg,"foundations")&&foundations.kind!=data.LIST { fail("planetBanks foundations must be array") }
+	if len(foundations.items)>fracture.MOST_MEMBERS { fail("planetBanks foundation budget") }
+	let used: {u64:bool} = {}
+	for item in foundations.items {
+		let e = _owner(g,ids,item)?
+		let member = pools.in_world(e)
+		if structure==none||!pools.has(g.transform,e)||has(used,pools.packed(e)) { fail("planetBanks invalid fixed foundation") }
+		let members = pairs.the(structure).members
+		let row = world.row(members,member)
+		if row<0||!members.data[row].anchored { fail("planetBanks invalid fixed foundation") }
+		used[pools.packed(e)] = true
+		let pos = pools.get(g.transform,e).pos
+		if let f = frames.frame(s,pos) {
+			push(out.foundations,support.foundation(member,s.bodies[f.body].id,[pos]))
+		} else { fail("planetBanks invalid foundation placement") }
+	}
+	return out
+}

@@ -1,0 +1,139 @@
+// RegionDirtyQueue.h and RegionMoveRequests.h. A report names an allocator
+// handle plus one. Only a destination names a durable ledger identity.
+// GPU-TWIN and SIMD exempt for bounded maps and ordered archive I/O.
+use archive
+use game/pairs
+use game/pools
+use game/vec
+use region_book as book
+use region_owners as owners
+use region_rest as rest
+
+const SPAWNED = 1
+const MOVED = 2
+const RETIRED = 4
+const MOST_MARKS = 65536
+const MOST_MOVES = 64
+const DIRTY_SCHEMA = 1
+const MOVE_SCHEMA = 2
+
+struct Dirty { entries:{u64:int}, acknowledged:u64 }
+struct Move { id:u64, to:vec.V3 }
+struct Requests { destinations:[Move], applied:u64 }
+
+fn _valid(kind:int)->bool = kind==SPAWNED||kind==MOVED||kind==RETIRED
+
+fn marked(entries:{u64:int},e:pools.Entity)->bool =
+	e.index!=pools.NONE&&has(entries,pools.packed(e)+1)
+
+fn mark(entries:{u64:int},e:pools.Entity,kind:int)->bool {
+	if !_valid(kind)||e.index==pools.NONE { return false }
+	let key = pools.packed(e)+1
+	if len(entries)>=MOST_MARKS&&!has(entries,key) { return false }
+	entries[key] = get(entries,key,0)|kind
+	return true
+}
+
+// No queue copy. Count unique missing handles only near the size limit.
+fn can_mark_many(entries:{u64:int},group:[pools.Entity])->bool {
+	let room = MOST_MARKS-len(entries)
+	if len(group)<=room { return all(group,e => e.index!=pools.NONE) }
+	let missing:{u64:bool} = {}
+	for e in group {
+		if e.index==pools.NONE { return false }
+		let key = pools.packed(e)+1
+		if !has(entries,key) { missing[key] = true }
+		if len(missing)>room { return false }
+	}
+	return true
+}
+
+fn mark_many(entries:{u64:int},group:[pools.Entity],kind:int)->bool {
+	if !_valid(kind)||!can_mark_many(entries,group) { return false }
+	for e in group {
+		let key = pools.packed(e)+1
+		entries[key] = get(entries,key,0)|kind
+	}
+	return true
+}
+
+fn dirty_bytes(a:archive.Archive,q:Dirty) {
+	if archive.wide(a,DIRTY_SCHEMA,4)!=DIRTY_SCHEMA { a.ok = false; return }
+	let ack = archive.unsigned(a,q.acknowledged)
+	let n = archive.count(a,len(q.entries),9)
+	if !a.ok||n>MOST_MARKS { a.ok = false; return }
+	if a.writing {
+		for key in pairs.in_order_of_keys(q.entries) {
+			let bits = q.entries[key]
+			if key==0||bits<1||bits>7 { a.ok = false; return }
+			archive.unsigned(a,key)
+			archive.wide(a,bits,1)
+		}
+		return
+	}
+	let staged:{u64:int} = {}
+	for i in 0..n {
+		let key = archive.unsigned(a,0)
+		let bits = int(archive.wide(a,0,1))
+		if !a.ok||key==0||bits==0||bits>7||has(staged,key) { a.ok = false; return }
+		staged[key] = bits
+	}
+	q.entries = staged
+	q.acknowledged = ack
+}
+
+fn point(a:archive.Archive,v:vec.V3)->vec.V3 {
+	let x = archive.number(a,v.x)
+	let y = archive.number(a,v.y)
+	return vec.V3 { x, y, z: archive.number(a,v.z) }
+}
+
+fn moves_bytes(a:archive.Archive,q:Requests) {
+	let schema = archive.wide(a,MOVE_SCHEMA,4)
+	if schema!=MOVE_SCHEMA&&(a.writing||schema!=1) { a.ok = false; return }
+	let applied = archive.unsigned(a,q.applied)
+	if a.writing&&len(q.destinations)>MOST_MOVES { a.ok = false; return }
+	let n = archive.wide(a,len(q.destinations),4)
+	if !a.ok||n>MOST_MOVES { a.ok = false; return }
+	let staged:[Move] = []
+	if a.writing {
+		let sorted = q.destinations[..]
+		sort_by(sorted,x => x.id)
+		var prev = u64(0)
+		for x in sorted {
+			archive.unsigned(a,x.id)
+			point(a,x.to)
+			if prev==x.id { a.ok = false; return }
+			prev = x.id
+		}
+		return
+	}
+	for i in 0..int(n) {
+		let id = archive.unsigned(a,0)
+		let to = point(a,vec.new_v3())
+		if !a.ok||id==0||any(staged,x => x.id==id) { a.ok = false; return }
+		push(staged,Move {id,to})
+	}
+	sort_by(staged,x => x.id)
+	q.applied = applied
+	q.destinations = staged
+}
+
+// A live ledger row may be absent from the materialized ECS. Every requested
+// destination, however, must resolve to one current entity after recovery.
+fn validate(moves:[Move],ledger:owners.Book?,ties:[owners.OwnedPair],alive:fn(pools.Entity)->bool)->str {
+	if len(moves)==0 { return "" }
+	let missing = "staged region move identity index unavailable"
+	if let b = ledger {
+		let ids = map(ties,t => owners.OwnedPair {who:t.other,other:t.who})
+		if !rest.ties(b.rows[..int(b.book[book.ROWS])],ids,ties[..],true) { return missing }
+		for x in moves {
+			let i = rest.tie(ids,x.id)
+			if x.id==0||i<0||!alive(pools.unpacked(ids[i].other)) {
+				return "staged region move references an unresolved identity"
+			}
+		}
+		return ""
+	}
+	return missing
+}

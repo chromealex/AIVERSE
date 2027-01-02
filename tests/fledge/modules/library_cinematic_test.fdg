@@ -1,0 +1,20 @@
+use game/library_cinematic as demo
+use game/native_fields as saved
+use hashes
+
+fn sum(a:[long]) -> u64 {
+	let bytes:[u8] = []
+	for b in a { push(bytes,int(b)) }
+	return hashes.fnv64_bytes(hashes.FNV64,bytes)
+}
+
+test "library cinematic matches native timeline and scene" {
+	for tuned in [false,true] {
+		let x = saved.empty()
+		demo.initialize(x,tuned ? @"{""schemaVersion"":1,""cinematic"":{""hitStopTicks"":7}}" : "{\"schemaVersion\":1}")?
+		assert sum(x.arrays["mechanics.cinematic.time"])==(tuned ? 0x61c551d11fe89a31 : 0x5b3f74ec56386c0c)
+		assert sum(x.arrays["mechanics.cinematic.scene"])==0x6a2b73c66e07b230
+		assert x.fields["mechanics.cinematic_hash"]==(tuned ? 1513727265540591880 : 2165906098785835269)
+		assert x.fields["mechanics.cinematic.library"]==3030478536068393458
+	}
+}

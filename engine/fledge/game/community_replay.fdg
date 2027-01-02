@@ -1,0 +1,80 @@
+// CommunityLlmHost.cpp. Replay creates only the offline simulation. No
+// provider, spool, callback or live clock participates in these steps.
+// GPU-TWIN and SIMD exempt for serial file IO and checkpoint comparison.
+use encoding
+use fs
+use game/ai_llm_bridge as bridge
+use game/community_session as session
+use game/gather_lab
+use game/headless_replay as files
+use game/headless_sums as sums
+use game/live_command
+use game/match_run as run
+use game/pools
+use game/replay
+
+struct Reply { code: int, out, error: str }
+
+fn _read(path: str) -> str! {
+	let info = fs.info(path)?
+	if !info.is_file { fail("expected a file") }
+	return fs.read(path,0,info.size)?
+}
+
+fn _write(path: str, data: [u8]) -> bool {
+	if let _ = fs.write(path,str(data)) { return true }
+	return false
+}
+
+fn _error(why: str) -> Reply = Reply { code:2,out:"",error:why }
+fn _refused(why: str) -> Reply = _error("Replay input refused: "+why)
+
+fn begin(m: run.Run, rules, map_file, build: str) -> replay.Replay =
+	files.recording(m,build,"game",rules,map_file,_read)
+
+fn observe(rep: replay.Replay, m: run.Run) { sums.observe(rep,m) }
+
+fn save(rep: replay.Replay, m: run.Run, path: str, submitted: long) -> Reply {
+	let result = files.save(rep,m,path,_write)
+	if result.code!=0 { return _error("Cannot save replay") }
+	return Reply { code:0,out:$"Recorded {len(rep.commands)} commands, submitted {submitted}; replay: {path}",error:"" }
+}
+
+fn _play(rep: replay.Replay, build: str) -> Reply {
+	let why = replay.why_not_here(rep,build)
+	if why!="" { return _refused(why) }
+	if rep.module!="game"||rep.end>100000||rep.data_sum!=files.data_sum(rep.rules_path,rep.map_path,_read) { return _refused("") }
+	if let s = session.make(rep.rules_path,rep.map_path,rep.seed,rep.tick_rate,rep.delay) {
+		let m = s.played.run
+		// Old Gather replies used the reserved live-edit type. They never
+		// reached the bridge. Do not execute edits or reinterpret old replies.
+		let legacy = len(rep.commands)>0&&rep.commands[0].type_==live_command.EDIT
+		let kind = legacy ? live_command.EDIT : gather_lab.REPLY
+		for c in rep.commands {
+			if c.player!=0||c.type_!=kind||c.tick>=rep.end||c.seq==0||
+				legacy&&(!bridge.reply_shape(c)||c.target_!=pools.nobody()) { return _error("Unexpected command in local LLM replay") }
+			if !legacy { run.inject(m,c) }
+		}
+		var at = 0
+		while m.g.tick<rep.end {
+			let before = m.g.tick
+			if !run.step(m)||m.g.tick==before { return _error("") }
+			if at<len(rep.sums)&&rep.sums[at].tick==m.g.tick {
+				if rep.sums[at].value!=run.checksum(m) { return Reply { code:1,out:"",error:$"Replay mismatch at {m.g.tick}" } }
+				at++
+			}
+		}
+		// Native mode requires every recorded checkpoint to have been visited.
+		let ok = at==len(rep.sums)&&run.checksum(m)==rep.last_sum
+		let status = ok ? "OK" : "MISMATCH"
+		return Reply { code:ok ? 0 : 1,out:$"Replay {status}: {m.g.tick} ticks",error:"" }
+	} else why { return _error(why) }
+}
+
+fn play(path, build: str) -> Reply {
+	if let bytes = _read(path) {
+		let decoded = replay.decode(encoding.bytes(bytes))
+		if let rep = decoded.replay { return _play(rep,build) }
+		return _refused(decoded.why)
+	} else _ { return _refused("cannot open "+path) }
+}

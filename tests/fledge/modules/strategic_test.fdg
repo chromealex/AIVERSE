@@ -1,0 +1,105 @@
+use campaign
+use ecs_world as world
+use game/num
+use game/strategic as strategy
+use game_data as data
+
+fn _rules() -> data.Node! = data.parse(@"{""resources"":{""gold"":{}},
+	""types"":{""spear"":{""move"":{""speed"":3},""sight"":30,""radius"":0.4,""health"":{""max"":100},
+	""weapons"":[{""range"":1,""damage"":10,""cooldown"":1}],""cost"":{""gold"":20}},
+	""archer"":{""move"":{""speed"":3},""sight"":30,""radius"":0.4,""health"":{""max"":60},
+	""weapons"":[{""range"":6,""damage"":8,""cooldown"":1}],""cost"":{""gold"":30}}}}")?
+
+// tests/tests_mech.inc::mech_strategic, same prices, armies and orders.
+test "strategic recruitment, income and machine turns" {
+	let rules = _rules()?
+	let def = data.parse(@"{""players"":[{""name"":""Red""},{""name"":""Blue""}],""start"":{""gold"":100},""movesPerTurn"":1,
+	""recruit"":{""spear"":{},""archer"":{}},
+	""provinces"":[{""id"":""a"",""owner"":1,""income"":{""gold"":40},""adj"":[""b""]},{""id"":""b"",""adj"":[""c""],""income"":{""gold"":10}},
+	{""id"":""c"",""adj"":[""d""],""income"":{""gold"":10}},{""id"":""d"",""owner"":2,""income"":{""gold"":40}}],
+	""armies"":[{""owner"":1,""at"":""a"",""units"":{""spear"":12,""archer"":6}},{""owner"":2,""at"":""d"",""units"":{""spear"":6}}]}")?
+	let g = strategy.create(def,rules,5)?
+	assert g.current==1&&g.turn==1&&strategy.find(g,"c")==2
+	let first = g.sequence[0]
+	let start = strategy.checksum(g)
+	match strategy.move(g,2,2,2) {
+		ok=>assert false
+		err(why)=>assert why=="not your turn"
+	}
+	match strategy.move(g,1,1,2) {
+		ok=>assert false
+		err(why)=>assert why=="not adjacent"
+	}
+	assert strategy.checksum(g)==start
+	strategy.move(g,1,1,1)?
+	assert strategy.provinces(g)[1].owner==1
+	match strategy.move(g,1,1,2) {
+		ok=>assert false
+		err(why)=>assert why=="no moves left this turn"
+	}
+	strategy.recruit(g,1,0,"spear",5)?
+	assert strategy.treasury(g,1,0)==num.zero()&&len(g.sequence)==3&&g.sequence[0].index==first.index&&world.alive(g.w.entities,first)
+	match strategy.recruit(g,1,0,"spear",1) {
+		ok=>assert false
+		err(why)=>assert why=="not enough gold"
+	}
+	strategy.end_turn(g,1)?
+	assert g.current==2&&strategy.treasury(g,2,0)==num.of(140)
+	strategy.end_turn(g,2)?
+	assert g.current==1&&g.turn==2&&strategy.treasury(g,1,0)==num.of(50)
+	assert strategy.checksum(strategy.restore(strategy.save(g),rules)?)==strategy.checksum(g)
+	for i in 0..40 {
+		if g.winner!=0 { break }
+		strategy.bot_turn(g,g.current)?
+	}
+	assert g.winner==1&&len(g.battles)>0
+	assert strategy.checksum(strategy.restore(strategy.save(g),rules)?)==strategy.checksum(g)
+}
+
+// tests/strategic_ai_diplomacy_test.cpp
+test "strategic treaty round protects the neighbour and preserves a wide seed" {
+	let rules = data.parse(@"{""types"":{""unit"":{""health"":{""max"":100}}}}")?
+	let def = data.parse(@"{""seed"":9007199254740993,""players"":[{""name"":""A""},{""name"":""B""},{""name"":""Human""}],
+	""provinces"":[{""id"":""a"",""owner"":1,""adj"":[""b""]},{""id"":""b"",""owner"":2,""adj"":[""c""]},{""id"":""c"",""owner"":3}],
+	""armies"":[{""id"":1,""owner"":1,""at"":""a"",""units"":{""unit"":4}},{""id"":2,""owner"":2,""at"":""b"",""units"":{""unit"":4}}],
+	""diplomacy"":{""schema"":1,""aiPlayers"":[1,2],""pairs"":[{""a"":1,""b"":2,""relation"":500},{""a"":2,""b"":3,""relation"":1000}]}}")?
+	let g = strategy.create(def,rules,1)?
+	assert strategy.may_enter(g,1,1)&&strategy.may_conquer(g,1,1)
+	assert strategy.can_bot_play(g,1)&&!strategy.can_bot_play(g,3)
+	assert strategy.diplomacy(g).kind==data.OBJECT
+	for i in 1..4 { strategy.end_turn(g,i)? }
+	let saved = strategy.save(g)
+	assert data.member(saved,"seed").text=="9007199254740993"
+	let pairs = data.member(data.member(saved,"diplomacy"),"pairs")
+	assert data.member(pairs.items[0],"nonAggression").text=="2"&&!data.has_name(pairs.items[1],"nonAggression")
+	let again = strategy.restore(saved,rules)?
+	assert strategy.checksum(again)==strategy.checksum(g)&&!strategy.may_enter(again,1,1)
+	match strategy.move(g,1,1,1) {
+		ok=>assert false
+		err(why)=>assert contains(why,"protected")
+	}
+	assert len(g.battles)==0
+	match strategy.diplomatic_order(g,2,data.new_object()) {
+		ok=>assert false
+		err(why)=>assert contains(why,"current seat")
+	}
+}
+
+test "strategic match applies province terrain and retires a defeated army" {
+	let def = data.parse(@"{""players"":[{""name"":""Red""},{""name"":""Blue""}],
+	""battle"":{""mode"":""simulate"",""seconds"":1,""size"":[12,12]},
+	""provinces"":[{""id"":""x"",""owner"":1,""adj"":[""y""]},{""id"":""y"",""owner"":2,""terrain"":{""rows"":[""............""]}}],
+	""armies"":[{""owner"":1,""at"":""x"",""units"":{""archer"":3}},{""owner"":2,""at"":""y"",""units"":{""spear"":1}}]}")?
+	let rules = _rules()?
+	let g = strategy.create(def,rules,9)?
+	let red = g.sequence[0]
+	let blue = g.sequence[1]
+	let armies = strategy.armies(g)
+	let m = strategy.battle_map(g,armies[0],armies[1],1)
+	assert len(data.member(data.member(m,"terrain"),"rows").items)==1
+	strategy.move(g,1,1,1)?
+	assert g.winner==1&&len(g.battles)==1&&g.battles[0].played&&g.battles[0].winner==1
+	assert world.alive(g.w.entities,red)&&!world.alive(g.w.entities,blue)
+	assert campaign._total(strategy.armies(g)[0].units)==3
+	assert strategy.checksum(strategy.restore(strategy.save(g),rules)?)==strategy.checksum(g)
+}

@@ -18,16 +18,11 @@ use game/vehicles
 
 // `metres` are a unit of the map, `rate` the ticks of a second. The race has not begun: vehicle_host.start does that.
 fn read(g: game.Game, rules_text, track_text: str, metres: num.Num, rate: long, drive: vehicles.DriveRules, bots: [bool]) -> vehicle_race.VehicleRace! {
+	g.race_state = none
 	let r = vehicle_files.read_race(rules_text, "race", rate)?
 	let t = vehicle_files.read_track(track_text, "map race", metres)?
-	if r.laps!=0 { t.course.laps = r.laps }
 	let line: race_bot.RaceLine? = len(t.line)>0 ? vehicle_files.race_line(t.line) : none
-	let config = r.session
-	// The bots steer in units of the lock of the cars.
-	if len(drive.vehicles)>0&&num.zero()<drive.vehicles[0].def.wheeled.max_steer { config.bot.max_steer = drive.vehicles[0].def.wheeled.max_steer }
-	if !race_session.valid(config) { fail("race: invalid race settings") }
-	g.race_state = vehicle_race.RaceState { started: false, racers: [], grid: [], session: race_session.new_race_session_state(), winner_team: -1 }
-	return vehicle_race.VehicleRace { config, course: t.course, line, map_grid: t.grid, crash_damage: r.crash_damage, bots }
+	return vehicle_race.install(g,r.session,t.course,line,t.grid,r.crash_damage,r.laps,drive,bots)?
 }
 
 // ---- bytes ----

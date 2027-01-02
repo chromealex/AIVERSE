@@ -1,0 +1,71 @@
+// Convert only the Wizard's pinned handlers. Keep the template prefix
+// and validate the combined rule/map order before rewriting documents.
+use fs
+use game/wizard_binding as wizard
+use game_data as data
+
+fn _entries(doc:data.Node) -> [str]! {
+	if data.has_name(doc,"wizardData") { fail("already contains wizardData") }
+	if !data.has_name(doc,"scripts") { return [] }
+	let names = data.member(doc,"scripts")
+	if names.kind!=data.LIST { fail("invalid script list") }
+	let out:[str]=[]
+	for item in names.items {
+		if item.kind!=data.TEXT { fail("invalid script name") }
+		push(out,item.text)
+	}
+	return out
+}
+
+fn _convert(input:data.Node) -> data.Node! {
+	let sources=data.member(input,"sources")
+	let documents=data.member(input,"documents")
+	for i in 0..len(documents.items) { documents.items[i]=data.parse(documents.items[i].text)? }
+	let rules=data.member(input,"rules")
+	let base:[str]=[]
+	for path in rules.items {
+		for name in _entries(data.member(documents,path.text))? {
+			if !contains(base,name) { push(base,name) }
+		}
+	}
+	for path in data.member(input,"maps").items {
+		let names=base[..]
+		for name in _entries(data.member(documents,path.text))? {
+			if !contains(names,name) { push(names,name) }
+		}
+		for name in names[..wizard.prefix(names)] {
+			if starts_with(name,"scripts/wizard/") { fail("unsupported Wizard order") }
+		}
+	}
+	let result=data.new_object()
+	let configs=data.new_object()
+	for path in documents.names {
+		let doc=data.member(documents,path)
+		let scripts=data.new_list()
+		let layers=data.new_list()
+		for name in _entries(doc)? {
+			if name!=wizard.BONUS&&name!=wizard.TUTORIAL {
+				push(scripts.items,data.text_of(name))
+				continue
+			}
+			let layer=wizard.read(name,sources)?
+			let file=layer.bonus ? wizard.META : wizard.STEPS
+			data.put(configs,file,layer.config)
+			push(layers.items,data.text_of(file))
+		}
+		if len(layers.items)>0 {
+			data.put(doc,"scripts",scripts)
+			data.put(doc,"wizardData",layers)
+			data.put(result,path,data.text_of(data.write(doc)))
+		}
+	}
+	if len(configs.names)==0 { fail("no Wizard registrations") }
+	for name in configs.names { data.put(result,name,data.text_of(data.write(data.member(configs,name)))) }
+	return result
+}
+
+fn main() {
+	let file=args()[0]
+	let input=data.parse(fs.read(file,0,fs.info(file)?.size)?)?
+	print(data.write(_convert(input)?))
+}

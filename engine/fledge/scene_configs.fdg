@@ -4,6 +4,7 @@
 use archive
 use digests
 use ecs
+use ecs_registry as registry
 use ecs_world as world
 use game_data as data
 use hashes
@@ -28,6 +29,8 @@ struct Configs[T] {
 	w: world.World
 	numbers: world.Pool[int]
 	bound: Bound
+	binding: registry.Resource[Bound]?
+	column: int
 }
 
 fn _bytes[T](value: T, code: fn(archive.Archive, T)) -> [u8] {
@@ -38,6 +41,7 @@ fn _bytes[T](value: T, code: fn(archive.Archive, T)) -> [u8] {
 
 // `code` lists the fields of the settings, as for a save. The order in which the prefabs are given does not matter.
 fn catalog[T](names: [str], values: [T], code: fn(archive.Archive, T)) -> Catalog[T]! {
+	if len(names)!=len(values) { fail("missing prefab settings") }
 	let order = range(0, len(names))
 	sort_by(order, i => names[i])
 	let out: Catalog[T] = Catalog { values: [], numbers: {}, table: 0, mark: 0 }
@@ -107,17 +111,55 @@ fn read_text[T](text, domain: str, decode: fn(data.Node) -> T!, code: fn(archive
 // ---- in a world
 
 fn configs[T](w: world.World, c: Catalog[T]) -> Configs[T] {
-	return Configs { catalog: c, w, numbers: world.member(w), bound: Bound { there: false, table: 0, mark: 0 } }
+	let column = len(w.leave)
+	return Configs { catalog: c, w, column, numbers: world.member(w), bound: _empty(), binding: none }
 }
 
-fn is_bound[T](c: Configs[T]) -> bool = c.bound.there&&c.bound.mark==c.catalog.mark&&c.bound.table==c.catalog.table
+fn _empty() -> Bound = Bound { there: false, table: 0, mark: 0 }
+fn _copy(b: Bound) -> Bound = Bound { there: b.there, table: b.table, mark: b.mark }
 
-fn can_bind[T](c: Configs[T]) -> bool = !c.bound.there||is_bound(c)
+// The two fingerprints change together. Persistence codecs can still write
+// them as separate resources under their original schema names.
+fn registered[T](r: registry.Registry, name: str, c: Catalog[T]) -> Configs[T]! {
+	if !_is_saved_name(name) { fail("invalid prefab schema") }
+	let key = name+".static_binding"
+	if has(r.resources,registry.type_id(r.types,key)) { fail("duplicate prefab binding") }
+	let column = len(r.scene.leave)
+	let numbers = registry.component[int](r,name+".static_ref",none)?
+	let binding = registry.resource[Bound](r,key,_copy)?
+	return Configs { catalog: c, w: r.scene, numbers, column, bound: _empty(), binding }
+}
+
+fn current[T](c: Configs[T]) -> Bound {
+	if let s = c.binding {
+		if let b = registry.read(s) { return b }
+		return _empty()
+	}
+	return c.bound
+}
+
+fn restore_bound[T](c: Configs[T], b: Bound) {
+	if let s = c.binding { registry.set_resource(s,_copy(b)) }
+	else { c.bound = _copy(b) }
+}
+
+fn _matches[T](c: Configs[T], b: Bound) -> bool = b.mark==c.catalog.mark&&b.table==c.catalog.table
+
+fn is_bound[T](c: Configs[T]) -> bool {
+	let b = current(c)
+	return b.there&&_matches(c,b)
+}
+
+fn can_bind[T](c: Configs[T]) -> bool {
+	let b = current(c)
+	return !b.there||_matches(c,b)
+}
 
 // False: the world was made with another catalog.
 fn bind[T](c: Configs[T]) -> bool {
-	if !can_bind(c) { return false }
-	c.bound = Bound { there: true, table: c.catalog.table, mark: c.catalog.mark }
+	let b = current(c)
+	if b.there { return _matches(c,b) }
+	restore_bound(c,Bound { there: true, table: c.catalog.table, mark: c.catalog.mark })
 	return true
 }
 
@@ -132,17 +174,45 @@ fn attach[T](c: Configs[T], e: ecs.Entity, prefab: str) -> bool {
 }
 
 fn of[T](c: Configs[T], e: ecs.Entity) -> T? {
-	let r = world.row(c.numbers, e)
-	if r<0||!is_bound(c)||!_is_number(c, c.numbers.data[r]) { return none }
-	return c.catalog.values[c.numbers.data[r]-1]
+	let r = world.read_row(c.numbers, e)
+	if r<0||!is_bound(c) { return none }
+	let n = world.data_at(c.numbers,r)
+	if !_is_number(c,n) { return none }
+	return c.catalog.values[n-1]
 }
 
 fn _is_number[T](c: Configs[T], n: int) -> bool = n>0&&n<=len(c.catalog.values)
 
-// After a save was read.
-fn is_valid[T](c: Configs[T]) -> bool = is_bound(c)&&all(c.numbers.data, n => _is_number(c, n))
+// Read-only scan in ECS row order. Borrow until the next structural change.
+// A missing binding or corrupt slot invalidates the entire reduction.
+fn fold[T,A](c: Configs[T], initial: A, step: fn(A,ecs.Entity,T) -> A) -> A? {
+	if !is_bound(c) { return none }
+	let p = c.numbers
+	if let a = p.access { world.note(a,a.owner.reads) }
+	let values = c.catalog.values
+	var result = initial
+	for i in 0..len(p.owner) {
+		let n = world.data_at(p,i)
+		if n<=0||n>len(values) { return none }
+		result = step(result,p.owner[i],values[n-1])
+	}
+	return result
+}
 
-fn number(a: archive.Archive, n: int) -> int = int(archive.wide(a, n, 4)&2147483647)
+// After a save was read.
+fn is_valid[T](c: Configs[T]) -> bool {
+	if !is_bound(c) { return false }
+	for i in 0..len(c.numbers.owner) {
+		if !_is_number(c,world.data_at(c.numbers,i)) { return false }
+	}
+	return true
+}
+
+fn number(a: archive.Archive, n: int) -> int {
+	let raw = archive.wide(a,n,4)
+	if raw<0||raw>2147483647 { a.ok = false; return 0 }
+	return int(raw)
+}
 
 fn bound(a: archive.Archive, b: Bound) {
 	b.there = archive.flag(a, b.there)
@@ -184,6 +254,8 @@ fn _chain(stages: [fn(ecs.Entity, loading.Thing) -> !], e: ecs.Entity, thing: lo
 // ---- several kinds of settings for the same things
 
 struct Domain {
+	w: world.World
+	column: int
 	name: str
 	saved: str // its name in saves
 	can_bind, bind, is_valid: fn() -> bool
@@ -200,7 +272,7 @@ fn domains(w: world.World) -> Domains = Domains { w, all: [], sealed: false }
 
 fn domain[T](name, saved: str, c: Configs[T], optional: bool) -> Domain {
 	return Domain {
-		name, saved, can_bind: () => can_bind(c), bind: () => bind(c), is_valid: () => is_valid(c),
+		w: c.w, column: c.column, name, saved, can_bind: () => can_bind(c), bind: () => bind(c), is_valid: () => is_valid(c),
 		check: (e, thing) => _check(c, name, optional, e, thing), attach: (e, thing) => _attach(c, name, e, thing)
 	}
 }
@@ -229,7 +301,7 @@ fn _is_saved_name(s: str) -> bool {
 }
 
 fn add(d: Domains, x: Domain) -> bool {
-	if d.sealed||!list.is_key(x.name)||!_is_saved_name(x.saved)||any(d.all, y => y.name==x.name||y.saved==x.saved) { return false }
+	if d.sealed||!world.same_owner(d.w,x.w)||!list.is_key(x.name)||!_is_saved_name(x.saved)||any(d.all, y => y.column==x.column||y.name==x.name||y.saved==x.saved) { return false }
 	push(d.all, x)
 	sort_by(d.all, y => y.name)
 	return true
@@ -286,7 +358,7 @@ fn inspector[T](c: Configs[T], id, title: str, describe: (fn(T) -> data.Node)?) 
 }
 
 fn _append[T](c: Configs[T], id, title: str, describe: (fn(T) -> data.Node)?, e: ecs.Entity, parts, about: data.Node) -> bool {
-	if !is_component(id)||parts.kind!=data.OBJECT||about.kind!=data.OBJECT { return false }
+	if id==""||contains(id,".")||parts.kind!=data.OBJECT||about.kind!=data.OBJECT { return false }
 	if let value = of(c, e) {
 		var detail = data.new_object()
 		if let say = describe { detail = say(value) }
@@ -296,7 +368,7 @@ fn _append[T](c: Configs[T], id, title: str, describe: (fn(T) -> data.Node)?, e:
 			data.put(detail, "description", data.text_of(text))
 		}
 		let fields = data.new_object()
-		data.put(fields, "slot", data.number_of(c.numbers.data[world.row(c.numbers, e)]))
+		data.put(fields, "slot", data.number_of(world.data_at(c.numbers,world.row(c.numbers, e))))
 		data.put(fields, "uniqueConfigs", data.number_of(len(c.catalog.values)))
 		data.put(fields, "catalogRevision", data.text_of(_hex(c.catalog.mark)))
 		data.put(fields, "tableRevision", data.text_of(_hex(c.catalog.table)))
@@ -357,4 +429,27 @@ test "settings of prefabs" {
 	assert !can_bind(changed)&&!is_valid(changed)
 	world.destroy(w, e)
 	assert of(guns, e)==none
+}
+
+test "registered prefab settings reject invalid slots and conflicting schemas" {
+	let a = archive.reader([1,0,0,128])
+	assert number(a,0)==0&&!a.ok
+	let defs = catalog(["one"], [_Gun { power: 5, name: "" }], (a,g) => _code(a,g))?
+	if let _ = catalog(["one"],defs.values[0..0],(a,g) => _code(a,g)) { assert false } else why { assert why!="" }
+	let r = registry.registry(registry.types())
+	let c = registered(r,"weapon",defs)?
+	if let _ = registered(r,"weapon",defs) { assert false } else why { assert why!="" }
+	assert len(r.scene.leave)==1
+	assert bind(c)
+	let e = world.create(r.scene.entities)
+	assert attach(c,e,"one")
+	if let sum = fold(c,0,(total,id,v) => total+v.power) { assert sum==5 } else { assert false }
+	world.put(c.numbers,e,2)
+	assert fold(c,0,(total,id,v) => total+v.power)==none
+	restore_bound(c,_empty())
+	let b = registry.keep(r)?
+	assert bind(c)&&is_bound(c)
+	registry.restore(b)?
+	assert !is_bound(c)
+	registry.release(b)
 }

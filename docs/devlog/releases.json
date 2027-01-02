@@ -9,8 +9,86 @@
     "version": "6.0.0",
     "note": "Planned number of the next tag: system cards say a feature in main 'will appear' in it. The integrator updates this when the release is tagged (then the entry moves into releases). Optional summary/summaryEn show on the release page; versions after it go into \"later\"."
   },
-  "later": [],
+  "later": [
+    {
+      "version": "6.1.0",
+      "summary": "В 6.1.0 на язык Fledge переедут звук и сжатие голоса.",
+      "summaryEn": "In 6.1.0 sound and voice compression move to the Fledge language."
+    }
+  ],
   "releases": [
+    {
+      "version": "5.2.2",
+      "tag": "v5.2.2",
+      "date": "2026-12-30",
+      "commit": "2bc6b8b5",
+      "title": "Восстановление запуска на Android",
+      "titleEn": "Android startup recovery",
+      "summary": "Если первый экран не открылся, движок повторяет попытку. Разработчики могут узнать, до какого этапа дошла загрузка и почему завершился предыдущий процесс.",
+      "summaryEn": "The engine retries a failed opening screen. Developers can see how far startup progressed and, when available, why the previous process ended.",
+      "highlights": [
+        {
+          "title": "Повторное открытие экрана",
+          "titleEn": "Retrying a screen",
+          "text": "При ошибке загрузки документа или обработчика открытия движок делает до трёх повторных попыток, затем возвращается к стартовому экрану или меню.",
+          "textEn": "If the document fails to load or its open callback fails, the engine retries up to three times before returning to the entry screen or menu."
+        },
+        {
+          "title": "Графика при запуске",
+          "titleEn": "Graphics during startup",
+          "text": "Движок восстанавливает поверхность OpenGL ES после временных ошибок. Заставка и интерфейс могут использовать одну текстуру для одной и той же картинки в исходном размере.",
+          "textEn": "The engine recreates the OpenGL ES surface after transient errors. The splash and UI can share a texture for the same full-size image."
+        },
+        {
+          "title": "Диагностика с согласия игрока",
+          "titleEn": "Diagnostics with player consent",
+          "text": "Событие startup_stage отмечает этапы запуска вплоть до показа экрана. При следующем запуске startup_previous передаёт последнюю сохранённую отметку и доступную на Android 11 и новее причину завершения процесса.",
+          "textEn": "The startup_stage event tracks startup through screen presentation. On the next launch, startup_previous reports the last saved checkpoint and the process exit reason when available on Android 11 or later."
+        }
+      ]
+    },
+    {
+      "version": "5.2.1",
+      "tag": "v5.2.1",
+      "date": "2026-12-29",
+      "commit": "0332c2fa",
+      "title": "Один APK для всех телефонов",
+      "titleEn": "One APK for every phone",
+      "summary": "5.2.1 исправляет установку игр на телефоны с 32-битным Android, например на многие Galaxy A13. Игры снова запускаются на iOS 27, а у моря стало меньше огрехов вдоль берега.",
+      "summaryEn": "5.2.1 fixes the installation of games on phones with a 32-bit Android, such as many Galaxy A13. Games start on iOS 27 again, and the sea has fewer flaws along the shore.",
+      "highlights": [
+        {
+          "title": "Игры ставятся на 32-битный Android",
+          "titleEn": "Games install on a 32-bit Android",
+          "text": "APK и AAB теперь по умолчанию содержат сборки для 64-битных и 32-битных телефонов, хромбуков и эмулятора. APK от этого больше, а Google Play из AAB отправит каждому телефону только его часть. Нужен файл поменьше — перечислите нужные варианты в packaging.targets.android.abis. Если этот список в проекте уже есть, он остаётся в силе.",
+          "textEn": "An APK and an AAB now carry builds for 64-bit and 32-bit phones, Chromebooks and the emulator by default. The APK grows, while Google Play sends each phone only its part of an AAB. For a smaller file list the ABIs you need in packaging.targets.android.abis. A list that a project already has stays in force."
+        },
+        {
+          "title": "Игры снова запускаются на iOS 27",
+          "titleEn": "Games start on iOS 27 again",
+          "text": "Экспортированная игра закрывалась сразу после запуска. Теперь она открывается как обычно.",
+          "textEn": "An exported game closed right after launch. It now opens as usual."
+        },
+        {
+          "title": "Море у берега",
+          "titleEn": "The sea by the shore",
+          "text": "Пропали пунктирные линии вдоль берега и у камней, стеклянные складки света на дне и стена воды на стыке участков дна. Далёкая вода берёт цвет и глубину от дна под ней.",
+          "textEn": "Gone are the dashed lines along the shore and by rocks, the glassy folds of light on the bed and the wall of water where two parts of the bed meet. Far water takes its colour and depth from the bed below it."
+        },
+        {
+          "title": "Объёмные текстуры в WebGPU",
+          "titleEn": "Volume textures in WebGPU",
+          "text": "Браузерная версия на WebGPU рисует сцены с объёмными текстурами, например планету с облаками.",
+          "textEn": "The browser version on WebGPU draws scenes with volume textures, such as a planet with clouds."
+        },
+        {
+          "title": "Пакеты этого выпуска",
+          "titleEn": "Packages of this release",
+          "text": "Готовые пакеты есть для Windows, Linux, Android и веба. Пакетов для macOS и iOS в этом выпуске нет, но исправление для iOS 27 вошло в исходный код.",
+          "textEn": "Ready packages are there for Windows, Linux, Android and the web. This release has no macOS or iOS package, but the iOS 27 fix is in the source code."
+        }
+      ]
+    },
     {
       "version": "5.2.0",
       "tag": "v5.2.0",

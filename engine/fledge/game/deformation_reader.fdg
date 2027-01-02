@@ -5,8 +5,6 @@ use game/rule_book as book
 use game_rows as doc
 use rules_doc
 
-const _MOST = 32767
-
 fn _number(r: book.Reader, j: doc.At, key: str, other: num.Num) -> num.Num! {
 	let x = book.at(r, j, key)
 	if x.row>=0&&!rules_doc.is_number(r.b, x) { fail("Expected numeric deformation field") }
@@ -32,19 +30,7 @@ fn _axis(r: book.Reader, j: doc.At, key: str, usual: int) -> int! {
 	fail("Invalid deformation grid")
 }
 
-fn valid(s: shapes.DeformationShape, picture: bool) -> bool {
-	if s.columns<2||s.columns>48||s.rows<2||s.rows>48 { return false }
-	let one = num.one()
-	let zero = num.zero()
-	for p in s.points {
-		for v in [p.x, p.y, p.z, p.radius, p.dx, p.dy, p.dz, p.strength] { if !(v<=num.of(_MOST)&&v>=num.of(-_MOST)) { return false } }
-		if p.radius<=zero||p.strength<zero { return false }
-		if !picture { continue }
-		if p.x<zero||p.y<zero||p.x>one||p.y>one||p.radius<num.ratio(15, 100)||p.radius>one||p.strength>one { return false }
-		if p.dx<num.of(-1)||p.dx>one||p.dy<num.of(-1)||p.dy>one { return false }
-	}
-	return true
-}
+fn valid(s: shapes.DeformationShape, picture: bool) -> bool = shapes.valid(s, picture)
 
 fn _rooms(r: book.Reader, j: doc.At) -> ! {
 	let all = book.at(r, j, "interiors")
@@ -54,7 +40,10 @@ fn _rooms(r: book.Reader, j: doc.At) -> ! {
 		if book.word(r, zone, "node", "")=="" { fail("Interior mesh node name required") }
 		for key in ["x", "y", "z", "threshold"] {
 			let x = book.at(r, zone, key)
-			if x.row>=0&&!rules_doc.is_number(r.b, x) { fail("Expected numeric interior coordinates and threshold") }
+			if x.row>=0 {
+				let n = doc.number(r.b.doc, x)
+				if !rules_doc.is_number(r.b, x)||!(n-n==0.0) { fail("Expected numeric interior coordinates and threshold") }
+			}
 		}
 		if rules_doc.is_number(r.b, book.at(r, zone, "threshold"))&&doc.number(r.b.doc, book.at(r, zone, "threshold"))<0.0 { fail("Negative interior threshold") }
 	}

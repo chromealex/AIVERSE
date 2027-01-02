@@ -1,0 +1,229 @@
+use game/ability_data as ability
+use game/bw_ai_config as config
+use game/bw_ai_skills as casters
+use game/bw_ai_state as bw
+use game/bw_ai_world as world
+use game/chance
+use game/components
+use game/game_data as rules
+use game/game_core as core
+use game/vec
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/sides
+use game_data as data
+use skills as aim
+
+fn _rules() -> rules.Rules! {
+	let doc = data.parse(@"{""types"":{""base"":{""hp"":20}},""playerAbilities"":[{""id"":""storm""}],
+		""statuses"":{""hex"":{""flags"":[""hypnotised"",""stun""]}}}")?
+	return setup.rules_of(doc)?.whole
+}
+
+test "bw skills read nested effect parameters in payload order with the depth cap" {
+	let r = _rules()?
+	let a = r.player_abilities[0]
+	let area = ability.new_effect_def()
+	area.kind = ability.EffectKind.Area
+	area.delivery.lifetime = num.of(5)
+	area.radius = num.of(2)
+	area.payload = 0
+	let status = ability.new_effect_def()
+	status.kind = ability.EffectKind.Status
+	status.status = 0
+	status.amount = num.of(-6)
+	status.duration = num.of(3)
+	status.radius = num.of(4)
+	r.statuses[0].send_share = num.ratio(3,4)
+	let later = ability.new_effect_def()
+	later.kind = ability.EffectKind.Damage
+	later.amount = num.of(12)
+	later.percent = num.one()
+	later.to_type = 0
+	later.level_delta = -2
+	a.effects = [area,later]
+	r.payloads = [[status]]
+	let v = casters.info(r,a)
+	assert v.duration==num.of(5)&&v.range_==num.of(4)&&v.percent==num.ratio(3,4)
+	assert v.amount==num.of(-6)&&v.level_delta== -2&&v.to_type==0
+	assert casters.infer(r,a)==aim.HYPNOSIS
+	let nested = ability.new_effect_def()
+	nested.kind = ability.EffectKind.Projectile
+	nested.payload = 1
+	r.payloads = [[nested],[nested]]
+	assert casters.infer(r,a)==aim.FIRE_RING
+	a.effects = [area]
+	assert casters.infer(r,a)==casters.GENERIC
+}
+
+test "bw skills infer from status flags modifiers resources and structure targets" {
+	let r = _rules()?
+	let a = r.player_abilities[0]
+	let e = ability.new_effect_def()
+	e.kind = ability.EffectKind.Status
+	e.status = 0
+	a.effects = [e]
+	let st = r.statuses[0]
+	st.flags = ability.ST_STUN|ability.ST_INVULNERABLE
+	assert casters.infer(r,a)==aim.INVULNERABILITY
+	st.flags = 0
+	let mod = rules.new_stat_mod()
+	mod.stat = rules.Stat.Speed
+	mod.mul = num.ratio(1,2)
+	st.mods = [mod]
+	assert casters.infer(r,a)==aim.SLOWDOWN
+	mod.mul = num.of(2)
+	assert casters.infer(r,a)==casters.SPEED
+	e.kind = ability.EffectKind.Resource
+	e.resource = 0
+	e.amount = num.one()
+	r.per_unit_resources = [0]
+	assert casters.infer(r,a)==aim.INCREASE_MORALE
+	e.kind = ability.EffectKind.GarrisonKill
+	assert casters.infer(r,a)==aim.FIRE_RING
+	a.target_ = ability.TargetKind.Structure
+	assert casters.infer(r,a)==aim.PLAGUE
+}
+
+fn _game() -> setup.Played! {
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""base"",""owner"":1,""pos"":[2,2]},{""type"":""base"",""owner"":2,""pos"":[9,9]}]}")
+	wish.rules = @"{""types"":{""base"":{""hp"":20}},""playerAbilities"":[{""id"":""one""},{""id"":""two""},
+		{""id"":""three""},{""id"":""four""},{""id"":""five""},{""id"":""six""},{""id"":""seven""},{""id"":""eight""}],
+		""statuses"":{""hex"":{""flags"":[""hypnotised""]}}}"
+	let m = setup.begin(wish)?
+	for e in m.placed {
+		let row = pools.put(m.g.garrison,e,components.new_garrison())
+		m.g.garrison.data[row].count_ = 15
+	}
+	return m
+}
+
+test "bw skills select owned active slots and use the last profile delay after four" {
+	let g = _game()?.g
+	let s = bw.create(1,7)
+	let r = pairs.the(g.core.rules)
+	let list = sides.of(g,g.side_abilities,1).list
+	list[0].owned = false
+	r.player_abilities[1].passive = true
+	r.player_abilities[2].auto_every = num.one()
+	let stun = ability.new_effect_def()
+	stun.kind = ability.EffectKind.Stun
+	r.player_abilities[3].effects = [stun]
+	let cfg = config.load(data.parse(@"{""bw"":{""skills"":{""four"":""None"",""five"":""Landing""}}}")?,data.new_object(),r)?
+	let delay = config.profile_for(cfg,1).skill_slot_await
+	casters.init_casters(g,s,cfg)
+	assert len(s.casters)==5&&s.casters[0].kind==aim.FREEZE&&s.casters[1].kind==aim.LANDING
+	for i in 0..5 {
+		let k = s.casters[i]
+		assert k.slot==i&&k.ability==i+3&&k.timer==delay[min(i,3)]&&k.a==pools.nobody()
+	}
+	list[4].owned = false
+	casters.init_casters(g,s,cfg)
+	assert len(s.casters)==4&&s.casters[1].ability==5
+}
+
+fn _record(ids:[int],targets:[pools.Entity],id:int,e:pools.Entity) -> bool {
+	push(ids,id)
+	push(targets,e)
+	return true
+}
+
+test "bw skills cast in reverse slot order and delay hypnosis without consuming unused luck" {
+	let m = _game()?
+	let g = m.g
+	let s = bw.create(1,7)
+	let r = pairs.the(g.core.rules)
+	let list = sides.of(g,g.side_abilities,1).list
+	for i in 3..len(list) { list[i].owned = false }
+	let hex = ability.new_effect_def()
+	hex.kind = ability.EffectKind.Status
+	hex.status = 0
+	r.statuses[0].send_share = num.ratio(1,2)
+	r.player_abilities[1].effects = [hex]
+	let cfg = config.load(data.parse(@"{""bw"":{""skills"":{""one"":""Landing"",""three"":""Lock""}}}")?,data.new_object(),r)?
+	let rt = world.routes()
+	let w = world.build(g,cfg,s,rt)
+	casters.init_casters(g,s,cfg)
+	for k in s.casters { k.timer = num.zero() }
+	let ids:[int] = []
+	let targets:[pools.Entity] = []
+	let moves:[int] = []
+	let h = casters.Host {cast:(id,p,e)=>_record(ids,targets,id,e),send_percent:(a,b,share)=>push(moves,a*10+b)}
+	let before = chance.state(s.rng)
+	casters.tick(g,s,cfg,w,rt,h,g.dt)
+	assert len(ids)==2&&ids[0]==1&&ids[1]==0&&targets[0]==m.placed[1]&&targets[1]==m.placed[0]
+	assert chance.state(s.rng)==before&&len(s.move_tasks)==1
+	assert s.move_tasks[0].from==targets[0]&&s.move_tasks[0].percent==num.ratio(1,2)
+	assert s.casters[0].timer==config.profile_for(cfg,1).skill_slot_await[0]&&s.casters[2].timer==num.zero()
+	list[0].ready_at = 100
+	s.casters[0].heat = num.one()
+	let timer = s.casters[0].timer
+	s.casters[2].kind = aim.ILLUSION_WAVE
+	s.casters[2].a = m.placed[0]
+	s.casters[2].b = m.placed[1]
+	casters.tick(g,s,cfg,w,rt,h,num.ratio(1,5))
+	assert len(s.move_tasks)==0&&len(moves)==1&&moves[0]==1
+	assert s.casters[0].timer==timer&&s.casters[0].heat==num.zero()
+	assert s.casters[2].a==pools.nobody()&&s.casters[2].b==pools.nobody()
+}
+
+test "bw skills prepare the big gun for an open route with a nearer enemy and clear one-shot candidates" {
+	let m = _game()?
+	let g = m.g
+	let s = bw.create(1,7)
+	let r = pairs.the(g.core.rules)
+	let list = sides.of(g,g.side_abilities,1).list
+	for i in 1..len(list) { list[i].owned = false }
+	let cfg = config.load(data.parse(@"{""bw"":{""skills"":{""one"":""BFG9000""}}}")?,data.new_object(),r)?
+	// worth_a_gun also accepts an intervening point of the same opponent.
+	let e = core.spawn_(g,0,2,vec.V3{x:num.of(6),y:num.zero(),z:num.of(6)},false)
+	pools.put(g.garrison,e,components.new_garrison())
+	let rt = world.routes()
+	let w = world.build(g,cfg,s,rt)
+	casters.init_casters(g,s,cfg)
+	let k = s.casters[0]
+	w.b.ways.length[1] = num.of(30)
+	w.b.ways.open[1] = 1
+	casters.prepare_to_send(g,s,w,0,1)
+	assert k.a==pools.nobody()
+	k.timer = num.zero()
+	casters.prepare_to_send(g,s,w,0,1)
+	assert k.a==w.points[0]
+	w.b.ways.open[1] = 0
+	casters.prepare_to_send(g,s,w,0,1)
+	assert k.a==pools.nobody()
+	w.b.ways.open[1] = 1
+	casters.prepare_to_send(g,s,w,0,1)
+	let ids:[int] = []
+	let targets:[pools.Entity] = []
+	let h = casters.Host {cast:(id,p,e)=>_record(ids,targets,id,e),send_percent:(a,b,share)=>push(ids,-1)}
+	casters.tick(g,s,cfg,w,rt,h,g.dt)
+	assert k.a==pools.nobody()&&len(targets)==1&&targets[0]==m.placed[0]&&ids[0]==0
+}
+
+test "bw skills retry an active hypnosis until an eligible neutral point appears" {
+	let m = _game()?
+	let g = m.g
+	let s = bw.create(1,7)
+	let cfg = config.load(data.new_object(),data.new_object(),pairs.the(g.core.rules))?
+	let rt = world.routes()
+	let w = world.build(g,cfg,s,rt)
+	let st = components.new_status_inst()
+	st.owner = 1
+	st.until = 100
+	let effects = components.new_statuses()
+	push(effects.list,st)
+	pools.put(g.statuses,m.placed[1],effects)
+	let delay = num.ratio(1,5)
+	push(s.move_tasks,bw.MoveTask {from:m.placed[1],owner:2,timer:delay,duration:delay,percent:num.ratio(1,2)})
+	let moves:[int] = []
+	let h = casters.Host {cast:(id,p,e)=>false,send_percent:(a,b,share)=>push(moves,a*100+b*10+int(num.floored(num.times(share,10))))}
+	casters.tick(g,s,cfg,w,rt,h,delay)
+	assert len(moves)==0&&len(s.move_tasks)==1&&s.move_tasks[0].timer==delay
+	w.b.spots[0].owner = 0
+	casters.tick(g,s,cfg,w,rt,h,delay)
+	assert len(s.move_tasks)==0&&len(moves)==1&&moves[0]==105
+}

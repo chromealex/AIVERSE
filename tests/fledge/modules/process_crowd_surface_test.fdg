@@ -1,0 +1,173 @@
+use crowd
+use ecs
+use ecs_world as world
+use game/common_components as common
+use game/components as unit
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/process_crowd as people
+use game/process_crowd_surface as slots
+use game/process_map as doc
+use game/surface
+use game/vec
+use game_data as data
+use nature_parts as nature
+use planet_sites as sites
+use real
+use winds
+
+fn _at(g: game.Game,s: surface.Surface,cell: int) -> ecs.Entity {
+	let e = world.create(g.living)
+	var tr = common.new_transform()
+	tr.pos = surface.cell_center(s,cell)
+	pools.put(g.transform,pools.of_world(e),tr)
+	return e
+}
+
+// tests/world_processes_gamecore_native_test.cpp::checkPlanetCrowdSlots.
+test "process crowd surface reserves across faces but never across bodies" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let g = r.g
+	let terra = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(terra)
+	moon.id = "moon"
+	let s = surface.Surface { bodies:[terra,moon],start_body:0,w:0,h:0,corners:[],tab:none }
+	surface.surface_build(s)
+	let start = surface.grid_cell(s,0,0,7,3)
+	let seam = surface.neighbor(s,start,0)
+	let face = [0]
+	let x = [0]
+	let y = [0]
+	assert surface.cell_face(s,seam,[0],face,x,y)&&face[0]!=0
+	let far = surface.grid_cell(s,1,face[0],x[0],y[0])
+	let a = _at(g,s,start)
+	let b = _at(g,s,start)
+	let c = _at(g,s,far)
+	let local = _at(g,s,seam)
+	let remote = _at(g,s,far)
+	let p = slots.install(r,[],false)?
+	for e in [local,remote] { world.put(p.slots,e,crowd.CrowdSlot { x:0,z:0,on:true }) }
+	for e in [c,b,a] {
+		world.put(p.agents,e,crowd.CrowdAgent { x:0,z:0,goal_x:0,goal_z:0,radius:20,speed:20,allocated:ecs.nobody(),on:true,tick:4294967295 })
+		world.put(p.wishes,world.create(g.living),crowd.CrowdWish { agent:e,first:remote,second:local,third:ecs.nobody(),fourth:ecs.nobody(),on:true })
+	}
+	let plan = pairs.the(slots.plan(g,s,p,1,e=>true,(e,f)=>true))
+	assert len(plan.intents)==2
+	assert plan.intents[0].agent==pools.of_world(a)&&plan.intents[0].slot==pools.of_world(local)
+	assert plan.intents[1].agent==pools.of_world(c)&&plan.intents[1].slot==pools.of_world(remote)
+	let blocked = pairs.the(slots.plan(g,s,p,1,e=>true,(e,f)=>f.cell!=seam))
+	assert len(blocked.intents)==1&&blocked.intents[0].agent==pools.of_world(c)
+	let excluded = pairs.the(slots.plan(g,s,p,1,e=>e!=pools.of_world(a),(e,f)=>true))
+	assert len(excluded.intents)==2&&excluded.intents[0].agent==pools.of_world(b)
+	let pos = pools.get(g.transform,pools.of_world(a)).pos
+	assert slots.commit(g,p,plan)
+	assert pools.get(g.transform,pools.of_world(a)).pos==pos&&p.agents.data[1].allocated.index<0
+	assert len(pairs.the(slots.plan(g,s,p,1,e=>true,(e,f)=>true)).agents)==0
+	p.agents.data[0].tick = 2
+	assert slots.plan(g,s,p,2,e=>true,(e,f)=>true)==none
+	game.destroy(g,pools.of_world(c))
+	assert !slots.commit(g,p,plan)
+}
+
+test "process crowd surface classifies gravity support against actual outward normals" {
+	let settings = slots.defaults()
+	let up = vec.V3 { x:num.zero(),y:num.one(),z:num.zero() }
+	let down = up*num.of(-10)
+	let sideways = vec.V3 { x:num.of(10),y:num.of(-1),z:num.zero() }
+	let sample = pairs.the(slots.classify(down,up,num.zero(),settings))
+	assert sample.status==sites.SUPPORTED&&sample.inward==num.of(10)&&sample.tangent==vec.new_v3()
+	assert pairs.the(slots.classify(down,up,num.of(2),settings)).status==sites.AIRBORNE
+	assert pairs.the(slots.classify(up,up,num.zero(),settings)).status==sites.OUTWARD
+	assert pairs.the(slots.classify(sideways,up,num.zero(),settings)).status==sites.STEEP
+	assert pairs.the(slots.classify(vec.new_v3(),up,num.zero(),settings)).status==sites.WEAK
+	settings.minimum = num.zero()
+	assert slots.classify(down,up,num.zero(),settings)==none
+}
+
+fn _attach(r: run.Run,map_: data.Node,placed: [pools.Entity],found: [people.Runtime]) -> ! {
+	let plan = doc.prepare(r.g.living,map_,data.new_object(),placed,(e,k)=>false)?
+	push(found,slots.install(r,plan.items,true)?)
+}
+
+test "process crowd surface issues only idle movement and retries on the reserved tick" {
+	let found: [people.Runtime] = []
+	let map_ = "{\"world\":{\"start\":\"terra\",\"bodies\":[{\"id\":\"terra\",\"kind\":\"planet\",\"radius\":64,\"faceSize\":8}]},\"players\":[{\"team\":1},{\"team\":2}],\"entities\":["+
+		"{\"id\":\"walker\",\"type\":\"walker\",\"owner\":1,\"at\":{\"body\":\"terra\",\"face\":0,\"x\":2,\"y\":4},\"components\":{\"CrowdAgent\":{\"x\":0,\"z\":0,\"goalX\":0,\"goalZ\":0,\"radius\":20,\"speed\":20,\"enabled\":true}}},"+
+		"{\"id\":\"slot\",\"type\":\"marker\",\"owner\":2,\"at\":{\"body\":\"terra\",\"face\":0,\"x\":5,\"y\":4},\"components\":{\"CrowdSlot\":{\"x\":0,\"z\":0,\"enabled\":true},\"CrowdPreference\":{\"agent\":\"walker\",\"slot0\":\"slot\",\"slot1\":\"\",\"slot2\":\"\",\"slot3\":\"\",\"enabled\":true}}}]}"
+	let loaded = setup.begin_with(setup.Wish {
+		rules:"{\"types\":{\"marker\":{\"hp\":100},\"walker\":{\"hp\":100,\"move\":{\"speed\":3}}},\"victory\":{\"mode\":\"survive\",\"seconds\":300}}",map_,
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	},(r,s,d,m,placed)=>_attach(r,m,placed,found))?
+	let r = loaded.run
+	let g = r.g
+	let p = found[0]
+	let agent = loaded.placed[0]
+	let slot = loaded.placed[1]
+	assert len(r.project_parts.all)==3&&!people.assign_route(p,agent,[10,20],2,10)
+	assert slots.eligible(g,agent)&&!slots.eligible(g,slot)
+	let queue = pools.get(g.orders,agent).queue
+	let origin = pools.get(g.transform,agent).pos
+	let target = pools.get(g.transform,slot).pos
+	let n = nature.nature(g.world,num.zero())
+	g.nature = n
+	var pull = nature.no_pull()
+	pull.kind = winds.TOWARDS
+	pull.x = real.bits(surface.anchor(0).x)
+	pull.radius = real.bits(num.of(200))
+	pull.strength = real.bits(num.of(10))
+	pull.alone = true
+	world.put(n.pull,world.create(g.living),pull)
+	let system = r.systems[len(r.systems)-1]
+	assert system.name=="crowd.surface_slots"
+	system.run(g)
+	assert ecs.same(p.agents.data[0].allocated,pools.in_world(slot))
+	assert len(queue)==1&&queue[0].point==target&&queue[0].param==1&&queue[0].type_==unit.OrderType.Move
+	assert pools.get(g.transform,agent).pos==origin&&p.agents.data[0].x==0
+	let retry = 16+long(pools.packed(agent)%16)
+	g.tick = retry-1
+	pairs.clear(queue)
+	system.run(g)
+	assert len(queue)==0
+	g.tick = retry
+	system.run(g)
+	assert len(queue)==1
+	g.tick += 16
+	system.run(g)
+	assert len(queue)==1
+	pairs.clear(queue)
+	g.tick += 16
+	pools.get(g.mobile,agent).moving = true
+	system.run(g)
+	assert len(queue)==0
+	pools.get(g.mobile,agent).moving = false
+	let combat = unit.new_combat()
+	combat.target_ = slot
+	pools.put(g.combat,agent,combat)
+	g.tick += 16
+	system.run(g)
+	assert len(queue)==0&&pools.get(g.combat,agent).target_==slot
+	pools.get(g.combat,agent).target_ = pools.nobody()
+	g.transform.data[pools.row(g.transform,agent)].pos = target
+	g.tick += 16
+	system.run(g)
+	assert len(queue)==0&&p.agents.data[0].allocated.index==slot.index
+	g.transform.data[pools.row(g.transform,agent)].pos = origin
+	g.tick += 16
+	n.pull.data[0].kind = winds.AWAY
+	system.run(g)
+	assert p.agents.data[0].allocated.index<0&&len(queue)==0
+	g.tick += 1
+	assert slots.advance(g,p,false)&&len(queue)==1
+	pairs.clear(queue)
+	g.unit.data[pools.row(g.unit,agent)].flags |= unit.UNIT_HOLD
+	g.tick += 1
+	assert !slots.eligible(g,agent)&&slots.advance(g,p,false)&&p.agents.data[0].allocated.index<0
+}

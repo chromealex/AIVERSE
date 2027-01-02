@@ -1,0 +1,82 @@
+use encoding
+use game/num
+use hashes
+use headless_options as cli
+
+test "headless defaults and ordered overrides" {
+	let a = cli.parse([], "default")?
+	assert a.project=="default"&&a.seed==1&&a.max_seconds==1800&&a.symmetry=="auto"
+	assert a.desync_at==4294967295&&a.desync_detail==2&&a.restore_ticks==100&&!a.verify_restore
+	assert a.workers==-1&&a.bench_flow==-1&&a.planet_hpa==-1&&a.bench_body==-1
+	assert a.playtest_twin&&a.playtest_frames&&a.difficulty==1&&a.twin_ticks==1200
+	assert cli.needs_project(a)&&cli.mode(a, false)=="play"&&cli.play_mode(a)=="match"
+	let b = cli.parse(["--project", "p", "--map", "--quiet", "--record", "out", "--load", "in", "--save", "s", "--save-at", "4294967297", "--seed", "-1", "--workers", "0", "--workers", " +5jobs", "--tick-times", "ticks", "--checksum-log", "log", "--profile", "--dump", "--cow-snapshots"], "")?
+	assert b.project=="p"&&b.map_file=="--quiet"&&!b.quiet&&b.record=="out"&&b.load_file=="in"&&b.save_file=="s"&&b.save_at==1
+	assert b.seed==0xFFFFFFFFFFFFFFFF&&b.workers==5&&b.tick_times=="ticks"&&b.checksum_log=="log"&&b.profile&&b.dump&&b.cow_snapshots
+}
+
+test "reports override parity and replay, actor overrides parity only without replay" {
+	let a = cli.parse(["--replay", "r", "--playtest-report", "runs", "--desync-diff", "a", "b", "--desync-report", "out", "--at", "80", "--detail", "-8", "--with-state", "--lua-twin-parity", "--twin-ticks", "18446744073709551615", "--require-twins"], "")?
+	assert cli.mode(a, true)=="desync-diff"&&!cli.needs_project(a)&&a.desync_diff_b=="b"
+	assert a.desync_report=="out"&&a.desync_at==80&&a.desync_detail==1&&a.desync_state&&a.require_twins&&a.twin_ticks==0xFFFFFFFFFFFFFFFF
+	a.desync_diff_a = ""
+	assert cli.mode(a, true)=="playtest-report"
+	a.playtest_report = ""
+	assert cli.mode(a, true)=="lua-twin-parity"
+	a.replay = ""
+	assert cli.mode(a, true)=="actor"&&cli.needs_project(a)
+	assert cli.mode(cli.parse(["--replay", "r"], "")?, true)=="replay"
+}
+
+test "setup, generation, playtest and benchmark precedence" {
+	let a = cli.parse(["--generate", "isles", "--players", "3", "--symmetry", "x", "--gen-params", "{}", "--gen-out", "out", "--playtest", "runs", "--difficulty", "7", "--stuck-seconds", " 1.5s", "--dead-end-seconds", ".75", "--idle-seconds", "1e2", "--frozen-seconds", "-2", "--no-frames", "--no-twin", "--softlock", "locks", "--max-seconds", "0", "--bench-group", "4", "--bench-nav", "3", "--bench-paths", "2", "--bench-body", "5", "--bench-clear", "8", "--bench-ratio", "0.5x", "--bench-flow", "other", "--planet-hpa", "other", "--quiet"], "")?
+	assert a.generate=="isles"&&a.players==3&&a.symmetry=="x"&&a.gen_params=="{}"&&a.gen_out=="out"
+	assert a.difficulty==7&&a.stuck_seconds==1.5&&a.dead_end_seconds==0.75&&a.idle_seconds==100.0&&a.frozen_seconds==-2.0
+	assert !a.playtest_frames&&!a.playtest_twin&&a.quiet&&a.bench_body==5&&a.bench_clear==8&&num.steps(a.bench_ratio)==32768
+	assert a.bench_flow==0&&a.planet_hpa==1&&cli.play_mode(a)=="softlock"
+	a.softlock = ""
+	assert cli.play_mode(a)=="setup"
+	cli.validate_grid(a, false)?
+	a.max_seconds = 1
+	assert cli.play_mode(a)=="playtest"
+	if let _ = cli.validate_grid(a, false) { assert false } else e { assert e!="" }
+	a.playtest = ""
+	assert cli.play_mode(a)=="bench-paths"
+	a.bench_paths = 0
+	assert cli.play_mode(a)=="bench-nav"
+	a.bench_nav = 0
+	assert cli.play_mode(a)=="bench-group"
+}
+
+test "headless errors and restore interval after loading" {
+	for args in [["--unknown"], ["--desync-diff", "one"], ["--load"], ["--seed", "18446744073709551616"], ["--workers", "2147483648"], ["--idle-seconds", "bad"], ["--verify-restore-at", "1", "--replay", "in"], ["--verify-restore-ticks", "1", "--bench-group", "1"], ["--verify-restore-at", "2", "--max-seconds", "0"]] {
+		if let _ = cli.parse(args, "") { assert false } else e { assert e!="" }
+	}
+	let a = cli.parse(["--verify-restore-at", "2", "--verify-restore-ticks", "20", "--max-seconds", "3"], "")?
+	cli.validate_restore(a, 20, 40)?
+	if let _ = cli.validate_restore(a, 20, 41) { assert false } else e { assert e!="" }
+	for n in [0, 21, 100001] {
+		a.restore_ticks = n
+		if let _ = cli.validate_restore(a, 20, 0) { assert false } else e { assert e!="" }
+	}
+}
+
+// Same sequence through the C++ Args loop and Fixed.cpp, folding each field as a word.
+test "headless numeric options match 4096 native argument lists" {
+	var sum: u64 = 1469598103934665603
+	for i in 0..4096 {
+		let n = str(i)
+		let a = cli.parse(["--seed", "-"+n, "--max-seconds", str(4294967297+i), "--workers", "33", "--workers", str(i-2048)+"w", "--detail", str(i%4), "--bench-flow", i%3!=0 ? "on" : "other", "--bench-ratio", "0."+n, "--players", n, "--verify-restore-at", n, "--verify-restore-ticks", str(i%5), "--at", "-"+n, "--idle-seconds", n+".25s", "--twin-ticks", " +"+n], "")?
+		let words: [u64] = [a.seed, u64(a.max_seconds), unchecked(u64(long(a.workers))), u64(a.desync_detail), u64(a.bench_flow), num.bits(a.bench_ratio), u64(a.players), u64(a.restore_at), u64(a.restore_ticks), a.verify_restore ? 1 : 0, u64(a.desync_at), encoding.f64_bits(a.idle_seconds), a.twin_ticks]
+		for word in words { sum = hashes.mix64(sum, word) }
+	}
+	assert sum==(num.FLOAT ? 662197794330491515 : 5796610619352555078)
+}
+
+test "headless boundary values and asymmetric switches" {
+	let a = cli.parse(["--planet-hpa", "off", "--bench-flow", "on", "--detail", "7", "--bench-ratio", "140737488355327.5", "--workers", "-2147483648", "--idle-seconds", " +2.5e-1seconds"], "")?
+	assert a.planet_hpa==0&&a.bench_flow==1&&a.desync_detail==2&&a.workers==-2147483648&&a.idle_seconds==0.25
+	if !num.FLOAT { assert num.steps(a.bench_ratio)==9223372036854743040 }
+	let b = cli.parse(["--bench-ratio", "-140737488355329"], "")?
+	if !num.FLOAT { assert num.steps(b.bench_ratio)==-9223372036854775807 }
+}

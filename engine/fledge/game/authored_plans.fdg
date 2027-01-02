@@ -1,0 +1,75 @@
+// BehaviorData.h definitions, optionally requiring dense action ids 1..count.
+// GPU-TWIN and SIMD exempt for immutable project setup data.
+use game/row_in as take
+use mind_plans as mind
+use rule_rows as rows
+
+// The shared reader validates JSON. Decode its rows in the canonical
+// action and method id order used by BehaviorData.h.
+fn _word(row: rows.Row) -> u64 = unchecked(u64(take.next(row)))
+fn read(row: rows.Row, count: int, why: str) -> mind.MindPlan! = _decode(row,count,why,"")?
+
+fn definition(row: rows.Row, path: str) -> mind.MindPlan! = _decode(row,none,"",path+": ")?
+
+fn _decode(row: rows.Row, expected: int?, why, prefix: str) -> mind.MindPlan! {
+	let id = take.next(row)
+	let kind = take.next(row)
+	let states = take.whole(row,256)
+	let work = take.whole(row,4096)
+	let p = mind.MindPlan { head:[id,kind,0,states,work],actions:[],methods:[],parts:[],nodes:[],conditions:[],edges:[] }
+	let count = int(take.next(row))
+	if let size = expected { if size!=count { fail(why) } }
+	// The schema reader emits six words per action. Most files already use
+	// id order. Only allocate a permutation for out-of-order definitions.
+	let offsets: [int] = []
+	let first = row.at
+	row.at += 6*count
+	for i in 1..count {
+		let k = first+6*i
+		if row.row[k-6]>row.row[k] {
+			for j in 0..count { push(offsets,first+6*j) }
+			sort_by(offsets,at=>row.row[at])
+			break
+		}
+	}
+	p.actions = array(5*count,0)
+	for i in 0..count {
+		let at = len(offsets)==0 ? first+6*i : offsets[i]
+		let key = row.row[at]
+		if expected!=none&&key!=i+1 { fail(why) }
+		p.actions[5*i] = u64(key)|(u64(row.row[at+1])<<32)
+		for j in 1..5 { p.actions[5*i+j] = unchecked(u64(row.row[at+1+j])) }
+	}
+	if kind==1 {
+		p.head[2] = take.next(row)
+		let methods: [[u64]] = []
+		for _ in 0..int(take.next(row)) {
+			let method: [u64] = []
+			for k in 0..5 { push(method,_word(row)) }
+			for k in 0..int(method[4]) { push(method,_word(row)) }
+			push(methods,method)
+		}
+		sort_by(methods,m=>m[0])
+		for m in methods {
+			for i in 0..4 { push(p.methods,m[i]) }
+			push(p.methods,u64(len(p.parts)))
+			push(p.methods,m[4])
+			for i in 5..len(m) { push(p.parts,long(m[i])) }
+		}
+	} else if kind==2 {
+		for _ in 0..int(take.next(row)) {
+			let node = take.next(row)
+			if node==2 {
+				let yes = _word(row)
+				mind.add_node(p,node,0,0,0,yes,_word(row))
+			} else if node==3 { mind.add_node(p,node,0,0,take.next(row),0,0) }
+			else {
+				let first = take.next(row)
+				mind.add_node(p,node,first,take.next(row),0,0,0)
+			}
+		}
+		for _ in 0..int(take.next(row)) { push(p.edges,take.next(row)) }
+	}
+	if !mind.sound_plan(p) { fail(prefix+"invalid graph, action reference or budget") }
+	return p
+}

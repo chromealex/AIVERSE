@@ -1,0 +1,13 @@
+use game/script_command_names as names
+use game/components as c
+
+test "ScriptApi command names round-trip the 65 writable orders" {
+	for i in 1..65 {if i!=57 {assert names.code(names.name(i))==i}}
+	assert names.code("cancel")==c.CMD_CANCEL_TRAIN
+	assert names.name(c.CMD_DIRECT_CONTROL_WEAPON)=="topdown_weapon"
+	assert names.code("topdown")==61696&&names.name(61696)=="topdown"
+	assert names.code("topdown_ability")==61697&&names.name(61697)=="topdown_ability"
+	assert names.code("script")==-1&&names.name(57)=="script"
+	assert names.code("other")==-1&&names.name(c.CMD_CHAT)=="other"
+	assert names.code("repair")==-1&&names.name(c.CMD_REPAIR)=="other"
+}

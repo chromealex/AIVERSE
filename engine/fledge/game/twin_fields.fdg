@@ -1,0 +1,188 @@
+// GridFieldsApi.cpp bindings for the simulation VM. Field storage, effects,
+// threshold dispatch and queries stay with grid_fields and rule_fields.
+// Serial Lua conversions and result tables are outside SIMD/GPU-TWIN work.
+use game/game
+use game/grid_fields as grid
+use game/grid_field_data as defs
+use game/num
+use game/pairs
+use game/rule_api as api
+use game/rule_fields as fields
+use game/twin_base as base
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _value(d:defs.GridFieldDef,raw:long) -> vm.Value = d.fixed ? vm._fixed(raw) : vm._number(raw)
+
+fn _amount(args:[vm.Value],i:int,key:str) -> num.Num! {
+	let v=vm._at(args,i)
+	if v.kind!=vm.INTEGER&&v.kind!=vm.FIXED {
+		fail(key+": number expected, got "+(i<len(args) ? base.kind(v) : "no value"))
+	}
+	if let amount=vm._amount(v) { return amount }
+	fail(key+": number out of range")
+}
+
+fn _layer(g:game.Game,f:int,v:vm.Value,write:bool) -> int! {
+	let d=fields._def(g,f)
+	if !d.per_player { return 0 }
+	if v.kind==vm.NIL {
+		if write { fail("field '"+d.id+"' is per player: pass the player slot") }
+		return fields.ALL
+	}
+	let player=vm._lookup_index("player",v)?
+	if player<1||player>=grid.grid_field_layers(fields._data(g),f) {
+		fail($"player {player} has no layer in field '{d.id}'")
+	}
+	return int(player)
+}
+
+fn _mode(v:vm.Value) -> int! {
+	if v.kind==vm.NIL { return 0 }
+	let s=units._key(v)
+	if s=="set" { return 0 }
+	if s=="add" { return 1 }
+	if s=="max" { return 2 }
+	fail("mode: \"set\", \"add\" or \"max\"")
+}
+
+fn _area(g:game.Game,f:int,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let a=api.at(_amount(args,1,"x0")?,_amount(args,2,"z0")?)
+	let b=api.at(_amount(args,3,"x1")?,_amount(args,4,"z1")?)
+	let area=fields.rect(g,f,a,b)
+	let fill=name=="field.fill_rect"
+	let extra=fill||name=="field.count"
+	let raw=extra ? fields.raw(g,f,_amount(args,5,"value")?) : 0
+	let mode=fill ? (_mode(vm._at(args,6))?) : 0
+	let layer=_layer(g,f,vm._at(args,fill ? 7 : extra ? 6 : 5),fill)?
+	if fill {
+		if let r=area {
+			return [vm._number(grid.grid_field_fill_rect(g,f,r.x0,r.z0,r.x1,r.z1,layer,raw,mode))]
+		}
+		return [vm._number(0)]
+	}
+	let total=fields.aggregate(g,f,area,raw,layer)
+	let d=fields._def(g,f)
+	if name=="field.count" { return [vm._number(total.cells)] }
+	if name=="field.sum" { return [_value(d,total.all)] }
+	if total.empty||total.most== -2147483648 { return [vm._nil()] }
+	return [_value(d,total.most),vm._fx(total.place.x),vm._fx(total.place.z)]
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	if name=="field.ids" {
+		let list=vm._record(h,{})
+		if let data=grid.grid_fields_data(g) {
+			vm._slots(h,len(data.defs))?
+			for d in data.defs { units.append(h,list,vm._text(d.id)) }
+		}
+		return [list]
+	}
+	let first=vm._at(args,0)
+	if first.kind!=vm.STRING { fail("field id (string) expected") }
+	let id=units._key(first)
+	var f= -1
+	if let data=grid.grid_fields_data(g) { f=grid.grid_field_find(data,id) }
+	if f<0 { fail("unknown field '"+id+"' (rules \"fields\" / map \"gridFields\")") }
+	let d=fields._def(g,f)
+	if name=="field.find" { return [_find(h,g,f,args)?] }
+	if name=="field.info" {
+		let row=pairs.the(grid.grid_field_store(g)).fields[f]
+		vm._slots(h,10)?
+		return [vm._record(h,{"id":vm._text(id),"type":vm._text(d.fixed ? "fixed" : "int"),
+			"w":vm._number(row.w),"h":vm._number(row.h),"resolution":vm._number(d.resolution),
+			"default":_value(d,d.def),"min":_value(d,d.min_),"max":_value(d,d.max_),
+			"per_player":vm._bool(d.per_player),"layers":vm._number(row.layers)})]
+	}
+	if contains(["field.sum","field.max","field.count","field.fill_rect"],name) {
+		return _area(g,f,name,args)?
+	}
+	var x= -1
+	var z= -1
+	if name=="field.center"||ends_with(name,"_cell") {
+		x=int(min(max(vm._lookup_index("cx",vm._at(args,1))?,-1),1048576))
+		z=int(min(max(vm._lookup_index("cz",vm._at(args,2))?,-1),1048576))
+		if name=="field.center" {
+			let pos=grid.grid_field_center_of(fields._data(g),f,x,z)
+			return [vm._fx(pos.x),vm._fx(pos.z)]
+		}
+	} else {
+		let pos=api.at(_amount(args,1,"x")?,_amount(args,2,"z")?)
+		if name=="field.fill_circle" {
+			let radius=_amount(args,3,"radius")?
+			let value=fields.raw(g,f,_amount(args,4,"value")?)
+			let mode=_mode(vm._at(args,5))?
+			let layer=_layer(g,f,vm._at(args,6),true)?
+			let r=num.steps(radius)>256*65536 ? num.of(256) : radius
+			return [vm._number(grid.grid_field_fill_circle(g,f,pos.x,pos.z,r,layer,value,mode))]
+		}
+		if let cell=fields.cell(g,f,pos) {
+			x=cell.x
+			z=cell.z
+		}
+		if name=="field.cell" {
+			if x<0 { return [vm._nil()] }
+			return [vm._number(x),vm._number(z)]
+		}
+	}
+	if name=="field.get"||name=="field.get_cell" {
+		let layer=_layer(g,f,vm._at(args,3),false)?
+		return [_value(d,fields._at(g,f,x,z,layer))]
+	}
+	let v=_amount(args,3,"value")?
+	let player=_layer(g,f,vm._at(args,4),true)?
+	if !contains(["field.set","field.set_cell","field.add","field.add_cell"],name) { fail("unsupported field call") }
+	let way=starts_with(name,"field.add") ? fields.Way.Add : fields.Way.Set
+	return [vm._bool(fields.write_cell(g,f,x,z,player,v,way))]
+}
+
+fn _typed(d:defs.GridFieldDef,v:num.Num) -> vm.Value = d.fixed ? vm._fx(v) : vm._number(num.floored(v))
+
+fn _keep(h:vm.Hook,g:game.Game,callback:vm.Value,args:[vm.Value],errors:[str]) -> bool {
+	if len(errors)>0 { return false }
+	let line=h.line
+	if let reply=vm._call_value(h,g,callback,args,"find") {
+		h.line=line
+		return vm._truth(vm._at(reply,0))
+	} else why {
+		push(errors,"find predicate: "+vm.located(h,why))
+		h.line=line
+		return false
+	}
+}
+
+fn _find(h:vm.Hook,g:game.Game,f:int,args:[vm.Value]) -> vm.Value! {
+	let pred=vm._at(args,1)
+	let callback=pred.kind==vm.FUNCTION
+	if !callback&&!base._table(pred)&&pred.kind!=vm.STATE {
+		fail("find: predicate table {above, below} or function(v, x, z) expected")
+	}
+	let opt=callback ? vm._at(args,2) : pred
+	if opt.kind!=vm.NIL&&!base._table(opt)&&opt.kind!=vm.STATE { fail("find: options table expected") }
+	let options=base._table(opt) ? (vm._fields(h,opt)?) : {}
+	let s=fields.any_cell()
+	if has(options,"above") { s.above=_amount([options["above"]],0,"value")? }
+	if has(options,"below") { s.below=_amount([options["below"]],0,"value")? }
+	if has(options,"radius") {
+		s.radius=_amount([options["radius"]],0,"find.radius")?
+		let x=_amount([get(options,"x",vm._nil())],0,"find.x")?
+		let z=_amount([get(options,"z",vm._nil())],0,"find.z")?
+		s.center=api.at(x,z)
+	}
+	if has(options,"limit") { s.limit=int(min(max(vm._lookup_index("find.limit",options["limit"])?,1),4096)) }
+	s.player=_layer(g,f,get(options,"player",vm._nil()),false)?
+	let d=fields._def(g,f)
+	let errors:[str]=[]
+	if callback {
+		s.good=(v,p)=>_keep(h,g,pred,[_typed(d,v),vm._fx(p.x),vm._fx(p.z)],errors)
+	}
+	let cells=fields.find(g,f,s)
+	if len(errors)>0 { fail(errors[0]) }
+	vm._slots(h,6*len(cells))?
+	let list=vm._record(h,{})
+	for c in cells {
+		units.append(h,list,vm._record(h,{"x":vm._fx(c.place.x),"z":vm._fx(c.place.z),
+			"cx":vm._number(c.x),"cz":vm._number(c.z),"v":_typed(d,c.value)}))
+	}
+	return list
+}

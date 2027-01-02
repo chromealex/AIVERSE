@@ -1,0 +1,23 @@
+use encoding
+use game/library_encounter
+use game/native_fields as saved
+
+fn _hex(row:[long]) -> str {
+	let bytes:[u8] = []
+	for b in row { push(bytes,int(b)) }
+	return encoding.hex(str(bytes))
+}
+
+test "library encounter startup matches both native consumer archives" {
+	let x = saved.empty()
+	x.fields["before"] = 17
+	assert library_encounter.fill(x)
+	assert x.fields["before"]==17&&len(x.fields)==3&&len(x.arrays)==3
+	assert x.fields["mechanics.encounter.data"]==396520891788533935
+	assert x.fields["mechanics.encounter.hash"]==6515808510050013367
+	assert _hex(x.arrays["mechanics.encounter.boss"])=="0101000000720001000000000000000000000000000000000000000000000000000000000000000000000001000000010000000000000001000000000000000100000000000000010000000000000001000001"
+	assert _hex(x.arrays["mechanics.encounter.status"])=="010100000071000100000001000000000000000100000000000000010000000000000004000000180000000e000000000000000000000002000000000000000000000000"
+	assert _hex(x.arrays["mechanics.encounter.telegraph"])=="01010000007000010000000000000001000000000000000100000000000000020000000000000002000000000000000000000004000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010101010000000200000000000000"
+	let original = saved.clone(x)
+	assert library_encounter.fill(x)&&saved.same(original,x)
+}

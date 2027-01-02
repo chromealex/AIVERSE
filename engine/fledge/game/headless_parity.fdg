@@ -1,0 +1,98 @@
+// Two independent matches advance in lockstep. Only the caller knows
+// which program was installed or how to report its runtime errors.
+// GPU-TWIN and SIMD exempt for serial replay comparison and diagnostics.
+use game/clones
+use game/headless_project as projects
+use game/match_run as sim
+use game/pairs
+use game/twin_parity as policy
+use game_data as data
+use headless_options as cli
+
+fn baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
+	let root = a.project+"/"
+	let p = policy.plan(a.project,a.map_file,manifest)
+	if p.map_path==root { fail("headless: missing map file") }
+	let w = projects._wish(p.module,p.rules_path,p.map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,a.planet_hpa)?
+	return projects.start(w,name=>read(root+name))?
+}
+
+fn empty() -> data.Node! = data.parse("{\"ok\":false,\"ticks\":0,\"twinned\":[],\"missing\":[],\"refused\":[],\"firstDivergence\":-1,\"differences\":[],\"errors\":{}}")?
+
+fn bots(r:sim.Run,slots:[int]) {
+	for slot in slots { sim.update_bot(r,slot,unchecked(long(r.seed))) }
+}
+
+fn driver(left,right:sim.Run) -> fn(sim.Run,int) {
+	let slots = [map(sim.seats(left),p=>p.slot),map(sim.seats(right),p=>p.slot)]
+	return (r,side)=>bots(r,slots[side])
+}
+
+fn _differences(left,right:sim.Run,compiled,script:str) -> data.Node {
+	let out = data.new_list()
+	let a = left.g.core.native.entries
+	let b = right.g.core.native.entries
+	for i in 0..min(len(a),len(b)) {
+		let x = a[i].fields
+		let y = b[i].fields
+		let all:{str:bool} = {}
+		for key in keys(x) { all[key] = true }
+		for key in keys(y) { all[key] = true }
+		for key in pairs.in_order_of_keys(all) {
+			if has(x,key)&&has(y,key)&&x[key]==y[key] { continue }
+			let d = data.new_object()
+			data.put(d,"module",data.text_of(a[i].id))
+			data.put(d,"key",data.text_of(key))
+			data.put(d,compiled,data.text_of(has(x,key) ? str(x[key]) : "missing"))
+			data.put(d,script,data.text_of(has(y,key) ? str(y[key]) : "missing"))
+			push(out.items,d)
+			if len(out.items)==32 { return out }
+		}
+		let id = a[i].id
+		let ax:{str:[long]} = get(left.g.core.native.legacy,id,{})
+		let ay:{str:[long]} = get(right.g.core.native.legacy,id,{})
+		let arrays:{str:bool} = {}
+		for key in keys(ax) { arrays[key] = true }
+		for key in keys(ay) { arrays[key] = true }
+		for key in pairs.in_order_of_keys(arrays) {
+			if has(ax,key)&&has(ay,key)&&clones.same_list_long(ax[key],ay[key]) { continue }
+			let d = data.new_object()
+			data.put(d,"module",data.text_of(id))
+			data.put(d,"key",data.text_of("[array]"+key))
+			data.put(d,compiled,data.text_of(has(ax,key) ? "size "+str(len(ax[key])) : "missing"))
+			data.put(d,script,data.text_of(has(ay,key) ? "size "+str(len(ay[key])) : "missing"))
+			push(out.items,d)
+			if len(out.items)==32 { return out }
+		}
+	}
+	return out
+}
+
+fn compare_labelled(left,right:sim.Run,limit:u64,report:data.Node,drive:(fn(sim.Run,int))?,compiled,script:str) -> ! {
+	var ticks:u64 = 0
+	var equal = sim.state_checksum(left)==sim.state_checksum(right)
+	while equal {
+		if ticks==limit { break }
+		if let issue = drive {
+			issue(left,0)
+			issue(right,1)
+		}
+		if !sim.step(left)||!sim.step(right) { fail("cannot step twin match") }
+		ticks += 1
+		equal = sim.state_checksum(left)==sim.state_checksum(right)
+	}
+	data.put(report,"ticks",data.parse(str(unchecked(long(ticks))))?)
+	if !equal {
+		data.put(report,"firstDivergence",data.parse(str(right.g.tick))?)
+		let diff = _differences(left,right,compiled,script)
+		data.put(report,"differences",diff)
+		if len(diff.items)==0 { data.put(report,"note",data.text_of("module state is equal: the twin changed the world or players differently")) }
+	}
+}
+
+fn finish(report:data.Node) -> ! {
+	if data.member(report,"ticks").text!="0"&&len(data.member(report,"errors").items)==0&&
+		len(data.member(report,"refused").items)==0&&data.member(report,"firstDivergence").text=="-1" {
+		data.put(report,"ok",data.parse("true")?)
+	}
+}

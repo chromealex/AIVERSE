@@ -1,0 +1,55 @@
+use game/headless_cli as cli
+use game/headless_rules as attached
+use game/num
+use game_data as data
+use match_bytes as bytes
+
+const MAP=@"{""size"":[12,12],""players"":[{},{}],""initialVars"":{""wiz_up_hp"":5,""wiz_up_arm"":2,""wiz_up_start"":1},""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},{""type"":""pawn"",""owner"":2,""pos"":[9,9]}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""resources"":{""gold"":{""kind"":""stock"",""start"":7}},""types"":{""pawn"":{""health"":{""max"":100}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+const SOURCE=@"local a = fx(3)
+local b = fx(3, 4)
+local c = fx(""1.25"")
+local d = a * b + 2
+local third = fx(1,3)
+local n = fx.floor(d)
+local period = (d - c) / n
+local d = d + b
+on(""start"",function()
+  game.log(""setup ""..d.."" ""..c.."" ""..period.."" ""..fx.rawof(third*3))
+  state.grants=0
+end)
+every(period,function(t)
+  game.give(1,""gold"",d)
+  state.grants=state.grants+1
+  game.log(""grant ""..state.grants.."" ""..game.resource(1,""gold""))
+end)"
+
+test "documented file fx expressions survive capture, shadowing and fractional periods" {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(SOURCE)}
+	let reply=cli.run(["--seed","7","--max-seconds","3"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	let expected=num.FLOAT ? "0e4fee07240c224b" : "121c54a6f8feb552"
+	for line in ["[script t=0] setup 5 1.25 0.75 "+(num.FLOAT ? "65536" : "65535"),
+		"[script t=15] grant 1 12","[script t=30] grant 2 17","[script t=45] grant 3 22","Checksum: "+expected] {
+		if !contains(reply.out,line) { fail(reply.out[len(reply.out)-min(len(reply.out),700)..]) }
+	}
+}
+
+fn _plan(source:str) -> attached.Factory! {
+	let inputs=data.new_object()
+	data.put(inputs,"scripts/custom.lua",data.text_of(source))
+	return attached.factory(["scripts/custom.lua"],none,inputs,"headless")?
+}
+
+test "project amounts reject hidden state and invalid arithmetic at admission" {
+	let valid=_plan("local P=fx(3,4) on_field_threshold('heat',-P,function(e) end)")?
+	assert attached.make(valid).handlers[0].value==num.ratio(-3,4)
+	for code in ["local x=fx(1,0)","local x=fx('not numeric')","local x=fx(1)/0",
+		"local x=fx(unknown)","local x=fx(1) local function x() end local y=x+1",
+		"local x=fx(1) local y=x or game.tick()","local x=fx(game.random(1,5))",
+		"local x=fx(1) local y=x+state.n","local x=fx(0) every(x,function() end)",
+		"local x=fx(1) on('tick',function() x=x+1 end)"] {
+		if let _=_plan(code+" on('start',function() end)") { fail(code) }
+	}
+}

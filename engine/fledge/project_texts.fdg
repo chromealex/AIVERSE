@@ -1,6 +1,7 @@
 // The languages of a game or of the engine, for nemi_i18n and the editor: tables of its folder, new languages, characters that no font of
 // the interface can draw, texts much wider than those they translate. Files come from the host, see Files. Tables: string_table.
 use fonts
+use json_compose
 use game_data
 use glyphs
 use locale_text
@@ -50,24 +51,12 @@ fn listed(f: Files, folder, ending: str) -> [str] {
 	return out
 }
 
-// A document with the files that it includes and its entries as they are with what they extend.
-fn composed(f: Files, first: str) -> game_data.Node! {
-	let paths: [str] = []
-	let texts: [str] = []
-	let queue = game_data.wanted("", "", first)
-	var i = 0
-	while i<len(queue) {
-		let path = queue[i]
-		i++
-		if contains(paths, path) { continue }
-		if let text = read(f, path) {
-			push(paths, path)
-			push(texts, text)
-			for next in game_data.wanted(path, text, first) { push(queue, next) }
-		}
-	}
-	return game_data.resolve(game_data.compose(first, paths, texts)?.doc)?
+fn _source(f: Files, path: str) -> str! {
+	if let text = read(f, path) { return text }
+	fail(path+": cannot read")
 }
+
+fn composed(f: Files, first: str) -> game_data.Node! = json_compose.read_composed(first, path => _source(f, path))?
 
 struct Languages { source: str, available: [str] }
 

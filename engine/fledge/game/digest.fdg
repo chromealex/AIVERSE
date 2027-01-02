@@ -6,6 +6,11 @@ use game/vec
 
 const _START = -3750763034362895579 // of FNV-1a
 const _STEP = 1099511628211
+// Powers of the FNV step modulo 2^64, for trailing zero bytes.
+const _STEP3 = 624165263380053675
+const _STEP4 = -6919028725695267695
+const _STEP7 = -4228181266138934565
+const _STEP8 = 2232315406967589409
 
 const WIDE = 0 // the kinds in `said`
 const NARROW = 1
@@ -35,10 +40,34 @@ fn _fold(h: Hasher, v: long, bytes: int) {
 	h.at = x
 }
 
+fn _record(h: Hasher, kind: int, v: long) {
+	push(h.said, kind)
+	push(h.said, v)
+}
+
+// Four little-endian bytes, including sign extension of a signed room id.
+// The common grid word has only flags in its high byte.
+fn fold32(at, word: long) -> long {
+	if word==0 { return unchecked(at*_STEP4) }
+	let high = (word>>24)&255
+	if (word&0xFFFFFF)==0 { return unchecked(((at*_STEP3)^high)*_STEP) }
+	let a = unchecked((at^(word&255))*_STEP)
+	let b = unchecked((a^((word>>8)&255))*_STEP)
+	let c = unchecked((b^((word>>16)&255))*_STEP)
+	return unchecked((c^high)*_STEP)
+}
+
 fn _feed(h: Hasher, kind: int, v: long, bytes: int) {
 	if h.by_parts {
-		push(h.said, kind)
-		push(h.said, v)
+		_record(h, kind, v)
+	} else if v==0&&(bytes==4||bytes==8) {
+		// XOR with zero leaves the accumulator unchanged at each byte.
+		h.at = unchecked(h.at*(bytes==4 ? _STEP4 : _STEP8))
+	} else if (bytes==4||bytes==8)&&v>>16==0 {
+		// Slots, flags, counts and many packed entities fit in two bytes.
+		// After byte two each remaining zero contributes just a multiply.
+		let first = unchecked((h.at^(v&255))*_STEP)
+		h.at = unchecked((first^(v>>8))*(bytes==4 ? _STEP3 : _STEP7))
 	} else {
 		_fold(h, v, bytes)
 	}

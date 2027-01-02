@@ -97,6 +97,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -158,7 +159,11 @@ template <class K, class C, class E, class A> static void give(Out& o, const std
 template <class T> static void field(Out& o, const char* name, const T& v) { Step s(o, [&] { return std::string(".") + name; }); give(o, v); }
 template <class L> static void giveList(Out& o, const L& l, size_t n) {
     o.put(int64_t(n));
-    for (size_t i = 0; i < n; ++i) { Step s(o, [&] { return "[" + std::to_string(i) + "]"; }); give(o, l[i]); }
+    for (size_t i = 0; i < n; ++i) {
+        Step s(o, [&] { return "[" + std::to_string(i) + "]"; });
+        if constexpr (std::is_same_v<std::ranges::range_value_t<L>, bool>) give(o, bool(l[i]));
+        else give(o, l[i]);
+    }
 }
 template <class A, class B> static void give(Out& o, const std::pair<A, B>& p) { field(o, "first", p.first); field(o, "second", p.second); }
 template <class A, class B, class C> static void give(Out& o, const std::tuple<A, B, C>& p) { give(o, std::get<0>(p)); give(o, std::get<1>(p)); give(o, std::get<2>(p)); }
@@ -320,6 +325,11 @@ template <class T> static void takeRows(In& i, nemi::Pool<T>& p) {
     }
     while (p.size() > n) p.remove(p.entityAt(p.size() - 1).index);
 }
+// Without a note for the audit: taking away what is not there would count as a write that the system never declared.
+template <class T> static bool hasResource(const nemi::World& w) {
+    const uint32_t id = nemi::detail::componentTypeId<T>();
+    return id < w.resources_.size() && w.resources_[id];
+}
 template <class T> static void takePool(In& i, nemi::World& w) {
     const bool there = nemi::detail::componentTypeId<T>() < w.pools_.size() && w.pools_[nemi::detail::componentTypeId<T>()];
     if (there || i.w[i.at] > 0) {
@@ -331,9 +341,9 @@ template <class T> static void takePool(In& i, nemi::World& w) {
     } else i.next();
     const bool has = i.next() != 0;
     if constexpr (std::is_same_v<T, nemi::game::PlayerEconomy>) {
-        if (!has) w.eraseResource<nemi::NeutralSide>(); else { auto* n = w.resource<nemi::NeutralSide>(); if (!n) n = &w.setResource<nemi::NeutralSide>(); take(i, n->economy); }
+        if (!has) { if (hasResource<nemi::NeutralSide>(w)) w.eraseResource<nemi::NeutralSide>(); } else { auto* n = w.resource<nemi::NeutralSide>(); if (!n) n = &w.setResource<nemi::NeutralSide>(); take(i, n->economy); }
     } else {
-        if (!has) w.eraseResource<nemi::NeutralSideOf<T>>(); else { auto* n = w.resource<nemi::NeutralSideOf<T>>(); if (!n) n = &w.setResource<nemi::NeutralSideOf<T>>(nemi::NeutralSideOf<T>{blank<T>()}); take(i, n->value); }
+        if (!has) { if (hasResource<nemi::NeutralSideOf<T>>(w)) w.eraseResource<nemi::NeutralSideOf<T>>(); } else { auto* n = w.resource<nemi::NeutralSideOf<T>>(); if (!n) n = &w.setResource<nemi::NeutralSideOf<T>>(nemi::NeutralSideOf<T>{blank<T>()}); take(i, n->value); }
     }
 }
 template <class T> static void takeSingle(In& i, nemi::World& w) {
@@ -3117,7 +3127,7 @@ static void give(Out& o, const nemi::game::MapGrid::StepMaskKey& x) {
     field(o, "airSolid", x.airSolid);
     field(o, "valid", x.valid);
 }
-static void give(Out& o, const nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Fixed>>, nemi::game::MapPathJob>& x) {
+static void give(Out& o, const nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Real>>, nemi::game::MapPathJob>& x) {
     field(o, "hits", x.hits);
     field(o, "misses", x.misses);
     field(o, "evictions", x.evictions);
@@ -4558,14 +4568,14 @@ static void give(Out& o, const nemi::nav::Mesh& x) {
 }
 static void give(Out&, const nemi::nav::CompositeLegCache&) {
 }
-static void give(Out& o, const nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Fixed>>, nemi::game::MapPathJob>::Request& x) {
+static void give(Out& o, const nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Real>>, nemi::game::MapPathJob>::Request& x) {
     field(o, "id", x.id);
     field(o, "key", x.key);
     field(o, "priority", x.priority);
     field(o, "submitTick", x.submitTick);
     field(o, "cacheable", x.cacheable);
 }
-static void give(Out& o, const nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Fixed>>, nemi::game::MapPathJob>::Active& x) {
+static void give(Out& o, const nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Real>>, nemi::game::MapPathJob>::Active& x) {
     field(o, "req", x.req);
     field(o, "job", x.job);
     field(o, "version", x.version);
@@ -5060,7 +5070,7 @@ static void give(Out& o, const nemi::nav::Config& x) {
     field(o, "maxSpans", x.maxSpans);
     field(o, "maxRectRatio", x.maxRectRatio);
 }
-static void give(Out& o, const nemi::fledge::NavSearch<Fixed>& x) {
+static void give(Out& o, const nemi::fledge::NavSearch<Real>& x) {
     field(o, "marks", x.marks);
     field(o, "state", x.state);
     field(o, "turn", x.turn);
@@ -5278,7 +5288,7 @@ static void give(Out& o, const nemi::fledge::NavRoom& x) {
     field(o, "area", x.area);
     field(o, "first", x.first);
 }
-static void give(Out& o, const nemi::fledge::NavDoor<Fixed>& x) {
+static void give(Out& o, const nemi::fledge::NavDoor<Real>& x) {
     field(o, "line", x.line);
     field(o, "low", x.low);
     field(o, "high", x.high);
@@ -5445,13 +5455,13 @@ static void give(Out& o, const nemi::lib::mechanics::ModEffect& x) {
     field(o, "stage", x.stage);
     field(o, "bearer", x.bearer);
 }
-static void give(Out& o, const nemi::fledge::NavSearch<Fixed>::Mark& x) {
+static void give(Out& o, const nemi::fledge::NavSearch<Real>::Mark& x) {
     field(o, "cost", x.cost);
     field(o, "at", x.at);
     field(o, "from", x.from);
     field(o, "by", x.by);
 }
-static void give(Out& o, const nemi::fledge::NavStop<Fixed>& x) {
+static void give(Out& o, const nemi::fledge::NavStop<Real>& x) {
     field(o, "at", x.at);
     field(o, "part", x.part);
 }
@@ -8479,7 +8489,7 @@ static void take(In& i, nemi::game::MapGrid::StepMaskKey& x) {
     get(i, x.airSolid);
     get(i, x.valid);
 }
-static void take(In& i, nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Fixed>>, nemi::game::MapPathJob>& x) {
+static void take(In& i, nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Real>>, nemi::game::MapPathJob>& x) {
     get(i, x.hits);
     get(i, x.misses);
     get(i, x.evictions);
@@ -9920,14 +9930,14 @@ static void take(In& i, nemi::nav::Mesh& x) {
 }
 static void take(In&, nemi::nav::CompositeLegCache&) {
 }
-static void take(In& i, nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Fixed>>, nemi::game::MapPathJob>::Request& x) {
+static void take(In& i, nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Real>>, nemi::game::MapPathJob>::Request& x) {
     get(i, x.id);
     get(i, x.key);
     get(i, x.priority);
     get(i, x.submitTick);
     get(i, x.cacheable);
 }
-static void take(In& i, nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Fixed>>, nemi::game::MapPathJob>::Active& x) {
+static void take(In& i, nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Real>>, nemi::game::MapPathJob>::Active& x) {
     get(i, x.req);
     get(i, x.job);
     get(i, x.version);
@@ -10422,7 +10432,7 @@ static void take(In& i, nemi::nav::Config& x) {
     get(i, x.maxSpans);
     get(i, x.maxRectRatio);
 }
-static void take(In& i, nemi::fledge::NavSearch<Fixed>& x) {
+static void take(In& i, nemi::fledge::NavSearch<Real>& x) {
     get(i, x.marks);
     get(i, x.state);
     get(i, x.turn);
@@ -10640,7 +10650,7 @@ static void take(In& i, nemi::fledge::NavRoom& x) {
     get(i, x.area);
     get(i, x.first);
 }
-static void take(In& i, nemi::fledge::NavDoor<Fixed>& x) {
+static void take(In& i, nemi::fledge::NavDoor<Real>& x) {
     get(i, x.line);
     get(i, x.low);
     get(i, x.high);
@@ -10807,13 +10817,13 @@ static void take(In& i, nemi::lib::mechanics::ModEffect& x) {
     get(i, x.stage);
     get(i, x.bearer);
 }
-static void take(In& i, nemi::fledge::NavSearch<Fixed>::Mark& x) {
+static void take(In& i, nemi::fledge::NavSearch<Real>::Mark& x) {
     get(i, x.cost);
     get(i, x.at);
     get(i, x.from);
     get(i, x.by);
 }
-static void take(In& i, nemi::fledge::NavStop<Fixed>& x) {
+static void take(In& i, nemi::fledge::NavStop<Real>& x) {
     get(i, x.at);
     get(i, x.part);
 }

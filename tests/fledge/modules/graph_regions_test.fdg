@@ -1,0 +1,86 @@
+// Expected routes and counters from tests/fledge/compare/old_sums/graph_regions.cpp.
+use graph_ways as w
+
+fn step(to:int,cost:long) -> w.Step = w.Step {to:to,cost:cost}
+fn group(i:int) -> long = -1-long(i==2 ? 1 : i)
+fn source() -> w.Graph {
+	let rows:[[w.Step]] = [[step(1,1),step(3,5),step(3,4)],[],[step(6,1)],[step(4,1)],[step(5,1)],[step(6,1)],[]]
+	return w.Graph {size:7,is_open:n=>n>=0&&n<7,steps:n=>rows[n]}
+}
+fn price(route:w.Route?) -> long {
+	if let r = route { return r.cost }
+	return -1
+}
+
+test "hierarchy distinguishes skipped, successful and failed corridors" {
+	let g=source()
+	// Nodes 1 and 2 share a region but do not connect. The real path
+	// leaves the one-region border of the cheapest abstract corridor.
+	let a=w.hierarchy(g,0,6,4294967295,group,65536)?
+	assert a.groups==6&&a.doors==6&&a.fallback&&!a.by_groups&&price(a.route)==7
+	let b=w.hierarchy(g,3,6,8,group,65536)?
+	assert price(b.route)==3&&b.by_groups&&!b.fallback
+	let c=w.hierarchy(g,6,0,8,group,65536)?
+	assert c.route==none&&c.fallback
+	let d=w.hierarchy(g,0,6,8,group,2)?
+	assert price(d.route)==7&&!d.fallback&&d.groups==0
+	let e=w.hierarchy(g,1,2,8,group,65536)?
+	assert !e.fallback&&e.route==none&&e.groups==0
+	for limit in [0,262145] {
+		let invalid=w.hierarchy(g,0,6,8,group,limit)?
+		assert invalid.route==none
+	}
+}
+
+test "owned rows, atomic edits, retained cost, complete field and LRU hit order" {
+	let g=source()
+	let k=w.cache(7,2)?
+	w.build(k,g,group)?
+	let prefix=w.flow(k,0,6,1)
+	assert len(prefix.cells)==0&&prefix.cost==7
+	assert len(w.flow(k,0,0,0).cells)==1
+	let route=w.flow(k,0,6,4)
+	let expected=[0,3,4,5,6]
+	assert len(route.cells)==5&&route.cost==7
+	for i in 0..5 { assert route.cells[i]==expected[i] }
+	assert w.flow(k,0,4,4).cost==5&&w.flow(k,0,6,8).cost==7
+	let s=w.stats(k)
+	assert s.flows==2&&s.found==2&&s.made==3&&s.regions==6&&s.nodes==7
+	let a=g.steps(3)
+	let b=g.steps(4)
+	a[0]=step(4,3)
+	b[0]=step(5,0)
+	if let _ = w.refresh_checked(k,g,[4,3,3]) { assert false } else why { assert why=="Nemi cached graph edge" }
+	if let _ = w.build(k,g,group) { assert false } else why { assert why=="Nemi cached graph edge" }
+	if let _ = w.hierarchy(g,0,6,8,group,65536) { assert false } else why { assert why=="Nemi hierarchical graph edge" }
+	assert price(w.kept_way(k,0,6,8))==7&&w.stats(k).flows==2&&k.changed==0&&k.regrouped==0
+	b[0]=step(5,1)
+	w.refresh_checked(k,g,[4,3,3])?
+	assert k.regrouped==2&&k.changed==2&&w.stats(k).flows==0
+	a[0]=step(4,9)
+	let copy=w.neighbors(k,3)?
+	copy[0]=step(4,7)
+	assert price(w.kept_far(k,0,6,8))==9&&w.flow(k,0,6,8).cost==9
+	w.refresh_checked(k,g,[])?
+	assert w.stats(k).flows==0&&k.made==4
+	w.build(k,g,group)?
+	assert k.made==0&&k.found==0&&k.regrouped==0&&k.changed==0
+}
+
+test "configuration, dirty node and topology bounds" {
+	let k=w.region_cache()?
+	assert k.most_nodes==65536&&k.most_fields==8
+	for n in [0,1048577] {
+		if let _ = w.cache(n,1) { assert false } else why { assert why=="Nemi graph region cache capacity" }
+	}
+	for n in [0,65] {
+		if let _ = w.cache(1,n) { assert false } else why { assert why=="Nemi graph region cache capacity" }
+	}
+	let g=source()
+	let small=w.cache(6,1)?
+	if let _ = w.build(small,g,group) { assert false } else why { assert why=="Nemi graph region size" }
+	if let _ = w.refresh_checked(small,g,[]) { assert false } else why { assert why=="Nemi graph topology size changed" }
+	w.build(k,g,group)?
+	if let _ = w.refresh_checked(k,g,[0,7]) { assert false } else why { assert why=="Nemi graph dirty node" }
+	assert !k.graph.is_open(-1)&&!k.graph.is_open(7)
+}

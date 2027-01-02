@@ -66,12 +66,12 @@ fn _decks(s: start.Start) -> [[vec.V2]]! {
 	return out
 }
 
-fn _of_tiles(wide, high: int, road: [u8], cfg: traffic.TrafficNetConfig) -> traffic.TrafficNet {
+fn build_traffic_net(wide, high: int, road: [u8], cfg: traffic.TrafficNetConfig) -> traffic.TrafficNet {
 	let n = traffic.new_traffic_net()
 	n.w = wide
 	n.h = high
 	n.cfg = traffic.clone_traffic_net_config(cfg)
-	if wide<=0||high<=0 { return n }
+	if wide<=0||high<=0||long(wide)*high!=len(road) { return n }
 	pairs.assign(n.piece_at, len(road), 0)
 	pairs.assign(n.junction_at, len(road), 0)
 	let rows = engine_traffic.net(wide, high, road, cfg.lane_width, cfg.parking_lanes, cfg.max_road_width, n.piece_at, n.junction_at)
@@ -281,7 +281,7 @@ fn setup(s: start.Start) -> ! {
 		for i in 0..many { road[i] = t.net.piece_at[i]>=0||t.net.junction_at[i]>=0 ? 1 : 0 }
 	} else {
 		_tiles(s, t, road, side)?
-		t.net = _of_tiles(grid.w, grid.h, road, t.rules.net)
+		t.net = build_traffic_net(grid.w, grid.h, road, t.rules.net)
 	}
 	if !t.rules.signals { for j in t.net.junctions { j.signal = false } }
 	_crossings(t, side)

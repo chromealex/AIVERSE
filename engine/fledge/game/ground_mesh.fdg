@@ -1,0 +1,44 @@
+// The same navigation/ground geometry used by nav_ground.fdg, consumed
+// directly instead of round-tripping the host's floor and offset buffers.
+use navigation/ground
+use navigation/mesh
+use game/nav_mesh as nav
+use game/num
+
+fn _spans(w: mesh.World, x,z: int, out: [nav.Span]) {
+	for floor_ in w.floors(x,z) {
+		push(out,nav.Span { y:num.from_float(floor_.height),area:floor_.area })
+	}
+}
+
+// GroundSource stores east/north masks for up to 31 destination floors.
+// Canonicalise before applying that limit, including on the way back.
+fn _link(w: mesh.World, x,z: int, i: long, u,v: int, j: long) -> bool {
+	if u<x||v<z { return i<31&&w.joined(u,v,int(j),x,z,int(i)) }
+	return j<31&&w.joined(x,z,int(i),u,v,int(j))
+}
+
+fn source(w: mesh.World) -> nav.Source {
+	return nav.Source {
+		spans:(x,z,out)=>_spans(w,x,z,out),
+		link:(x,z,i,u,v,j)=>_link(w,x,z,i,u,v,j)
+	}
+}
+
+fn build(m: nav.Mesh, s: ground.Settings, triangles: [ground.Triangle], boxes: [ground.Box], err: [str]) -> bool {
+	if s.cell>0.0&&(s.high.x-s.low.x)/s.cell>0.000001&&(s.high.z-s.low.z)/s.cell>0.000001 {
+		if let g=ground.ground(s,triangles,boxes) {
+			let w=g.mesh.world
+			let cfg=nav.new_config()
+			cfg.width=w.width
+			cfg.depth=w.depth
+			cfg.origin_x=num.from_float(s.low.x)
+			cfg.origin_z=num.from_float(s.low.z)
+			cfg.cell=num.from_float(s.cell)
+			cfg.flat=false
+			return nav.build(m,source(w),cfg,err)
+		}
+	}
+	if len(err)>0 { err[0]="navmesh: invalid ground settings" }
+	return false
+}

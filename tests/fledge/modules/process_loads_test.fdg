@@ -1,0 +1,45 @@
+use aether
+use ecs_world as world
+use game/process_aether as gas
+use game/process_granular as soil
+use game/process_morph as shape
+use granular as sand
+
+test "host loads skip anchored nodes and do not consume unresolved ticks" {
+	let w = world.entities()
+	let p = shape.Runtime {nodes:world.pool(),springs:world.pool(),forces:world.pool(),impacts:world.pool()}
+	for i in 0..2 { world.put(p.nodes,world.create(w),shape._at(0,0,0,0,i==0,true)) }
+	assert !shape.advance_with_load(p,0,(e,n)=>none)
+	assert !shape.advance_with_load(p,0,(e,n)=>[1])
+	assert p.nodes.data[1].tick==4294967295
+	assert shape.advance_with_load(p,0,(e,n)=>e.index==1 ? [10,0,0] : [])
+	assert p.nodes.data[1].x==10&&p.nodes.data[0].x==0
+	assert shape.advance_with_load(p,0,(e,n)=>none)
+}
+
+test "host loads allow biased gas transport only after a complete sample" {
+	let w = world.entities()
+	let p = gas.Runtime {cells:world.pool(),ducts:world.pool(),fluxes:world.pool()}
+	let source = world.create(w)
+	let target = world.create(w)
+	for e in [source,target] { world.put(p.cells,e,aether.GasCell {smoke:100,toxin:10,oxygen:10,on:true,tick:4294967295}) }
+	world.put(p.ducts,world.create(w),aether.GasDuct {source,target,most:10,one_way:true,on:true})
+	assert !gas.advance_with_lean(p,0,(owners,ways)=>none)
+	assert !gas.advance_with_lean(p,0,(owners,ways)=>[100])
+	assert p.cells.data[0].tick==4294967295
+	assert gas.advance_with_lean(p,0,(owners,ways)=>[1000,0,0])
+	assert p.cells.data[0].smoke==90&&p.cells.data[1].smoke==110&&p.cells.data[1].oxygen==10
+	assert gas.advance_with_lean(p,0,(owners,ways)=>none)
+}
+
+test "host loads reject partial field settlement and support zero gravity" {
+	let w = world.entities()
+	let p = soil.Runtime {fields:world.pool(),sources:world.pool()}
+	for i in 0..2 {
+		world.put(p.fields,world.create(w),soil.Field {width:2,height:1,capacity:10,mass:[4,0],solid:[0,0],on:true,tick:4294967295})
+	}
+	assert !soil.advance_with_direction(p,0,e=>e.index==0 ? sand.RIGHT : none)
+	assert p.fields.data[0].mass[0]==4&&p.fields.data[0].tick==4294967295
+	assert soil.advance_with_direction(p,0,e=>e.index==0 ? sand.RIGHT : 0)
+	assert p.fields.data[0].mass[1]==4&&p.fields.data[1].mass[0]==4&&p.fields.data[1].tick==0
+}

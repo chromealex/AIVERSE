@@ -1,0 +1,74 @@
+// Startup fixture in ActionBotsConsumer.cpp::libraryCombatConsumerExample.
+// GPU-TWIN: exempt. Two actors step once per tick through the first active hit.
+use combat
+use combat_states as actors
+use game/native_fields as saved
+use game/num
+use game/library_settings as settings
+use stored_bytes
+
+fn _swing(m:{str:long}) -> actors.Strikers[num.Num] {
+	let start = m["windup"]
+	let end = start+m["active"]
+	let strike = actors.Blow {id:1,windup:start,active:m["active"],recovery:m["recovery"],cancel_from:end,buffer:m["bufferTicks"],combos:[]}
+	let sphere = array(combat.SHAPE,num.zero())
+	sphere[combat.A+1] = num.one()
+	sphere[combat.A+2] = num.one()
+	sphere[combat.RADIUS] = num.ratio(1,2)
+	let box = actors.Hitbox {id:1,from:start,to:end,kind:combat.SPHERE,n:sphere}
+	return actors.strikers(actors.blows([strike]),[1],[[box]])
+}
+
+fn _m(v:long) -> num.Num = num.ratio(v,1000)
+
+fn initialize(state:saved.Projection,document:str) -> ! {
+	apply(state,settings.parse(document)?)?
+}
+
+fn apply(state:saved.Projection,parsed:settings.Config) -> ! {
+	let c = settings.section(parsed,"combat")
+	let melee = settings.section(parsed,"melee")
+	let dodge:[u32] = [c["dodgeTicks"],c["dodgeInvulnFrom"],c["dodgeInvulnTo"],c["dodgeCooldown"]]
+	let arc = _m(c["blockHalfArcMilli"])
+	let guard:[u32] = [c["parryTicks"],c["parryRearmTicks"]]
+	let poise = [c["poiseMilli"],c["poiseRecoveryMilli"],c["blockPoiseMilli"]]
+	let stuns:[u32] = [c["poiseDelayTicks"],c["hitStunTicks"],c["blockStunTicks"],c["breakStunTicks"],c["parryStunTicks"]]
+	let lock = [_m(c["lockRangeMilli"]),_m(c["lockBreakMilli"]),_m(c["lockHalfAngleMilli"])]
+	let weights = [c["lockDistanceWeight"],c["lockAngleWeight"]]
+	let w = _swing(melee)
+	if !actors.sound_strikers(w) { fail("combat: invalid attack") }
+	let z = num.zero()
+	let torso = array(combat.SHAPE,z)
+	torso[combat.B+1] = num.of(2)
+	torso[combat.RADIUS] = num.ratio(2,5)
+	let boxes = [actors.Hitbox {id:1,from:0,to:0,kind:combat.CAPSULE,n:torso}]
+	let attacker = actors.Fighter {id:1,team:1,pose:[z,z,z,z],boxes}
+	let defender = actors.Fighter {id:2,team:2,pose:[z,z,num.ratio(6,5),num.ratio(1,2)],boxes}
+	let seen = [actors.Candidate {id:attacker.id,x:z,y:z,z,can:true}]
+	let s = actors.new_swing()
+	let t = actors.new_actor()
+	let p = t.poise
+	for tick in 0..int(melee["windup"]+1) {
+		if !actors.step(w.blows,s,tick,tick==0 ? 1 : 0,_=>true)||
+			actors.step_dodge(dodge,t.dodge,tick,false,()=>true)==none||
+			!combat.guard(arc,guard,t.guard.t,t.guard.marks,tick,false)||
+			!combat.steady(poise,stuns,p.poise,p.t,p.marks,tick)||
+			actors.step_lock(lock,weights,t.lock,tick,defender.pose,seen,tick==0,0)<0 { fail("combat: invalid action") }
+		if let hits = actors.collect(w,s,tick,attacker,[defender],false) {
+			for _ in hits {
+				let contact = actors.resolve(dodge,t.dodge,arc,guard,t.guard,defender.pose,attacker.pose,tick,false)
+				if combat.shake(poise,stuns,p.poise,p.t,p.marks,tick,poise[0]/4,contact)<0 { fail("combat: invalid contact") }
+			}
+		} else { fail("combat: invalid hitboxes") }
+	}
+	if len(s.hits)!=1||s.hits[0]!=defender.id||t.lock.target[0]!=attacker.id { fail("combat: missing hit or lock") }
+	if let body = stored_bytes.stored(actors.save_actor(t)) {
+		if let swing = stored_bytes.stored(actors.save_swing(s)) {
+			state.fields["mechanics.combat_hash"] = long(actors.sum_of_actor(t)&0x7fffffffffffffff)
+			state.arrays["mechanics.combat"] = body
+			state.arrays["mechanics.combat_swing"] = swing
+			return
+		}
+	}
+	fail("combat: invalid save")
+}

@@ -1,0 +1,80 @@
+use fs
+use game/headless_cli
+use game/headless_playtest as observed
+use game/headless_project as projects
+use game/headless_replay as files
+use game_data as data
+use headless_options as cli
+
+fn _read(path: str) -> [u8]! = data.bytes_of(fs.read(path, 0, fs.info(path)?.size)?)
+
+fn _write(path: str, bytes: [u8]) -> bool {
+	if let _ = fs.write(path, str(bytes)) { return true }
+	return false
+}
+
+fn _text(path: str) -> str! = str(_read(path)?)
+
+test "observed headless files, playback and report" {
+	let root = fs.temp_dir()?
+	let out = root+"/out"
+	let rows = join(array(12, "\"............\""), ",")
+	fs.write(root+"/game.json", "{\"maps\":[{\"file\":\"field.v2.json\"}]}")?
+	fs.write(root+"/rules.json", "{\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4}}}}")?
+	fs.write(root+"/field.v2.json", "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"name\":\"Ann\",\"team\":1},{\"name\":\"Bob\",\"team\":2}],\"entities\":[{\"type\":\"scout\",\"pos\":[3,3],\"owner\":1},{\"type\":\"scout\",\"pos\":[9,9],\"owner\":2}]}")?
+	let report = cli.parse(["--playtest-report", out], "")?
+	assert observed.run(report, "test", _read, _write)?.code==2
+	let a = cli.parse(["--playtest", out, "--seed", "3", "--max-seconds", "1", "--quiet"], root)?
+	let result = observed.run(a, "test", _read, _write)?
+	assert result.code==0&&contains(result.out, "Player: slot=1")&&contains(result.out, "Result: winner=")
+	let run = data.parse(_text(out+"/runs/field.v2-s3.json")?)?
+	assert data.text_in(run, "schema", "")=="aiverse.playtest.run/1"&&data.member(run, "deterministic").text=="true"
+	assert contains(result.out, "Checksum: "+data.text_in(run, "checksum", ""))
+	let plain = headless_cli.run(["--seed", "3", "--max-seconds", "1", "--quiet"], root, "test", _read, _write)
+	assert plain.code==0&&contains(plain.out, "Checksum: "+data.text_in(run, "checksum", ""))
+	let frames = data.member(run, "frames").items
+	assert any(frames, f => data.text_in(f, "label", "")=="final")
+	for f in frames {
+		let png = _read(out+"/"+data.text_in(f, "path", ""))?
+		assert png[0]==137&&str(png[1..4])=="PNG"
+	}
+	let replay_file = data.text_in(run, "replay", "")
+	assert !fs.exists(out+"/replays/field.v2-s3.partial.rpl")
+	let played = files.play(_read(out+"/"+replay_file)?, "test", _text, rep => projects.restore(rep, _text))
+	assert played.code==0&&contains(played.out, "Replay OK")
+	let published = observed.run(report, "test", _read, _write)?
+	assert published.code==0&&contains(published.out, "Playtest report:")
+	let summary = data.parse(_text(out+"/summary.json")?)?
+	assert data.member(summary, "runs").text=="1"&&data.member(summary, "failed").text=="false"
+	assert contains(_text(out+"/report.html")?, replay_file)&&contains(_text(out+"/report.md")?, "## Balance (bot vs bot)")
+
+	let b = cli.parse(["--playtest", out, "--seed", "4", "--max-seconds", "1", "--no-frames", "--no-twin"], root)?
+	let pending = out+"/replays/field.v2-s4.partial.rpl"
+	fs.write(pending, "old")?
+	assert observed.run(b, "test", _read, _write)?.code==0
+	assert !fs.exists(pending)
+	let other = data.parse(_text(out+"/runs/field.v2-s4.json")?)?
+	assert len(data.member(other, "frames").items)==0&&!data.has_name(other, "deterministic")
+	assert observed.run(report, "test", _read, _write)?.code==0
+	let both = data.parse(_text(out+"/summary.json")?)?
+	assert data.member(both, "runs").text=="2"
+	fs.remove(root)?
+}
+
+test "observed headless softlock statuses and frame numbering" {
+	let root = fs.temp_dir()?
+	let report = data.parse("{\"status\":\"stuck\",\"proof\":true,\"findings\":[{},{}],\"summary\":\"no exit\",\"notModelled\":[\"weather\"]}")?
+	let bytes: [[u8]] = [[], [10, 20]]
+	let stuck = observed._softlock(root, report, bytes, _write)?
+	assert stuck.code==1&&contains(stuck.out, "Softlock: stuck proof=1 findings=2")&&contains(stuck.out, "  not modelled: weather")
+	let saved = data.parse(_text(root+"/softlock.json")?)?
+	let found = data.member(saved, "findings").items
+	assert !data.has_name(found[0], "frame")&&data.text_in(found[1], "frame", "")=="frames/softlock-2.png"
+	assert _read(root+"/frames/softlock-2.png")?[1]==20
+	for status in ["safe", "no-goal", "budget"] {
+		let n = data.new_object()
+		data.put(n, "status", data.text_of(status))
+		assert observed._softlock(root, n, [], _write)?.code==(status=="safe" ? 0 : status=="no-goal" ? 1 : 2)
+	}
+	fs.remove(root)?
+}

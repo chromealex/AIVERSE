@@ -1,0 +1,185 @@
+// tests/ecs_prefab_static_catalog_test.cpp. Persist only the two binding
+// fingerprints and one 32-bit reference per entity, never the catalog itself.
+use archive
+use ecs_registry as registry
+use ecs_world as world
+use game/archive as save
+use game/digest
+use game/pairs
+use game/persistent_ecs as persistent
+use hashes
+use scene_configs as cfg
+use world_saves as saves
+
+const ID = "test.prefab.config"
+const ARCHER = "units/archer"
+const GUARD = "units/guard"
+const KNIGHT = "units/knight"
+const MAGE = "units/mage"
+
+struct UnitConfig {
+	health, reach: int
+	modifiers: [int]
+	seen: bool // identity probe, outside the immutable 128-byte payload
+}
+
+fn _make(hp: int) -> UnitConfig = UnitConfig {
+	health: hp, reach: hp/10, modifiers: map(range(0,30), i => hp+i), seen: false
+}
+
+fn _io(a: archive.Archive, x: UnitConfig) {
+	x.health = archive.signed(a,x.health,4)
+	x.reach = archive.signed(a,x.reach,4)
+	for i in 0..30 { x.modifiers[i] = archive.signed(a,x.modifiers[i],4) }
+}
+
+fn _catalog(backwards, changed: bool) -> cfg.Catalog[UnitConfig]! {
+	let names = backwards ? [MAGE,KNIGHT,GUARD,ARCHER] : [ARCHER,GUARD,KNIGHT,MAGE]
+	let values = map(names, k => _make(k==ARCHER||k==MAGE&&!changed ? 100 : 200))
+	let defs = cfg.catalog(names,values,_io)?
+	// catalog() is a one-shot seal. Extending the input cannot append to it.
+	push(names,"units/extra")
+	push(values,_make(1))
+	assert cfg.number_of(defs,"units/extra")==0&&len(defs.values)==2
+	return defs
+}
+
+fn _reject_changed(c: cfg.Configs[UnitConfig]) -> ! {
+	let original = c.catalog
+	let changed = _catalog(false,true)?
+	assert changed.table==original.table&&changed.mark!=original.mark
+	assert changed.mark==0x6c1d538911201fc6
+	c.catalog = changed
+	assert !cfg.can_bind(c)&&!cfg.bind(c)&&!cfg.is_valid(c)
+	c.catalog = original
+	assert cfg.is_valid(c)
+}
+
+test "prefab catalog shares configurations across additive scenes and preview" {
+	for bad in [ARCHER,"../escape","units//bad"] {
+		if let _ = cfg.catalog([ARCHER,bad],[_make(100),_make(999)],_io) { assert false }
+		else why { assert contains(why,bad) }
+	}
+	let defs = _catalog(false,false)?
+	let backwards = _catalog(true,false)?
+	assert defs.mark==backwards.mark&&defs.table==backwards.table
+	assert defs.table==0x96d2b1009c229e43&&defs.mark==0xcc22a780baea6335
+	assert len(defs.values)==2&&len(defs.numbers)==4
+	assert cfg.number_of(defs,ARCHER)==1&&cfg.number_of(defs,GUARD)==2
+	assert cfg.number_of(defs,KNIGHT)==2&&cfg.number_of(defs,MAGE)==1
+	assert cfg.number_of(defs,"units/missing")==0
+	let payload = archive.writer()
+	for value in defs.values { _io(payload,value) }
+	assert payload.ok&&len(payload.data)==256
+
+	let r = registry.registry(registry.types())
+	let game = cfg.registered(r,ID,defs)?
+	let preview = cfg.configs(world.world(),defs)
+	assert cfg.bind(game)&&cfg.bind(preview)
+	assert cfg.is_bound(game)&&cfg.is_bound(preview)
+	for _ in 0..2 {
+		for i in 0..5000 {
+			let e = world.create(game.w.entities)
+			assert cfg.attach(game,e,i%3==0 ? ARCHER : GUARD)
+			assert pairs.the(cfg.of(game,e)).health==(i%3==0 ? 100 : 200)
+		}
+	}
+	let a = world.create(preview.w.entities)
+	let b = world.create(game.w.entities)
+	assert cfg.attach(preview,a,GUARD)&&cfg.attach(game,b,GUARD)
+	let value = pairs.the(cfg.of(game,b))
+	value.seen = true
+	assert pairs.the(cfg.of(preview,a)).seen&&defs.values[1].seen&&!defs.values[0].seen
+	value.seen = false
+	assert !cfg.attach(game,b,ARCHER)
+	assert !cfg.attach(game,world.create(game.w.entities),"units/missing")
+	assert cfg.is_valid(game)&&cfg.is_valid(preview)&&len(game.numbers.owner)==10001
+
+	let before = registry.keep(r)?
+	let extra = world.create(game.w.entities)
+	assert cfg.attach(game,extra,ARCHER)&&len(game.numbers.owner)==10002
+	registry.restore(before)?
+	assert !world.alive(game.w.entities,extra)&&cfg.is_valid(game)
+	assert len(game.numbers.owner)==10001&&pairs.the(cfg.of(game,b)).health==200
+	registry.release(before)
+	_reject_changed(game)?
+}
+
+struct Host {
+	r: registry.Registry
+	c: cfg.Configs[UnitConfig]
+	parts: persistent.Registry
+}
+
+fn _refs(a: archive.Archive, c: cfg.Configs[UnitConfig]) {
+	saves.pool(a,c.w,c.numbers,0,(_e,n) => cfg.number(a,n))
+}
+
+fn _fingerprint(a: archive.Archive, b: cfg.Bound, table: bool) {
+	if table { b.table = archive.unsigned(a,b.table) }
+	else { b.mark = archive.unsigned(a,b.mark) }
+}
+
+fn _binding(a: archive.Archive, c: cfg.Configs[UnitConfig], table: bool) {
+	let old = cfg.current(c)
+	let b = cfg.Bound {there:true,table:old.table,mark:old.mark}
+	b.there = saves.once(a,old.there,() => _fingerprint(a,b,table))
+	if !a.writing&&a.ok { cfg.restore_bound(c,b) }
+}
+
+fn _host(defs: cfg.Catalog[UnitConfig]) -> Host! {
+	let r = registry.registry(registry.types())
+	let c = cfg.registered(r,ID,defs)?
+	assert cfg.bind(c)
+	for i in 0..40 {
+		assert cfg.attach(c,world.create(c.w.entities),i%2==1 ? GUARD : ARCHER)
+	}
+	let parts = persistent.registry()
+	persistent.part(parts,saves.Part {name:ID+".static_ref",version:1,go:a => _refs(a,c)},persistent.COMPONENT)
+	persistent.part(parts,saves.Part {name:ID+".static_binding",version:1,go:a => _binding(a,c,true)},persistent.RESOURCE)
+	persistent.part(parts,saves.Part {name:ID+".prefab_binding",version:1,go:a => _binding(a,c,false)},persistent.RESOURCE)
+	persistent.seal(parts)
+	registry.enable_cow(r,true)?
+	return Host {r,c,parts}
+}
+
+fn _hash(h: Host) -> u64 {
+	let sum = digest.new_hasher()
+	persistent.hash(h.parts,sum)
+	return unchecked(u64(digest.value_of(sum)))
+}
+
+test "prefab catalog persistent chunks survive independent hosts and rollback" {
+	let defs = _catalog(false,false)?
+	let game = _host(defs)?
+	let separate = _host(defs)?
+	assert cfg.is_valid(game.c)&&cfg.is_valid(separate.c)
+	let original = _hash(game)
+	assert original==_hash(separate)&&original==0x9d30dc9a3073e7df
+	let out = save.writer()
+	assert persistent.through(game.parts,out,none)==""&&out.ok
+	assert len(out.data)==640&&hashes.fnv64_bytes(hashes.FNV64,out.data)==0xe4320e6066708ba5
+	let checkpoint = registry.keep(game.r)?
+	let extra = world.create(game.c.w.entities)
+	assert cfg.attach(game.c,extra,MAGE)&&_hash(game)==0x1d6c085c0f001d97
+	let added = save.writer()
+	assert persistent.through(game.parts,added,none)==""&&added.ok
+	assert len(added.data)==652&&hashes.fnv64_bytes(hashes.FNV64,added.data)==0x78c27639c271d0c1
+	cfg.restore_bound(game.c,cfg.Bound {there:false,table:0,mark:0})
+	assert !cfg.is_valid(game.c)
+	registry.restore(checkpoint)?
+	assert pairs.the(cfg.fold(game.c,0,(sum,e,v) => sum+v.health))==6000
+	assert _hash(game)==original&&cfg.is_valid(game.c)
+	assert !world.alive(game.c.w.entities,extra)&&_hash(separate)==original
+	registry.release(checkpoint)
+
+	let restored = _host(defs)?
+	// Keep the allocator but ensure the read actually restores the references.
+	world.clear_pool(restored.c.numbers)
+	cfg.restore_bound(restored.c,cfg.Bound {there:false,table:0,mark:0})
+	assert !cfg.is_valid(restored.c)&&_hash(restored)!=original
+	let input = save.reader(out.data)
+	assert persistent.through(restored.parts,input,none)==""&&input.ok&&input.at==len(out.data)
+	assert _hash(restored)==original&&cfg.is_valid(restored.c)
+	_reject_changed(restored.c)?
+}

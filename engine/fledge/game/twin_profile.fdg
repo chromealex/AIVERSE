@@ -1,0 +1,106 @@
+// Script.cpp LuaProfile. Diagnostics live outside simulation state.
+// GPU-TWIN and SIMD exempt for serial sampling, clock and text output.
+use headless_options as options
+
+const STEP = 1000
+struct Frame { name:str, defined,line:int }
+struct Slow { tick:long, counts:{str:long} }
+struct Profile {
+	prefix,split:str
+	period,threshold:long
+	lines,active:bool
+	clock,wall:fn()->long
+	append:fn(str,str)
+	last:long
+	stack:[Frame]
+	tick,all,slow:{str:long}
+	ticks:[Slow]
+	rows:[str]
+}
+
+// Monotonic nanoseconds for sample intervals, wall milliseconds for
+// the segmented run id. Missing settings differ from empty settings.
+fn open(env:fn(str)->str?,clock,wall:fn()->long,append:fn(str,str)) -> Profile? {
+	let prefix = env("NEMI_LUA_PROFILE")??""
+	if prefix=="" { return none }
+	var period:long = 100
+	var threshold:long = 50000
+	if let text = env("NEMI_LUA_PROFILE_US") {
+		period = max(long(1),unchecked(long(options._integer("",text,false)??u64(0))))
+	}
+	if let text = env("NEMI_LUA_PROFILE_SLOW") {
+		let ms = options._seconds("",text)??0.0
+		threshold = long(min(9.22e15,max(ms,-9.22e15))*1000.0)
+	}
+	let lines = starts_with(env("NEMI_LUA_PROFILE_LINES")??"","1")
+	let split = env("NEMI_LUA_PROFILE_SPLIT")??""
+	return Profile {prefix,split,period,threshold,lines,clock,wall,append,last:0,active:false,
+		stack:[],tick:{},all:{},slow:{},ticks:[],rows:[]}
+}
+
+fn begin(p:Profile) {
+	p.tick = {}
+	p.active = true
+	p.last = p.clock()
+}
+
+fn enter(p:Profile,name:str,defined,caller:int) {
+	if len(p.stack)>0 { p.stack[len(p.stack)-1].line = caller }
+	push(p.stack,Frame {name,defined,line:defined})
+}
+fn leave(p:Profile) { pop(p.stack) }
+
+fn _add(m:{str:long},key:str,us:long) { m[key] = get(m,key,long(0))+us }
+
+fn sample(p:Profile,file:str,line:int) {
+	if !p.active||len(p.stack)==0 { return }
+	let now = p.clock()
+	let us = (now-p.last)/1000
+	if us<p.period { return }
+	p.last = now
+	p.stack[len(p.stack)-1].line = line
+	let frames:[str] = []
+	for i in max(0,len(p.stack)-64)..len(p.stack) {
+		let f = p.stack[i]
+		let at = p.lines ? "#"+str(f.line) : ""
+		push(frames,$"{f.name}@{file}:{f.defined}{at}")
+	}
+	_add(p.tick,join(frames,";"),us)
+}
+
+fn finish(p:Profile,tick,us:long) {
+	if !p.active { return }
+	p.active = false
+	let tail = (p.clock()-p.last)/1000
+	if tail>0 { _add(p.tick,"[after last sample]",tail) }
+	var total:long = 0
+	var matching:long = 0
+	for key in keys(p.tick) {
+		let n = p.tick[key]
+		_add(p.all,key,n)
+		if us>=p.threshold { _add(p.slow,key,n) }
+		total+=n
+		if p.split!=""&&contains(key,p.split) { matching+=n }
+	}
+	if p.split!="" {
+		// The importer has no Lua VM heap. Preserve the fifth column.
+		push(p.rows,$"{tick} {us} {total} {matching} 0\n")
+	}
+	if us>=p.threshold { push(p.ticks,Slow {tick,counts:p.tick}) }
+}
+
+fn _fold(m:{str:long},prefix:str) -> str {
+	let out:[str] = []
+	for k in keys(m) { push(out,prefix+k+" "+str(m[k])+"\n") }
+	return join(out,"")
+}
+
+fn write(p:Profile) {
+	p.append(p.prefix+".all.folded",_fold(p.all,""))
+	p.append(p.prefix+".slow.folded",_fold(p.slow,""))
+	if p.split!="" { p.append(p.prefix+".split",join(p.rows,"")) }
+	let run = p.wall()
+	let out:[str] = []
+	for row in p.ticks { push(out,_fold(row.counts,$"tick {row.tick} run {run};")) }
+	p.append(p.prefix+".ticks.folded",join(out,""))
+}

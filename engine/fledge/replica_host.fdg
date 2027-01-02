@@ -272,6 +272,12 @@ fn _peer(slot, history, classes: int) -> Peer {
 
 // `radius`, `priority` and `position`: of each class. `tell` hears where the lists are that the host may read, and write values to.
 fn open(asked: ReplicaHost, classes: [wire.ReplicaClass], fields, snaps: [wire.ReplicaField], patched: [bool], radius, priority: [f32], position: [int], out: fn(int, bool, [u8], int), tell: fn([serve.ReplicaThing], [ReplicaMore], [int], [ReplicaPeerCounts], [ReplicaCounts], [wire.ReplicaValue], [u8])) -> fn(HostOp, long, long, ptr) -> long {
+	let s = new_host(asked,classes,fields,snaps,patched,radius,priority,position,out,tell)
+	return (op, x, y, p) => _call(s, op, x, y, p)
+}
+
+// The standalone server uses the same state directly.
+fn new_host(asked: ReplicaHost, classes: [wire.ReplicaClass], fields, snaps: [wire.ReplicaField], patched: [bool], radius, priority: [f32], position: [int], out: fn(int, bool, [u8], int), tell: fn([serve.ReplicaThing], [ReplicaMore], [int], [ReplicaPeerCounts], [ReplicaCounts], [wire.ReplicaValue], [u8])) -> Host {
 	let nothing = Given { values: [], texts: [], before: [], has_before: 0 }
 	let nobody = _peer(0, 1, 0)
 	let s = Host {
@@ -292,7 +298,7 @@ fn open(asked: ReplicaHost, classes: [wire.ReplicaClass], fields, snaps: [wire.R
 	}
 	for _ in classes { push(s.free_numbers, []) }
 	_tell(s)
-	return (op, x, y, p) => _call(s, op, x, y, p)
+	return s
 }
 
 fn _tell(s: Host) {

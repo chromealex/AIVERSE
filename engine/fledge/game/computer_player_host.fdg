@@ -12,18 +12,18 @@ use game/pairs
 use game/pools
 use game/through
 
-fn carry_inputs(g: game.Game) {
-	pairs.stop("prediction")
-	for i in 0..len(g.computer_player_state.owner) {
-		if i>=len(g.computer_player_state.owner) { break }
-		let seat = g.computer_player_state.owner[i]
-		let state = pools.look_at(g.computer_player_state, i)
-		if pools.has(g.player_info, seat) {
-			pools.place(g.computer_player_state, seat, computer_player.clone_computer_player_state(state))
+// Copy between independent worlds. In-place peer correction instead
+// keeps the current pool and drops vanished seats in match_peer._go_back.
+fn carry_inputs(source:game.Game,prediction:game.Game) {
+	let states = source.computer_player_state
+	pools.empty(prediction.computer_player_state)
+	for i in 0..len(states.owner) {
+		let seat = states.owner[i]
+		if pools.has(prediction.player_info,seat) {
+			pools.place(prediction.computer_player_state,seat,computer_player.clone_computer_player_state(pools.look_at(states,i)))
 		}
 	}
-	g.local_input_history = local_input_history.new_local_input_history()
-	pairs.the(g.local_input_history)
+	prediction.local_input_history = local_input_history.new_local_input_history()
 }
 
 fn install(g: game.Game, seat: pools.Entity, state: computer_player.ComputerPlayerState) -> computer_player.ComputerPlayerState {
@@ -71,18 +71,41 @@ fn apply_ai_preset(c: computer_player.AIConfig, p: str) -> bool {
 
 
 
-// What the computer player of a seat does before a step. A controller of the game's own is not known here.
+// What the computer player of a seat does before a step. Registered controllers own their decision clock.
 fn computer_player_update(g: game.Game, player: int, seed: long) {
+	update_with(g,player,seed,none)
+}
+
+fn update_with(g:game.Game,player:int,seed:long,turn:ai_controllers.Turn?) {
+	_update(g,player,unchecked(u64(seed)),none,turn)
+}
+
+fn update(g:game.Game,me:computer_player.ComputerPlayer,turn:ai_controllers.Turn?) {
+	_update(g,me.player,me.seed,me.cfg,turn)
+}
+
+fn _update(g:game.Game,player:int,seed:u64,cfg:computer_player.AIConfig?,turn:ai_controllers.Turn?) {
 	if !game_core.has_grid(g)||game_core.rules(g).scripted_ai { return }
 	let seat = outside.simulation_player_entity(g, player)
 	if seat.index==4294967295 { return }
 	let had = pools.look(g.computer_player_state, seat)
-	if had!=none&&g.tick<pairs.the(had).next { return }
-	let state = had!=none ? pairs.the(had) : install(g, seat, computer_player.make_computer_player_state(player, unchecked(u64(seed)), computer_player.new_ai_config()))
+	if g.core.ai_kind==none&&had!=none&&g.tick<pairs.the(had).next { return }
+	let state = had!=none ? pairs.the(had) : install(g, seat, computer_player.make_computer_player_state(player,seed,cfg??computer_player.new_ai_config()))
+	if let kind = g.core.ai_kind {
+		if state.ctl==none {
+			let create = pairs.the(g.core.ai_factory).create
+			state.ctl = create(player,unchecked(u64(chance.state(state.rng))))
+			state.ctl_kind = kind.name
+		}
+		let update = pairs.the(state.ctl).update
+		if let t = turn { update(g,t) }
+		else { update(g,ai_controllers.Turn {executed:[],submit:c=>outside.simulation_submit(g,c)}) }
+		return
+	}
 	computer_player.update_builtin(g, computer_player_system.ComputerPlayerSystem { player: player, memory: state })
 }
 
-fn state_io(a: archive.Archive, player: int, memory: computer_player.ComputerPlayerState, expected: ai_controllers.AIControllerKind?) {
+fn state_io(a: archive.Archive, player: int, memory: computer_player.ComputerPlayerState, expected: ai_controllers.AIControllerKind?, factory:ai_controllers.Factory?) {
 	var version: long = 4
 	version = archive.half(a, version)
 	if version<1||version>4 {
@@ -191,7 +214,7 @@ fn state_io(a: archive.Archive, player: int, memory: computer_player.ComputerPla
 	}
 	if version>=4 {
 		// controller of a registered kind (rules ai.controller)
-		var has_ = memory.ctl_kind!=""
+		var has_ = memory.ctl!=none
 		has_ = archive.flag(a, has_)
 		if has_ {
 			var kind = a.writing ? memory.ctl_kind : ""
@@ -201,23 +224,55 @@ fn state_io(a: archive.Archive, player: int, memory: computer_player.ComputerPla
 				archive.fail(a)
 				return
 			}
-			pairs.stop("a registered player")
+			if !a.writing {
+				if factory==none { archive.fail(a); return }
+				let create = pairs.the(factory).create
+				memory.ctl = create(player,0)
+				memory.ctl_kind = kind
+			}
+			let through_ = pairs.the(memory.ctl).through
+			if !through_(a) { archive.fail(a) }
 		} else if !a.writing {
 			memory.ctl_kind = ""
+			memory.ctl = none
 		}
 	}
 }
 
 fn load_state(g: game.Game, me: computer_player.ComputerPlayer, bytes: str) -> bool {
+	return load_with_continuation(g,me,bytes,"")
+}
+
+fn continuation(g:game.Game,me:computer_player.ComputerPlayer) -> str! {
+	if let memory = pools.look(g.computer_player_state,outside.simulation_player_entity(g,me.player)) {
+		if let seat = memory.ctl {
+			if let transfer = seat.continuation {
+				let a = archive.writer()
+				if !transfer(g,a)||!a.ok { fail("invalid bot continuation") }
+				return str(a.data)
+			}
+		}
+	}
+	return ""
+}
+
+fn load_with_continuation(g:game.Game,me:computer_player.ComputerPlayer,bytes,extra:str) -> bool {
 	let seat = outside.simulation_player_entity(g, me.player)
-	if false||!(seat.index!=4294967295) {
+	if seat.index==4294967295 {
 		return false
 	}
 	let candidate = computer_player.make_computer_player_state(me.player, me.seed, me.cfg)
 	let a = outside.archive_of_text(bytes)
-	state_io(a, me.player, candidate, game_core.ai_kind(g))
+	state_io(a, me.player, candidate, game_core.ai_kind(g), g.core.ai_factory)
 	if !a.ok||archive.left(a)!=0 {
 		return false
+	}
+	if extra!="" {
+		if candidate.ctl==none { return false }
+		if let transfer = pairs.the(candidate.ctl).continuation {
+			let more = outside.archive_of_text(extra)
+			if !transfer(g,more)||!more.ok||archive.left(more)!=0 { return false }
+		} else { return false }
 	}
 	if game_core.has_grid(g)&&!game_core.rules(g).scripted_ai {
 		install(g, seat, candidate)
@@ -231,6 +286,6 @@ fn save_state(g: game.Game, me: computer_player.ComputerPlayer) -> str {
 	// Archive writes through non-const references. Snapshot a single value
 	// so even third-party controller writers cannot change the live seat.
 	let copy_ = memory!=none ? computer_player.clone_computer_player_state(pairs.the(memory)) : computer_player.make_computer_player_state(me.player, me.seed, me.cfg)
-	state_io(a, me.player, copy_, true ? game_core.ai_kind(g) : none)
+	state_io(a, me.player, copy_, game_core.ai_kind(g), g.core.ai_factory)
 	return a.ok ? str(a.data) : ""
 }

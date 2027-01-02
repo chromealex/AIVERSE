@@ -1,0 +1,115 @@
+// ScriptApi.cpp gSetDeformation through gSetUpgradeModifier. Serial
+// argument validation is SIMD/GPU-TWIN exempt. The ECS owns all writes.
+use game/components
+use game/game
+use game/num
+use game/object_deformation as shapes
+use game/pools
+use game/rule_api as rules
+use game/sides
+use game/twin_actions as unit
+use game/twin_orders as orders
+use game/twin_tick as vm
+
+fn _axis(f:{str:vm.Value},key:str,old:int) -> int! {
+	if !has(f,key) { return old }
+	let v = f[key]
+	if v.kind!=vm.INTEGER||v.n<2||v.n>48 { fail("set_deformation: expected grid integers 2..48") }
+	return int(v.n)
+}
+
+fn _point(h:vm.Hook,v:vm.Value,sprite:bool) -> shapes.DeformationPoint! {
+	if v.kind!=vm.RECORD&&v.kind!=vm.LIST { fail("set_deformation: expected point table") }
+	let f = vm._fields(h,v)?
+	let zero = num.zero()
+	return shapes.DeformationPoint {
+		x:unit._optional(orders._field(f,"x"),sprite ? num.ratio(1,2) : zero)?,
+		y:unit._optional(orders._field(f,"y"),zero)?,z:unit._optional(orders._field(f,"z"),zero)?,
+		radius:unit._optional(orders._field(f,"radius"),num.ratio(45,100))?,
+		dx:unit._optional(orders._field(f,"dx"),zero)?,dy:unit._optional(orders._field(f,"dy"),num.one())?,
+		dz:unit._optional(orders._field(f,"dz"),zero)?,strength:unit._optional(orders._field(f,"strength"),num.one())?
+	}
+}
+
+fn _deform(h:vm.Hook,g:game.Game,e:pools.Entity,args:[vm.Value]) -> [vm.Value]! {
+	if !rules.lives(g,e) { fail("set_deformation: expected live unit") }
+	let v = vm._at(args,1)
+	if len(args)>1&&v.kind==vm.NIL { shapes.clear_object_deformation(g,e); return [] }
+	if v.kind!=vm.RECORD&&v.kind!=vm.LIST { fail("set_deformation: expected table or nil") }
+	if let bodies = g.deformation_contacts {
+		let body = bodies.types[pools.get(g.unit,e).type_]
+		var base = body.defaults
+		if let current = pools.find(g.object_deformation,e) {
+			if let old = current.shape { base = old }
+		}
+		let f = vm._fields(h,v)?
+		let shape = shapes.DeformationShape {columns:_axis(f,"columns",base.columns)?,rows:_axis(f,"rows",base.rows)?,
+			by_health:base.by_health,points:base.points}
+		if has(f,"byHealth") {
+			if f["byHealth"].kind!=vm.BOOLEAN { fail("set_deformation: expected boolean byHealth") }
+			shape.by_health = vm._truth(f["byHealth"])
+		}
+		if has(f,"points") {
+			let list = f["points"]
+			shape.points = []
+			if list.kind==vm.RECORD {
+				let seq = h.records[int(list.n)].sequence
+				var i:long = 1
+				while has(seq,i) {
+					vm._spend(h)?
+					push(shape.points,_point(h,seq[i],body.sprite)?)
+					i++
+				}
+			} else if list.kind==vm.LIST {
+				if len(vm._row(list)?.items)>0 { fail("set_deformation: expected point table") }
+			} else { fail("set_deformation: expected points array") }
+		}
+		if !shapes.set_object_deformation(g,e,shape,body.sprite) { fail("set_deformation: invalid control") }
+		return [vm._bool(true)]
+	}
+	fail("Enable objectDeformation in rules first")
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let first = vm._at(args,0)
+	let a = vm._at(args,1)
+	let b = vm._at(args,2)
+	if name=="game.set_defeat_guard" {
+		let p = orders._player(g,first)?
+		if p<=0||p>=sides.slots(g) { fail("set_defeat_guard: no seat "+str(p)) }
+		rules.set_defeat_guard(g,p,vm._truth(a))
+		return [vm._bool(true)]
+	}
+	let e = unit._entity(first)
+	if name=="game.set_deformation" { return _deform(h,g,e,args)? }
+	if !rules.lives(g,e) { return [vm._bool(false)] }
+	if name=="game.set_speed_modifier" {
+		if a.kind==vm.NIL&&b.kind==vm.NIL { return [vm._bool(rules.set_speed_modifier(g,e,none))] }
+		let mod = components.SpeedModifier {add:unit._optional(a,num.zero())?,mul:unit._optional(b,num.one())?}
+		return [vm._bool(rules.set_speed_modifier(g,e,mod))]
+	}
+	if name=="game.set_send_gate" { return [vm._bool(rules.set_send_gate(g,e,vm._truth(a),vm._truth(b)))] }
+	if name=="game.set_damage_taken" {
+		if a.kind==vm.NIL { return [vm._bool(rules.set_damage_taken(g,e,none))] }
+		let mul = vm._amount(a)?
+		if mul<num.zero() { fail("mul must be >= 0") }
+		return [vm._bool(rules.set_damage_taken(g,e,mul))]
+	}
+	if name=="game.set_garrison_growth" {
+		if a.kind==vm.NIL { return [vm._bool(rules.set_garrison_growth(g,e,none))] }
+		let rate = vm._amount(a)?
+		if rate<num.zero() { fail("rate must be >= 0") }
+		if b.kind!=vm.NIL&&(b.kind!=vm.INTEGER||b.n<0) { fail("cap must be an integer >= 0") }
+		let mod = components.GarrisonGrowthMod {rate,cap:b.kind==vm.NIL ? -1 : int(min(2147483647,b.n))}
+		return [vm._bool(rules.set_garrison_growth(g,e,mod))]
+	}
+	if a.kind==vm.NIL { return [vm._bool(rules.set_upgrade_modifier(g,e,none))] }
+	if a.kind!=vm.RECORD&&a.kind!=vm.LIST { fail("set_upgrade_modifier: second argument is a table or nil") }
+	let f = vm._fields(h,a)?
+	let cost = unit._optional(orders._field(f,"cost"),num.one())?
+	let time = unit._optional(orders._field(f,"time"),num.one())?
+	if cost<num.zero()||time<num.zero() { fail("cost and time must be >= 0") }
+	let mod = components.UpgradeModifier {cost,time,replace_type:has(f,"type") ? (unit._type(g,f["type"])?) : -1,
+		refuse:vm._truth(orders._field(f,"refuse")) ? 1 : 0}
+	return [vm._bool(rules.set_upgrade_modifier(g,e,mod))]
+}

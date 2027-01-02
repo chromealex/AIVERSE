@@ -1,0 +1,75 @@
+use ecs_world as world
+use game/pools
+use game/process_map as doc
+use game_data as data
+use process_forms as forms
+
+fn _obj(kind,id: str) -> data.Node! {
+	let o = data.new_object()
+	data.put(o,"id",data.text_of(id))
+	let c = data.new_object()
+	data.put(o,"components",c)
+	data.put(c,kind,data.parse(forms.usual(kind))?)
+	return o
+}
+
+fn _map(items: [data.Node]) -> data.Node {
+	let m = data.new_object()
+	data.put(m,"entities",data.Node {kind:data.LIST,text:"",names:[],items})
+	return m
+}
+
+test "world map resolves disabled forward links and rejects stale generations" {
+	let w = world.entities()
+	let a = pools.of_world(world.create(w))
+	let b = pools.of_world(world.create(w))
+	let edge = _obj("EchoReceiver","ear")?
+	let cfg = data.member(data.member(edge,"components"),"EchoReceiver")
+	data.put(cfg,"zone",data.text_of("hall"))
+	let hall = _obj("EchoZone","hall")?
+	let m = _map([edge,hall])
+	let empty = data.new_object()
+	let p = doc.prepare(w,m,empty,[a,b],(e,k)=>false)?
+	assert len(p.items)==2&&p.items[0].links["zone"]==b&&!doc.flag(cfg,"enabled")
+	if let _ = doc.prepare(w,m,empty,[a,pools.nobody()],(e,k)=>false) { assert false } else why { assert contains(why,"unspawned") }
+	if let _ = doc.prepare(w,m,empty,[a,b],(e,k)=>k=="EchoZone") { assert false } else why { assert contains(why,"duplicate component") }
+	data.put(hall,"components",data.new_object())
+	if let _ = doc.prepare(w,m,empty,[a,b],(e,k)=>false) { assert false } else why { assert contains(why,"incompatible") }
+	assert doc.prepare(w,m,empty,[a,b],(e,k)=>e==b&&k=="EchoZone")?.items[0].links["zone"]==b
+	let stale = pools.Entity {index:b.index,gen:b.gen+1}
+	if let _ = doc.prepare(w,m,empty,[a,stale],(e,k)=>k=="EchoZone") { assert false } else why { assert contains(why,"stale") }
+	data.put(hall,"id",data.text_of("ear"))
+	if let _ = doc.prepare(w,m,empty,[a,b],(e,k)=>false) { assert false } else why { assert contains(why,"ambiguous") }
+}
+
+test "world map validates all authored component groups and typed flags" {
+	let w = world.entities()
+	let entities: [data.Node] = []
+	let placed: [pools.Entity] = []
+	for kind in forms.ids() {
+		if kind=="EvolveArea" { continue }
+		let o = _obj(kind,kind)?
+		if kind=="EvolveRegion" { data.put(data.member(o,"components"),"EvolveArea",data.parse(forms.usual("EvolveArea"))?) }
+		push(entities,o)
+		push(placed,pools.of_world(world.create(w)))
+	}
+	let m = _map(entities)
+	let p = doc.prepare(w,m,data.new_object(),placed,(e,k)=>false)?
+	assert len(p.items)==33
+	let totals = doc.summary(p)
+	assert totals.zones==1&&totals.members==1&&totals.gas_cells==1
+	assert totals.portals==1&&totals.emitters==1&&totals.receivers==1
+	assert totals.bonds==1&&totals.ducts==1&&totals.fluxes==1
+	for key in ["morph","crowd","imprint","circuit","granular","evolve","society"] { assert p.flags[key] }
+	let empty = data.new_object()
+	let flags = doc.prepare(w,empty,data.parse("{\"morphGravity\":true,\"crowdGravitySupport\":true}")?,[],(e,k)=>false)?.flags
+	assert flags["morph"]&&flags["crowd"]&&!flags["society"]
+	for bad in ["null","{\"crowd\":1}","{\"oops\":true}"] {
+		if let _ = doc.prepare(w,empty,data.parse(bad)?,[],(e,k)=>false) { assert false } else why { assert len(why)>0 }
+	}
+	for i in 0..16 {
+		push(entities,_obj("GranularField","")?)
+		push(placed,pools.of_world(world.create(w)))
+	}
+	if let _ = doc.prepare(w,_map(entities),empty,placed,(e,k)=>false) { assert false } else why { assert why=="World Processes: too many GRANULAR fields" }
+}

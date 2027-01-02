@@ -44,8 +44,12 @@ fi
 
 # Tools the macOS jobs need (ci.yml: macos, plugins-ios).
 missing=()
-for t in cmake python3 git pod xcodebuild; do command -v "$t" >/dev/null 2>&1 || missing+=("$t"); done
-[[ ${#missing[@]} -eq 0 ]] || die "missing tools: ${missing[*]} (brew install cmake cocoapods; Xcode from the App Store)"
+for t in cmake python3 cargo rustc git pod xcodebuild; do command -v "$t" >/dev/null 2>&1 || missing+=("$t"); done
+[[ ${#missing[@]} -eq 0 ]] || die "missing tools: ${missing[*]} (brew install cmake cocoapods rust, Xcode from the App Store)"
+for python in python3 python3.15 python3.14 python3.13 python3.12 python3.11; do
+    if "$python" -IB -c 'import tomllib' >/dev/null 2>&1; then break; fi
+done
+"$python" -IB -c 'import tomllib' >/dev/null 2>&1 || die "Python 3.11 or newer is required for Fledge"
 xcode_major="$(xcodebuild -version | awk 'NR==1 {split($2, v, "."); print v[1]}')"
 if [[ "${xcode_major:-0}" -lt 26 ]]; then
     echo "warning: default Xcode is older than 26; the iOS plugin job needs Xcode 26 (sudo xcode-select -s ...)" >&2

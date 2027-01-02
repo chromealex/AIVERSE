@@ -1,0 +1,90 @@
+use game/bw_ai_profile as bw
+use game/game_data as rules
+use game/match_setup as setup
+use game/num
+use game_data as data
+
+fn _rules() -> rules.Rules! {
+	let doc = data.parse(@"{""types"":{""pawn"":{""hp"":10}},""playerAbilities"":[{""id"":""freeze""}]}")?
+	return setup.rules_of(doc)?.whole
+}
+
+test "BW profile built-in algorithm ordinals, delays and slots follow BwAI.h" {
+	let names = ["easy","normal","hard","expert","bishop","ashley"]
+	let complexity = [1,2,3,4,0,0]
+	let algo = [3,3,3,3,2,1]
+	let slots = [[90,60,30,15],[70,40,20,10],[45,30,15,7],[0,0,0,0],[90,60,30,15],[90,60,30,15]]
+	for i in 0..len(names) {
+		let p = bw.builtin(names[i])
+		assert p.name==names[i]&&p.complexity==complexity[i]&&p.algorithm==algo[i]
+		assert p.use_skills==(i!=4)&&p.ignore_average_action_time==(i==2||i==3)
+		for k in 0..4 { assert p.skill_slot_await[k]==num.of(slots[i][k]) }
+		assert bw.min_group(p)==16&&p.attack.delay==num.ratio(1,2)&&p.defense.min_count==5
+	}
+	let easy = bw.builtin("easy")
+	assert easy.min_delay==num.ratio(9,2)&&easy.max_delay==num.of(12)
+	assert easy.increase_morale_coefficient==num.ratio(35,100)&&easy.defense_limit_per_update==1
+	let expert = bw.builtin("expert")
+	assert expert.attack_limit_per_update==0&&expert.structured_attacks&&!expert.limit_one_upgrade
+}
+
+test "BW profile inherits an independent base and overrides partial actions and delays" {
+	let r = _rules()?
+	let all_ = {"hard":bw.builtin("hard")}
+	let v = data.parse(@"{
+	""hard"":{""attack"":{""minCount"":9},""minGroupSizeOverride"":4,""defeat"":[{""chance"":7,""conditions"":[{""type"":""time"",""cmp"":"">="",""delta"":9}]}]},
+	""child"":{""base"":""hard"",""skillSlotAwait"":[1,2],""attack"":{""delay"":1},""defense"":{""maxBuildings"":2},
+	""custom"":""map17005"",""freezeWave"":{""interval"":9,""ability"":""freeze"",""attacks"":false},
+	""testAttack"":{""target"":2,""playerSide"":[3,4]},""deniedConvert"":[""village"",""forge""]}}")?
+	bw.profiles(v,"ai.bw.profiles",all_,r)?
+	let p = all_["child"]
+	assert p.name=="child"&&p.complexity==3&&bw.min_group(p)==4
+	assert p.skill_slot_await[0]==num.one()&&p.skill_slot_await[2]==num.of(15)
+	assert p.attack.min_count==9&&p.attack.delay==num.one()&&p.defense.max_buildings==2
+	assert p.custom=="map17005"&&p.freeze_wave_ability==0&&!p.avoid_freeze_wave_for_attacks&&p.avoid_freeze_wave_for_defenses
+	assert p.test_attack_target==2&&p.player_side_points[1]==4&&p.denied_convert_roles==10
+	assert p.defeat[0].checks[0].kind==3&&p.defeat[0].checks[0].cmp==3
+	p.defeat[0].checks[0].delta = 0
+	let base = all_["hard"]
+	assert base.defeat[0].checks[0].delta==9&&base.skill_slot_await[0]==num.of(45)
+	assert base.attack.delay==num.ratio(1,2)&&base.defense.max_buildings==0
+	bw.profiles(data.parse(@"{""child"":{""algorithm"":""none"",""attackTimeouts"":{},""defeat"":[]}}")?,"map ai.profiles",all_,r)?
+	assert all_["child"].algorithm==0&&all_["child"].complexity==3&&len(all_["child"].defeat)==0
+}
+
+test "BW profile curves preserve equal-time order and clamp both ends" {
+	let p = bw.builtin("normal")
+	let v = data.parse(@"{""attackTimeouts"":{""2"":5,""02"":7},""pointRankFactors"":{""1"":3,""2"":[[4,9],[2,3],[0,1],[2,5]],""3"":[],""5"":[[0,0],[3,3]]}}")?
+	bw.profile(v,"test",p,_rules()?)?
+	assert bw.attack_timeout(p,2)==num.of(5)&&bw.attack_timeout(p,5)==num.zero()
+	assert bw.rank_factor(p,1,num.of(99))==num.of(3)
+	let want = [1,1,2,3,7,9,9]
+	for i in 0..len(want) { assert bw.rank_factor(p,2,num.of(i-1))==num.of(want[i]) }
+	assert bw.rank_factor(p,3,num.zero())==num.one()&&bw.rank_factor(p,4,num.zero())==num.one()
+	// Native eval divides the time offset before multiplying by the rise.
+	assert num.steps(bw.rank_factor(p,5,num.one()))==(num.FLOAT ? 65536 : 65535)
+}
+
+test "BW profile refuses invalid keys, ranges, abilities and bases without changing the prior profile" {
+	let r = _rules()?
+	let all_ = {"easy":bw.builtin("easy")}
+	for bad in [@"{""base"":""missing""}",@"{""minDelay"":14}",@"{""attackDistanceSafety"":2}",
+		@"{""skillSlotAwait"":[1,2,3,4,5]}",@"{""freezeWave"":{""ability"":""missing""}}",
+		@"{""attack"":{""minCount"":2,""typo"":1}}",@"{""pointRankFactors"":{""1"":[[3]]}}",
+		@"{""defeat"":[{""conditions"":[{""type"":""typo""}]}]}",@"{""custom"":""typo""}"] {
+		let doc = data.parse("{\"easy\":"+bad+"}")?
+		if let _ = bw.profiles(doc,"ai.bw.profiles",all_,r) { assert false } else why {
+			assert starts_with(why,"ai.bw.profiles.easy")
+		}
+		assert all_["easy"].min_delay==num.ratio(9,2)&&all_["easy"].attack.min_count==5
+	}
+}
+
+test "BW profile numeric options propagate Json::fx and Json::integer errors" {
+	let r = _rules()?
+	for bad in [@"{""attack"":{""delay"":1e2}}",@"{""complexity"":9223372036854775808}"] {
+		if let _ = bw.profile(data.parse(bad)?,"test",bw.builtin("normal"),r) { assert false } else why {
+			assert contains(why,"plain decimal")||contains(why,"out of range")
+		}
+	}
+}

@@ -1,0 +1,120 @@
+use fs
+use game/ai_llm_bridge as bridge
+use game/ai_llm_host as host
+use game/ai_llm_spool as spool
+use game/pairs
+use game/pools
+
+fn _job(session: u64) -> host.Job {
+	let q = bridge.Request { id:7,revision:1,scope:3,catalog:4,issued:1,expires:50,purpose:bridge.STRATEGY,facts:[],options:[1,2] }
+	return host.Job { session,actor:pools.Entity { index:5,gen:1 },request:q,payload:pairs.the(host.write(q,(catalog,option,id)=>"ore")) }
+}
+
+fn _text(j: host.Job) -> str =
+	"{\"schema\":1,\"request\":\"7\",\"fingerprint\":\""+str(bridge.fingerprint(j.request))+"\",\"choice\":2}"
+
+test "spool limits are enforced before making a directory" {
+	for n in [0,33] {
+		if let _ = spool.open("",n,100) { assert false } else why { assert why=="Invalid LLM spool limits" }
+	}
+	for ms in [0,300001] {
+		if let _ = spool.open("",1,ms) { assert false } else why { assert why=="Invalid LLM spool limits" }
+	}
+}
+
+if target.os=="macos"&&(target.arch=="arm64"||target.arch=="x86_64")||target.os=="linux"&&(target.arch=="arm64"||target.arch=="x86_64") {
+	extern fn _symlink(target,path: str) -> int = "symlink"
+	if target.os=="macos" {
+		extern fn _fifo(path: str, mode: u16) -> int = "mkfifo"
+	} else {
+		extern fn _fifo(path: str, mode: u32) -> int = "mkfifo"
+	}
+
+	test "bounded requests, immutable jobs, out of order replies, timeout, cancellation and close" {
+		let parent = fs.temp_dir()?
+		let root = fs.join(parent,"new spool")
+		let s = spool.open(root,2,30000)?
+		if let _ = spool.open(root,2,30000) { assert false } else why { assert why!="" }
+		let t = spool.transport(s)
+		let enqueue = t.enqueue
+		let poll = t.poll
+		let cancel = t.cancel
+		let j = _job(1)
+		let next = _job(2)
+		let reply = _text(next)
+		assert !enqueue(_job(0))
+		assert enqueue(j)&&!enqueue(j)&&enqueue(next)&&!enqueue(_job(3))
+		assert spool.pending(s)==2&&poll()==none&&spool.pending(s)==2
+		let request = fs.join(root,"job-2/request.json")
+		assert fs.read(request,0,host.MAX_REQUEST)?==next.payload
+		next.request.id = 9
+		fs.rename(request,fs.join(root,"job-2/working.json"))?
+		fs.write(fs.join(root,"job-2/reply.json"),reply)?
+		let done = pairs.the(poll())
+		assert done.job.session==2&&done.reply==reply&&done.job.request.id==7
+		assert !fs.exists(fs.join(root,"job-2"))&&spool.pending(s)==1
+		cancel(2)
+		assert spool.pending(s)==1
+		cancel(1)
+		assert !fs.exists(fs.join(root,"job-1"))&&spool.pending(s)==0
+		assert enqueue(j)
+		fs.write(fs.join(root,"job-3/reply.json"),_text(j))?
+		s.jobs[0].deadline = 0
+		assert poll()==none&&spool.pending(s)==0
+		assert enqueue(j)
+		spool.close(s)
+		spool.close(s)
+		assert !fs.exists(root)&&!enqueue(j)&&poll()==none
+		fs.remove(parent)?
+	}
+
+	test "invalid replies consume only their own jobs without following links or blocking on pipes" {
+		let parent = fs.temp_dir()?
+		let root = fs.join(parent,"new")
+		let s = spool.open(root,1,30000)?
+		let job = _job(1)
+		let payload = _text(job)
+		let outside = fs.join(parent,"untouched")
+		fs.write(outside,payload)?
+		for i in 1..7 {
+			assert spool.enqueue(s,job)
+			let path = fs.join(root,"job-"+str(i)+"/reply.json")
+			if i==1 { assert _symlink(outside,path)==0 }
+			if i==2 { fs.link(outside,path)? }
+			if i==3 { assert _fifo(path,384)==0 }
+			if i==4 { fs.write(path,"{}")? }
+			if i==5 { fs.write(path,"")? }
+			if i==6 { let pad: [u8] = array(host.MAX_REPLY,32); fs.write(path,payload+str(pad))? }
+			assert spool.poll(s)==none&&spool.pending(s)==0
+			assert fs.read(outside,0,host.MAX_REPLY)?==payload
+		}
+		spool.close(s)
+		assert !fs.exists(root)
+		fs.remove(parent)?
+	}
+
+	test "no stale directory adoption, no clobber and no removal through a swapped job path" {
+		let parent = fs.temp_dir()?
+		let root = fs.join(parent,"spool")
+		let s = spool.open(root,1,30000)?
+		let job = _job(1)
+		let occupied = fs.join(root,"job-1")
+		fs.make_dir(occupied)?
+		let request = fs.join(occupied,"request.json")
+		fs.write(request,"preserve")?
+		assert !spool.enqueue(s,job)
+		assert fs.read(request,0,100)?=="preserve"
+		assert spool.enqueue(s,job)
+		let active = fs.join(root,"job-2")
+		let other = fs.join(parent,"other")
+		fs.make_dir(other)?
+		fs.write(fs.join(other,"reply.json"),_text(job))?
+		fs.rename(active,fs.join(root,"moved"))?
+		assert _symlink(other,active)==0
+		assert spool.poll(s)==none&&spool.pending(s)==0
+		spool.close(s)
+		assert fs.read(request,0,100)?=="preserve"
+		assert fs.is_link(active)&&fs.exists(fs.join(other,"reply.json"))
+		fs.remove(parent)?
+	}
+}

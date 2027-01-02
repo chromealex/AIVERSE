@@ -9,7 +9,7 @@
 option(NEMI_PORTABLE_PATHS "Bake no source, build or home paths into binaries (release packages)" OFF)
 if(NEMI_PORTABLE_PATHS)
     set(NEMI_BAKED_SOURCE_DIR "")
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" OR (NEMI_HEADLESS_ONLY AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang"))
         add_compile_options("-ffile-prefix-map=${PROJECT_SOURCE_DIR}/=" "-ffile-prefix-map=${CMAKE_BINARY_DIR}/=build/")
     elseif(MSVC)
         file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/" _nemi_src_native)

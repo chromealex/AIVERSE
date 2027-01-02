@@ -1,0 +1,84 @@
+use game/match_peer as peer
+use game/num
+use game/timeline
+use game/match_setup as setup
+use game/match_run as run
+
+fn _clock(n:[long],delta:long) -> long {
+	n[0] += delta
+	return n[0]
+}
+
+fn _inner(a,b:run.Run) -> ! {
+	assert run.step(a)&&run.step(b)
+	fail("leave nested scope")
+}
+
+fn _outer(a,b:run.Run,inner:run.StepTiming) -> ! {
+	assert run.step(a)
+	if let _ = run.with_step_timing([a,b], inner, ()=>_inner(a,b)) { assert false }
+	else why { assert why=="leave nested scope" }
+	assert run.step(b)
+}
+
+test "Step timing restores outer scopes and leaves bounded profiling independent" {
+	let a = run.new_run(1,20,2,true,run.Role.Offline)
+	let b = run.new_run(2,20,2,true,run.Role.Offline)
+	let times:[long] = [0]
+	let outer = run.StepTiming { milliseconds:1.0, now:()=>_clock(times,1250000) }
+	let second:[long] = [0]
+	let inner = run.StepTiming { milliseconds:0.0, now:()=>_clock(second,2500000) }
+	let profile:[long] = [0]
+	assert run.measure(a,()=>_clock(profile,9000),1)
+	run.with_step_timing([a,b], outer, ()=>_outer(a,b,inner))?
+	assert outer.milliseconds==3.5&&inner.milliseconds==5.0
+	assert len(a.step_times)==1&&a.step_times[0]==9000
+	assert a.timing==none&&b.timing==none
+	assert run.step(a)&&times[0]==5000000&&second[0]==10000000
+}
+
+fn _blocked(a:run.Run) -> ! { assert !run.step(a) }
+
+test "Step timing never samples a blocked step" {
+	let a = run.new_run(1,20,2,true,run.Role.Offline)
+	push(a.gates,()=>false)
+	let calls:[long] = [0]
+	let t = run.step_timing()
+	t.now = ()=>_clock(calls,1)
+	run.with_step_timing([a], t, ()=>_blocked(a))?
+	assert calls[0]==0&&t.milliseconds==0.0&&a.g.tick==0
+}
+
+fn _gate(gates:[int]) -> bool {
+	gates[0]++
+	return gates[0]==1
+}
+
+fn _frame(clock:[long]) { clock[0] += 1500000 }
+fn _peer_step(p:peer.Peer) -> ! { assert peer._step(p,true,2,true,0) }
+
+test "Step timing includes rollback input preparation after one gate" {
+	if num.FLOAT { return }
+	let r = run.new_run(1,20,2,true,run.Role.LockstepPeer)
+	let clock:[long] = [0]
+	let gates = [0]
+	push(r.gates,()=>_gate(gates))
+	let p = peer.join(r,peer.usual(),[1],peer.Wire {
+		frame:(tick,commands)=>_frame(clock), sum:(tick,sum)=>peer._nothing(false),
+		rate:(tick,rate)=>peer._nothing(false), rates:false
+	})?
+	let t = run.StepTiming { milliseconds:0.0, now:()=>clock[0] }
+	run.with_step_timing([r],t,()=>_peer_step(p))?
+	assert t.milliseconds==1.5&&r.g.tick==1&&gates[0]==1
+	peer.leave(p)
+}
+
+test "Step timing admits timeline input once before replay" {
+	let r = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[]}"))?.run
+	let opts = timeline.Options {content:1,most:1000000,every:4,whole_every:4,build:"test"}
+	let b = timeline.branch(()=>r,opts,"light")?
+	let gates = [0]
+	push(r.gates,()=>_gate(gates))
+	assert timeline.step(b,[])?
+	assert gates[0]==1&&r.g.tick==1&&b.replay.end==1
+}

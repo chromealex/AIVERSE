@@ -5,6 +5,7 @@ use game/actor_host as host
 use game/actor_people
 use game/actor_play
 use game/events
+use game/host_systems
 use game/num
 use game/pools
 use game/projectile_data
@@ -120,7 +121,7 @@ fn _targets(f: _Flight) {
 	for r in 0..len(bodies.owner) {
 		let b = pools.at(bodies, r)
 		if b.structure&&h.flights[f.s.b[m.F_GUN]].block_terrain { continue } // a solid: a wall
-		if !(b.team==255||b.team!=0&&b.team!=team)&&!(h.rules.friendly&&b.team!=0) { continue }
+		if !host_systems.hostile_to(b, team)&&!(h.rules.friendly&&b.team!=0) { continue }
 		let e = bodies.owner[r]
 		_add(f, pools.Entity { index: host.UNITS|e.index, gen: e.gen+1 }, _halfway(b.min_, b.max_), b.min_, b.max_, num.zero(), num.zero(), e)
 	}

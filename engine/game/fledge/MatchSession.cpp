@@ -1,5 +1,7 @@
 // A match while the game layer in Fledge has it.
 #include "engine/game/fledge/MatchSession.h"
+#include "engine/core/Hash.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Script.h"
@@ -8,7 +10,9 @@
 #include "engine/sim/HostSystems.h"
 #include "engine/world/nereid/NereidSphereInteractions.h"
 #include "engine/sim/Simulation.h"
+#include <algorithm>
 #include <bit>
+#include <cstring>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -18,13 +22,24 @@ namespace nemi::game {
 namespace {
 
 int64_t bitsOf(Real v) {
-    if constexpr (std::is_same_v<Real, Fixed>) return Fixed(v).raw; else return std::bit_cast<int64_t>(v);
+    return std::bit_cast<int64_t>(v);
 }
 
 // The operations of the function that nemi_game_fdg_match gives.
-enum Operation { Load = 0, RunSystem = 1, RunCommand = 2, Think = 3, Save = 4, CopyOut = 5, Refresh = 6, Call = 7 };
+enum Operation { Load = 0, RunSystem = 1, RunCommand = 2, Think = 3, Save = 4, CopyOut = 5, Refresh = 6, Call = 7,
+                 LoadScripts = 8, SaveScripts = 9, LoadEffects = 10 };
 // What Fledge asks of scripts and native modules (engine/fledge/game/script.fdg).
 enum Ask { Damage, AllowCast, AllowCommand, ScriptCommand, Standard, AllowBuild, AllowTrain, Action, AllowNamed, HasFunction, QueueEffect, Condition, ModuleCommand, ModuleFilter, Sight };
+
+// crossing.give_str packs eight bytes per word, including embedded zeroes in canonical script state.
+void giveText(std::vector<int64_t>& out, const std::string& text) {
+    out.push_back(int64_t(text.size()));
+    for (size_t i = 0; i < text.size(); i += 8) {
+        uint64_t word = 0;
+        for (size_t k = 0; k < 8 && i + k < text.size(); ++k) word |= uint64_t(uint8_t(text[i + k])) << (8 * k);
+        out.push_back(int64_t(word));
+    }
+}
 
 std::string textFrom(MatchReader& in) {
     std::string s(size_t(in.next()), '\0');
@@ -57,35 +72,59 @@ Command sentFrom(MatchReader& in) {
 class Session {
 public:
     explicit Session(Simulation& s) : sim(s), core(s.module().as<GameCore>()) {
+        // Adjacent loans usually transfer the same pools. Keep only a size
+        // hint per thread, never the state of a prior match or a borrowed pointer.
+        static thread_local size_t words = 0, sections = 0;
+        had.w.reserve(words);
+        had.cuts.reserve(sections);
         giveMatch(had, sim);
-        memory = nemi_game_fdg_memory_new(int64_t(had.w.size()) * 32);
+        words = std::min<size_t>(had.w.size() + had.w.size() / 8, 131072);
+        sections = had.cuts.size();
+        memory.reset(nemi_game_fdg_memory_new(int64_t(had.w.size()) * 32));
+        if (!memory) throw std::bad_alloc();
         const auto* scripts = core.scripts();
-        Inside in(memory);
+        Inside in(memory.get());
         match = nemi_game_fdg_match(scripts ? int(scripts->hooks()) | (scripts->hasUserScripts() ? 1 << 30 : 0) : 0, scripts ? int(scripts->ownStandard()) : 255, int(core.native().hooks()),
             {[](void* me, int32_t what, void* at, int64_t n) { return static_cast<Session*>(me)->host(what, static_cast<int64_t*>(at), size_t(n)); }, this});
         call(Load, 0, had.w.data(), int64_t(had.w.size()));
+        loadScripts();
     }
-    ~Session() { nemi_game_fdg_memory_free(memory); }
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
-    int64_t run(int what, int64_t a, const void* at, int64_t n) { Inside in(memory); return call(what, a, at, n); }
+    int64_t run(int what, int64_t a, const void* at, int64_t n) {
+        Inside in(memory.get());
+        if (what == RunSystem && a == int(MatchSystem::ScriptTick) && scriptHost) {
+            MatchArgs pending;
+            scriptHost->takeFledgeEffects(pending);
+            if (!pending.w.empty() && call(LoadEffects, 0, pending.w.data(), int64_t(pending.w.size())) != 1)
+                throw std::logic_error("inconsistent Fledge effect queue");
+        }
+        return call(what, a, at, n);
+    }
     // What the last operation left: of Save, or of Call.
-    std::vector<int64_t> copyOut(int64_t n) {
-        std::vector<int64_t> out(static_cast<size_t>(n));
-        Inside in(memory);
-        call(CopyOut, 0, out.data(), n);
+    std::unique_ptr<int64_t[]> copyOut(int64_t n) {
+        // Both transfer.write and the flat reply copy fill every word.
+        auto out = std::make_unique_for_overwrite<int64_t[]>(size_t(n));
+        Inside in(memory.get());
+        call(CopyOut, 0, out.get(), n);
         return out;
     }
     // C++ gets what Fledge did. The commands that were sent stay here.
     void bring() {
-        const auto out = copyOut(run(Save, 0, nullptr, 0));
+        // CopyOut shares one result slot with Save, so take a private copy before the regular transfer.
+        const auto count = scriptHost ? run(SaveScripts, 0, nullptr, 0) : 0;
+        if (scriptHost && count < 4) throw std::logic_error("incomplete script state");
+        const auto scripts = scriptHost ? copyOut(count) : nullptr;
+        const auto n = run(Save, 0, nullptr, 0);
+        const auto out = copyOut(n);
         MatchReader in;
-        in.size = size_t(out[0]); in.sections = size_t(out[1]); in.cuts = out.data() + 2; in.w = in.cuts + in.sections; in.had = &had;
+        in.size = size_t(out[0]); in.sections = size_t(out[1]); in.cuts = out.get() + 2; in.w = in.cuts + in.sections; in.had = &had;
         if (in.sections != had.cuts.size()) throw std::logic_error("the game layer gives back other sections of a match");
         takeMatch(in, sim);
+        if (scripts) takeScripts(scripts.get(), size_t(count));
         floatShips();
-        sent.insert(sent.end(), out.begin() + 2 + ptrdiff_t(in.sections + in.size), out.end());
+        sent.insert(sent.end(), out.get() + 2 + in.sections + in.size, out.get() + n);
     }
     // Ships that came to a planet with water: their probes are components that only C++ has yet.
     void floatShips() {
@@ -115,6 +154,103 @@ private:
         return r;
     }
 
+    // Called with this session's arena active, also after nested native commands.
+    void loadScripts() {
+        scriptHost = core.scripts();
+        if (!scriptHost || scriptHost->fledgeRules().empty()) { scriptHost = nullptr; return; }
+        const auto* store = sim.world().resourceConst<ScriptStore>();
+        if (!store) { scriptHost = nullptr; return; } // setup can borrow the match before ScriptEngine::load
+        const auto& token = scriptHost->fledgeRules();
+        std::vector<int64_t> words;
+        const bool sendData = token == "fledge:bench";
+        const auto& world = sim.world();
+        const auto dataCount = sendData ? world.countExisting<ScriptData>() : 0;
+        words.reserve(6 + token.size() / 8 + store->state.size() / 8 + store->disabled.size() +
+                      (sendData ? 1 + dataCount * 12 : 0)); // size hint for x, z, hp rows
+        giveText(words, token);
+        giveText(words, store->state);
+        words.push_back(store->started);
+        words.push_back(int64_t(store->disabled.size()));
+        words.insert(words.end(), store->disabled.begin(), store->disabled.end());
+        if (sendData) {
+            words.push_back(int64_t(dataCount));
+            world.eachExistingConst<ScriptData>([&](Entity e, const ScriptData& data) {
+                words.push_back(int64_t(e.packed()));
+                giveText(words, data.blob);
+            });
+        }
+        if (!call(LoadScripts, 0, words.data(), int64_t(words.size())))
+            throw std::logic_error("inconsistent Fledge rule state");
+    }
+
+    void takeScripts(const int64_t* words, size_t count) {
+        MatchReader in;
+        in.w = words;
+        auto require = [&](bool ok) {
+            if (!ok) throw std::logic_error("invalid script state from the game layer");
+        };
+        auto text = [&] {
+            require(in.at < count && words[in.at] >= 0 && (uint64_t(words[in.at]) + 7) / 8 < count - in.at);
+            return textFrom(in);
+        };
+        auto state = text();
+        require(count - in.at >= 3);
+        const bool started = in.next() != 0;
+        const auto length = size_t(in.next());
+        require(length < count - in.at);
+        const auto* disabled = words + in.at;
+        in.at += length;
+        auto& world = sim.world();
+        const auto* store = world.resourceConst<ScriptStore>();
+        require(store != nullptr);
+        if (state != store->state || started != store->started ||
+            !std::equal(store->disabled.begin(), store->disabled.end(), disabled, disabled + length)) {
+            auto* target = world.resource<ScriptStore>(); // COW only when the authoritative data changed
+            target->state = std::move(state);
+            target->started = started;
+            target->disabled.assign(disabled, disabled + length);
+        }
+        for (auto left = in.next(); left > 0; --left) {
+            require(count - in.at >= 3);
+            const bool wrong = in.next() != 0;
+            const auto tick = uint32_t(in.next());
+            scriptHost->fledgeLog(wrong, tick, text());
+        }
+        if (scriptHost->fledgeRules() == "fledge:bench") {
+            require(in.at < count);
+            const auto rows = size_t(in.next());
+            require(rows <= (count - in.at) / 2);
+            // Lua pushData creates components on first touch. Keep data_dirty order:
+            // saves and the checksum iterate the dense ScriptData pool.
+            for (size_t i = 0; i < rows; ++i) {
+                require(count - in.at >= 2);
+                const auto e = entityFrom(in);
+                require(world.alive(e));
+                const auto* old = world.tryGetConst<ScriptData>(e);
+                if constexpr (std::endian::native == std::endian::little) {
+                    // A stationary unit often writes identical data. Avoid allocating or detaching a COW pool.
+                    if (old && int64_t(old->blob.size()) == words[in.at]) {
+                        const auto span = 1 + (old->blob.size() + 7) / 8;
+                        require(span <= count - in.at);
+                        if (!std::memcmp(old->blob.data(), words + in.at + 1, old->blob.size())) {
+                            in.at += span;
+                            continue;
+                        }
+                    }
+                }
+                auto blob = text();
+                if (old && old->blob == blob) continue;
+                Hasher hash;
+                hash.bytes(blob.data(), blob.size());
+                auto& data = old ? world.get<ScriptData>(e) : world.add<ScriptData>(e);
+                data.blob = std::move(blob);
+                data.hash = hash.value();
+                data.serial = 0; // Lua VM cache stamp, excluded from saves and hashes
+            }
+        }
+        require(in.at == count);
+    }
+
     // A script or a native module works on the match of C++: that gets what Fledge did, and Fledge what they did.
     int64_t host(int what, int64_t* w, size_t n) noexcept {
         MatchReader in; in.w = w;
@@ -133,8 +269,11 @@ private:
             bring();
             const int64_t answer = asked(what, w, in, n);
             sim.settle();   // what they asked of the game layer in turn
-            had = {}; giveMatch(had, sim);
+            had.w.clear();
+            had.cuts.clear();
+            giveMatch(had, sim);
             call(Refresh, 0, had.w.data(), int64_t(had.w.size()));
+            loadScripts();
             sim.lend(me, back);
             return answer;
         } catch (...) {   // it goes on when Fledge has returned
@@ -145,12 +284,15 @@ private:
     static void queueEffect(ScriptEngine& scripts, MatchReader& in, size_t n) {
         const auto* args = reinterpret_cast<const Json*>(intptr_t(in.next()));
         const auto fn = textFrom(in);
+        const bool inlineJson = !args && !scripts.fledgeRules().empty();
+        auto json = inlineJson ? textFrom(in) : std::string{};
         EffectCtx c;
         c.caster = entityFrom(in); c.target = entityFrom(in); c.budgetEnt = entityFrom(in);
         c.owner = uint8_t(in.next()); c.sourceType = uint16_t(in.next()); c.depth = int(in.next()); c.group = uint32_t(in.next()); c.budgetDef = int16_t(in.next());
         c.scale = realFrom(in); c.areaRadius = realFrom(in); c.point = pointFrom(in); c.origin = pointFrom(in);
         std::vector<Entity> targets; while (in.at < n) targets.push_back(entityFrom(in));
-        scripts.queueEffect(fn, args, c, std::move(targets));
+        if (inlineJson) scripts.queueFledgeEffect(fn, std::move(json), c, std::move(targets));
+        else scripts.queueEffect(fn, args, c, std::move(targets));
     }
     int64_t asked(int what, int64_t* w, MatchReader& in, size_t n) {
         if (what == ModuleCommand) { core.native().command(core, sim, commandFrom(in, n)); return 1; }
@@ -193,7 +335,8 @@ private:
 
     Simulation& sim;
     GameCore& core;
-    fl_memory* memory = nullptr;
+    ScriptEngine* scriptHost = nullptr;
+    std::unique_ptr<fl_memory, decltype(&nemi_game_fdg_memory_free)> memory{nullptr, nemi_game_fdg_memory_free};
     decltype(nemi_game_fdg_match(0, 0, 0, {})) match{};
     MatchWords had;   // the match as Fledge got it last
     std::exception_ptr thrown;
@@ -214,12 +357,15 @@ template <class F> auto onLoan(Simulation& sim, F&& work) {
 }   // namespace
 
 Real matchReal(int64_t bits) {
-    if constexpr (std::is_same_v<Real, Fixed>) return Fixed::fromRaw(bits); else return std::bit_cast<Real>(bits);
+    return std::bit_cast<Real>(bits);
 }
 MatchArgs& MatchArgs::add(Real v) { w.push_back(bitsOf(v)); return *this; }
+MatchArgs& MatchArgs::text(const std::string& v) { giveText(w, v); return *this; }
 
-void runMatchSystem(Simulation& sim, MatchSystem system) {
-    onLoan(sim, [&](Session& s) { return s.run(RunSystem, int(system), nullptr, 0); });
+uint64_t runMatchSystem(Simulation& sim, MatchSystem system) {
+    // RunSystem has no data buffer. The count is the current number of helpers.
+    const auto* pool = sim.workers();
+    return uint64_t(onLoan(sim, [&](Session& s) { return s.run(RunSystem, int(system), nullptr, pool ? int64_t(pool->workerCount()) : 0); }));
 }
 
 void runMatchCommand(Simulation& sim, const Command& c) {
@@ -231,11 +377,18 @@ void runMatchCommand(Simulation& sim, const Command& c) {
 }
 
 int64_t callMatch(Simulation& sim, MatchCall what, const MatchArgs& args, std::vector<int64_t>* more) {
-    return onLoan(sim, [&](Session& s) {
-        const auto out = s.copyOut(s.run(Call, int(what), args.w.data(), int64_t(args.w.size())));
-        if (more) more->assign(out.begin() + 1, out.end());
+    auto invoke = [&](Session& s) {
+        const auto n = s.run(Call, int(what), args.w.data(), int64_t(args.w.size()));
+        const auto out = s.copyOut(n);
+        if (more) more->assign(out.get() + 1, out.get() + n);
         return out[0];
-    });
+    };
+    // A report only reads the snapshot. Never write the serialized copy back over native project state.
+    if (what == MatchCall::HeadlessReport && !sim.lentTo()) {
+        Session snapshot(sim);
+        return invoke(snapshot);
+    }
+    return onLoan(sim, invoke);
 }
 
 void thinkInMatch(Simulation& sim, uint8_t player) {

@@ -1,0 +1,117 @@
+// The digests in tests/fledge/heat.cpp were recorded before the C++ solver was replaced.
+use archive
+use ecs_world
+use game/num
+use heat
+use heat_world as fields
+
+fn _below(seed: [long], n: int) -> int {
+	var x = seed[0]
+	x = (x^x<<13)&0xffffffff
+	x = x^x>>17
+	x = (x^x<<5)&0xffffffff
+	seed[0] = x
+	return int(x%n)
+}
+
+test "heat fields retain the six C++ trajectories" {
+	let expected: [u64] = [0x8b921bb4dc515097, 0x4e949f56da1bf8e8, 0xce10e732d2fad060, 0x3260ef018f13c6c2, 0x55d8428c38d4a53b, 0xbd50f197e077cbca]
+	let h = fields.heat_on(ecs_world.world(), num.zero())
+	let count = len(heat.materials())+1
+	for round in 0..6 {
+		let seed: [long] = [long(round)*977+5]
+		let nx = 1+_below(seed, 37)
+		let ny = 2+_below(seed, 9)
+		let nz = 1+_below(seed, 9)
+		let c = heat.Config { nx, ny, nz, cell: 0.1, seconds: 0.05, speed: round%3!=0 ? 100.0 : 20000.0, ambient: 293.0, exchange: 12.0, warm_ground: false, drains: round%2!=0 }
+		let m = fields.matter(c)?
+		for z in 0..nz {
+			for y in 0..ny {
+				var x = 0
+				while x<nx {
+					let cell = _below(seed, count)
+					let run = min(nx-x, 1+_below(seed, 12))
+					for _ in 0..run {
+						fields.set_cell(m, x, y, z, cell, f32(_below(seed, 4000)))
+						x++
+					}
+				}
+			}
+		}
+		heat.blow(m.f, m.still, 3.0, 2.0, 2.0, 5.0, 3000.0, 8.0)
+		var digest: u64 = 0
+		for _ in 0..60 {
+			let t = fields.advance(h, m)
+			let events = t.melted+7*t.frozen+31*t.boiled+101*t.moved+307*t.fell+1009*t.drained
+			digest = (digest^heat.checksum(m.f.matter, m.f.energy)^u64(events))*1099511628211
+		}
+		assert digest==expected[round]
+		for e in m.f.energy { assert e>=0&&e<=heat.MOST_ENERGY }
+	}
+}
+
+test "heat field edits and readings respect clipping and the latent heat interval" {
+	let c = fields.defaults()
+	assert c.nx==32&&c.ny==16&&c.nz==32&&c.ambient==293.0
+	let m = fields.matter(c)?
+	assert !fields.named_box(m, 0, 0, 0, 1, 1, 1, "cheese", 300.0)
+	assert fields.named_box(m, -3, 0, 0, 5, 1, 1, "ice", 260.0)
+	assert fields.named_box(m, c.nx, 0, 0, 2147483647, 1, 1, "water", 290.0)
+	fields.set_cell(m, 0, 0, 0, len(m.f.laws), 0.0)
+	fields.set_cell(m, -1, 0, 0, 0, 0.0)
+	assert m.version==3&&fields.at(m, -1, 0, 0)==0&&fields.at(m, 1, 0, 0)==1
+	assert fields.solid(m, 0, 0, 0)&&!fields.solid(m, c.nx, 0, 0)
+	let l = m.f.laws[1]
+	let before = fields.energy(m)
+	let saved = m.f.energy
+	fields.take_energies(m, [0])
+	assert fields.energy(m)==before&&before>0
+	let values = array(len(saved), 0)
+	values[0] = l.melt_from+(l.melt_to-l.melt_from)/2
+	values[1] = l.melt_to
+	fields.take_energies(m, values)
+	values[0] = 0
+	assert saved[0]>0&&heat.melted(m.f, 0)==0.5&&heat.melted(m.f, 1)==1.0&&heat.melted(m.f, 2)==0.0
+	assert fields.liquid(m, 0)&&fields.kelvin(m, 0, 0, 0)==273.0
+	fields.set_ambient(m, 4100.0)
+	assert fields.kelvin(m, -1, 0, 0)==4000.0&&fields.kelvin(m, 2, 0, 0)==4000.0
+	let temps = fields.temperatures(m)
+	assert temps[0]==273*heat.KELVIN&&temps[2]==4000*heat.KELVIN
+	assert fields.named_box(m, 0, 0, 0, 2, 1, 1, "air", 0.0)
+	assert fields.energy(m)==0&&m.version==5
+	assert fields.named_box(m, 0, 0, 0, c.nx, c.ny, c.nz, "water", 280.0)
+	assert fields.energy(m)>2147483647
+}
+
+test "heat fields restore current rates and calm air before a split step" {
+	let h = fields.heat_on(ecs_world.world(), num.zero())
+	let c = heat.Config { nx: 3, ny: 2, nz: 1, cell: 0.1, seconds: 0.05, speed: 500.0, ambient: 293.0, exchange: 12.0, warm_ground: false, drains: false }
+	let m = fields.matter(c)?
+	assert fields.named_box(m, 0, 1, 0, 2, 1, 1, "gold", 900.0)
+	heat.blow(m.f, m.still, 0.5, 0.5, 0.5, 5.0, 1500.0, 8.0)
+	assert fields.kelvin(m, 0, 0, 0)>c.ambient
+	m.tick = 0xffffffff
+	m.version = 0xffffffff
+	let a = archive.writer()
+	fields.io_matter(a, m)
+	let b = archive.reader(a.data)
+	let restored = fields.io_matter(b, fields.matter(c)?)
+	assert b.ok&&archive.left(b)==0&&restored.passes==m.passes&&restored.passes>1
+	assert restored.tick==m.tick&&restored.version==m.version&&fields.kelvin(restored, 0, 0, 0)==c.ambient
+	fields.calm(m)
+	fields.conduct(h, restored)
+	assert restored.tick==m.tick&&restored.version==m.version
+	let moved = fields.settle(restored)
+	// Solid blocks only fall on even ticks. The counter wraps on the odd tick.
+	assert moved.fell==0&&restored.tick==0&&restored.version==0xffffffff
+	assert fields.advance(h, m).fell==moved.fell
+	fields.conduct(h, restored)
+	let fall = fields.settle(restored)
+	assert fall.fell==2&&restored.tick==1&&restored.version==0
+	assert fields.advance(h, m).fell==fall.fell
+	assert heat.checksum(m.f.matter, m.f.energy)==heat.checksum(restored.f.matter, restored.f.energy)
+	a.data[38] = 255 // first material after config and count
+	let bad = archive.reader(a.data)
+	fields.io_matter(bad, m)
+	assert !bad.ok
+}

@@ -1,0 +1,93 @@
+// Command-line output after a playtest. GPU-TWIN and SIMD exempt for serial text formatting.
+use amounts
+use fs
+use c
+use game_data as data
+use playtest_report as reports
+
+struct Answer { code: int, out: str }
+
+fn _text(x: data.Node, k: str) -> str = data.text_in(x, k, "")
+fn _value(x: data.Node, k: str) -> str = data.member(x, k).text
+fn _flag(x: data.Node, k: str) -> bool = _value(x, k)=="true"
+
+fn _name(path: str) -> str {
+	let file = path[len(data.folder_of(path))..]
+	var end = len(file)
+	while end>1&&file[end-1]!='.' { end-- }
+	return end>1 ? file[..end-1] : file
+}
+
+fn prepare(dir,map_path:str,seed:u64) -> str! {
+	for sub in ["frames","replays","runs"] { fs.make_dir(fs.join(dir,sub))? }
+	return _name(map_path)+"-s"+str(seed)
+}
+
+fn _partial(dir,id:str) -> str = fs.join(dir,"replays/"+id+".partial.rpl")
+
+// The playtest driver needs a flushed tick even if the next step crashes.
+extern fn _flush(stream:ptr) -> int = "fflush"
+
+fn progress(dir,id:str,tick,rate:long) -> str {
+	print($"Playtest-tick: {tick}")
+	_flush(c.null())
+	return tick%(rate*30)==0 ? _partial(dir,id) : ""
+}
+
+// The host supplies PNGs and a native replay or standalone byte buffer.
+// An unavailable optional artifact must not hide an incident report.
+fn artifacts[T](run:data.Node,id,dir:str,archive:T,count:int,label:fn(int)->str,
+	picture:fn(int)->T,write:fn(str,T)->bool) -> str {
+	for i in 0..count { write(fs.join(dir,"frames/"+id+"-"+label(i)+".png"),picture(i)) }
+	let file = "replays/"+id+".rpl"
+	let saved = fs.join(dir,file)
+	if write(saved,archive) { data.put(run,"replay",data.text_of(file)) }
+	return saved
+}
+
+fn finish[T](run:data.Node,id,project,map_file,relative,dir:str,seed:u64,seconds:long,
+	archive:T,count:int,label:fn(int)->str,picture:fn(int)->T,write:fn(str,T)->bool,
+	write_text:fn(str,str)->bool) -> Answer! {
+	let saved = artifacts(run,id,dir,archive,count,label,picture,write)
+	let partial = _partial(dir,id)
+	if let info = fs.info(partial) { if info.is_file { if let _ = fs.remove(partial) {} else _ {} } } else _ {}
+	let path = fs.join(dir,"runs/"+id+".json")
+	let reply = observed(run,id,path,project,map_file,relative,dir,saved,seed,seconds)
+	if !write_text(path,data.indented(run,2)) { fail("cannot write "+path) }
+	return reply
+}
+
+fn observed(run: data.Node, id, path, project, map_file, relative, dir, saved: str, seed: u64, seconds_max: long) -> Answer {
+	data.put(run, "id", data.text_of(id))
+	data.put(run, "map", data.text_of(relative))
+	data.put(run, "maxSeconds", data.Node {kind:data.NUMBER,text:str(seconds_max),names:[],items:[]})
+	let map_arg = map_file=="" ? "" : " --map "+map_file
+	data.put(run, "repro", data.text_of($"nemi_headless --project {project}{map_arg} --seed {seed} --max-seconds {seconds_max} --playtest {dir}"))
+	data.put(run, "replayCommand", data.text_of("nemi_headless --replay "+saved))
+	let seconds = amounts.decimal(f64(_value(run, "seconds")), 0)
+	let lines = ["Result: winner="+_text(run, "winner")+"  "+seconds+" game-s  commands="+_value(run, "commands")]
+	for p in data.member(run, "players").items {
+		let live = _flag(p, "alive") ? "1" : "0"
+		push(lines, "Player: slot="+_value(p, "slot")+" name="+_text(p, "name")+" team="+_value(p, "team")+" alive="+live+" commands="+_value(p, "commands"))
+	}
+	push(lines, "Checksum: "+_text(run, "checksum"))
+	let issues = data.member(run, "incidents").items
+	for i in issues {
+		let time = amounts.decimal(f64(_value(i, "second")), 1)
+		push(lines, "Incident: "+_text(i, "kind")+" t="+time+"s "+_text(i, "detail"))
+	}
+	let class = reports.class_of(map(issues, i => _text(i, "kind")), long(_value(run, "result")))
+	let count = len(data.member(run, "frames").items)
+	push(lines, $"Playtest: {id} class={class} incidents={len(issues)} frames={count} run={path}")
+	return Answer { code: any(issues, i => _flag(i, "failure")) ? 1 : 0, out: join(lines, "\n") }
+}
+
+fn softlock(report: data.Node, path: str) -> Answer {
+	let found = data.member(report, "findings").items
+	let status = _text(report, "status")
+	let proof = _flag(report, "proof") ? 1 : 0
+	let lines = [$"Softlock: {status} proof={proof} findings={len(found)} report={path}", _text(report, "summary")]
+	for n in data.member(report, "notModelled").items { push(lines, "  not modelled: "+n.text) }
+	let code = status=="safe" ? 0 : status=="stuck"||status=="no-goal" ? 1 : 2
+	return Answer { code, out: join(lines, "\n") }
+}

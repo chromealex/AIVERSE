@@ -1,0 +1,193 @@
+use fs
+use game/twin_syntax as syntax
+use process
+
+fn _file(name: str) -> syntax.Node! {
+	let path = (process.env("CPATH")??"../..")+"/"+name
+	return syntax.parse(fs.read(path,0,fs.info(path)?.size)?)?
+}
+
+test "twin syntax reads the income example" {
+	let root = _file("tests/livepatch/twins/income.twin.lua")?
+	assert root.op=="block"&&len(root.args)==4
+	let guard = root.args[0]
+	assert guard.op=="if"&&guard.args[0].op=="~="&&guard.args[0].args[0].op=="%"
+	assert guard.args[1].args[0].op=="return"
+	let resource = root.args[1]
+	assert resource.op=="local"&&resource.text=="resource"&&resource.args[0].text=="twin.resource_name"
+	assert resource.args[0].args[0].op=="field"&&resource.args[0].args[0].text=="resource"
+	assert root.args[2].args[0].text=="fx.raw"
+	let loop = root.args[3]
+	assert loop.op=="for"&&loop.text=="p"
+	let alive = loop.args[0].args[0]
+	assert alive.op=="if"&&alive.args[0].text=="game.player_alive"
+	let give = alive.args[1].args[0]
+	assert give.op=="call"&&give.text=="game.give"&&len(give.args)==3
+	assert give.args[0].op=="var"&&give.args[0].text=="p"
+}
+
+test "twin syntax distinguishes both generated Pulse twins" {
+	for id in ["pulse","pulse_v2"] {
+		let guard = _file("tests/livepatch/twins/"+id+".twin.lua")?.args[0]
+		assert guard.op=="if"&&guard.args[0].op=="=="
+		let mod_ = guard.args[0].args[0]
+		assert mod_.op=="%"&&mod_.args[0].text=="game.tick"&&mod_.args[1].text=="cfg.period"
+		let set_ = guard.args[1].args[0]
+		assert set_.op=="set"&&set_.text=="pulse"&&set_.args[0].op=="+"
+		let amount = set_.args[0].args[1]
+		if id=="pulse" { assert amount.op=="field"&&amount.text=="cfg.amount" }
+		else { assert amount.op=="*"&&amount.args[0].text=="2"&&amount.args[1].text=="cfg.amount" }
+	}
+}
+
+test "twin syntax respects whitespace comments groups and left associativity" {
+	let root = syntax.parse("-- hi\rfunction\ttick ( s )\r\nlocal x=10-4-1 if (x + 2)*3 >= 9 then s.v['cfg.a']=x else error('bad -- key') end end -- tail")?
+	let sub = root.args[0].args[0]
+	assert sub.op=="-"&&sub.args[0].op=="-"&&sub.args[1].text=="1"
+	let cond = root.args[1]
+	assert cond.args[0].op==">="&&cond.args[0].args[0].op=="*"&&cond.args[0].args[0].args[0].op=="+"
+	assert cond.args[1].args[0].text=="cfg.a"&&cond.args[2].args[0].args[0].text=="bad -- key"
+	for op in ["<",">","<=",">=","==","~="] {
+		assert syntax.parse("function tick(s) if 1"+op+"2 then return end end")?.args[0].args[0].op==op
+	}
+}
+
+fn _reject(source: str) {
+	if let _ = syntax.parse(source) { assert false } else e { assert starts_with(e,"twin:") }
+}
+
+test "twin syntax rejects non tick code invalid names and unsupported constructs" {
+	for source in ["","function tick(s)","tick=5","function tick() end","function damage(s) end",
+		"local t=game.tick() function tick(s) end","function tick(s) end game.tick()",
+		"function tick(s) end function tick(s) end","function tick(s) end --[[\nerror('x')\n]]"] {
+		_reject(source)
+	}
+	for body in ["return 1","return s.v.a=1","s.v.a=1.5","s.v.a=1e2","s.v.a=0x9","s.v.a=9223372036854775808",
+		"s.v.pulse=","s.v.a=-1","s.v.a=2/3","s.v.a=2^3","s.v.a=1..2","s.v.a=1oops()",
+		"s.v[k]=3","s.v['']=1","s.b.x=4","s.v.end=0","s=4","s.v.x=game.players()","s.v.a=twin.type_name(1)",
+		"counter=1","local s=1","local _ENV=1","local game=1","local if=1","local x,y=1,2",
+		"for _,s in ipairs(game.players()) do end","for _,p in pairs(game.players()) do end","while 1 do end",
+		"if 1 then","if 1 then elseif 2 then end","error('x\\n')","error('x)","error()","game.give(1,2)",
+		"game.tick(1)","game:tick()","require('module')","if 0 then os.exit() end"] {
+		_reject("function tick(s) "+body+" end")
+	}
+}
+
+test "twin syntax rejects oversized input tokens keys deep blocks and flat chains" {
+	_reject("function tick(s) end --"+join(array(16384,"a"),""))
+	_reject("function tick(s) "+join(array(260,"game.tick()")," ")+" end")
+	_reject("function tick(s) s.v['"+join(array(129,"k"),"")+"']=1 end")
+	_reject("function tick(s) "+join(array(50,"if 1 then "),"")+join(array(51,"end "),""))
+	_reject("function tick(s) s.v.x="+join(array(50,"("),"")+"1"+join(array(50,")"),"")+" end")
+	_reject("function tick(s) s.v.x="+join(array(50,"1"),"+")+" end")
+}
+
+test "twin syntax reads arrays by static key and preserves index expressions" {
+	let root = syntax.parse("function tick(s) local a=s.a.log local b=s.a['old.log'] s.v.n=#s.a.log+1 s.v.last=s.a['old.log'][#s.a['old.log']-1] end")?
+	let a = root.args[0].args[0]
+	let b = root.args[1].args[0]
+	assert a.op=="array"&&a.text=="log"&&len(a.args)==0
+	assert b.op=="array"&&b.text=="old.log"
+	let length = root.args[2].args[0]
+	assert length.op=="+"&&length.args[0].op=="size"&&length.args[0].text=="log"
+	let item = root.args[3].args[0]
+	assert item.op=="item"&&item.text=="old.log"&&len(item.args)==1
+	assert item.args[0].op=="-"&&item.args[0].args[0].op=="size"&&item.args[0].args[0].text=="old.log"
+	assert item.args[0].args[1].text=="1"
+}
+
+test "twin syntax distinguishes empty arrays nil and whole array replacement" {
+	let root = syntax.parse("function tick(s) s.a.log={} s.a[\"new.log\"]={s.a.log[1],s.v.x+2,game.tick(),} s.a.log=nil s.v.x=nil s.a.x=s.a.y s.a.bad=4 end")?
+	let empty = root.args[0]
+	assert empty.op=="store"&&empty.text=="log"&&empty.args[0].op=="list"&&len(empty.args[0].args)==0
+	let replacement = root.args[1]
+	assert replacement.op=="store"&&replacement.text=="new.log"&&len(replacement.args)==1
+	let items = replacement.args[0].args
+	assert len(items)==3&&items[0].op=="item"&&items[0].args[0].text=="1"&&items[1].op=="+"&&items[2].text=="game.tick"
+	assert root.args[2].op=="store"&&root.args[2].args[0].op=="nil"
+	assert root.args[3].op=="set"&&root.args[3].args[0].op=="nil"
+	assert root.args[4].args[0].op=="array"&&root.args[4].args[0].text=="y"
+	// NativeLua.cpp checks the value type at execution, after parsing.
+	assert root.args[5].op=="store"&&root.args[5].args[0].op=="int"
+}
+
+test "twin syntax limits array keys nesting and unsupported mutations" {
+	for body in ["s.a.x[1]=2","s.a[k]={}","s.a['']={}","s.a.nil={}","s.a.x={,}","s.a.x={1,,2}",
+		"s.a.x={a=1}","s.a.x={[1]=2}","s.a.x={1,2","local n=#s.v.x","local n=#s.a.x[1]",
+		"local n=s.a.x[]","local n=s.a.x[1","local n=s.a.x[1][2]","local n=s.v.a[1]","local nil=1"] {
+		_reject("function tick(s) "+body+" end")
+	}
+	_reject("function tick(s) s.a['"+join(array(129,"k"),"")+"']={} end")
+	_reject("function tick(s) s.a.x="+join(array(50,"{"),"")+"1"+join(array(50,"}"),"")+" end")
+	_reject("function tick(s) s.v.x="+join(array(50,"s.a.x["),"")+"1"+join(array(50,"]"),"")+" end")
+}
+
+test "twin syntax resolves hook parameters independently in source order" {
+	let all = syntax.hooks("function filter_command(st,order) if order.player==1 then return false else return true end end\n"+
+		"function tick(world) world.v.total=world.v.total+1 end\n"+
+		"function script_command(data,action,cmd) if action=='go' then return cmd.type==3 end return end\n"+
+		"function command(c,s) c.a.log={s.param,fx.rawof(s.x),s.units[1]} end")?
+	assert len(all)==4
+	let guard = all["filter_command"].args[0]
+	let player = guard.args[0].args[0]
+	assert player.op=="cmd"&&player.text=="player"
+	assert guard.args[1].args[0].op=="return"&&guard.args[1].args[0].args[0].op=="bool"
+	assert guard.args[1].args[0].args[0].text=="false"&&guard.args[2].args[0].args[0].text=="true"
+	let tick = all["tick"].args[0]
+	assert tick.op=="set"&&tick.text=="total"&&tick.args[0].args[0].op=="field"
+	let script = all["script_command"]
+	let id = script.args[0].args[0].args[0]
+	assert id.op=="var"&&id.text=="id"
+	assert script.args[0].args[1].args[0].args[0].args[0].text=="type"
+	assert script.args[1].op=="return"&&len(script.args[1].args)==0
+	let write = all["command"].args[0]
+	assert write.op=="store"&&write.text=="log"
+	let values = write.args[0].args
+	assert values[0].op=="cmd"&&values[0].text=="param"
+	assert values[1].op=="call"&&values[1].text=="fx.rawof"&&values[1].args[0].text=="x"
+	assert values[2].op=="cmd_item"&&values[2].text=="units"&&values[2].args[0].text=="1"
+}
+
+test "twin syntax accepts each command field and both list lengths" {
+	for field in ["type","player","param","flags","tick","seq","target","x","y","z","args","units"] {
+		let all = syntax.hooks("function command(state,order) local value=order."+field+" end")?
+		let n = all["command"].args[0].args[0]
+		assert len(all)==1&&n.op=="cmd"&&n.text==field&&len(n.args)==0
+	}
+	for field in ["args","units"] {
+		let all = syntax.hooks("function filter_command(s,c) return c."+field+"[#c."+field+"-1] end")?
+		let n = all["filter_command"].args[0].args[0]
+		assert n.op=="cmd_item"&&n.text==field&&len(n.args)==1
+		assert n.args[0].op=="-"&&n.args[0].args[0].op=="cmd_size"&&n.args[0].args[0].text==field
+	}
+	let script = syntax.hooks("function script_command(s,id,c) return id end")?
+	assert script["script_command"].args[0].args[0].text=="id"
+}
+
+test "twin syntax keeps the single tick entry strict" {
+	for source in ["function tick(state) end","function tick(s) return 1 end","function tick(s) local allowed=true end",
+		"function tick(s) s.v.x=fx.rawof(fx.raw(1)) end","function tick(s) end function command(s,c) end"] {
+		_reject(source)
+		assert len(syntax.hooks(source)?)>=1
+	}
+}
+
+fn _reject_hooks(source: str) {
+	if let _ = syntax.hooks(source) { assert false } else e { assert starts_with(e,"twin:") }
+}
+
+test "twin syntax rejects malformed hook signatures aliases and command fields" {
+	for source in ["","-- no hooks","function damage(s) end","function command(s,) end",
+		"function script_command(s,...,c) end","function filter_command(s,c,,c2) end","function tick(s s2) end",
+		"function tick(s) end function tick(x) end","function command(s,,s) end","function script_command(s,i,i,) end",
+		"function command(s,c) end local extra=","function command(s,c) end function tick(state) state.v.x=c. end",
+		"function command(st,cmd) local cmd=0 end","function script_command(st,name,c) return id end",
+		"function filter_command(s,c) return true, end","function command(s,c) return false s.v.x=1 end",
+		"function command(s,c) s.v.x=c.end end","function command(s,c) s.v.x=c.player[1 end",
+		"function command(s,c) s.v.x=#c. end","function command(s,c) s.v.x=c.args[] end",
+		"function command(s,c) c=1 end","function command(s,c) c.args[]=0 end",
+		"function tick(s) s.v.x=fx.rawof() end","function command(s,c) s.v.x=fx.rawof(c.x,c.y) end"] {
+		_reject_hooks(source)
+	}
+	_reject_hooks("function command(s,c) s.v.x="+join(array(50,"c.args["),"")+"1"+join(array(50,"]"),"")+" end")
+}

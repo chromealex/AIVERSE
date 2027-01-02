@@ -1,0 +1,185 @@
+// The bounded reservation book and lease index from GatherModule.h and
+// BehaviorInteractionEcs.h. Only the book owns capacity (stock.fdg).
+// GPU-TWIN and SIMD exempt for ordered admission, release and archive IO.
+use archive as ar
+use ecs_world as world
+use game/ai_policy_parts as policy
+use game/archive as save
+use game/game
+use game/persistent_ecs as registry
+use game/pools
+use stock
+
+struct Descriptor { object: pools.Entity, key: long, action, tags: u64 }
+struct Lease {
+	ticket, owner, key: long
+	actor, slot, object: pools.Entity
+	action, revision: u64
+	acquired, expires: long
+}
+struct Book { rows: [long] }
+struct Scope { leases: [Lease] }
+struct State {
+	book: Book?
+	scope: Scope?
+	descriptions: world.Pool[Descriptor]
+	capacity: [long]
+}
+
+fn _book() -> Book = Book { rows: [] }
+fn _scope() -> Scope = Scope { leases: [] }
+fn _descriptor() -> Descriptor = Descriptor { object: pools.nobody(), key: 0, action: 1, tags: 1 }
+fn _lease() -> Lease = Lease {
+	ticket: 0, owner: 0, key: 0, actor: pools.nobody(), slot: pools.nobody(), object: pools.nobody(),
+	action: 1, revision: 0, acquired: 0, expires: 0
+}
+
+fn owner_id(e: pools.Entity) -> long {
+	let id = pools.packed(e)
+	return e.index==pools.NONE||id>=9223372036854775807 ? 0 : long(id)+1
+}
+
+fn _descriptor_part(a: ar.Archive, d: Descriptor) -> Descriptor {
+	let object = pools.of_world(ar.entity(a,pools.in_world(d.object)))
+	let key = ar.wide(a,d.key,8)
+	let action = ar.unsigned(a,d.action)
+	if object.index==pools.NONE||key<=0||action==0 { a.ok = false }
+	return Descriptor { object,key,action,tags:ar.unsigned(a,d.tags) }
+}
+
+// Each row in stock.fdg is ticket, owner, count, key, amount. Count and
+// amount are both one in this demo, so the archive omits those two words.
+fn book_part(a: save.Archive, b: Book) -> Book {
+	let n = save.count(a,len(b.rows)/5,24)
+	if n>256||a.writing&&len(b.rows)!=n*5 { save.fail(a); return b }
+	if !a.writing { b.rows = array(n*5,1) }
+	var previous: long = 0
+	for i in 0..n {
+		let k = 5*i
+		for j in [k,k+1,k+3] { b.rows[j] = save.wide(a,b.rows[j],8) }
+		if b.rows[k]<=previous||b.rows[k+1]<=0||b.rows[k+2]!=1||b.rows[k+3]<=0||b.rows[k+4]!=1 { save.fail(a); return b }
+		previous = b.rows[k]
+	}
+	return b
+}
+fn _valid(s: Scope) -> bool {
+	if len(s.leases)>4096 { return false }
+	var previous: long = 0
+	let seen: {long:bool} = {}
+	for l in s.leases {
+		if l.ticket<=previous||l.key<=0||l.owner<=0||l.owner!=owner_id(l.actor)||has(seen,l.owner) { return false }
+		if l.object.index==pools.NONE||l.slot.index==pools.NONE||l.action==0||l.expires<=l.acquired { return false }
+		seen[l.owner] = true
+		previous = l.ticket
+	}
+	return true
+}
+fn scope_part(a: save.Archive, s: Scope) -> Scope {
+	let n = save.count(a,len(s.leases),72)
+	if n>4096 { save.fail(a); return s }
+	if !a.writing { s.leases = [] }
+	for i in 0..n {
+		let l = a.writing ? s.leases[i] : _lease()
+		l.ticket = save.wide(a,l.ticket,8)
+		l.owner = save.wide(a,l.owner,8)
+		l.key = save.wide(a,l.key,8)
+		l.actor = save.entity(a,l.actor)
+		l.slot = save.entity(a,l.slot)
+		l.object = save.entity(a,l.object)
+		l.action = save.unsigned(a,l.action)
+		l.revision = save.unsigned(a,l.revision)
+		l.acquired = save.half(a,l.acquired)
+		l.expires = save.half(a,l.expires)
+		if !a.writing { push(s.leases,l) }
+	}
+	if !_valid(s) { save.fail(a) }
+	return s
+}
+
+fn _matches(b: Book, s: Scope) -> bool {
+	if !_valid(s) { return false }
+	for l in s.leases {
+		let i = stock._ticket(b.rows,l.ticket)
+		if i>=0&&(b.rows[i+1]!=l.owner||b.rows[i+2]!=1||b.rows[i+3]!=l.key||b.rows[i+4]!=1) { return false }
+	}
+	return true
+}
+fn validate(x: State, authored: fn(Lease) -> bool) -> str {
+	let why = "Gather reservation scope differs"
+	if let b = x.book {
+		if let s = x.scope {
+			if !_matches(b,s)||len(b.rows)!=len(s.leases)*5 { return why }
+			let used: {long:bool} = {}
+			for l in s.leases {
+				if stock._ticket(b.rows,l.ticket)<0||stock._find(x.capacity,l.key)<0||l.action!=1||!authored(l) { return "Gather lease outside authored scope" }
+				if has(used,l.key) { return "Gather slot capacity exceeded" }
+				used[l.key] = true
+			}
+			return ""
+		}
+	}
+	return why
+}
+fn fresh(g: game.Game) -> State = State { book:_book(),scope:_scope(),descriptions:world.member(g.world),capacity:[] }
+fn _set_book(x: State, b: Book?) { x.book = b }
+fn _set_scope(x: State, s: Scope?) { x.scope = s }
+fn install(x: State, g: game.Game, parts: registry.Registry, objects: [pools.Entity]) {
+	policy.save_pool(g,parts,"ai.smart-slot",x.descriptions,_descriptor(),_descriptor_part)
+	registry.resource(parts,"demo.ai.gather.book",1,()=>x.book,b=>_set_book(x,b),_book,book_part)
+	registry.resource(parts,"demo.ai.gather.leases",1,()=>x.scope,s=>_set_scope(x,s),_scope,scope_part)
+	for i in 0..len(objects) {
+		let object = objects[i]
+		world.put(x.descriptions,pools.in_world(object),Descriptor { object,key:i+1,action:1,tags:1 })
+		push(x.capacity,i+1)
+		push(x.capacity,1)
+	}
+}
+fn descriptor(x: State, slot: pools.Entity) -> Descriptor? {
+	let i = world.row(x.descriptions,pools.in_world(slot))
+	if i<0 { return none }
+	return x.descriptions.data[i]
+}
+
+fn held(s: Scope, actor: pools.Entity) -> bool = any(s.leases,l=>l.actor==actor)
+fn acquire(b: Book, s: Scope, capacity: [long], l: Lease) -> bool {
+	if !_matches(b,s)||len(s.leases)>=4096||held(s,l.actor)||!_valid(Scope { leases:[l] }) { return false }
+	if any(s.leases,a=>a.ticket==l.ticket)||stock.keep(b.rows,capacity,l.ticket,l.owner,[l.key,1])!=stock.OK { return false }
+	var i = 0
+	while i<len(b.rows)&&b.rows[i]<l.ticket { i += 5 }
+	let record: [long] = [l.ticket,l.owner,1,l.key,1]
+	for j in 0..5 { insert(b.rows,i+j,record[j]) }
+	var k = 0
+	while k<len(s.leases)&&s.leases[k].ticket<l.ticket { k++ }
+	insert(s.leases,k,l)
+	return true
+}
+fn release(b: Book, s: Scope, actor: pools.Entity, ticket: long) -> bool {
+	if !_matches(b,s) { return false }
+	for l in s.leases {
+		if l.actor!=actor||l.ticket!=ticket { continue }
+		let status = stock.give_back(b.rows,ticket,l.owner)
+		if status==stock.OK {
+			let i = stock._ticket(b.rows,ticket)
+			for j in i..len(b.rows)-5 { b.rows[j] = b.rows[j+5] }
+			for _ in 0..5 { pop(b.rows) }
+		} else if status!=stock.MISSING { return false }
+		s.leases = filter(s.leases,row=>row.ticket!=ticket)
+		return true
+	}
+	return false
+}
+
+// Stale entity generations, an expired lease or a rewritten order all free
+// capacity. The actor can already be gone when this barrier runs.
+fn reconcile(g: game.Game, x: State, b: Book, s: Scope, keep: fn(Lease) -> bool) -> bool {
+	if len(s.leases)>256||!_matches(b,s) { return false }
+	let old = s.leases
+	for l in old {
+		if let d = descriptor(x,l.slot) {
+			if d.object==l.object&&d.key==l.key&&d.action==l.action&&g.tick>=l.acquired&&g.tick<l.expires&&
+				pools.alive(g.living,l.actor)&&pools.alive(g.living,l.slot)&&pools.alive(g.living,l.object)&&stock._ticket(b.rows,l.ticket)>=0&&keep(l) { continue }
+		}
+		if !release(b,s,l.actor,l.ticket) { return false }
+	}
+	return true
+}

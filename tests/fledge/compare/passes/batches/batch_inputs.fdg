@@ -1,0 +1,113 @@
+use batch_trial
+use choice_trial
+use drawn_model
+use look_inputs
+use gpu
+use model_queue
+use model_texts
+
+@export(batch_cells) fn batch_cells(seed: int) -> [long] {
+	let sc = batch_trial.some_scene(seed, none, none)
+	let o = choice_trial.cells(sc.c)
+	for v in batch_trial.setup_cells(sc.s) { push(o, v) }
+	push(o, len(sc.models))
+	push(o, len(sc.steps))
+	for s in sc.steps { for v in batch_trial.step_cells(s) { push(o, v) } }
+	return o
+}
+
+fn _look(o: [f64], m: drawn_model.Model, own: drawn_model.Look) {
+	let l = drawn_model.copied(own)
+	l.graph = none
+	look_inputs.put(o, m, l)
+	push(o, l.clear ? 1.0 : 0.0)
+	push(o, l.both_sides ? 1.0 : 0.0)
+	push(o, l.graphed ? 1.0 : 0.0)
+	push(o, l.casts ? 1.0 : 0.0)
+}
+
+@export(batch_look) fn batch_look(seed, model, which: int) -> [f64] {
+	let o: [f64] = []
+	let m = batch_trial.some_scene(seed, none, none).models[model]
+	_look(o, m, m.looks[which])
+	return o
+}
+
+fn _i(o: [f64], v: long) { push(o, f64(v)) }
+fn _b(o: [f64], v: bool) { push(o, v ? 1.0 : 0.0) }
+fn _v3(o: [f64], v: vec3) { for x in [v.x, v.y, v.z] { push(o, f64(x)) } }
+fn _v4(o: [f64], v: vec4) { for x in [v.x, v.y, v.z, v.w] { push(o, f64(x)) } }
+
+@export(batch_things) fn batch_things(seed: int) -> [f64] {
+	let sc = batch_trial.some_scene(seed, none, none)
+	let o: [f64] = []
+	for m in sc.models {
+		for v in [long(m.page), long(m.vertices), long(m.indices), long(m.base_vertex), long(m.first_index), long(m.clips), long(m.shapes), long(m.shapes_wide)] { _i(o, v) }
+		_b(o, m.alias)
+		_b(o, m.in_clusters)
+		for e in m.meshes {
+			for p in e.parts {
+				for v in [long(p.first), long(p.count), long(p.first_vertex), long(p.vertices), long(p.shapes), long(p.first_shape), long(p.groups.table), long(p.groups.first), long(p.groups.count), long(len(p.joints))] { _i(o, v) }
+				for j in p.joints { _i(o, j) }
+				_v3(o, p.low)
+				_v3(o, p.high)
+			}
+		}
+	}
+	for it in sc.items {
+		let n = it.n
+		_i(o, long(it.model.id))
+		for v in [n.material, n.node, n.mesh, n.part, int(n.first), int(n.count), n.flags, int(n.flash_colour), n.joints, n.shapes, n.light, n.colour_role, n.shadow_role, n.side, int(n.card_count), n.sun_role, len(it.looks)] { _i(o, v) }
+		if let s = it.stream { _i(o, s.buffer) } else { _i(o, 0) }
+		if let s = it.chosen { _i(o, s.commands) } else { _i(o, 0) }
+		for v in [n.fades_out, n.traced_grains, n.bends, n.rigid, n.casts, n.baked, n.in_view, n.in_shadow, n.sure_stream, n.sure_pose, n.sure_wind] { _b(o, v) }
+		for v in [n.flash, n.burnt, n.team_glow, n.fade, n.level, n.card_fade] { push(o, f64(v)) }
+		_v3(o, n.team)
+		let w = n.world
+		for i in 0..4 { _v4(o, w[i]) }
+		_v4(o, n.tint)
+		_v4(o, n.motion)
+		_v4(o, n.outline)
+		_v4(o, n.grains)
+	}
+	return o
+}
+
+fn _code(p: [str], at: int, id: u64) -> drawn_model.Code {
+	let gives: {str: str} = {}
+	let names = split(p[at+6], "\0")
+	var i = 0
+	while i+1<len(names) {
+		gives[names[i]] = names[i+1]
+		i += 2
+	}
+	return drawn_model.Code { id: id, gl: p[at], metal: p[at+1], point_gl: p[at+2], point_metal: p[at+3], functions_gl: p[at+4], functions_metal: p[at+5], gives: gives }
+}
+
+fn _put(o: [long], v: [long]) {
+	push(o, len(v))
+	for x in v { push(o, x) }
+}
+
+@export(batch_run) fn batch_run(seed: int, door: ptr, all: str, camera: [f32]) -> [long] {
+	let p = split(all, "\r")
+	let s = model_texts.Sources { whole: model_texts.Source { vertex: p[0], fragment: p[1], metal: p[2] }, fine: model_texts.Source { vertex: p[3], fragment: p[4], metal: p[5] },
+		shadow: model_texts.Source { vertex: p[6], fragment: p[7], metal: p[8] }, mesh: p[9] }
+	let r = batch_trial.run(batch_trial.some_scene(seed, _code(p, 10, 1), _code(p, 17, 2)), gpu.Gpu { door: door }, s, camera)
+	let o: [long] = []
+	_put(o, r.results)
+	_put(o, r.marks)
+	_put(o, r.details)
+	_put(o, r.counts)
+	push(o, choice_trial.text_sum(r.error))
+	return o
+}
+
+@export(batch_pair) fn batch_pair(seed, which: int) -> [f64] {
+	let o: [f64] = []
+	let m = choice_trial.some_model(seed)
+	_look(o, m, batch_trial.look_pair(seed)[which])
+	return o
+}
+
+@export(batch_match) fn batch_match(seed: int) -> int = batch_trial.look_match_bits(seed)

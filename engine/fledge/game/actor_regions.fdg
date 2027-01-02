@@ -14,6 +14,8 @@ use game/game
 use game/num
 use game/pairs
 use game/pools
+use game/region_pending as pending
+use game/region_activation as activation
 use game/vec
 use game/vehicle_rules
 use game/vehicles
@@ -21,6 +23,9 @@ use game/wall_loads as walls
 use game_rows as doc
 use match_people as m
 use region_book as book
+use region_cold as cold
+use region_ledger
+use region_mutations as mutations
 use region_owners as owners
 use region_rest as rest
 use rule_rows
@@ -30,23 +35,10 @@ use world_solids
 const SIZE = 32 // of a region
 
 // What was reported about a thing since the last `sync`.
-const SPAWNED = 1
-const MOVED = 2
-const RETIRED = 4
-
-const MOST_MOVES = 64
-const _MOST_WISHES = 1024
-const _MOST_MARKS = 65536
-
-struct Move { // of a person or a car, ordered from outside
-	id: u64
-	to: vec.V3
-}
-
-struct Wish { // a region that shall rest or wake
-	x, y, z: int
-	awake: bool
-}
+const SPAWNED = pending.SPAWNED
+const MOVED = pending.MOVED
+const RETIRED = pending.RETIRED
+const MOST_MOVES = pending.MOST_MOVES
 
 // A thing that sleeps: loot, or a car in a list of one.
 struct Sleeper {
@@ -57,17 +49,34 @@ struct Sleeper {
 	car: host.Cars?
 }
 
+// Dense component order in a native save. Only the standalone archive needs this.
+// Each entry is a packed entity handle. Values still live in ties and asleep.
+struct Layout { stable, dormant: [u64] }
+
+fn _drop_row(rows: [u64], who: u64) {
+	let i = pairs.place_where(rows, x => x==who)
+	if i==len(rows) { return }
+	let last = pop(rows)
+	if i<len(rows) { rows[i] = last }
+}
+
+fn retired(h: host.Host, e: pools.Entity) {
+	if let r = h.regions { if let order = r.layout { _drop_row(order.stable, pools.packed(e)) } }
+}
+
 struct Regions {
+	layout: Layout?
 	b: owners.Book
+	journal: mutations.Writer // ephemeral observer and scratch, rebound after recovery
 	ties: [owners.OwnedPair] // the handle of each thing and its id, in order of handles
 	marks: {u64: int} // by handle and one more
 	acknowledged: u64
-	moves: [Move] // by id
-	ready: [Move] // those that were there when the tick began
+	moves: [pending.Move] // by id
+	ready: [pending.Move] // those that were there when the tick began
 	moved: u64
 	// Rest.
 	radius, budget: int // 0: nothing rests
-	wishes: [Wish]
+	wishes: [activation.Wish]
 	changed: u64 // regions that were laid to rest
 	asleep: [Sleeper] // by id
 	told: [int] // of the last tick: see TOLD_*
@@ -81,13 +90,21 @@ const TOLD_MIXED = 4 // woken because something came to rest there
 const TOLD_LAID = 5
 const _TOLD = 6
 
-fn _empty() -> owners.Book = owners.Book { rows: [], live: [], notes: [], before: [], book: array(book.BOOK, u64(0)) }
+fn _new(radius, budget: int) -> Regions {
+	let b = region_ledger.empty()
+	return Regions {
+		layout: none, b, journal: mutations.writer(b, mutations.lane()), ties: [], marks: {}, acknowledged: 0,
+		moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
+	}
+}
 
-fn _new(radius, budget: int) -> Regions = Regions {
-	b: _empty(), ties: [], marks: {}, acknowledged: 0, moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
+fn journal(r: Regions) -> mutations.Writer {
+	r.journal.b = r.b
+	return r.journal
 }
 
 fn blank(r: Regions) -> Regions = _new(r.radius, r.budget)
+fn fresh() -> Regions = _new(0, 0)
 
 // By the rules of the whole match, when all is in its place.
 fn begin(h: host.Host, all: rules.Book[num.Num]) -> ! {
@@ -137,9 +154,7 @@ fn _is_car(h: host.Host, e: pools.Entity) -> bool = _car(h, e)<len(h.cars.owner)
 
 fn mark(h: host.Host, e: pools.Entity, what: int) {
 	if let r = h.regions {
-		let key = pools.packed(e)+1
-		if !has(r.marks, key)&&len(r.marks)>=_MOST_MARKS { pairs.stop("regionOwnership: too many reports in one tick") }
-		r.marks[key] = has(r.marks, key) ? r.marks[key]|what : what
+		if !pending.mark(r.marks,e,what) { pairs.stop("regionOwnership: too many reports in one tick") }
 	}
 }
 
@@ -188,14 +203,6 @@ fn _crew(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) -> [u64]! {
 fn _riders(h: host.Host, car: long) -> [int] = filter(range(1, h.people.count+1), k => actor_people.as_long(actor_people.vehicle(h.people, k))==car)
 
 // ---- the book after a tick ----
-
-// Room for so many more things and notes.
-fn _room(b: owners.Book, more: int) {
-	let nothing = book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 }
-	while len(b.rows)<int(b.book[book.ROWS])+more { push(b.rows, nothing) }
-	while len(b.live)<int(b.book[book.LIVE])+more { push(b.live, 0) }
-	while len(b.notes)<int(b.book[book.NOTES])+int(b.book[book.LIVE])+3*more { push(b.notes, book.OwnedChange { revision: 0, id: 0 }) }
-}
 
 fn _now(h: host.Host, r: Regions, e: pools.Entity, rank: int, key: long, at: vec.V3) -> owners.OwnedNow {
 	let id = id_of(r, e)
@@ -247,16 +254,15 @@ fn _sync(h: host.Host, r: Regions) {
 	let marks: [u64] = map(pairs.in_order_of_keys(r.marks), key => key-1)
 	let told = array(owners.TOLD, 0)
 	told[owners.TIES] = len(r.asleep)
-	_room(r.b, len(now))
 	let lost: [u64] = []
-	let seats = array(len(now), nobody)
+	let seats = array(len(members)+len(riders)+2*len(rides), nobody)
 	let before: [owners.OwnedPair] = []
-	let wrong = owners.reconcile(r.b, now, ties, r.ties, lost, marks, rides, members, riders, seats, before, 0, i => _there(h, pools.unpacked(rides[i].who)), told)
+	let wrong = mutations.reconcile(journal(r), now, ties, r.ties, lost, marks, rides, members, riders, seats, before, 0, i => _there(h, pools.unpacked(rides[i].who)), told)
 	if wrong!=owners.OK { pairs.stop("regionOwnership: the book does not fit the match ("+str(wrong)+")") }
 	r.ties = ties
+	if let order = r.layout { for t in now { if t.rank!=0 { push(order.stable, t.who) } } }
 	r.acknowledged += u64(len(r.marks))
 	r.marks = {}
-	book.sweep(r.b.rows, r.b.notes, r.b.book)
 }
 
 // ---- rest ----
@@ -323,6 +329,7 @@ fn _wake(h: host.Host, r: Regions, at: rest.OwnedPlace) {
 			continue
 		}
 		if s.x!=o.x||s.y!=o.y||s.z!=o.z||s.revision!=o.revision { pairs.stop("regionOwnership.residency: what sleeps has another owner") }
+		if let order = r.layout { _drop_row(order.dormant, pools.packed(s.who)) }
 		if let t = s.thing { pools.put(h.things, s.who, t) }
 		if let c = s.car { host.bring_car(h, c) }
 	}
@@ -331,6 +338,11 @@ fn _wake(h: host.Host, r: Regions, at: rest.OwnedPlace) {
 
 fn _lay_down(h: host.Host, r: Regions, at: rest.OwnedPlace, all: [u64]) {
 	let who = all[at.first..at.first+at.count]
+	if let order = r.layout {
+		let rows = who[..]
+		sort_by(rows, x => id_of(r, pools.unpacked(x)))
+		for x in rows { push(order.dormant, x) }
+	}
 	for one in who {
 		let e = pools.unpacked(one)
 		let id = id_of(r, e)
@@ -438,7 +450,7 @@ fn send(h: host.Host, e: pools.Entity, to: vec.V3) -> ! {
 			if x.id==id { continue }
 			for other in _together(h, r, _who(r, x.id))? { if any(group, x => x==other) { fail("overlapping pending vehicle/occupant moves") } }
 		}
-		if at<len(r.moves) { r.moves[at].to = to } else { insert(r.moves, pairs.lower_by(r.moves, id, (x, v) => x.id<v), Move { id, to }) }
+		if at<len(r.moves) { r.moves[at].to = to } else { insert(r.moves, pairs.lower_by(r.moves, id, (x, v) => x.id<v), pending.Move { id, to }) }
 		return
 	}
 	fail("region ownership is not enabled")
@@ -506,16 +518,15 @@ fn hand_over(h: host.Host, e: pools.Entity, from, to: [int]) -> ! {
 		}
 		push(moving, r.b.rows[at])
 	}
-	_room(r.b, len(moving))
-	if !book.transfer(r.b.rows, r.b.notes, r.b.before, r.b.book, moving, to[0], to[1], to[2], true) { fail("transfer failed ledger validation; no owner changed") }
+	if !mutations.transfer(journal(r), moving, to[0], to[1], to[2], true) { fail("transfer failed ledger validation; no owner changed") }
 }
 
 // Before the keys of a tick: only what was ordered up to now is done in it, if the world is there for the tick.
-fn ready(h: host.Host, there: bool) { if let r = h.regions { r.ready = there ? map(r.moves, x => Move { id: x.id, to: x.to }) : [] } }
+fn ready(h: host.Host, there: bool) { if let r = h.regions { r.ready = there ? map(r.moves, x => pending.Move { id: x.id, to: x.to }) : [] } }
 
 fn _go(h: host.Host, r: Regions) {
 	let groups: [[pools.Entity]] = []
-	let what: [Move] = []
+	let what: [pending.Move] = []
 	let seen: {u64: bool} = {}
 	for x in r.ready {
 		if !any(r.moves, y => y.id==x.id&&y.to==x.to) { continue }
@@ -529,6 +540,10 @@ fn _go(h: host.Host, r: Regions) {
 			push(what, x)
 		} else e { pairs.stop("region move preflight invalidated: "+e) }
 	}
+	if r.moved>u64(18446744073709551615)-u64(len(what)) { pairs.stop("region move counter exhausted") }
+	let dirty:[pools.Entity] = []
+	for group in groups { pairs.append(dirty,group) }
+	if !pending.can_mark_many(r.marks,dirty) { pairs.stop("regionOwnership: dirty group capacity exhausted") }
 	for i in 0..len(what) {
 		let e = _who(r, what[i].id)
 		let car = _car(h, e)
@@ -541,8 +556,9 @@ fn _go(h: host.Host, r: Regions) {
 				}
 			}
 		}
-		for x in groups[i] { mark(h, x, MOVED) }
 	}
+	if len(what)==0 { return }
+	if !pending.mark_many(r.marks,dirty,MOVED) { pairs.stop("regionOwnership: atomic dirty group mark failed") }
 	r.moved += u64(len(what))
 	pairs.drop_where(r.moves, x => any(r.ready, y => y.id==x.id&&y.to==x.to))
 }
@@ -565,122 +581,50 @@ fn _many(a: archive.Archive, n, most: int) -> int {
 	return a.ok ? int(count) : 0
 }
 
-fn ledger_bytes(a: archive.Archive, b: owners.Book) {
-	let k = b.book
-	let layout = archive.wide(a, 2, 4)
-	if layout!=1&&layout!=2 { a.ok = false }
-	k[book.LAST] = archive.unsigned(a, k[book.LAST])
-	if layout==2 {
-		k[book.RETIRED] = archive.unsigned(a, k[book.RETIRED])
-		k[book.HISTORY] = archive.unsigned(a, k[book.HISTORY])
-	}
-	let n = archive.count(a, int(k[book.ROWS]), 29)
-	if n>book.MOST { a.ok = false }
-	if !a.writing { b.rows = [] }
-	for i in 0..n {
-		if !a.ok { return }
-		let old = a.writing ? b.rows[i] : book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 }
-		let id = archive.unsigned(a, old.id)
-		let x = archive.signed(a, old.x, 4)
-		let y = archive.signed(a, old.y, 4)
-		let z = archive.signed(a, old.z, 4)
-		let revision = archive.unsigned(a, old.revision)
-		let live = int(archive.wide(a, old.live, 1))
-		if !a.writing { push(b.rows, book.Owned { id, x, y, z, revision, live }) }
-	}
-	if a.writing||!a.ok { return }
-	b.live = array(n, u64(0))
-	b.notes = array(n, book.OwnedChange { revision: 0, id: 0 })
-	if !book.adopt(b.rows, b.live, b.notes, k) { a.ok = false }
-}
-
 fn marks_bytes(a: archive.Archive, r: Regions) {
-	_layout(a, 1)
-	r.acknowledged = archive.unsigned(a, r.acknowledged)
-	let old = pairs.in_order_of_keys(r.marks)
-	let n = _many(a, len(old), _MOST_MARKS)
-	if !a.writing { r.marks = {} }
-	for i in 0..n {
-		let key = archive.unsigned(a, a.writing ? old[i] : 0)
-		let what = int(archive.wide(a, a.writing ? r.marks[key] : 0, 1))
-		if key==0||what==0||what>7||!a.writing&&has(r.marks, key) { a.ok = false }
-		if !a.ok { return }
-		r.marks[key] = what
-	}
+	let q = pending.Dirty { entries:r.marks, acknowledged:r.acknowledged }
+	pending.dirty_bytes(a,q)
+	if a.ok&&!a.writing { r.marks = q.entries; r.acknowledged = q.acknowledged }
 }
 
-fn _point(a: archive.Archive, v: vec.V3) -> vec.V3 {
-	let x = archive.number(a, v.x)
-	let y = archive.number(a, v.y)
-	return vec.V3 { x, y, z: archive.number(a, v.z) }
-}
+fn _point(a: archive.Archive, v: vec.V3) -> vec.V3 = pending.point(a,v)
 
 fn moves_bytes(a: archive.Archive, r: Regions) {
-	let layout = archive.wide(a, 2, 4)
-	if layout!=1&&layout!=2 { a.ok = false }
-	r.moved = archive.unsigned(a, r.moved)
-	let n = _many(a, len(r.moves), MOST_MOVES)
-	if !a.writing { r.moves = [] }
-	for i in 0..n {
-		if !a.writing { push(r.moves, Move { id: 0, to: vec.new_v3() }) }
-		let x = r.moves[i]
-		x.id = archive.unsigned(a, x.id)
-		x.to = _point(a, x.to)
-		if x.id==0||!a.writing&&any(r.moves[..i], y => y.id==x.id) { a.ok = false }
-		if !a.ok { return }
-	}
-	sort_by(r.moves, x => x.id)
+	let q = pending.Requests { destinations:r.moves, applied:r.moved }
+	pending.moves_bytes(a,q)
+	if a.ok&&!a.writing { r.moves = q.destinations; r.moved = q.applied }
 }
 
-fn _wish_before(a, b: Wish) -> bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z
-
 fn wishes_bytes(a: archive.Archive, r: Regions) {
-	_layout(a, 1)
-	r.changed = archive.unsigned(a, r.changed)
-	let n = _many(a, len(r.wishes), _MOST_WISHES)
-	if !a.writing { r.wishes = [] }
-	for i in 0..n {
-		if !a.writing { push(r.wishes, Wish { x: 0, y: 0, z: 0, awake: false }) }
-		let w = r.wishes[i]
-		w.x = archive.signed(a, w.x, 4)
-		w.y = archive.signed(a, w.y, 4)
-		w.z = archive.signed(a, w.z, 4)
-		let awake = archive.wide(a, w.awake ? 1 : 0, 1)
-		w.awake = awake==1
-		if awake>1||!a.writing&&any(r.wishes[..i], y => y.x==w.x&&y.y==w.y&&y.z==w.z) { a.ok = false }
-		if !a.ok { return }
-	}
-	sort_by(r.wishes, (x, y) => _wish_before(x, y))
+	let q = activation.Queue { pending:r.wishes, applied:r.changed }
+	activation.through(a,q)
+	if a.ok&&!a.writing { r.wishes = q.pending; r.changed = q.applied }
 }
 
 const _THING = "aiverse.actor.loot"
 const _CAR = "aiverse.actor.vehicle"
 
-fn _sleeper_bytes(a: archive.Archive, s: Sleeper) {
-	s.id = archive.unsigned(a, s.id)
-	s.x = archive.signed(a, s.x, 4)
-	s.y = archive.signed(a, s.y, 4)
-	s.z = archive.signed(a, s.z, 4)
-	s.revision = archive.unsigned(a, s.revision)
-	if s.id==0||s.revision==0 { a.ok = false }
-	_layout(a, 1) // parts
-	let name = archive.text(a, s.car!=none ? _CAR : _THING)
-	_layout(a, 1)
-	if !a.writing {
-		if name==_THING { s.thing = host.blank_thing() } else if name==_CAR { s.car = host.blank_car() } else { a.ok = false }
-	}
-	let one = archive.writer()
-	if a.writing { _body_bytes(one, s) }
-	let n = archive.count(a, len(one.data), 1)
-	if a.writing { pairs.append(a.data, one.data) } else {
-		if n>archive.left(a) { a.ok = false }
-		if !a.ok { return }
-		let part = archive.reader(a.data[a.at..a.at+n])
-		part.from_steps = a.from_steps
-		a.at += n
-		_body_bytes(part, s)
-		if !part.ok||archive.left(part)!=0 { a.ok = false }
-	}
+fn _record(s: Sleeper) -> cold.Record? {
+	if (s.car==none)==(s.thing==none) { return none }
+	let a = archive.writer()
+	_body_bytes(a,s)
+	if !a.ok { return none }
+	let owner = book.Owned { id:s.id, x:s.x, y:s.y, z:s.z, revision:s.revision, live:1 }
+	let blob = cold.Blob { name:s.car!=none ? _CAR : _THING, version:1, data:a.data }
+	return cold.Record { owner, components:[blob] }
+}
+
+fn _sleeper(r: cold.Record, from_steps: bool) -> Sleeper? {
+	if len(r.components)!=1||r.components[0].version!=1 { return none }
+	let b = r.components[0]
+	let o = r.owner
+	let s = Sleeper { id:o.id, revision:o.revision, who:pools.nobody(), x:o.x, y:o.y, z:o.z, thing:none, car:none }
+	if b.name==_THING { s.thing = host.blank_thing() } else if b.name==_CAR { s.car = host.blank_car() } else { return none }
+	let part = archive.reader(b.data)
+	part.from_steps = from_steps
+	_body_bytes(part,s)
+	if !part.ok||archive.left(part)!=0 { return none }
+	return s
 }
 
 fn _body_bytes(a: archive.Archive, s: Sleeper) {
@@ -690,16 +634,18 @@ fn _body_bytes(a: archive.Archive, s: Sleeper) {
 
 // Whose handle an id is comes from the ties.
 fn sleepers_bytes(a: archive.Archive, r: Regions) {
-	_layout(a, 1)
-	let n = _many(a, len(r.asleep), _MOST_MARKS)
-	if !a.writing { r.asleep = [] }
-	for i in 0..n {
-		if !a.writing { push(r.asleep, Sleeper { id: 0, revision: 0, who: pools.nobody(), x: 0, y: 0, z: 0, thing: none, car: none }) }
-		_sleeper_bytes(a, r.asleep[i])
-		if !a.writing&&any(r.asleep[..i], y => y.id==r.asleep[i].id) { a.ok = false }
-		if !a.ok { return }
+	if a.writing {
+		cold.write(a,len(r.asleep),i => _record(r.asleep[i]))
+		return
 	}
-	sort_by(r.asleep, s => s.id)
+	let store = cold.Store { rows:[] }
+	cold.through(a,store)
+	if !a.ok { return }
+	let next:[Sleeper] = []
+	for row in store.rows {
+		if let s = _sleeper(row,a.from_steps) { push(next,s) } else { a.ok = false; return }
+	}
+	r.asleep = next
 }
 
 fn ties_bytes(a: archive.Archive, r: Regions) {
@@ -713,7 +659,7 @@ fn _tie_bytes(a: archive.Archive, t: owners.OwnedPair) -> owners.OwnedPair {
 
 fn _bytes(a: archive.Archive, r: Regions) {
 	ties_bytes(a, r)
-	ledger_bytes(a, r.b)
+	region_ledger.bytes(a, r.b)
 	marks_bytes(a, r)
 	moves_bytes(a, r)
 	if r.radius==0 { return }
@@ -745,7 +691,7 @@ fn _sound(h: host.Host, r: Regions) -> bool {
 		let row = _row(r, s.id)
 		if row<0 { return false }
 		let o = r.b.rows[row]
-		if o.live!=1||o.x!=s.x||o.y!=s.y||o.z!=s.z||o.revision!=s.revision { return false }
+		if !cold.matches(o,s.id,s.x,s.y,s.z,s.revision) { return false }
 		s.who = _who(r, s.id)
 	}
 	for t in r.ties {
@@ -850,4 +796,32 @@ test "orders" {
 	assert _why(_sent(grid, 3, 500))==""
 	_step(grid) // it does not fall asleep before it goes
 	assert pairs.the(grid.regions).moved==1
+}
+
+test "cold actor payload rejection preserves prior sleepers" {
+	let h = _made("deathmatch", "{\"residency\":{\"radius\":1,\"maxTransitionsPerTick\":1}}")
+	let r = pairs.the(h.regions)
+	_step(h)
+	_step(h)
+	let out = archive.writer()
+	sleepers_bytes(out,r)
+	let stored = cold.Store {rows:[]}
+	let scan = archive.reader(out.data)
+	cold.through(scan,stored)
+	assert scan.ok&&archive.left(scan)==0&&len(stored.rows)==2
+	let previous = r.asleep[0].revision
+	stored.rows[0].owner.revision += 1
+	let b = stored.rows[1].components[0]
+	let name = b.name
+	for fault in 0..3 {
+		b.name = fault==0 ? "other" : name
+		b.version = fault==1 ? 2 : 1
+		if fault==2 { push(b.data,0) }
+		let altered = archive.writer()
+		cold.through(altered,stored)
+		assert altered.ok
+		let input = archive.reader(altered.data)
+		sleepers_bytes(input,r)
+		assert !input.ok&&len(r.asleep)==2&&r.asleep[0].revision==previous
+	}
 }

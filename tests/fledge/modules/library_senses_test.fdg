@@ -1,0 +1,37 @@
+// ActionBotsConsumer.cpp::librarySensesConsumerExample. Compare the C++ state
+// checksum and load the envelope with the same archive reader as campaign saves.
+use game/archive
+use game/library_senses as demo
+use game/native_fields as saved
+use game/num
+use game/saved_parts as parts
+use game/senses
+use stored_bytes
+
+fn _run(s:saved.Projection,d:str) -> bool! {
+	demo.initialize(s,d)?
+	return true
+}
+
+test "library senses match C++ configuration and stored guard memories" {
+	for tuned in [false,true] {
+		let s = saved.empty()
+		assert _run(s,tuned ? "{\"schemaVersion\":1,\"senses\":{\"sightNearMilli\":1000,\"alertRelay\":false,\"hearingGainMilli\":900,\"sightGainMilli\":350}}" : "{\"schemaVersion\":1}")?
+		let config = s.fields["mechanics.senses.config"]
+		assert config==(tuned ? (num.FLOAT ? 7601234768880073910 : 7090878409426320037) : (num.FLOAT ? 86246655918574840 : 6771123300214240493))
+		assert s.fields["mechanics.senses_hash"]==(tuned ? (num.FLOAT ? 2698797798265023814 : 4851733235596086229) : (num.FLOAT ? 3409341276120015076 : 2908051789233674603))
+		let a = archive.reader(stored_bytes.loaded(s.arrays["mechanics.senses"])??[])
+		assert archive.wide(a,0,4)==1&&archive.wide(a,0,2)==48
+		let memory = senses.new_senses_state()
+		parts._senses(a,memory)
+		assert a.ok&&archive.left(a)==0&&memory.initialized
+		assert memory.observers[1].targets[10].meter==(tuned ? 43 : 11)&&memory.observers[2].targets[10].meter==(tuned ? 28 : 6)
+		assert memory.disguises[10].disguise==1&&len(memory.markers)==1&&memory.markers[0].owner==10
+	}
+}
+
+test "library senses require strictly increasing thresholds" {
+	let s = saved.empty()
+	assert !(_run(s,"{\"schemaVersion\":1,\"senses\":{\"searchingAtMilli\":200,\"suspiciousAtMilli\":200}}")??false)
+	assert saved.same(s,saved.empty())
+}

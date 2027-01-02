@@ -1,0 +1,67 @@
+use map_cells as cells_map
+use game/num
+use real
+use road_net
+use road_rows
+
+fn _road_point(x,y:long) -> real.Flat[num.Num] =
+	real.Flat {x:num.ratio(x,2),y:num.ratio(y,2)}
+
+// RoadNet.cpp roadFillPolygon and RoadNet.h before 400e739ece.
+test "road cell centres and vehicle lanes match native rules" {
+	let p = [_road_point(1,-2),_road_point(9,-2),
+	         _road_point(9,8),_road_point(6,8),
+	         _road_point(6,3),_road_point(4,3),
+	         _road_point(4,8),_road_point(1,8)]
+	let expected = [1,2,3,6,8,11,13]
+	let back = map(p,x=>x)
+	for i in 0..len(p) { back[i] = p[len(p)-1-i] }
+	for outline in [p,back] {
+		let cells = road_rows.cells_inside(5,3,outline)
+		assert len(cells)==len(expected)
+		for i in 0..len(expected) { assert cells[i]==expected[i] }
+	}
+	assert len(road_rows.cells_inside(5,3,p[..2]))==0
+	for i in 0..5 {
+		let lane = road_net.Lane {use_of:i,width:num.one()}
+		assert road_net.for_cars(lane)==(i==0||i==1)
+	}
+}
+
+// Captured through MapWays.cpp mapRoom(int, ...) at 370edd0ffa.
+// Include untouched cells in the hash for the clipped rectangle.
+fn _sum(room:[u8]) -> u64 {
+	var total = u64(0)
+	for v in room { total = unchecked(total*31+u64(v)) }
+	return total
+}
+
+test "map clearance matches native full, clipped and wrapped maps" {
+	let w = 128
+	let n = w*w
+	let m = cells_map.MapCells {w,flags:array(n,1),blocked:array(n,0),slope:array(n,0)}
+	let beside = array(n*8,-1)
+	for i in 0..n {
+		if i%29==0 { m.flags[i] = 0 }
+		if i%41==2 { m.blocked[i] = 1 }
+		if i%53==3 { m.slope[i] = 8 }
+		var k = i*8
+		for dy in -1..2 {
+			for dx in -1..2 {
+				if dx==0&&dy==0 { continue }
+				let row = i/w+dy
+				if row>=0&&row<w { beside[k] = row*w+(i%w+dx+w)%w }
+				k += 1
+			}
+		}
+	}
+	let full:[u8] = array(n,9)
+	let part:[u8] = array(n,9)
+	let round:[u8] = array(n,9)
+	cells_map.room_in(m,7,0,0,w-1,w-1,full)
+	cells_map.room_in(m,7,-3,52,41,w-1,part)
+	cells_map.room_round(m,7,beside,round)
+	assert _sum(full)==5332533677195407425
+	assert _sum(part)==10991804360039540313
+	assert _sum(round)==15123690579514703716
+}

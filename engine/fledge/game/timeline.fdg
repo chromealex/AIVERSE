@@ -74,7 +74,7 @@ fn branch(make: fn() -> match_run.Run, options: Options, name: str) -> Branch! {
 	if !_is_fresh(live) { fail("expected a fresh simulation") }
 	if name==""||len(name)>128||options.every<1||options.whole_every<1||options.most<1||options.most>LARGEST { fail("invalid timeline options") }
 	let r = replay.new_replay(options.build)
-	r.module = "game"
+	r.module = match_run.module_name(live)
 	r.seed = live.seed
 	r.tick_rate = live.g.tick_rate
 	r.delay = live.delay
@@ -87,7 +87,7 @@ fn branch(make: fn() -> match_run.Run, options: Options, name: str) -> Branch! {
 	return b
 }
 
-fn _fits(r: replay.Replay, s: match_run.Run) -> bool = s.ready&&r.module=="game"&&r.seed==s.seed&&r.tick_rate==s.g.tick_rate&&r.delay==s.delay
+fn _fits(r: replay.Replay, s: match_run.Run) -> bool = s.ready&&r.module==match_run.module_name(s)&&r.seed==s.seed&&r.tick_rate==s.g.tick_rate&&r.delay==s.delay
 
 fn _pages(bytes: [u8]) -> deltas.Records {
 	let o = deltas.no_records()
@@ -155,8 +155,9 @@ fn step(b: Branch, inputs: [command.Command]) -> bool! {
 	if tick>=LONGEST||len(inputs)>MOST_ENTRIES-len(b.replay.commands) { fail("timeline input limit") }
 	if any(inputs, c => c.tick!=tick||len(c.units)>4096||len(c.args_)>4096||(c.flags&replay.HAS_ARGS)!=0) { fail("invalid input tick or payload") }
 	if !match_run.is_ready_to_step(b.live) { return false }
+	let began = match_run._before_input(b.live)
 	for c in inputs { match_run.inject(b.live, command.clone_command(c)) }
-	match_run.step(b.live)
+	match_run._after_input(b.live,began)
 	for c in inputs {
 		_note(b, tick, "input", str(c.type_))
 		push(b.replay.commands, c)
@@ -191,11 +192,12 @@ fn at(b: Branch, tick: long) -> match_run.Run! {
 	var next = _first_input(b.replay.commands, r.g.tick)
 	while r.g.tick<tick {
 		if !match_run.is_ready_to_step(r) { fail("simulation not ready for replay") }
+		let began = match_run._before_input(r)
 		while next<len(b.replay.commands)&&b.replay.commands[next].tick==r.g.tick {
 			match_run.inject(r, command.clone_command(b.replay.commands[next]))
 			next += 1
 		}
-		match_run.step(r)
+		match_run._after_input(r,began)
 		if match_run.checksum(r)!=b.replay.sums[int(r.g.tick)].value { fail("replay diverged") }
 	}
 	return r

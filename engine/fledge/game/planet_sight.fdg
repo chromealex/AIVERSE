@@ -5,6 +5,7 @@ struct SightGlobe {
 	base: int
 	side: int
 	edges: [num.Num]
+	corner_base: int
 	corner: [i16]
 	middle: num.Num
 	radius: num.Num

@@ -1,0 +1,29 @@
+// PlanetTerrainWater.h. Read the current NEREID shell over live terrain.
+// GPU-TWIN and SIMD exempt for this single contact query.
+use game/game
+use game/nereid_sphere_water as sea
+use game/num
+use game/surface
+use game/vec
+
+struct Shore {
+	water: sea.SphereWaterSample
+	ground,up,flow: vec.V3
+	wet,wave,slope,shield: long
+}
+
+fn sample(g: game.Game,s: surface.Surface,p: vec.V3,seconds: num.Num) -> sea.SphereWaterSample =
+	sea.sample_ground(g,s,p,seconds)
+
+fn shore(g: game.Game,s: surface.Surface,p: vec.V3,seconds: num.Num,wave,slope,shield: long) -> Shore? {
+	if sea.body_near(s,p)<0||wave<0||wave>1000||slope<0||slope>8000||shield<0||shield>1000 { return none }
+	let ground = surface.project(s,p,num.zero())
+	let up = surface.up(s,ground)
+	// Offset the probe above rounding error at the solid boundary.
+	let water = sample(g,s,ground+up*num.ratio(1,256),seconds)
+	let east = [vec.new_v3()]
+	let south = [vec.new_v3()]
+	surface.frame(s,ground,east,south)
+	let flow = vec.V3 {x:vec.dot(water.flow,east[0]),y:num.zero(),z:vec.dot(water.flow,south[0])}
+	return Shore {water,ground,up,flow,wet:water.submerged ? 1000 : 0,wave,slope,shield}
+}

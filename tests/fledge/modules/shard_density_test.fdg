@@ -1,0 +1,64 @@
+use ecs
+use game/num
+use game/shard_trial as trial
+use game/vec
+use game/world_shard as w
+use world_regions as regions
+
+fn _view(points:[vec.V3],halo:num.Num) -> w.Tick[trial.Crowd] {
+	let r=trial.rules(trial.crowd())
+	let c=r.world()
+	let list:[w.Neighbour]=[]
+	for p in points { push(list,w.Neighbour {id:u64(len(list)+1),at:p,entity:ecs.nobody()}) }
+	return w.begin(0,c,r.world(),c.ecs.entities,{},[],list,halo)
+}
+
+fn _compare(t:w.Tick[trial.Crowd],p:vec.V3,r:num.Num) {
+	let scratch=array(len(t.list),0)
+	let n=regions.near(t.places,t.squares,t.next,w._place(p),t.halo,r,scratch)
+	assert w.nearby(t,p,r)==n
+	for i in 0..n { assert t.found[i]==scratch[i] }
+}
+
+test "Shard density cache keeps the halo query order at pitch, height and radius boundaries" {
+	let points:[vec.V3]=[]
+	let halo=num.of(3)
+	let pitch=halo*num.ratio(11,16)
+	let limit=pitch*num.ratio(63,64)
+	let step=num.from_steps(1)
+	for i in 0..200 {
+		let x=num.of(i%7-3)*pitch
+		let z=num.of((i*3)%5-2)*pitch
+		push(points,vec.V3 {x:x+step*num.of(i%3-1),y:num.of(i%4-2),z})
+	}
+	let t=_view(points,halo)
+	assert t.bins!=none
+	for p in points {
+		for radius in [num.zero(),num.of(2),limit,limit+step,halo] { _compare(t,p,radius) }
+	}
+	for sign in [-1,1] {
+		for x in [pitch* num.of(4),pitch*num.of(5),num.of(100001)] {
+			_compare(t,vec.V3{x:x*num.of(sign),y:num.zero(),z:num.zero()},num.of(2))
+		}
+	}
+	assert t.fault==""
+	_compare(t,points[0],halo+step)
+	assert t.fault=="a step looked farther than the halo"
+}
+
+test "Shard density respects duplicate positions and falls back on sparse, tiny or extreme worlds" {
+	let points=array(200,vec.new_v3())
+	let halo=num.of(3)
+	let dense=_view(points,halo)
+	assert dense.bins!=none
+	assert w.nearby(dense,vec.new_v3(),num.zero())==200
+	for i in 0..200 { assert dense.found[i]==i }
+	assert _view(points[0..63],halo).bins==none
+	assert _view(points,num.ratio(1,2)).bins==none
+	points[3].y=num.of(100001)
+	assert _view(points,halo).bins==none
+	points[3]=vec.V3 {x:num.of(700),y:num.zero(),z:num.of(300)}
+	let sparse=_view(points,halo)
+	assert sparse.bins==none
+	assert w.nearby(sparse,points[3],num.of(2))==1&&sparse.found[0]==3
+}

@@ -1,0 +1,194 @@
+// CrowdGameCoreSurface.h, CrowdSurfaceSlots.h and SurfaceGravitySupport.h.
+// GPU-TWIN and SIMD exempt for ordered slot reservations and order dispatch.
+// GameCore owns movement. planet_sites and crowd_ways own the numeric rules.
+use crowd
+use crowd_ways as ways
+use ecs
+use ecs_world as world
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/map_grid as grid
+use game/match_run as run
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/process_crowd as people
+use game/process_frame as frames
+use game/process_gravity as gravity
+use game/process_map as doc
+use game/surface
+use game/vec
+use planet_sites as sites
+use processes
+
+struct Settings { tolerance,minimum,cosine:num.Num }
+struct Support {
+	body,cell,status:int
+	acceleration,normal,tangent:vec.V3
+	clearance,inward:num.Num
+}
+
+fn defaults() -> Settings = Settings { tolerance:num.ratio(1,8),minimum:num.ratio(1,20),cosine:num.ratio(1,2) }
+
+fn classify(acceleration,normal: vec.V3, clearance: num.Num, cfg: Settings) -> Support? {
+	let out = array(7,num.zero())
+	let status = sites.hold([acceleration.x,acceleration.y,acceleration.z],[normal.x,normal.y,normal.z],
+		clearance,[cfg.tolerance,cfg.minimum,cfg.cosine],out)
+	if status<0 { return none }
+	return Support {
+		body:-1,cell:-1,status,acceleration,clearance,inward:out[6],
+		normal:vec.V3 { x:out[0],y:out[1],z:out[2] },
+		tangent:vec.V3 { x:out[3],y:out[4],z:out[5] }
+	}
+}
+
+fn support(g: game.Game, s: surface.Surface, pos: vec.V3, cfg: Settings) -> Support? {
+	if let f = frames.frame(s,pos) {
+		let face = [0]
+		let a = [num.zero()]
+		let b = [num.zero()]
+		outside.cube_sphere_face_from_dir(surface.cube_of(s,f.body),pos-surface.anchor(f.body),face,a,b)
+		let normal = surface.face_normal(s,f.body,face[0],a[0],b[0])
+		let clearance = surface.altitude(s,pos)-surface.height_at(s,pos)
+		if let sample = classify(gravity.at(g,pos),normal,clearance,cfg) {
+			sample.body = f.body
+			sample.cell = f.cell
+			return sample
+		}
+	}
+	return none
+}
+
+fn _supported(g: game.Game, s: surface.Surface, pos: vec.V3) -> bool {
+	if let sample = support(g,s,pos,defaults()) { return sample.status==sites.SUPPORTED }
+	return false
+}
+
+fn eligible(g: game.Game, e: pools.Entity) -> bool {
+	let skip = unit.UNIT_OFF_MAP|unit.UNIT_IN_TRANSIT|unit.UNIT_POSSESSED|unit.UNIT_HOLD|
+		unit.UNIT_UNDER_CONSTRUCTION|unit.UNIT_FOLLOWER|unit.UNIT_DISABLED
+	if let u = pools.find(g.unit,e) {
+		if u.hp<=num.zero()||u.type_>=len(core.rules(g).types)||(u.flags&skip)!=0||
+			pools.has(g.transit,e)||!pools.has(g.mobile,e)||!pools.has(g.orders,e) { return false }
+		let t = core.rules(g).types[u.type_]
+		return t.speed>num.zero()&&(t.layer&(defs.LAYER_AIR|defs.LAYER_ORBIT))==0
+	}
+	return false
+}
+
+struct Intent { agent,slot:pools.Entity, target:vec.V3, body:int }
+struct Plan { owners:[ecs.Entity], agents:[crowd.CrowdAgent], intents:[Intent] }
+
+fn plan(g: game.Game, s: surface.Surface, p: people.Runtime, tick: long,
+	allow: fn(pools.Entity)->bool, accept: fn(pools.Entity,frames.Frame)->bool) -> Plan? {
+	if len(p.agents.owner)>2048||len(p.slots.owner)>4096||len(p.wishes.owner)>2048 { return none }
+	let out = Plan { owners:[],agents:[],intents:[] }
+	var same = 0
+	for i in processes.in_order(p.agents.owner) {
+		let e = p.agents.owner[i]
+		if !world.alive(g.living,e) { continue }
+		let agent = p.agents.data[i]
+		if !crowd.sound(agent) { return none }
+		if agent.tick==tick { same += 1 }
+		push(out.owners,e)
+		push(out.agents,agent)
+	}
+	if same==len(out.agents) { return Plan { owners:[],agents:[],intents:[] } }
+	if same!=0 { return none }
+	let slots: [ecs.Entity] = []
+	let bodies: [int] = []
+	let available: [frames.Frame] = []
+	for i in processes.in_order(p.slots.owner) {
+		let e = p.slots.owner[i]
+		if !world.alive(g.living,e) { continue }
+		let slot = p.slots.data[i]
+		if !processes.near(slot.x,crowd.FAR)||!processes.near(slot.z,crowd.FAR) { return none }
+		if !slot.on { continue }
+		if let tr = pools.find(g.transform,pools.of_world(e)) {
+			if let f = frames.frame(s,tr.pos) {
+				push(slots,e)
+				push(bodies,f.body)
+				push(available,f)
+			}
+		}
+	}
+	let body = array(len(out.agents),-1)
+	for i in 0..len(body) {
+		if !out.agents[i].on { continue }
+		let e = pools.of_world(out.owners[i])
+		if let tr = pools.find(g.transform,e) {
+			if !allow(e) { continue }
+			if let f = frames.frame(s,tr.pos) { body[i] = f.body }
+		}
+	}
+	let assignment = ways.places(out.owners,body,slots,bodies,p.wishes.owner,p.wishes.data,
+		(i,j)=>accept(pools.of_world(out.owners[i]),available[j]))
+	for i in 0..len(assignment) {
+		let j = assignment[i]
+		out.agents[i].tick = tick
+		out.agents[i].allocated = j<0 ? ecs.nobody() : slots[j]
+		if j>=0 {
+			push(out.intents,Intent { agent:pools.of_world(out.owners[i]),slot:pools.of_world(slots[j]),
+				target:available[j].origin,body:available[j].body })
+		}
+	}
+	return out
+}
+
+fn commit(g: game.Game, p: people.Runtime, result: Plan) -> bool {
+	if len(result.owners)!=len(result.agents) { return false }
+	for i in 0..len(result.owners) {
+		let e = result.owners[i]
+		if !world.alive(g.living,e)||!world.has(p.agents,e)||!crowd.sound(result.agents[i]) { return false }
+	}
+	for i in 0..len(result.owners) { world.put(p.agents,result.owners[i],result.agents[i]) }
+	return true
+}
+
+fn _allow(g: game.Game, s: surface.Surface, e: pools.Entity, check: bool) -> bool {
+	if !eligible(g,e) { return false }
+	return !check||_supported(g,s,pools.get(g.transform,e).pos)
+}
+
+fn _accept(g: game.Game, s: surface.Surface, e: pools.Entity, f: frames.Frame, check: bool) -> bool {
+	let t = core.rules(g).types[pools.get(g.unit,e).type_]
+	return grid.passable_at(core.state(g).grid,f.origin,t.path_layer)&&(!check||_supported(g,s,f.origin))
+}
+
+fn _idle(g: game.Game, s: surface.Surface, p: people.Runtime, intent: Intent) -> bool {
+	let e = intent.agent
+	if pools.get(g.mobile,e).moving||len(pools.get(g.orders,e).queue)>0 { return false }
+	if let c = pools.find(g.combat,e) { if pools.alive(g.living,c.target_) { return false } }
+	if surface.ground_dist(s,pools.get(g.transform,e).pos,intent.target)<=num.ratio(7,10) { return false }
+	let previous = p.agents.data[world.row(p.agents,pools.in_world(e))]
+	return !ecs.same(previous.allocated,pools.in_world(intent.slot))||g.tick%16==long(pools.packed(e)%16)
+}
+
+fn advance(g: game.Game, p: people.Runtime, check: bool) -> bool {
+	if g.state==none||core.state(g).grid.surf==none { return false }
+	let s = pairs.the(core.state(g).grid.surf)
+	if let result = plan(g,s,p,g.tick,e=>_allow(g,s,e,check),(e,f)=>_accept(g,s,e,f,check)) {
+		let orders = filter(result.intents,x=>_idle(g,s,p,x))
+		if !commit(g,p,result) { return false }
+		for x in orders {
+			let order = unit.new_order()
+			order.type_ = unit.OrderType.Move
+			order.point = x.target
+			order.param = 1
+			core.issue(g,x.agent,order,true)
+		}
+		return true
+	}
+	return false
+}
+
+fn _tick(g: game.Game, p: people.Runtime, check: bool) { advance(g,p,check) }
+
+fn install(r: run.Run, items: [doc.Item], check: bool) -> people.Runtime! {
+	let p = people.bind(r,items,false)?
+	run.add(r,"crowd.surface_slots",false,g=>_tick(g,p,check))
+	return p
+}

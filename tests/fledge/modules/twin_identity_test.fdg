@@ -1,0 +1,81 @@
+use game/command
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/twin_hook
+use game_data as data
+
+fn _match(source:str) -> run.Run! {
+	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""health"":{""max"":40}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""income"",""command"":40000}]}")?
+	if source!="" { data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source)) }
+	let m = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+fn _edit(r:run.Run,text:str) -> run.EditResult = run.apply_data(r,"lua:income",data.bytes_of(text))
+
+test "Twin identity separates the module id from command parameters and survives save" {
+	let r = _match("")?
+	let source = "function tick(state) if state.id=='income' then state.v.owner=1 end end "+
+		"function command(mod,c) if mod.id=='income' then mod.v.cmd=c.param end end"
+	assert _edit(r,source)==run.EditResult.Ok
+	let c = command.new_command()
+	c.type_ = 40000
+	c.param = 42
+	native.command(r.g.core.native,c)
+	assert run.step(r)
+	let x = _match("")?
+	assert run.read(x,run.write(r))==""
+	let f = x.g.core.native.entries[0].fields
+	assert f["owner"]==1&&f["cmd"]==42
+	assert _edit(x,"function tick(s) s.id='other' end")==run.EditResult.Refused
+	assert run.data_state(x,"lua:income")==source
+	assert run.step(x)&&f["owner"]==1
+}
+
+test "Twin identity diagnostics count every failure but allow 64 distinct messages" {
+	let source = "function tick(s) if game.tick()<65 then error('first') else error('next') end end"
+	let r = _match(source)?
+	for _ in 0..66 { assert run.step(r) }
+	if let h = twin_hook.status(r.g,"income") {
+		assert h.errors==66&&h.last=="tick: income.twin.lua:1: next"&&len(h.logged)==2
+	} else { assert false }
+	assert _edit(r,"static")==run.EditResult.Ok
+	assert _edit(r,source)==run.EditResult.Ok
+	assert run.step(r)
+	if let h = twin_hook.status(r.g,"income") { assert h.errors==67 } else { assert false }
+}
+
+test "Twin identity bounded source cache retains active hook when full" {
+	let r = _match("")?
+	for i in 0..17 {
+		let source = "function tick(s) error('source"+str(i)+"') end"
+		assert _edit(r,source)==run.EditResult.Ok
+		assert run.step(r)
+	}
+	let b = r.g.core.native.bindings["income"]
+	assert len(b.cache)==2&&has(b.cache,b.current)
+	let previous = "function tick(s) error('source15') end"
+	assert has(b.cache,previous)&&b.cache[previous].errors==1
+	assert !has(b.cache,"function tick(s) error('source0') end")
+	assert _edit(r,previous)==run.EditResult.Ok&&run.step(r)
+	assert b.cache[previous].errors==2
+}
+
+test "Twin identity limits reports separately from the total error count" {
+	let source = "function tick(s) error('again') end"
+	let r = _match(source)?
+	if let h = twin_hook.status(r.g,"income") {
+		for i in 0..65 {
+			h.last = "tick: failure"+str(i)
+			twin_hook._report(h,r.g,"income")
+		}
+		assert len(h.logged)==64
+		assert has(h.logged,"tick: failure63")&&!has(h.logged,"tick: failure64")
+		assert run.step(r)&&h.errors==1&&h.last=="tick: income.twin.lua:1: again"
+		assert len(h.logged)==64
+	} else { assert false }
+}

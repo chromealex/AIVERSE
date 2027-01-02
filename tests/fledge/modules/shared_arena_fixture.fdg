@@ -1,0 +1,12 @@
+// tests/shared_match_test.cpp::arena, shared by crowd and commander sessions.
+const RULES = @"{""victory"":{""mode"":""survive"",""seconds"":3000},""resources"":{""gold"":{""kind"":""stock""}},
+	""armorTypes"":[""flesh"",""stone""],""damageTable"":{""bullet"":{""stone"":0.5},""arrow"":{""flesh"":1}},
+	""types"":{
+		""guard"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8,
+			""weapons"":[{""id"":""bow"",""range"":6,""damage"":10,""cooldown"":1,""damageType"":""arrow""}]},
+		""porter"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8},
+		""keep"":{""health"":{""max"":200,""armorType"":""stone""},""structure"":{""footprint"":[4,2]}}},
+	""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128,""roundTicks"":1000000,""respawnTicks"":40,
+		""weapon"":{""damage"":25,""intervalTicks"":4,""damageType"":""bullet""}}}"
+const MAP = @"{""size"":[32,32],""players"":[{""team"":1},{""team"":2}],""spawns"":[[8.5,0.01,4.5],[28.5,0.01,28.5]],
+	""colliders"":[{""id"":1,""min"":[-64,-2,-64],""max"":[96,0,96]}]}"

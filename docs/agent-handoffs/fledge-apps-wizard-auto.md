@@ -1,0 +1,13 @@
+# Wizard simulation selection in headless AUTO
+
+Registration edc2c4c1b0, implementation 8e41850fef. Latest shared progress measurement was 31.4% switched and 58.7% written.
+
+The compiler path in `apps/headless/fledge/Default.cmake` passes the verified checkout only for a project with a Wizard folder and no explicit rules override. `tools/fledge/headless_data.py` retains the ordinary project guards and ordered per-map entries. `tools/fledge/headless_lab.py` sends distinct sequences and the exact simulation source bytes as UTF-8 JSON to `engine/fledge/tools/wizard_catalog.fdg`. The interpreter runs the engine entry only. It calls `headless_rules.factory`, including `wizard_binding.read`, and accepts imports only from approved bindings and pinned handlers. No project Lua runs at configure time. Unrecognized or missing sources, malformed data and interpreter failure keep the native selection.
+
+A SHA-256 digest of the accepted input travels with the generated build rule. Every build rereads the project and checks that digest. The first prototype repeated interpreter startup at build time. The final check took 0.46 s versus 12.21 s for a fresh deterministic fixture configuration and 11.32 s for float in the same cache.
+
+## Checks
+
+- Ran `tests/tools/fledge_wizard_auto.py` with the pinned checkout and installed templates. Four maps cover no simulation, bonus only, tutorial only and raid plus both handlers with mixed line endings. Both number modes selected standalone. Replacing the steps with a require while preserving the timestamp failed the build guard. Reconfiguring declined that file, changed raid or bonus handlers, reversed order and unused Lua. Restoring the supported combination selected standalone again. Ordinary catalog checks also accepted boss_arena, extraction, perk_arena and scripted.
+- `tests/tools/fledge_wizard_binding.py --compare` with existing optimized arm64 native Lua and generic deterministic Fledge runners matched logs, saves, AI sidecars, cross-replay and cross-resume. Seed 7 ended at 89dd69f1622dbc8d for bonus and 9473e78176372aa2 with tutorial at tick 60. At 240 game seconds and zero workers both returned eb21ef7e1f42b738. After warmup, seven alternating runs gave median native and Fledge simulation times of 12 and 5 ms, elapsed 28.11 and 9.77 ms on this small scene. No match code changed.
+- Verified the previous arm64 deterministic generic kit against the final source inventory. The checker lives outside the staged game source set. Without a checkout that kit declined a bonus project in the CMake fixture. Compiler-free Wizard admission would require a separately trusted checker in the distribution. Keep native fallback until one exists.

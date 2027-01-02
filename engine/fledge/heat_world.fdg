@@ -56,6 +56,10 @@ fn heat_on[T: real.Real](w: ecs_world.World, zero: T) -> Heat[T] = Heat { w, vol
 
 // ---- one field
 
+fn defaults() -> heat.Config = heat.Config {
+	nx: 32, ny: 16, nz: 32, cell: 0.1, seconds: 0.05, speed: 60.0, ambient: 293.0, exchange: 12.0, warm_ground: false, drains: false
+}
+
 fn _limits(m: Matter) {
 	let r = heat.rates(m.f.c, m.used)
 	m.f.laws = r.laws
@@ -63,7 +67,7 @@ fn _limits(m: Matter) {
 	m.still = r.still
 }
 
-fn _calm(m: Matter) {
+fn calm(m: Matter) {
 	let t = heat.outside(m.f.c)
 	for i in 0..len(m.f.air) {
 		m.f.air[i] = t
@@ -77,7 +81,7 @@ fn matter(c: heat.Config) -> Matter! {
 	let n = c.nx*c.ny*c.nz
 	let m = Matter { f: heat.Field { c, laws: [], matter: array(n, 0), was: array(n, 0), energy: array(n, 0), air: array(n, 0), flow: array(n, 0) }, used: 0, passes: 1, still: 0, tick: 0, version: 1 }
 	_limits(m)
-	_calm(m)
+	calm(m)
 	return m
 }
 
@@ -103,7 +107,7 @@ fn box(m: Matter, x, y, z, wide, high, deep, cell: int, kelvin: f32) {
 		m.used = m.used|1<<(cell-1)
 		let before = m.passes
 		_limits(m)
-		if m.passes!=before { _calm(m) }
+		if m.passes!=before { calm(m) }
 	}
 	heat.fill(m.f, x0, y0, z0, x1, y1, z1, cell, kelvin)
 	m.version = m.version+(x1-x0)*(y1-y0)*(z1-z0)&0xFFFFFFFF
@@ -115,10 +119,56 @@ fn set_ambient(m: Matter, kelvin: f32) {
 		nx: c.nx, ny: c.ny, nz: c.nz, cell: c.cell, seconds: c.seconds, speed: c.speed, ambient: min(max(kelvin, 0.0), heat.HOTTEST), exchange: c.exchange, warm_ground: c.warm_ground,
 		drains: c.drains
 	}
-	_calm(m)
+	calm(m)
 }
 
-fn _advance[T: real.Real](h: Heat[T], m: Matter) -> heat.Report {
+fn set_cell(m: Matter, x, y, z, cell: int, kelvin: f32) {
+	if cell>=0&&cell<len(m.f.laws) { box(m, x, y, z, 1, 1, 1, cell, kelvin) }
+}
+
+fn named_box(m: Matter, x, y, z, wide, high, deep: int, name: str, kelvin: f32) -> bool {
+	let cell = cell_of(name)
+	if cell<0 { return false }
+	box(m, x, y, z, wide, high, deep, cell, kelvin)
+	return true
+}
+
+fn at(m: Matter, x, y, z: int) -> int {
+	let c = m.f.c
+	return heat.inside(c, x, y, z) ? int(m.f.matter[heat.index(c, x, y, z)]) : 0
+}
+
+fn solid(m: Matter, x, y, z: int) -> bool = heat.inside(m.f.c, x, y, z)&&is_solid(m, heat.index(m.f.c, x, y, z))
+
+fn kelvin(m: Matter, x, y, z: int) -> f32 {
+	let c = m.f.c
+	return heat.inside(c, x, y, z) ? f32(heat.temperature(m.f, heat.index(c, x, y, z)))/f32(heat.KELVIN) : c.ambient
+}
+
+fn temperatures(m: Matter) -> [int] {
+	let out = array(len(m.f.energy), 0)
+	for i in 0..len(out) { out[i] = heat.temperature(m.f, i) }
+	return out
+}
+
+fn energy(m: Matter) -> long {
+	var total: long = 0
+	for e in m.f.energy { total += e }
+	return total
+}
+
+// A compute pass can replace the energies without changing the array held by the simulation.
+fn take_energies(m: Matter, values: [int]) {
+	if len(values)!=len(m.f.energy) { return }
+	for i in 0..len(values) { m.f.energy[i] = values[i] }
+}
+
+fn advance[T: real.Real](h: Heat[T], m: Matter) -> heat.Report {
+	conduct(h, m)
+	return settle(m)
+}
+
+fn conduct[T: real.Real](h: Heat[T], m: Matter) {
 	let c = m.f.c
 	let room = (c.nx+2)*(c.ny+2)*(c.nz+2)
 	if len(h.t)<room {
@@ -126,6 +176,9 @@ fn _advance[T: real.Real](h: Heat[T], m: Matter) -> heat.Report {
 		h.g = array(room, 0)
 	}
 	heat.conduct(m.f, m.passes, m.still, h.t, h.g)
+}
+
+fn settle(m: Matter) -> heat.Report {
 	let r = heat.settle(m.f, m.tick)
 	m.tick = m.tick+1&0xFFFFFFFF
 	if r.melted+r.frozen+r.boiled+r.moved+r.fell+r.drained!=0 { m.version = m.version+1&0xFFFFFFFF }
@@ -158,19 +211,19 @@ fn step[T: real.Real](h: Heat[T], place: fn(ecs.Entity) -> space.Three[T]?, clim
 	for v in h.volumes.data {
 		let m = v.m
 		let cell = m.f.c.cell
-		var calm = true
+		var reset_air = true
 		if v.climate {
 			if let kelvin = climate(v.origin) {
 				set_ambient(m, kelvin)
-				calm = false
+				reset_air = false
 			}
 		}
-		if calm { _calm(m) }
+		if reset_air { calm(m) }
 		for x in near {
 			let o = space.gap(x.at, v.origin)
 			heat.blow(m.f, m.still, _float(o.x)/cell, _float(o.y)/cell, _float(o.z)/cell, _float(x.s.radius)/cell, _float(x.s.kelvin), _float(x.s.wind))
 		}
-		let r = _advance(h, m)
+		let r = advance(h, m)
 		v.melted += r.melted
 		v.frozen += r.frozen
 		v.boiled += r.boiled
@@ -261,7 +314,7 @@ fn _real(a: archive.Archive, x: f32) -> f32 {
 	return f32(encoding.f32_from_bits(u64(bits)))
 }
 
-fn _io_matter(a: archive.Archive, old: Matter) -> Matter {
+fn io_matter(a: archive.Archive, old: Matter) -> Matter {
 	let c = old.f.c
 	let nx = archive.signed(a, c.nx, 4)
 	let ny = archive.signed(a, c.ny, 4)
@@ -290,7 +343,7 @@ fn _io_matter(a: archive.Archive, old: Matter) -> Matter {
 			m.tick = tick
 			m.version = version
 			_limits(m)
-			_calm(m)
+			calm(m)
 			return m
 		}
 	}
@@ -313,7 +366,7 @@ fn _io_bytes(a: archive.Archive, list: [u8]) -> [u8] {
 }
 
 fn _io_volume[T: real.Real](a: archive.Archive, v: Volume[T]) -> Volume[T] {
-	let m = _io_matter(a, v.m)
+	let m = io_matter(a, v.m)
 	let origin = archive.point(a, v.origin)
 	let climate = archive.flag(a, v.climate)
 	let walls = archive.flag(a, v.walls)

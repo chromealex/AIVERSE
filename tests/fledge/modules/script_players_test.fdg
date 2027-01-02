@@ -1,0 +1,66 @@
+use game/components
+use game/game
+use game/game_core
+use game/game_data as kinds
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/rule_api as api
+use game/script_players as core
+use game/std_rules
+
+fn _match() -> game.Game! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":2},{""team"":1}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[3,3]}]}")
+	return setup.begin(w)?.run.g
+}
+
+test "script players snapshot, guard and defeat reason" {
+	let g = _match()?
+	let roster = core.players(g)
+	assert len(roster)==2&&roster[0].slot==1&&roster[0].team==2&&roster[1].team==1
+	assert !core.alive(g,0)&&core.alive(g,257)&&core.team_of(g,1)==2
+	assert core.presence(g,1)!=0&&core.presence(g,2)==0
+	let n = len(g.events)
+	api.set_defeat_guard(g,1,true)
+	assert !core.defeat(g,1,7)&&!core.defeat(g,3,7)&&len(g.events)==n
+	api.set_defeat_guard(g,1,false)
+	assert core.defeat(g,257,7)&&!core.alive(g,1)&&roster[0].alive
+	assert len(g.events)==n+1&&g.events[n].type_==components.EV_PLAYER_DEFEATED
+	assert g.events[n].player==1&&g.events[n].value_==7
+	assert core.defeat(g,1,9)&&len(g.events)==n+2
+	api.set_defeat_guard(g,2,true)
+	api.defeat(g,2)
+	assert !core.alive(g,2)&&len(g.events)==n+3
+}
+
+test "script players team arrays and victory snapshot" {
+	let g = _match()?
+	let s = game_core.state(g)
+	s.victory.mode = kinds.VictoryMode.Survive
+	s.victory.survive_seconds = num.ratio(3,2)
+	let v = core.victory_rules(g)
+	assert v.mode=="survive"&&v.limit_ticks==30&&!v.any_key_type
+	s.wave_players = [2]
+	let waves = core.wave_players(g)
+	waves[0] = 1
+	assert core.is_wave_player(g,2)&&!core.is_wave_player(g,1)
+	s.tickets = [num.zero(),num.of(3),num.of(7)]
+	s.score = [num.zero(),num.of(8)]
+	assert pairs.the(core.tickets(g,2))==num.of(7)&&pairs.the(core.score(g,1))==num.of(8)
+	assert core.score(g,2)==none&&core.tickets(g,-1)==none&&core.score(g,4294967297)==none
+	assert core.territory(g,1)==0&&core.territory_total(g)==64
+	core.set_winner(g,2)
+	assert core.winner(g)==2
+}
+
+test "script players normal elimination uses the same guard" {
+	let g = _match()?
+	game_core.state(g).victory.mode = kinds.VictoryMode.NoUnits
+	api.set_defeat_guard(g,2,true)
+	std_rules.sys_victory_rules(g)
+	assert core.alive(g,2)&&core.winner(g)<0
+	api.set_defeat_guard(g,2,false)
+	std_rules.sys_victory_rules(g)
+	assert !core.alive(g,2)&&core.winner(g)<0&&game_core.result(g)==2
+}

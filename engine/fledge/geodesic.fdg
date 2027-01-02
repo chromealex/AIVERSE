@@ -251,8 +251,10 @@ fn cell_under(s: Sphere, x0, y0, z0: long) -> int {
 }
 
 // The area of each cell with 4 corners, as `Sphere.areas`.
+fn quad_area(a,b,c,d: Point) -> long = (_twice_area(a,b,c)+_twice_area(a,c,d))/2
+
 fn quad_areas(corners: [Point]) -> [long] {
-	return map(range(0, len(corners)/4), i => (_twice_area(corners[4*i], corners[4*i+1], corners[4*i+2])+_twice_area(corners[4*i], corners[4*i+2], corners[4*i+3]))/2)
+	return map(range(0, len(corners)/4), i => quad_area(corners[4*i], corners[4*i+1], corners[4*i+2], corners[4*i+3]))
 }
 
 // The straight way between two points, rounded down.

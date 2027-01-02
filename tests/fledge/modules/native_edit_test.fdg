@@ -1,0 +1,99 @@
+use game/live_command as op
+use game/live_edits as edits
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_registry as reg
+use game/pairs
+use game/pools
+use game/project_modules as mods
+use game_data as data
+
+fn _write(fields:{str:long},owner,e:pools.Entity,v:[long]) -> bool {
+	if e!=owner||v[0]<0||v[0]>100 { return false }
+	fields["charge"] = v[0]
+	return true
+}
+fn _read(fields:{str:long},owner,e:pools.Entity) -> [long]? {
+	if e!=owner { return none }
+	return [fields["charge"]]
+}
+fn _setup(x:reg.Context,component,key:str,duplicate:bool) -> native.Entry! {
+	let n = x.r.g.core.native
+	n.legacy_ticks[x.id] = true
+	let fields:{str:long} = {"charge":3}
+	let owner = x.placed[0]
+	let f = edits.Field {component,name:key,title:"Charge",kind:edits.ValueKind.Whole}
+	reg.live_field(x,f,(e,v)=>_write(fields,owner,e,v),e=>_read(fields,owner,e))?
+	if duplicate { reg.live_field(x,f,(e,v)=>false,none)? }
+	f.name = "axis"
+	f.kind = edits.ValueKind.Three
+	reg.live_field(x,f,(e,v)=>false,none)?
+	return native.Entry {id:x.id,version:1,command:x.command,config:data.write(x.config),fields,
+		valid:(a,b)=>has(b,"charge")&&b["charge"]>=0&&b["charge"]<=100}
+}
+
+fn _start(component,key:str,duplicate:bool) -> setup.Played! {
+	let wish = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	wish.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""charges""}]}"
+	let d = reg.Definition {id:"charges",version:1,create:x=>_setup(x,component,key,duplicate)?}
+	return setup.begin_with(wish,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,[d]))?
+}
+
+test "native edit refuses builtin collisions, repeated and invalid field names" {
+	for i in 0..3 {
+		let component = i==0 ? "Unit" : "Meter"
+		let key = i==0 ? "hp" : (i==1 ? "bad name" : "charge")
+		if let _ = _start(component,key,i==2) { assert false }
+		else why { assert contains(why,"live edit field "+component+"."+key+" is invalid or already registered") }
+	}
+}
+
+fn _charge(m:setup.Played) -> long = pairs.the(edits.value(m.g,m.placed[0],"Unit","charge"))[0]
+
+test "native edit traces the declared value and survives replay, rollback and load" {
+	let m = _start("Unit","charge",false)?
+	let r = m.run
+	let e = m.placed[0]
+	let all_ = edits.fields_for(m.g)
+	assert len(all_)==len(edits.fields())+2
+	all_[len(all_)-2].name = "hidden"
+	assert _charge(m)==3&&run.trace_field(r,e,"Unit","charge")
+	let c = op.new_edit(op.SET_FIELD)
+	c.entity = e
+	c.component = "Unit"
+	c.field = "charge"
+	c.value = [101]
+	assert run.apply_edit(r,c,[])==run.EditResult.Refused&&_charge(m)==3&&len(run.boundary_edits(r))==0
+	let before = run.share_moment(r)
+	c.value = [88]
+	assert run.apply_edit(r,c,[])==run.EditResult.Ok&&_charge(m)==88
+	assert pairs.the(r.trace).value[0]==88
+	let other = _start("Unit","charge",false)?
+	assert _charge(other)==3&&run.apply_agreed(other.run,run.boundary_edits(r))==run.EditResult.Ok
+	assert _charge(other)==88&&run.checksum(other.run)==run.checksum(r)
+	let saved = run.write(r)
+	run.go_back(r,before)
+	assert _charge(m)==3&&run.read(r,saved)==""&&_charge(m)==88
+	let replay = _start("Unit","charge",false)?
+	replay.run.role = run.Role.Replay
+	for cmd in run.boundary_edits(other.run) { run.inject(replay.run,cmd) }
+	assert run.step(replay.run)&&run.step(other.run)
+	assert _charge(replay)==88&&run.checksum(replay.run)==run.checksum(other.run)
+}
+
+test "native edit validates arity, stale handles and missing readers before writes" {
+	let m = _start("Unit","charge",false)?
+	let c = op.new_edit(op.SET_FIELD)
+	c.entity = m.placed[0]
+	c.component = "Unit"
+	c.field = "axis"
+	c.value = [1]
+	assert !run.trace_field(m.run,c.entity,c.component,c.field)
+	assert run.apply_edit(m.run,c,[])==run.EditResult.Malformed
+	c.value = [1,2,3]
+	assert run.apply_edit(m.run,c,[])==run.EditResult.Refused
+	c.entity.gen++
+	assert run.apply_edit(m.run,c,[])==run.EditResult.StaleEntity
+	assert _charge(m)==3
+}

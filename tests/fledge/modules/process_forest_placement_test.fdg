@@ -1,0 +1,88 @@
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_forest_authority as auth
+use game/process_forest_config as config
+use game/process_forest_placement as placement
+use game/process_roots as roots
+use game_data as data
+use plant_soil as soil
+use process
+
+fn _file(name:str) -> data.Node! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+}
+
+fn _demo() -> setup.Wish! {
+	let rules = _file("rules.json")?
+	data.put(rules,"terrain",data.parse("{\"model\":\"heightfield\"}")?)
+	let m = _file("maps/planet.json")?
+	return setup.Wish {
+		rules:data.write(rules),map_:data.write(m),seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+}
+
+// checkScheduledPlanetForest in tests/world_processes_gamecore_native_test.cpp.
+fn _doc() -> data.Node! = data.parse("{\"growthInterval\":2,\"decayInterval\":3,\"nutrientInterval\":4,"+
+	"\"species\":[{\"id\":1,\"matureTicks\":2,\"lifespanTicks\":20,\"seedIntervalTicks\":2,\"inheritancePermille\":800,\"variationPermille\":100}],"+
+	"\"plants\":[{\"entity\":\"local_slot\",\"species\":1,\"key\":1}],\"weather\":[{\"entity\":\"local_slot\",\"x\":0,\"z\":0,\"coverageMetres\":64}]}")
+
+fn _marker(r:run.Run,m:data.Node,placed:[pools.Entity]) -> ! {
+	let p = placement.prepare(r,m,placed)?
+	let doc = _doc()?
+	let cfg = config.parse(doc,m)?
+	let weather = placement.point(p,data.member(doc,"weather").items[0])?
+	let result = placement.install(r,p,doc,cfg,none)?
+	let state = pairs.the(result.authority.state)
+	let bindings = pairs.the(result.roots.delivery).bindings
+	assert len(bindings)==1&&bindings[0].body_id=="terra"&&bindings[0].planted==weather.ground
+	assert len(state.land.plants)==1&&state.spacing==100&&state.bedrock== -1000000
+	let plant = state.land.plants[0]
+	assert plant.roots.kind==soil.TREE&&plant.care.age==2&&plant.care.ripe==2&&plant.care.life==20&&plant.care.food==500
+	assert plant.id.key==1&&plant.hold_of.key==1&&!plant.hold.falls
+	// Independently packed native W,H,body count and (id,size,radius,rowBase)
+	// for the 32/16 grid and both Real representations from Hash.h.
+	assert state.recipe==(num.FLOAT ? "planet-forest-190167649504862964" : "planet-forest-2269898492633724036")
+}
+
+test "forest placement resolves the native local_slot tree and weather point" {
+	setup.begin_with(_demo()?,(r,s,rules,m,placed)=>_marker(r,m,placed))?
+}
+
+fn _mixed(r:run.Run,m:data.Node,placed:[pools.Entity]) -> ! {
+	let p = placement.prepare(r,m,placed)?
+	for invalid in ["{\"entity\":\"missing\"}","{\"entity\":\"local_slot\",\"at\":{}}",
+		"{\"at\":{\"body\":\"terra\",\"face\":0.5,\"x\":2,\"y\":3}}","{\"at\":{\"body\":\"moon\",\"face\":0,\"x\":17,\"y\":0}}"] {
+		if let _ = placement.point(p,data.parse(invalid)?) { assert false } else why { assert starts_with(why,"planetForest") }
+	}
+	let d = roots.install(r)?
+	let doc = _doc()?
+	let plants = data.member(doc,"plants")
+	data.put(plants.items[0],"habit",data.text_of("grass"))
+	data.put(plants.items[0],"key",data.number_of(2))
+	let shrub = data.parse("{\"at\":{\"body\":\"moon\",\"face\":5,\"x\":16,\"y\":8.5},\"habit\":\"shrub\",\"key\":2,\"species\":1,\"ageTicks\":0}")?
+	push(plants.items,shrub)
+	data.put(doc,"baselineNutrients",data.number_of(375))
+	let cfg = config.parse(doc,m)?
+	if let _ = placement.install(r,p,doc,cfg,d) { assert false } else why { assert why=="planetForest plant identity" }
+	assert kept._find(r.parts,auth.ID)<0&&len(pairs.the(d.delivery).bindings)==0
+	data.put(shrub,"key",data.number_of(1))
+	let result = placement.install(r,p,doc,cfg,d)?
+	let land = pairs.the(result.authority.state).land
+	let bound = pairs.the(d.delivery).bindings
+	assert len(bound)==2&&bound[0].body_id=="moon"&&bound[0].id.key==1&&bound[1].body_id=="terra"
+	assert land.plants[0].roots.kind==soil.SHRUB&&land.plants[0].care.age==0&&land.plants[0].care.food==375
+	assert land.plants[1].roots.kind==soil.GRASS&&land.plants[1].hold_kind==soil.GRASS
+	assert land.plants[1].hold.holds==1000&&land.plants[1].roots.radius==0
+	data.put(data.member(m,"entities").items[0],"id",data.text_of("local_slot"))
+	if let _ = placement.prepare(r,m,placed) { assert false } else why { assert why=="planetForest duplicate entity id" }
+}
+
+test "forest placement shares bank delivery, rejects malformed placements and orders mixed habits" {
+	setup.begin_with(_demo()?,(r,s,rules,m,placed)=>_mixed(r,m,placed))?
+}

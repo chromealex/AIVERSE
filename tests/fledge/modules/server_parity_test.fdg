@@ -1,0 +1,114 @@
+use game/ai_controllers as ai
+use game/archive
+use game/command
+use game/match_judge as judge
+use game/match_letters as letters
+use game/match_setup as setup
+use game/netbot as bot
+use game/num
+use game/replay
+use game/server_data as projects
+use game/server_session as session
+use game_texts as texts
+use map_info
+use match_host as host
+use net_conn
+use server_options as options
+
+fn _file(file:str) -> str! {
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[9,9]}]}")
+	if file=="tiny/game.json" { return @"{""id"":""arena""}" }
+	if file=="tiny/rules.json" { return wish.rules }
+	if file=="tiny/map.json" { return wish.map_ }
+	fail("missing file")
+}
+
+fn _configure(events:[str]) -> session.Extension! {
+	push(events,"configure")
+	return session.Extension {start:s=>_start(),update:t=>push(events,"update"),close:()=>push(events,"release")}
+}
+
+fn _start() -> ! {}
+fn _listen() -> session.Listeners! { fail("listener failed") }
+fn _random(bytes:[u8]) {}
+
+test "Server parity releases configured extensions on every early return" {
+	for next in ["missing","test=gone","test"] {
+		let events:[str] = []
+		let status = [0]
+		let a = options.parse(["--extension","test","--extension",next],_file,_random)?
+		let f = session.Factory {name:"test",configure:(d,c)=>_configure(events)}
+		if let _ = session.open(a,[f],_file,"",0,(s,x)=>_listen(),line=>push(events,line),status) { assert false }
+		else why {
+			if next=="test" {
+				assert why=="listener failed"&&status[0]==1
+				assert join(events,",")=="configure,configure,release,release"
+			} else {
+				assert status[0]==2&&join(events,",")=="configure,release"
+			}
+		}
+	}
+}
+
+test "Server parity arbiter retains executed commands like SimConfig" {
+	let d = projects.load("tiny","map.json",_file)?
+	let c = command.new_command()
+	c.player = 1
+	c.seq = 13
+	let a = archive.writer()
+	replay.command_io(a,c)
+	let file = host.Case {game:"arena",map_file:"map.json",sum:d.sum,seed:1,ticks:20,delay:2,end:1,commands:a.data,count:1,sums:[]}
+	let t = judge.begin(file,(id,name)=>projects._files(d))
+	if let result = judge.advance(t,0) { assert result.good } else { assert false }
+	if let r = t.run { assert r.record&&len(r.executed)==1&&r.executed[0].seq==13 } else { assert false }
+}
+
+fn _turn(t:ai.Turn,seen:[long]) {
+	let c = command.new_command()
+	c.player = 1
+	push(seen,len(t.executed))
+	push(seen,t.submit(c))
+}
+
+fn _seat(seen:[long]) -> ai.Seat = ai.Seat {
+	continuation:none,
+	update:(g,t)=>_turn(t,seen),through:a=>true,copy:()=>_seat(seen)
+}
+
+test "Server parity bot gives registered controllers the peer history and delivery tick" {
+	if num.FLOAT { return }
+	let chart = map_info.MapInfo {file:"map.json",title:"Arena",sum:1,teams:[1,2]}
+	let a = bot.parse(["--quiet"],"tiny")?
+	let log:[str] = []
+	let s = bot.State {a,bots:[],maps:[chart],chosen:chart,loc:texts.nothing(),read:_file,random:()=>u64(9),out:x=>push(log,x),last:0,code:0}
+	bot.start(s,"arena",x=>net_conn.pair(net_conn.usual_pair())[0])?
+	let b = s.bots[0]
+	let start = letters.Start {room:1,seed:1,rules:host.usual_rules(),chart,game:"arena",players:[],slot:1,slots:[1],goes_on:false}
+	b.net.start = start
+	bot._attach(s,b,start)?
+	if let p = b.net.peer {
+		let seen:[long] = []
+		p.run.g.core.ai_kind = ai.AIControllerKind {name:"probe",point_stats:false}
+		p.run.g.core.ai_factory = ai.Factory {create:(slot,seed)=>_seat(seen)}
+		p.next = 44
+		push(p.run.executed,command.new_command())
+		bot._advance(s,b,1,0.0)
+		assert p.run.record&&len(seen)==2&&seen[0]==1&&seen[1]==44
+	} else { assert false }
+	bot.close(s)
+}
+
+test "Server parity last extension registration wins and diagnostics use sorted names" {
+	let old:[str] = []
+	let events:[str] = []
+	let status = [0]
+	let first = session.Factory {name:"z",configure:(d,c)=>_configure(old)}
+	let other = session.Factory {name:"a",configure:(d,c)=>_configure(old)}
+	let last = session.Factory {name:"z",configure:(d,c)=>_configure(events)}
+	let a = options.parse(["--extension","z","--extension","missing"],_file,_random)?
+	if let _ = session.open(a,[first,other,last],_file,"",0,(s,x)=>_listen(),line=>push(events,line),status) { assert false }
+	else why {
+		assert why=="error: no server extension 'missing' in this build (have: a, z)"
+		assert len(old)==0&&join(events,",")=="configure,release"
+	}
+}

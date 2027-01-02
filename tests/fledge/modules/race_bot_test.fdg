@@ -1,0 +1,93 @@
+use game/race_bot as bot
+use game/vehicle_files as files
+use game/match_run as run
+use game/match_setup as setup
+use game/drive_setup
+use game/pairs
+use game/vec
+use game/num
+
+fn _p(x,y,z:long) -> vec.V3 = vec.V3 { x:num.of(x), y:num.of(y), z:num.of(z) }
+fn _square() -> [vec.V3] = [_p(0,0,0), _p(0,4,16), _p(16,0,16), _p(16,0,0)]
+
+test "race line owns points and wraps distance and segment windows" {
+	let points = _square()
+	let line = pairs.the(drive_setup.race_line(points))
+	points[1] = points[0]
+	assert bot.valid3(line)&&line.length==num.of(64)
+	assert files.race_line(points)==none&&bot.make_race_line([])==none
+	assert bot.make_race_line(array(4097,points[0]))==none
+	let hint = [long(4294967295)]
+	assert bot.race_line_progress(line,_p(8,999,16),hint,1)==num.of(24)&&hint[0]==1
+	for high in [long(2147483647),2147483648,2147483649,4294967294,4294967295] {
+		let full = [high]
+		let reduced = [high%4]
+		assert bot.race_line_progress(line,_p(3,0,4),full,1)==bot.race_line_progress(line,_p(3,0,4),reduced,1)
+		assert full[0]==reduced[0]
+	}
+	assert bot.race_line_progress(line,_p(0,0,8),hint,999)==num.of(8)&&hint[0]==0
+	let at = bot.race_line_point(line,num.of(-56))
+	assert at.point==_p(0,2,8)&&at.side.x==num.one()&&at.side.y==num.zero()
+	assert bot.race_line_point(line,num.of(128)).point==_p(0,0,0)
+}
+
+test "vehicle data uses all eleven settings while retaining controller defaults" {
+	let settings = files.read_race(@"{""vehicles"":{""botLookaheadMilli"":7500,""botLookaheadTimeMilli"":520,
+	""botMaxSpeedMilli"":43000,""botCornerAccelMilli"":11000,""botBrakeDecelMilli"":7000,""botBrakeHorizonMilli"":64000,
+	""botSteerGainMilli"":1250,""botLaneOffsetMilli"":1700,""botOvertakeDistanceMilli"":12000,
+	""botSkillMilli"":900,""botRubberBandMilli"":150}}","race",20)?
+	let c = settings.session.bot
+	let r = bot.rules(c)
+	assert bot.valid2(c)&&r.skill==900&&r.band==150
+	let vals:[long] = [7500,520,43000,11000,7000,64000,1000,1250,100,1700,50,12000,3000,5000,2000,10000,0,15000]
+	for i in 0..18 { assert r.numbers[i]==num.ratio(vals[i],1000) }
+	c.skill_milli = 99
+	assert !bot.valid2(c)
+}
+
+test "race bot refuses invalid and repeated decisions without writing state" {
+	let line = pairs.the(bot.make_race_line(_square()))
+	let c = bot.usual()
+	let s = bot.new_race_bot_state()
+	let car = bot.RaceBotOpponent { id:2, position:_p(0,0,6), velocity:_p(0,0,1) }
+	let view = bot.RaceBotView { position:_p(0,0,0), velocity:_p(0,0,4), yaw:num.zero(), place:2, racers:2, opponents:[car] }
+	let first = pairs.the(bot.step_race_bot(c,line,s,1,view))
+	assert s.initialized&&s.last_tick==1&&bot.valid(s)&&first.overtaking==s.overtaking
+	let prepared = bot.prepare(c,line)
+	let other = bot.new_race_bot_state()
+	let same = pairs.the(bot.step_prepared(prepared,other,1,view))
+	assert same.target_==first.target_&&same.target_speed==first.target_speed&&same.overtaking==first.overtaking
+	assert same.input.throttle==first.input.throttle&&same.input.steer==first.input.steer&&same.input.brake==first.input.brake
+	assert bot.step_prepared(prepared,other,1,view)==none
+	let old = bot.clone_race_bot_state(s)
+	assert bot.step_race_bot(c,line,s,1,view)==none&&bot.step_race_bot(c,line,s,0,view)==none
+	view.place = 0
+	assert bot.step_race_bot(c,line,s,2,view)==none
+	view.place = 1
+	view.opponents = map(range(0,257),i => car)
+	assert bot.step_race_bot(c,line,s,3,view)==none
+	assert s.last_tick==1&&s.segment==old.segment&&s.lane==old.lane&&s.lane_target==old.lane_target&&s.overtaking==old.overtaking
+}
+
+fn _open() -> run.Run! {
+	let wish = setup._small(@"{""size"":[16,16],""players"":[{""team"":1},{""team"":2,""bot"":true}],
+	""entities"":[{""type"":""guy"",""owner"":1,""pos"":[2,2]},{""type"":""guy"",""owner"":2,""pos"":[13,13]},
+	{""type"":""sedan"",""owner"":0,""pos"":[8,6]},{""type"":""sedan"",""owner"":0,""pos"":[10,6]}],
+	""race"":{""checkpoints"":[{""x"":9,""z"":8,""width"":6},{""x"":9,""z"":12,""width"":6}],
+	""grid"":[{""x"":8,""z"":6},{""x"":10,""z"":6}],""line"":[[9,6],[9,12],[3,12],[3,6]]}}")
+	wish.rules = @"{""types"":{""guy"":{""health"":{""max"":100},""move"":{""speed"":4,""radius"":0.3}},
+	""sedan"":{""health"":{""max"":400},""move"":{""speed"":0,""radius"":0.5}}},
+	""victory"":{""mode"":""survive"",""seconds"":600},""topDown"":{""heroes"":[""guy""]},
+	""driving"":{""metersPerCell"":4,""vehicles"":{""sedan"":{""length"":1.1,""width"":0.5}}},""race"":{""countdownTicks"":0,""vehicles"":{""botSkillMilli"":920}}}"
+	wish.seed = 7
+	return setup.begin(wish)?.run
+}
+
+test "the headless vehicle host actually runs the second seat bot" {
+	let r = _open()?
+	assert run.step(r)&&run.step(r)
+	let rs = pairs.the(r.g.race_state)
+	assert rs.started&&has(rs.session.bots,2)
+	let driver = rs.session.bots[2]
+	assert driver.initialized&&driver.last_tick==rs.session.last_input_tick
+}

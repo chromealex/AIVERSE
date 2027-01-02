@@ -28,8 +28,19 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
         endif()
     endif()
 endif()
-project(NEMI VERSION 5.2.0 LANGUAGES C CXX)
+option(NEMI_HEADLESS_ONLY "Build only the standalone Fledge match runner without a C++ toolchain" OFF)
+set(_nemi_languages C)
+if(NOT NEMI_HEADLESS_ONLY)
+    list(APPEND _nemi_languages CXX)
+endif()
+project(NEMI VERSION 5.2.2 LANGUAGES ${_nemi_languages})
+# Reconfiguring to a native or project-specific runner invalidates the SDK producer.
+unset(NEMI_HEADLESS_DISTRIBUTION_ARCHES CACHE)
 include(platform/cmake/PortablePaths.cmake)
+if(NEMI_HEADLESS_ONLY)
+    include(apps/headless/fledge/Only.cmake)
+    return()
+endif()
 include(platform/cmake/WebToolchain.cmake)
 include(platform/cmake/WebExceptions.cmake)
 include(platform/cmake/WebShaderWarmup.cmake)
@@ -266,9 +277,22 @@ if(NEMI_PLATFORM STREQUAL "macos" AND NEMI_BUILD_TESTS)
     enable_language(OBJCXX)
 endif()
 option(NEMI_BUILD_HEADLESS "Build headless runner" ${NEMI_DESKTOP})
+if(NOT "${NEMI_FLEDGE_COMPILED_BINDINGS}" STREQUAL "" AND NOT NEMI_BUILD_HEADLESS)
+    message(FATAL_ERROR "NEMI_FLEDGE_COMPILED_BINDINGS requires standalone Fledge headless")
+endif()
+if(NOT "${NEMI_FLEDGE_SCRIPT_BINDINGS}" STREQUAL "" AND (NOT NEMI_BUILD_HEADLESS OR NOT NEMI_FLEDGE_INTERPRETER))
+    message(FATAL_ERROR "NEMI_FLEDGE_SCRIPT_BINDINGS requires standalone headless with NEMI_FLEDGE_INTERPRETER=ON")
+endif()
 option(NEMI_BUILD_CLIENT "Build the game client" ON)
 option(NEMI_BUILD_TOOLS "Build nemibuild packager" ${NEMI_DESKTOP})
 option(NEMI_BUILD_SERVER "Build the network game server and the network bot client" ${NEMI_DESKTOP})
+if(NEMI_BUILD_HEADLESS OR NEMI_BUILD_SERVER)
+    set(NEMI_FLEDGE_SOURCE "" CACHE PATH "Pinned Fledge source checkout with a release compiler")
+endif()
+if(NEMI_BUILD_SERVER)
+    set(NEMI_FLEDGE_NETWORK AUTO CACHE STRING "Standalone server, netbot, city and battle (AUTO, ON or OFF)")
+    set_property(CACHE NEMI_FLEDGE_NETWORK PROPERTY STRINGS AUTO ON OFF)
+endif()
 
 # Register Objective-C++ in the ROOT directory before creating any targets.
 # CMake does not propagate a language enabled only in a child directory back
@@ -331,52 +355,7 @@ if(NEMI_TEXTURE_WITH_LIBKTX)
     target_compile_definitions(nemi_texture_libktx INTERFACE NEMI_TEXTURE_WITH_LIBKTX=1)
 endif()
 
-# Sample games: the official template packages of the package catalog (AIVERSE-PACKAGES), installed into one
-# folder by tools/pkg/fetch_templates.py and named by engine id (skirmish, mushrooms, ...). Tests, the default
-# client content and CI read them from here; the engine repository itself carries no games.
-if(DEFINED ENV{NEMI_TEMPLATES_DIR})
-    set(_nemi_templates_default "$ENV{NEMI_TEMPLATES_DIR}")
-elseif(DEFINED ENV{NEMI_PACKAGES_HOME})
-    set(_nemi_templates_default "$ENV{NEMI_PACKAGES_HOME}/templates")
-elseif(WIN32 AND DEFINED ENV{USERPROFILE})
-    set(_nemi_templates_default "$ENV{USERPROFILE}/.nemi/packages/templates")
-else()
-    set(_nemi_templates_default "$ENV{HOME}/.nemi/packages/templates")
-endif()
-file(TO_CMAKE_PATH "${_nemi_templates_default}" _nemi_templates_default)
-set(NEMI_TEMPLATES_DIR "${_nemi_templates_default}" CACHE PATH "Installed template packages (sample games)")
-file(TO_CMAKE_PATH "${NEMI_TEMPLATES_DIR}" NEMI_TEMPLATES_DIR)
-option(NEMI_FETCH_TEMPLATES "Install the template packages at configure time when they are missing" ON)
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
-if(NEMI_BUILD_TESTS)
-    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/test-python.txt" CONTENT "$<$<BOOL:${Python3_Interpreter_FOUND}>:${Python3_EXECUTABLE}\n>")
-endif()
-if(NEMI_FETCH_TEMPLATES AND NOT EXISTS "${NEMI_TEMPLATES_DIR}/skirmish/game.json")
-    if(Python3_Interpreter_FOUND)
-        message(STATUS "Installing the template packages into ${NEMI_TEMPLATES_DIR}")
-        execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/fetch_templates.py"
-                                --out "${NEMI_TEMPLATES_DIR}" RESULT_VARIABLE _nemi_fetch OUTPUT_QUIET)
-        if(NOT _nemi_fetch EQUAL 0)
-            message(WARNING "Could not install the template packages (offline?): tests that play the sample games will fail. "
-                            "Run python3 tools/pkg/fetch_templates.py later.")
-        endif()
-    endif()
-endif()
-if(NOT NEMI_PORTABLE_PATHS)   # packages resolve it at run time (engine/platform/TemplatesDir.h)
-    add_compile_definitions(NEMI_TEMPLATES_DIR="${NEMI_TEMPLATES_DIR}")
-endif()
-add_custom_target(nemi_fetch_templates
-    COMMAND "$<IF:$<BOOL:${Python3_EXECUTABLE}>,${Python3_EXECUTABLE},python3>" "${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/fetch_templates.py" --out "${NEMI_TEMPLATES_DIR}"
-    COMMENT "Installing / updating the template packages" VERBATIM)
-
-# Game being built (nemibuild overrides these).
-set(NEMI_CONTENT_DIR "${NEMI_TEMPLATES_DIR}/skirmish" CACHE PATH "Game content folder (contains game.json)")
-# build folders configured when the sample games lived in the engine (games/, then templates/) keep working
-if(NOT EXISTS "${NEMI_CONTENT_DIR}/game.json" AND NEMI_CONTENT_DIR MATCHES "/(games|templates)/([^/]+)/?$")
-    if(EXISTS "${NEMI_TEMPLATES_DIR}/${CMAKE_MATCH_2}/game.json")
-        set(NEMI_CONTENT_DIR "${NEMI_TEMPLATES_DIR}/${CMAKE_MATCH_2}" CACHE PATH "Game content folder (contains game.json)" FORCE)
-    endif()
-endif()
+include(platform/cmake/TemplatePackages.cmake)
 set(NEMI_ENGINE_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/engine/assets")
 set(NEMI_GAME_NAME "Nemi Game" CACHE STRING "Display name")
 set(NEMI_GAME_ID "com.aiverse.game" CACHE STRING "Bundle / application id")
@@ -494,6 +473,7 @@ add_library(nemi_engine STATIC
     engine/core/Fixed.cpp
     engine/core/FixedMath.cpp
     engine/spatial/CubeSphere.cpp
+    engine/game/Surface.cpp   # of engine/spatial/Surface.h; caves on planets need it without the game
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
     engine/render/CameraSettings.cpp
@@ -528,6 +508,9 @@ target_link_libraries(nemi_engine PUBLIC nemi_fledge)
 # Parts of nemi_fledge call the documents and rules of nemi_engine, and those call nemi_fledge: CMake
 # repeats both on the command line, as a linker reads each library once.
 target_link_libraries(nemi_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
+if(TARGET nemi_editor_fledge)
+    target_link_libraries(nemi_editor_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
+endif()
 
 # A direct engine build must enforce the same policy with CTest disabled.
 # Run on every build so newly added source files are checked without reconfiguration.
@@ -645,7 +628,6 @@ add_library(nemi_game STATIC
     engine/game/MapHpa.cpp
     engine/game/MapGridSphere.cpp
     engine/game/FlowField.cpp
-    engine/game/Surface.cpp
     engine/game/GameCore.cpp
     engine/game/TransmuteMap.cpp
     engine/game/GameCoreAccess.cpp
@@ -655,7 +637,6 @@ add_library(nemi_game STATIC
     engine/game/ProjectilePrograms.cpp
     engine/game/Combat.cpp
     engine/game/SharedMatch.cpp
-    engine/game/Vision.cpp
     engine/game/FogMemory.cpp
     engine/game/Triggers.cpp
     engine/game/Dungeon.cpp
@@ -845,11 +826,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_derived COMMAND nemi_ecs_derived_test)
     set_tests_properties(ecs_derived PROPERTIES ENVIRONMENT "NEMI_VISION=check")
 
-    add_executable(nemi_parallel_tick_test tests/game/parallel_tick.cpp)
-    target_include_directories(nemi_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_parallel_tick_test PRIVATE nemi_game)
-    add_test(NAME parallel_tick COMMAND nemi_parallel_tick_test)
-
     add_executable(nemi_map_waves_test tests/game/map_waves.cpp)
     target_include_directories(nemi_map_waves_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_map_waves_test PRIVATE nemi_game)
@@ -863,6 +839,9 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_script_data_test tests/game/script_data.cpp)
     target_link_libraries(nemi_script_data_test PRIVATE nemi_game)
     add_test(NAME script_data COMMAND nemi_script_data_test)
+    add_executable(nemi_core_access_test tests/game/core_access.cpp)
+    target_link_libraries(nemi_core_access_test PRIVATE nemi_game)
+    add_test(NAME core_access_native COMMAND nemi_core_access_test)
     add_executable(nemi_native_system_test tests/game/native_system.cpp examples/genres/rts/idle/native/GameRules.cpp
         examples/native/income/Income.cpp)
     target_link_libraries(nemi_native_system_test PRIVATE nemi_game)
@@ -1194,9 +1173,6 @@ if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/battle/BattleLoad
     add_library(nemi_battle_load STATIC apps/battle/BattleLoad.cpp)
     target_link_libraries(nemi_battle_load PUBLIC nemi_net_server)
     target_include_directories(nemi_battle_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-    # RTS-module battles (top-down projects: topdown_arena, extraction, Drone Fall) on the same harness (agent-df-hero-net)
-    add_library(nemi_battle_units STATIC apps/battle/UnitBattle.cpp)
-    target_link_libraries(nemi_battle_units PUBLIC nemi_battle_load nemi_game)
 endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
     add_library(nemi_net_game STATIC apps/server/GameData.cpp)
@@ -3833,10 +3809,36 @@ if(NEMI_BUILD_GAMECORE_MODULE_PARITY)
 endif()
 
 if(NEMI_BUILD_HEADLESS)
-    add_executable(nemi_headless apps/headless/main.cpp)
-    target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
-    target_link_libraries(nemi_headless PRIVATE NEMI::lib_puzzle_solvers)   # --softlock: puzzles of the map
-    if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+    include(apps/headless/fledge/Default.cmake)
+    nemi_select_headless(_use_fledge_headless _community_checkout)
+    if(_use_fledge_headless)
+        include(apps/headless/fledge/Program.cmake)
+    elseif(NOT "${NEMI_FLEDGE_COMPILED_BINDINGS}" STREQUAL "")
+        message(FATAL_ERROR "NEMI_FLEDGE_COMPILED_BINDINGS requires an eligible standalone Fledge project and compiler")
+    elseif(NEMI_FLEDGE_INTERPRETER)
+        message(FATAL_ERROR "NEMI_FLEDGE_INTERPRETER requires standalone Fledge headless. Check the project, compiler pin and NEMI_FLEDGE_HEADLESS setting.")
+    else()
+        add_executable(nemi_headless apps/headless/main.cpp)
+        target_link_libraries(nemi_headless PRIVATE nemi_game)
+        if(NEMI_PLATFORM STREQUAL "macos" AND NOT NEMI_NATIVE_HOT_RELOAD
+           AND NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt"
+           AND NOT NEMI_PLUGIN_SOURCES AND NOT NEMI_PLUGIN_FRAMEWORKS
+           AND NOT NEMI_PROTECTED_KEY AND NOT NEMI_PROTECT_CONTENT AND NOT NEMI_PROTECT_SERVER_URL)
+            # Ordinary offline matches do not use the platform HTTP stack.
+            # Retain Foundation for debug, native extensions and protected hosts.
+            set_property(TARGET nemi_headless PROPERTY NEMI_HEADLESS_NO_APPLE_SERVICES ON)
+            target_link_options(nemi_headless PRIVATE "$<$<CONFIG:Release>:LINKER:-dead_strip>")
+        endif()
+    endif()
+    if(_community_checkout)
+        include(apps/headless/fledge/Community.cmake)
+        nemi_add_community("${_community_checkout}")
+    endif()
+    if((NEMI_FLEDGE_COMMUNITY_KIT OR _nemi_headless_kit OR NOT _use_fledge_headless) AND NOT TARGET nemi_community_llm_host)
+        include("${PROJECT_SOURCE_DIR}/apps/headless/fledge/Community.cmake")
+        nemi_add_community_kit()
+    endif()
+    if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT TARGET nemi_community_llm_host)
         add_executable(nemi_community_llm_host
             apps/headless/CommunityLlmHost.cpp
             examples/native/universal_ai_gather/native/GatherModule.cpp)
@@ -3844,11 +3846,39 @@ if(NEMI_BUILD_HEADLESS)
     endif()
 endif()
 
+# Inspect the path batches owned by the selected simulation. The Fledge
+# test uses the complete grid, crowd, rollback and template workloads.
+if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
+    if(NEMI_BUILD_HEADLESS AND _use_fledge_headless AND NOT _nemi_headless_kit)
+        set(_match_suite "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_match_suite.py"
+            --compiler "${_compiler}" --templates "${NEMI_TEMPLATES_DIR}" --work "${_work}"
+            --numeric-mode "${NEMI_NUMERIC_MODE}")
+        add_custom_target(nemi_parallel_tick_test COMMAND ${_match_suite} parallel_tick VERBATIM)
+        add_test(NAME parallel_tick COMMAND ${_match_suite} parallel_tick)
+        # Native shared_match and ecs_derived also audit runtime access in C++.
+        add_test(NAME fledge_shared_match COMMAND ${_match_suite} shared_match)
+        add_test(NAME fledge_ecs_derived COMMAND ${_match_suite} ecs_derived)
+        set_tests_properties(parallel_tick fledge_shared_match fledge_ecs_derived
+            PROPERTIES RUN_SERIAL TRUE TIMEOUT 1200)
+    else()
+        add_executable(nemi_parallel_tick_test tests/game/parallel_tick.cpp)
+        target_include_directories(nemi_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(nemi_parallel_tick_test PRIVATE nemi_game)
+        add_test(NAME parallel_tick COMMAND nemi_parallel_tick_test)
+    endif()
+endif()
+
 if(NEMI_BUILD_SERVER)
-    add_executable(nemi_server apps/server/main.cpp)
-    target_link_libraries(nemi_server PRIVATE nemi_net_game)
-    add_executable(nemi_netbot apps/netbot/main.cpp)
-    target_link_libraries(nemi_netbot PRIVATE nemi_net_game nemi_i18n)
+    include(apps/server/fledge/Default.cmake)
+    nemi_select_network(_standalone_network)
+    if(_standalone_network)
+        include(apps/server/fledge/Programs.cmake)
+    else()
+        add_executable(nemi_server apps/server/main.cpp)
+        target_link_libraries(nemi_server PRIVATE nemi_net_game)
+        add_executable(nemi_netbot apps/netbot/main.cpp)
+        target_link_libraries(nemi_netbot PRIVATE nemi_net_game nemi_i18n)
+    endif()
 endif()
 # Hosted battles (agent-net-mobile): battle tool (the load harness library is defined next to nemi_net_server).
 # The persistent city server (docs/city-server.md): one authoritative simulation, clients get what is near them.
@@ -3857,14 +3887,24 @@ target_link_libraries(nemi_net_city PUBLIC nemi_net nemi_game)
 target_include_directories(nemi_net_city PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(nemi_net_city_meta STATIC engine/net/city/CityMeta.cpp)   # accounts in the meta service (module "world")
 target_link_libraries(nemi_net_city_meta PUBLIC nemi_net_city nemi::meta NEMI::meta_world)
-if(NEMI_BUILD_SERVER)
+if(NEMI_BUILD_SERVER AND NOT TARGET nemi_city)
     add_executable(nemi_city apps/city/main.cpp)
     target_link_libraries(nemi_city PRIVATE nemi_net_city nemi_net_city_meta)
 endif()
 
-if(NEMI_BUILD_SERVER AND TARGET nemi_battle_load)
-    add_executable(nemi_battle apps/battle/main.cpp)
-    target_link_libraries(nemi_battle PRIVATE nemi_battle_load nemi_battle_units)
+if(TARGET nemi_battle_load AND NOT TARGET nemi_battle AND (NEMI_BUILD_SERVER OR NEMI_BUILD_TESTS))
+    include(apps/battle/fledge/Default.cmake)
+    nemi_select_battle(_standalone_battle)
+    if(_standalone_battle)
+        include(apps/battle/fledge/Program.cmake)
+    else()
+        add_library(nemi_battle_units STATIC apps/battle/UnitBattle.cpp)
+        target_link_libraries(nemi_battle_units PUBLIC nemi_battle_load nemi_game)
+        if(NEMI_BUILD_SERVER)
+            add_executable(nemi_battle apps/battle/main.cpp)
+            target_link_libraries(nemi_battle PRIVATE nemi_battle_load nemi_battle_units)
+        endif()
+    endif()
 endif()
 
 if(NEMI_BUILD_TESTS)
@@ -3875,10 +3915,12 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(nemi_net_tests PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         ENVIRONMENT "NEMI_TEMPLATES_DIR=${NEMI_TEMPLATES_DIR}")
     if(TARGET nemi_battle_load)
-        add_executable(nemi_battle_tests tests/net_mobile/battle_tests.cpp)
-        target_link_libraries(nemi_battle_tests PRIVATE nemi_battle_load nemi_battle_units)
-        target_compile_definitions(nemi_battle_tests PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
-        add_test(NAME nemi_battle_tests COMMAND nemi_battle_tests)
+        if(NOT TARGET nemi_battle_tests)
+            add_executable(nemi_battle_tests tests/net_mobile/battle_tests.cpp)
+            target_link_libraries(nemi_battle_tests PRIVATE nemi_battle_load nemi_battle_units)
+            target_compile_definitions(nemi_battle_tests PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
+            add_test(NAME nemi_battle_tests COMMAND nemi_battle_tests)
+        endif()
         add_executable(nemi_fledge_hero_duel_tests tests/fledge/hero_duel.cpp)
         target_link_libraries(nemi_fledge_hero_duel_tests PRIVATE nemi_battle_load)
         add_test(NAME fledge_hero_duel COMMAND nemi_fledge_hero_duel_tests)
@@ -3909,6 +3951,11 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_tests tests/tests.cpp tests/tests_content.cpp tests/tests_view.cpp tests/tests_model_formats.cpp
         tests/tests_world.cpp tests/tests_script_commands.cpp tests/tests_editor.cpp tests/tests_gameplay_kits.cpp)
     target_link_libraries(nemi_tests PRIVATE nemi_game nemi_i18n nemi_pack_writer nemi_models)
+    if(APPLE)
+        # The recording renderer has no window. Discard unused platform
+        # entry points such as FlatDraw::newFrame() in every configuration.
+        target_link_options(nemi_tests PRIVATE "LINKER:-dead_strip")
+    endif()
     target_link_libraries(nemi_tests PRIVATE nemi_postfx_data)   # postfx agent
     # This recording-RHI target compiles Renderer3D directly rather than
     # inheriting the runtime target's evaluator dependency.
@@ -4131,7 +4178,7 @@ target_sources(nemi_game PRIVATE engine/game/Tiles.cpp)
 # terrain / map generator (agent-terrain-gen): integer noise, erosion, biomes, fair starts, presets, planets
 nemi_game_module(NEMI_GAME_WITH_MAPGEN "Include the map generator (map \"generate\" blocks)"
     engine/game/disabled/MapGen.cpp
-    engine/game/gen/GenNoise.cpp engine/game/gen/GenField.cpp engine/game/gen/MapGen.cpp)
+    engine/game/gen/GenNoise.cpp engine/game/gen/MapGen.cpp)
 add_library(nemi_render2d STATIC engine/render/SpriteBatch.cpp engine/render/TextureCache.cpp)
 target_include_directories(nemi_render2d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 target_link_libraries(nemi_render2d PUBLIC nemi_pack nemi_fledge)   # protected build: wipe plaintext pixels after upload
@@ -4396,14 +4443,6 @@ target_sources(nemi_game PRIVATE engine/game/TrafficRoads.cpp)
 target_link_libraries(nemi_game PUBLIC nemi_roads)
 # water from splines: editor-time / presentation data (never read by the simulation; the editor bakes it into cells)
 target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp engine/view/game/fledge/WaterFile.cpp)
-# the engine's standard Lua library (rule-level mechanics) is compiled in: engine/game/lua/*.lua
-file(GLOB NEMI_STD_LUA CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/*.lua)
-set(NEMI_STD_LUA_H ${CMAKE_CURRENT_BINARY_DIR}/gen/StdLua.h)
-add_custom_command(OUTPUT ${NEMI_STD_LUA_H}
-    COMMAND ${CMAKE_COMMAND} -DOUT=${NEMI_STD_LUA_H} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua -P ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/embed.cmake
-    DEPENDS ${NEMI_STD_LUA} ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/embed.cmake VERBATIM)
-target_sources(nemi_game PRIVATE ${NEMI_STD_LUA_H})
-target_include_directories(nemi_game PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 target_link_libraries(nemi_game PUBLIC nemi_lua)
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ScriptOps.cpp)
@@ -8217,6 +8256,16 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_android_gpu_exit tests/android_gpu_exit.cpp)
     target_include_directories(nemi_android_gpu_exit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME android_gpu_exit COMMAND nemi_android_gpu_exit)
+    if(UNIX)
+        add_executable(nemi_android_startup_trace tests/android_startup_trace.cpp)
+        target_include_directories(nemi_android_startup_trace PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME android_startup_trace COMMAND nemi_android_startup_trace)
+    endif()
+    add_executable(nemi_android_surface_recovery tests/android_surface_recovery.cpp)
+    target_include_directories(nemi_android_surface_recovery PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME android_surface_recovery COMMAND nemi_android_surface_recovery)
+    add_test(NAME android_startup_lua COMMAND nemi_fledge_game_menus_tests --android-startup)
+    set_tests_properties(android_startup_lua PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_executable(nemi_android_input_watchdog tests/android_input_watchdog.cpp)
     target_include_directories(nemi_android_input_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_android_input_watchdog PRIVATE nemi_engine)
@@ -10840,9 +10889,11 @@ endif()
 # The producer is Debug-only; a Release (NDEBUG) build exits 77 (skipped).
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     add_executable(nemi_markup_causes_metal tests/markup/markup_causes.cpp tests/markup/markup_causes_metal.mm)
-    target_compile_definitions(nemi_markup_causes_metal PRIVATE NEMI_CAUSES_METAL=1)
+    target_compile_definitions(nemi_markup_causes_metal PRIVATE NEMI_CAUSES_METAL=1 nemiMain=main)
     set_source_files_properties(tests/markup/markup_causes_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_runtime nemi_i18n_tables
+    # The fixture supplies the platform surface. Use only the shared Metal device.
+    target_sources(nemi_markup_causes_metal PRIVATE $<TARGET_OBJECTS:nemi_metal>)
+    target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_engine nemi_fledge nemi_i18n_tables Threads::Threads
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME markup_causes_metal COMMAND nemi_markup_causes_metal)
     set_tests_properties(markup_causes_metal PROPERTIES LABELS "MARKUP;GPU;Metal" SKIP_RETURN_CODE 77

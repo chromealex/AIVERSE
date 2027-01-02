@@ -1,0 +1,98 @@
+// aiverse.playtest.run/1 for the editor and both headless hosts.
+// GPU-TWIN and SIMD exempt for serial diagnostic JSON after the match.
+use amounts
+use game_data as data
+
+value struct PlaytestSeat {
+	commands, events, most, last: long
+	slot, team, counters: int
+	alive, passive: bool
+}
+
+value struct PlaytestFinding {
+	tick, entity, count, repeats: long
+	x, z, goal_x, goal_z: f64
+	player, picture: int
+	placed, aimed, failure: bool
+}
+
+fn _whole(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+fn _part(x: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(x, places), names: [], items: [] }
+fn _truth(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: on ? "true" : "false", names: [], items: [] }
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items }
+
+fn _player_node(result: int, p: PlaytestSeat, name: str, counters: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "slot", _whole(p.slot))
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "team", _whole(p.team))
+	data.put(out, "alive", _truth(p.alive))
+	data.put(out, "passive", _truth(p.passive))
+	data.put(out, "won", _truth(result>0&&p.team==result))
+	data.put(out, "commands", _whole(p.commands))
+	data.put(out, "events", _whole(p.events))
+	data.put(out, "objectsPeak", _whole(p.most))
+	data.put(out, "objectsFinal", _whole(p.last))
+	if p.counters>0 { data.put(out, "counters", counters) }
+	return out
+}
+
+fn _incident_node(rate: long, i: PlaytestFinding, kind, detail, folder: str, labels: [str]) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "kind", data.text_of(kind))
+	data.put(out, "failure", _truth(i.failure))
+	data.put(out, "tick", _whole(i.tick))
+	data.put(out, "second", _part(f64(i.tick)/f64(rate), 1))
+	if i.player!=0 { data.put(out, "player", _whole(i.player)) }
+	if i.entity!=0 { data.put(out, "entity", _whole(i.entity)) }
+	if i.count>1 { data.put(out, "count", _whole(i.count)) }
+	if i.repeats>1 { data.put(out, "repeats", _whole(i.repeats)) }
+	if i.placed { data.put(out, "pos", _list([_part(i.x, 2), _part(i.z, 2)])) }
+	if i.aimed { data.put(out, "goal", _list([_part(i.goal_x, 2), _part(i.goal_z, 2)])) }
+	data.put(out, "detail", data.text_of(detail))
+	if i.picture>=0&&i.picture<len(labels) { data.put(out, "frame", data.text_of(folder+labels[i.picture]+".png")) }
+	return out
+}
+
+fn _picture_node(tick: long, label, folder: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "label", data.text_of(label))
+	data.put(out, "tick", _whole(tick))
+	data.put(out, "path", data.text_of(folder+label+".png"))
+	return out
+}
+
+// Counters follow seat order, sorted by key within each seat by the host.
+fn document(end, rate, dropped: long, result: int, intent: bool, folder: str,
+	seats: [PlaytestSeat], names, keys_: [str], counts: [long],
+	issues: [PlaytestFinding], kinds, details: [str], ticks: [long], labels: [str]) -> data.Node {
+	let players: [data.Node] = []
+	var at = 0
+	for i in 0..len(seats) {
+		let p = seats[i]
+		let counters = data.new_object()
+		for _ in 0..p.counters {
+			data.put(counters, keys_[at], _whole(counts[at]))
+			at++
+		}
+		push(players, _player_node(result, p, names[i], counters))
+	}
+	let incidents: [data.Node] = []
+	for i in 0..len(issues) {
+		push(incidents, _incident_node(rate, issues[i], kinds[i], details[i], folder, labels))
+	}
+	let frames: [data.Node] = []
+	for i in 0..len(ticks) { push(frames, _picture_node(ticks[i], labels[i], folder)) }
+	let out = data.new_object()
+	data.put(out, "schema", data.text_of("aiverse.playtest.run/1"))
+	data.put(out, "ticks", _whole(end))
+	data.put(out, "tickRate", _whole(rate))
+	data.put(out, "seconds", _part(f64(end)/f64(rate), 1))
+	data.put(out, "result", _whole(result))
+	data.put(out, "stuckDetection", _truth(intent))
+	data.put(out, "players", _list(players))
+	data.put(out, "incidents", _list(incidents))
+	if dropped>0 { data.put(out, "droppedIncidents", _whole(dropped)) }
+	data.put(out, "frames", _list(frames))
+	return out
+}

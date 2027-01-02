@@ -1,0 +1,70 @@
+// apps/server/GameData.cpp. All file access is supplied by the host.
+// GPU-TWIN and SIMD exempt: project loading and match orchestration.
+use actor_project
+use game/battle_map
+use game/battle_project
+use game/headless_rules
+use game/headless_project
+use game/headless_hosts
+use game/match_judge as judge
+use game/match_run as run
+use game/match_setup as setup
+use game/headless_replay
+use game_data as data
+use headless_binding
+use match_host as host
+
+struct MatchData {
+	manifest, rules, map_: data.Node
+	module: str
+	asset: fn(str) -> str!
+	sum: u64
+}
+
+fn load(dir, map_file: str, read: fn(str) -> str!) -> MatchData! {
+	let asset: fn(str) -> str! = name => read(dir+"/"+name)
+	let manifest = data.parse(asset("game.json")?)?
+	let module = data.text_in(manifest, "module", "game")
+	let docs = actor_project.composed(dir+"/"+data.text_in(manifest, "rules", "rules.json"), read)?
+	let rules = data.resolve(docs.doc)?
+	let raw = asset(map_file)?
+	let map_ = match battle_map.prepare(raw, asset) {
+		ok(x) => x
+		err(why) => fail(map_file+": "+why)
+	}
+	battle_project.embed_scripts(rules, map_, asset)?
+	// hashGameData hashes the original bytes in inclusion order, then the raw map.
+	// Use exactly the files read for this simulation, without reopening them.
+	return MatchData { manifest, rules, map_, module, asset, sum: unchecked(u64(headless_replay.composed_sum(docs, raw))) }
+}
+
+fn _files(d: MatchData) -> judge.Files! {
+	if d.module!="game" { fail("unknown module "+d.module) }
+	let script = headless_rules.bind(d.rules, d.map_, headless_binding.compiled())?.script
+	return judge.Files {rules:data.write(d.rules),map_:data.write(d.map_),sum:d.sum,script,asset:d.asset}
+}
+
+fn create(d: MatchData, seed: u64, rate, delay: long, record: bool, role: run.Role) -> run.Run! {
+	return start(d,seed,rate,delay,record,role)?.run
+}
+
+// A network client owns the launched host until its session is detached.
+fn start(d: MatchData, seed: u64, rate, delay: long, record: bool, role: run.Role) -> headless_hosts.Started! {
+	let f = _files(d)?
+	return headless_project._launch(setup.Wish { rules: f.rules, map_: f.map_, seed, rate, delay, record, role, script: f.script, ways: -1, host: none },f.asset)?
+}
+
+fn _checked(c: host.Case, dirs: {str:str}, read: fn(str) -> str!) -> judge.Files! {
+	if !has(dirs,c.game) { fail("no data for game "+c.game) }
+	let d = load(dirs[c.game], c.map_file, read)?
+	// The native arbiter refuses divergent data before testing module availability.
+	if c.sum!=d.sum { fail("game data differs from the players'") }
+	return _files(d)
+}
+
+fn arbiter(dirs: {str:str}, read: fn(str) -> str!, ms: int) -> host.Judge {
+	// makeArbiter takes gameDirs by value. Extensions may still edit the host's map.
+	let captured: {str:str} = {}
+	for id in keys(dirs) { captured[id] = dirs[id] }
+	return host.Judge { begin: c => judge._judging(judge.begin(c,(game,file)=>_checked(c,captured,read)), ms) }
+}

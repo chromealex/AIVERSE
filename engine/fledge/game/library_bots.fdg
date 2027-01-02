@@ -1,0 +1,38 @@
+use game/actor_bots
+use game/actor_rules
+use archive
+use game/bot_config as cfg
+use game/bot_waypoints
+use game/computer_player as ai
+use game/computer_player_host as host
+use game/num
+use bot_mind as mind
+use rules_doc as rules
+use stored_bytes
+
+fn commander(b:rules.Book[num.Num]) -> ai.AIConfig! {
+	cfg.keys(b,["preset","thinkTicks","workersPerBase","firstAttackArmy","armyGrowth","maxAttackArmy","aggression","towers","scouts"])?
+	let c = ai.new_ai_config()
+	let p = cfg.preset(b)?
+	if !host.apply_ai_preset(c,p) { fail("bots.preset: unknown commander preset '"+p+"'") }
+	c.think_ticks = cfg.integer(b,"thinkTicks",c.think_ticks,1,3600)?
+	c.workers_per_base = int(cfg.integer(b,"workersPerBase",c.workers_per_base,1,100)?)
+	c.first_attack_army = int(cfg.integer(b,"firstAttackArmy",c.first_attack_army,1,1000)?)
+	c.army_growth = int(cfg.integer(b,"armyGrowth",c.army_growth,0,100)?)
+	c.max_attack_army = int(cfg.integer(b,"maxAttackArmy",c.max_attack_army,c.first_attack_army,1000)?)
+	c.aggression = cfg.number(b,"aggression",c.aggression,num.ratio(1,10),num.of(4))?
+	c.towers = int(cfg.integer(b,"towers",c.towers,0,100)?)
+	c.scouts = int(cfg.integer(b,"scouts",c.scouts,0,100)?)
+	return c
+}
+
+fn initialize(arrays:{str:[long]}) -> ! {
+	let rts = commander(actor_rules.book("{\"preset\":\"rush\"}")?)?
+	let fps = actor_bots.combatant_config(actor_rules.book("{\"preset\":\"survivor\"}")?)?
+	let route = bot_waypoints.read(actor_rules.book("[]")?)?
+	let memory = actor_bots.no_memory()
+	if rts.first_attack_army!=4||fps.w[mind.FLEES_AT]!=60||len(route)!=0||!actor_bots.valid_state(memory) { fail("bots: invalid defaults") }
+	let a = archive.writer()
+	actor_bots.bytes(a,memory)
+	if let bytes = stored_bytes.stored(a.data) { arrays["bots.fps"] = bytes } else { fail("bots: invalid state") }
+}

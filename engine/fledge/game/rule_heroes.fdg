@@ -17,7 +17,6 @@ use game/sides
 use game/summons
 use game/vec
 use game/xp_pickups
-use perks as engine_perks
 use summons as engine_summons
 
 fn _known(g: game.Game, what, id: str, at: int) -> int {
@@ -108,14 +107,8 @@ const EVERY_SLOT = -2
 
 // Takes perks away, how many; with `keep_first` those from the start stay.
 fn clear_perks(g: game.Game, player, slot: int, keep_first: bool) -> int {
-	let p = progression.progression_progress(g, player)
-	if p==none { return 0 }
-	let mods = pairs.the(p).mods
-	let stay = filter(mods, x => !engine_perks.cleared(x.initial, x.slot, slot, keep_first))
-	let gone = len(mods)-len(stay)
-	pairs.clear(mods)
-	for x in stay { push(mods, x) }
-	return gone
+	if let store = progression.progression_store(g) { return perks.clear_perks(store.perks,player,slot,keep_first) }
+	return 0
 }
 
 // Kills that count for the levels of a player.
@@ -133,7 +126,7 @@ fn spawn_orb(g: game.Game, p: vec.V3, xp: long, owner: int) -> bool {
 }
 
 // How a summon circle looks to a player: `engine/fledge/summons.fdg` has the states, the second one is its progress in thousandths.
-fn circle(g: game.Game, player: int, point: int) -> pairs.Pair[int, int] {
+fn circle(g: game.Game, player: long, point: int) -> pairs.Pair[int, int] {
 	let c = pairs.the(progression.progression_config(g))
 	let w: [long] = summons.words(perks.new_call_rows(), pairs.the(progression.progression_store(g)).summons)
 	let seen = engine_summons.view(summons.rules(c.summon), summons.point(c.points[point]), w, player, g.tick+1)

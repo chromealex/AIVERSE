@@ -1,0 +1,103 @@
+use zone_graph as z
+
+const HIGH: u64 = 0x8000000000000000
+const LAST: u64 = 0xffffffffffffffff
+
+fn room(grants: int, checkpoint, final: bool) -> z.ZoneRoom = z.ZoneRoom {grants, checkpoint, final}
+fn door(from, to, needs: int) -> z.ZoneDoor = z.ZoneDoor {from, to, needs}
+
+test "failed moves preserve the sequence and unsigned tickets never wrap" {
+	let rooms = [room(0,true,false),room(1,false,false),room(0,false,true)]
+	let doors = [door(0,1,0),door(0,2,1)]
+	assert z.begin_zones(rooms,doors,1,0)==none
+	if let s = z.begin_zones(rooms,doors,0,0) {
+		assert !z.move_zone(rooms,doors,s,1,0)
+		assert !z.move_zone(rooms,doors,s,2,HIGH)&&s.last_command==0
+		assert z.move_zone(rooms,doors,s,1,HIGH)
+		assert !z.respawn_zone(rooms,doors,s,HIGH)&&!z.respawn_zone(rooms,doors,s,HIGH-1)
+		assert s.row[z.ZONE]==1&&s.last_command==HIGH
+		assert z.respawn_zone(rooms,doors,s,LAST-1)
+		assert z.move_zone(rooms,doors,s,2,LAST)
+		assert !z.respawn_zone(rooms,doors,s,0)&&s.last_command==LAST
+		assert s.row[z.ZONE]==2&&s.row[z.ABILITIES]==1&&len(s.row)==6
+	} else { assert false }
+}
+
+test "the softlock witness retains checkpoints and permanent ability bits" {
+	let rooms = [room(0,true,false),room(1,false,false),room(0,false,true),room(2,false,false)]
+	let doors = [door(0,1,0),door(1,0,0),door(0,2,1),door(0,3,0)]
+	let s = z.ZoneState {row:z.begin(rooms,doors,0,0),last_command:LAST}
+	let p = z.prove_zones(rooms,doors,s,false,100000)
+	assert p.status==z.STUCK&&len(p.path)==2&&p.path[0].zone==0
+	assert p.path[1].zone==3&&p.path[1].abilities==2&&p.path[1].checkpoint==0
+	assert z.prove_zones(rooms,doors,s,true,100000).status==z.SAFE
+	rooms[3] = room(2,true,false)
+	assert z.prove_zones(rooms,doors,s,true,100000).status==z.STUCK
+	assert z.prove_zones(rooms,doors,s,false,1).status==z.TOO_MANY
+	for budget in [0,100001] {
+		let invalid = z.prove_zones(rooms,doors,s,false,budget)
+		assert invalid.status==z.INVALID&&invalid.explored==0&&len(invalid.path)==0
+	}
+	rooms[2] = room(0,false,false)
+	assert z.prove_zones(rooms,doors,s,false,100000).status==z.NO_FINAL
+	s.row = [0,0,0,0,0]
+	assert z.prove_zones(rooms,doors,s,false,100000).status==z.INVALID
+}
+
+// Same draws and digest as tests/fledge/compare/old_sums/zone_sequence.cpp.
+struct Dice { state: long, sum: u64 }
+
+fn draw(d: Dice, n: int) -> int {
+	d.state = (d.state*1664525+1013904223)&0xffffffff
+	return int(d.state>>8)%n
+}
+fn mix(d: Dice, v: u64) { d.sum = unchecked((d.sum^v)*1099511628211) }
+fn bits(d: Dice, v: int) { mix(d,u64(long(v)&0xffffffff)) }
+fn mask(i: int) -> int = i>=3 ? 0 : i==2 ? -2147483648 : 1<<i
+
+test "native checksum of 16384 commands and 4096 proofs" {
+	let d = Dice {state:23,sum:14695981039346656037}
+	let counts = array(5,0)
+	for k in 0..2048 {
+		let n = 2+draw(d,6)
+		let rooms: [z.ZoneRoom] = []
+		let doors: [z.ZoneDoor] = []
+		for i in 0..n {
+			let grants = mask(draw(d,4))
+			let checkpoint = i==0||draw(d,4)==0
+			push(rooms,room(grants,checkpoint,draw(d,5)==0))
+		}
+		for i in 0..n {
+			for j in 0..n {
+				if i==j||draw(d,3)!=0 { continue }
+				push(doors,door(i,j,mask(draw(d,5))))
+			}
+		}
+		if let s = z.begin_zones(rooms,doors,0,draw(d,4)) {
+			for i in 0..8 {
+				let to = draw(d,n+1)
+				let seq = i==7 ? LAST : u64(draw(d,6))
+				let ok = draw(d,3)!=0 ? z.move_zone(rooms,doors,s,to,seq) : z.respawn_zone(rooms,doors,s,seq)
+				mix(d,ok ? 1 : 0)
+				mix(d,s.last_command)
+				for j in 0..z.VISITED { bits(d,s.row[j]) }
+				bits(d,len(s.row)-z.VISITED)
+				for j in z.VISITED..len(s.row) { bits(d,s.row[j]) }
+			}
+			for back in [false,true] {
+				let p = z.prove_zones(rooms,doors,s,back,k%7==0 ? 1 : 100000)
+				counts[p.status] += 1
+				bits(d,p.status)
+				bits(d,p.explored)
+				bits(d,len(p.path))
+				for w in p.path {
+					bits(d,w.zone)
+					bits(d,w.abilities)
+					bits(d,w.checkpoint)
+				}
+			}
+		} else { assert false }
+	}
+	assert counts[z.SAFE]==1412&&counts[z.STUCK]==44&&counts[z.NO_FINAL]==2425&&counts[z.TOO_MANY]==215
+	assert d.sum==0xdbc8e36a453ddd2c
+}

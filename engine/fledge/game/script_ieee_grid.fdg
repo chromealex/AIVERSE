@@ -1,0 +1,41 @@
+// ScriptIeee.cpp: the script table side of cellat, sqdist and segment.
+// GPU-TWIN and SIMD exempt for script callbacks and sparse state lookups.
+use game/tables
+use script_ieee as fp
+
+fn point(t:tables.Table) -> fp.Point! {
+	let x = fp.field(tables.as_whole(tables.at(t,"x"),-1),"x")?
+	let y = fp.field(tables.as_whole(tables.at(t,"y"),-1),"y")?
+	return fp.Point {x,y}
+}
+
+// The rules table preserves integer, text, boolean and absent owner keys.
+// A compiled game with reference identities supplies its own predicate to
+// fp.segment. Fixed-point userdata and table identities are not scalar keys.
+fn _same(a,b:tables.Value) -> bool {
+	match a {
+		Nothing => return tables.is_nothing(b)
+		Flag(x) => return match b { Flag(y) => x==y, _ => false }
+		Whole(x) => return match b { Whole(y) => x==y, _ => false }
+		Text(x) => return match b { Text(y) => x==y, _ => false }
+		_ => return false
+	}
+}
+
+fn _allowed(walkable:tables.Table,burning:tables.Table?,owners:tables.Table,first,second:tables.Value,c:long) -> bool {
+	match tables.of(walkable,c) {
+		Flag(on) => { if !on { return false } }
+		_ => return false
+	}
+	if let b = burning { if tables.as_flag(tables.of(b,c)) { return false } }
+	let owner = tables.of(owners,c)
+	return _same(owner,first)||!tables.is_nothing(second)&&_same(owner,second)
+}
+
+fn segment(walkable:tables.Table,burning:tables.Table?,owners:tables.Table,w,h:long,
+	first,second:tables.Value,p,q:tables.Table) -> bool! {
+	fp.require_environment()?
+	let start = point(p)?
+	let end = point(q)?
+	return fp.segment(w,h,start,end,c=>_allowed(walkable,burning,owners,first,second,c))?
+}

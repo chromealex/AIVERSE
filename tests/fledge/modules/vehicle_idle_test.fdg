@@ -1,0 +1,136 @@
+// VehicleSeats.h::stepVehicleSeats and ActorVehicles.cpp::tickVehicles.
+use fs
+use game/actor_host as host
+use game/actor_people as people
+use game/actor_vehicles as cars
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/vec
+use game/vehicle_files
+use game/vehicle_seats as seats
+use game/vehicles
+use game_data as data
+use match_people as m
+use process
+use vehicle_seats as engine
+
+fn _seat(id:long) -> seats.VehicleSeatDef = seats.VehicleSeatDef {
+	id,role:id==1 ? seats.VehicleSeatRole.Driver : seats.VehicleSeatRole.Passenger,
+	entry:vec.new_v3(),enter_radius:num.one(),exits:[host.v3(num.of(id),num.zero(),num.zero())]
+}
+
+fn _def() -> seats.VehicleSeatsDef = seats.VehicleSeatsDef {
+	seats:[_seat(1),_seat(3)],max_enter_speed:num.of(2),max_exit_speed:num.one()
+}
+
+fn _idle(def:seats.VehicleSeatsDef,d:vehicles.VehicleDrive,tick:long) -> bool {
+	let told = cars.step_seats(def,d,[],tick,[],actor=>false,[])
+	assert len(told)==0||len(told)==1&&told[0]==0
+	return len(told)==1
+}
+
+test "vehicle idle preserves occupancy team lock and request sequence on valid ticks only" {
+	let d = vehicles.new_vehicle_drive()
+	let def = _def()
+	assert _idle(def,d,0)&&d.seats.initialized
+	let s = d.seats
+	s.occupants[3] = 4
+	s.occupants[1] = 9
+	s.last_request = 17
+	s.team = 7
+	s.locked = true
+	assert _idle(def,d,4)&&!_idle(def,d,4)&&!_idle(def,d,1)
+	assert s.last_tick==4&&s.last_request==17&&s.locked&&s.team==7
+	assert s.occupants[3]==4&&s.occupants[1]==9
+	s.occupants[1] = 4
+	assert !_idle(def,d,5)
+	s.occupants[1] = 0
+	assert !_idle(def,d,5)
+	s.occupants[1] = -1
+	assert !_idle(def,d,5)
+	remove(s.occupants,1)
+	s.occupants[2] = 9
+	assert !_idle(def,d,5)
+	remove(s.occupants,2)
+	s.team = -1
+	assert !_idle(def,d,5)
+	s.team = 7
+	s.last_request = -1
+	assert !_idle(def,d,5)
+	s.last_request = 17
+	d.controller.gear = -2
+	assert !_idle(def,d,5)
+	d.controller.gear = 0
+	assert s.last_tick==4&&_idle(def,d,5)
+}
+
+test "vehicle idle validates typed definitions and borrowed rows before returning zero events" {
+	let d = vehicles.new_vehicle_drive()
+	let def = _def()
+	for i in 0..7 {
+		let x = seats.clone_vehicle_seats_def(def)
+		if i==0 { x.max_enter_speed = num.of(-1) }
+		if i==1 { x.max_exit_speed = num.of(1001) }
+		if i==2 { x.seats[1].id = 1 }
+		if i==3 { x.seats[0].entry.x = num.of(1001) }
+		if i==4 { x.seats[0].enter_radius = num.zero() }
+		if i==5 { x.seats[1].exits[0].z = num.of(-1001) }
+		if i==6 { for _ in 0..16 { push(x.seats[1].exits,vec.new_v3()) } }
+		assert !_idle(x,d,1)&&!d.seats.initialized
+	}
+	let rows = vehicle_files.seat_rows(_def())
+	let v = array(7,num.zero())
+	let state:[long] = [3,17,1]
+	let who:[long] = [4,9]
+	let ok = engine.step(rows,v,who,state,[],[],[],[],actor=>false,[])
+	assert len(ok)==1&&ok[0]==0&&who[0]==4&&state[0]==3&&state[1]==17&&state[2]==1
+	who[1] = 4
+	assert len(engine.step(rows,v,who,state,[],[],[],[],actor=>false,[]))==0
+	who[1] = 0
+	rows.marks[engine.S_ROLE] = 3
+	assert len(engine.step(rows,v,who,state,[],[],[],[],actor=>false,[]))==0
+}
+
+fn _open() -> arena.Match! {
+	let path = (process.env("CPATH")??"../..")+"/examples/libraries/mechanics/vehicles-sports/vehicles.json"
+	let all = data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+	let spec = data.parse(@"{""vehicles"":[]}")?
+	push(data.member(spec,"vehicles").items,data.member(all,"vehicles").items[0])
+	let cfg = data.parse(@"{""actor"":{""tickRate"":20,""mode"":""deathmatch"",""mechanics"":{""enabled"":true}}}")?
+	data.put(data.member(cfg,"actor"),"vehicleTypes",spec)
+	let map_ = @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[4,0.01,4],[8,0.01,4]],""vehicles"":[{""pos"":[6,0.01,4],""type"":1}],""colliders"":[{""id"":1,""min"":[-8,-2,-8],""max"":[64,0,64]}]}"
+	let w = setup.Wish {rules:data.write(cfg),map_,seed:7,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Offline}
+	return arena.arena(w,data.parse(map_)?,name=>"")?
+}
+
+test "vehicle idle refreshes driver and processes forced exits after earlier queued orders" {
+	let h = _open()?.h
+	let e = h.cars.owner[0]
+	let d = pairs.the(vehicles.drive_of(h.g,e))
+	assert cars.interact(h,1)
+	cars._seats(h,e,d)
+	assert d.player==1&&host.car_driver(h.cars,0)==1&&len(d.requests)==0
+	h.g.tick++
+	d.player = 0
+	h.cars.b[m.C_DRIVER] = 0
+	cars._seats(h,e,d)
+	assert d.player==1&&host.car_driver(h.cars,0)==1&&d.seats.last_tick==1
+	h.g.tick++
+	people.set_downed(h.people,1,true)
+	cars._seats(h,e,d)
+	assert d.player==0&&people.vehicle(h.people,1)==0&&d.seats.last_request==2
+	h.g.tick++
+	people.set_downed(h.people,1,false)
+	assert cars.interact(h,1)
+	cars._seats(h,e,d)
+	assert d.player==1
+	h.g.tick++
+	cars._ask(d,1,1,vec.new_v3(),seats.VehicleSeatAction.Lock,0)
+	h.cars.w[m.C_HEALTH] = 0
+	cars._seats(h,e,d)
+	assert d.seats.locked&&d.seats.last_request==5&&len(d.requests)==0
+	assert len(d.seats.occupants)==0&&d.player==0&&people.vehicle(h.people,1)==0
+}

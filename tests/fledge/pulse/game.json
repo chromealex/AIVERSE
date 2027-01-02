@@ -1,0 +1,6 @@
+{
+  "id": "test.livepatch.pulse",
+  "module": "game",
+  "rules": "rules.json",
+  "maps": [{"file": "map.json", "title": "Pulse"}]
+}

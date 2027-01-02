@@ -17,7 +17,7 @@ fn register(s: rules.Scripts) {
 ```
 
 `match_setup.begin` takes them: `Wish { ..., script: s }`. It reads the commands of the rules (`"commands"`) and runs `start` on the first step.
-A whole example is `tests/fledge/rules/lab_rules.fdg`, six scripts of Lua and their twins in Fledge.
+A whole example is `engine/fledge/game/lab_rules.fdg`, shared through `tests/fledge/rules/lab_rules.fdg`, six scripts of Lua and their twins in Fledge.
 
 Handlers run in the order in which they were registered. A checksum depends on this order, so keep that of the Lua files (by name of the file).
 
@@ -54,10 +54,21 @@ More of Lua's tables:
 | `services.*` | `rule_town`: `claim`, `board`, `walk`, `signals`, `door`, `hold`, `set_citizen`, `control`; what is asked is a component of `service_state.fdg` |
 | `game.grid_path`, `grid_sample_segment` | `rule_grid`: `path`, `line_open`, with a function that says which cell is open |
 
-`tests/fledge/rules/template_rules.fdg` has the rules of four templates.
+`engine/fledge/game/template_rules.fdg` has the rules of four templates.
 
 ## Compare a match with an older engine
 
 `python3 tools/fledge/run.py tests/fledge/rules/rule_lab.fdg RULES MAP SEED SECONDS lab` runs a match with computer players and without any C++ and writes the
 checksum of every 20th step, as `nemi_headless --checksum-log` does. With `TICK SAVE` after it, it stops at that step, reads the save
 of the other engine (`--save FILE --save-at SECONDS`) and names the parts of the state that differ.
+
+### Floating-point bits
+
+For rules that keep binary32 or binary64 bit patterns in integer save fields,
+use `script_ieee`. Call `require_environment()?` on each executing thread before
+the first operation. The integer argument to `from_int32` or `from_int64` is a
+numeric value to convert to that precision. The other operations consume bit
+patterns. Binary32 uses a nonnegative long up to 4294967295. Binary64 uses a
+signed long with the same bits. `segment` takes a cell predicate for the
+game's walkability, burning and ownership checks. `sincos` returns the sine
+in x and cosine in y.

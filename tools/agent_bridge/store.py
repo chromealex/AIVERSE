@@ -103,6 +103,27 @@ def lua_twin_module(target):
     return module if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", module) else None
 
 
+def fledge_twin_module(target):
+    """Match headless_options.twin_name and the bridge's live target limits."""
+    if not target_id(target) or not target.startswith("fledge:"):
+        return None
+    module = target[7:]
+    return module if re.fullmatch(r"[A-Za-z0-9_.-]{1,57}", module) else None
+
+
+def _twin_edit(row):
+    """Language, module and exact accepted bytes. Only Lua trims the reset command."""
+    envelope = json.loads(row["envelope"])
+    target = envelope["target"]
+    if envelope["kind"] == "Logic" and target.startswith("fledge:"):
+        module = fledge_twin_module(target)
+        require(module, "invalid Fledge twin target")
+        source = bytes(row["payload"])
+        return "FLEDGE", module, None if source == b"static" else source
+    module = lua_twin_module(target)
+    return "LUA", module, twin_payload(row["payload"]) if module else None
+
+
 def twin_payload(payload):
     """The accepted twin source bytes, or None for "static" (back to the C++ hooks: nothing to port)."""
     data = bytes(payload)
@@ -115,6 +136,25 @@ def twin_parity_ok(report, module):
             and report["ticks"] >= MIN_TWIN_PARITY_TICKS and isinstance(report.get("twinned"), list)
             and module in report["twinned"] and module not in (report.get("refused") or [])
             and report.get("firstDivergence", -1) == -1)
+
+
+def fledge_parity_ok(report, module):
+    """Require a Fledge result, never evidence from another language or a partial report."""
+    return (isinstance(report, dict) and report.get("language") == "FLEDGE"
+            and type(report.get("firstDivergence")) is int and report["firstDivergence"] == -1
+            and isinstance(report.get("refused", []), list)
+            and isinstance(report.get("missing", []), list) and module not in report.get("missing", [])
+            and not report.get("differences") and not report.get("errors")
+            and twin_parity_ok(report, module))
+
+
+def _require_fledge_source(module, source, files):
+    name = module + ".twin.fdg"
+    matches = [f for f in files if f["path"].startswith("native/") and f["path"].endswith("/" + name)]
+    require(len(matches) == 1 and matches[0]["path"] in (f"native/{name}", f"native/{module}/{name}"),
+            f"fledge:{module}: record exactly one native/{name} or native/{module}/{name}")
+    require(matches[0]["bytes"] == len(source) and matches[0]["sha256"] == digest(source),
+            f"{name} differs from the twin accepted on the device")
 
 
 def project_path(value):
@@ -667,14 +707,15 @@ class Store:
                 state = "live_module"
                 result["version"] = earlier + 1
                 result["code"] = code
-        elif status == "accepted" and lua_twin_module(target):
-            if twin_payload(row["payload"]) is None:
+        elif status == "accepted" and (fledge_twin_module(target) or lua_twin_module(target)):
+            language, _, source = _twin_edit(row)
+            if source is None:
                 state = "live_twin_static"
             else:
-                # Stage 45: the twin runs now; the C++ port is owed until a build proves parity.
                 state = "live_twin"
-                result["cpp_port"] = {"none":"required","proposed":"recorded","applied":"committed",
-                                      "carried_over":"in_build","refused":"refused"}.get(carry["state"],"required")
+                key = "script" if language == "FLEDGE" else "cpp_port"
+                result[key] = {"none":"required","proposed":"recorded","applied":"committed",
+                               "carried_over":"in_build","refused":"refused"}.get(carry["state"],"required")
                 if row["twin_parity"]:
                     result["twin_parity"] = json.loads(row["twin_parity"])
         elif status == "accepted":
@@ -759,8 +800,8 @@ class Store:
         """Agent records the source change for an ACCEPTED live patch.
 
         files: [{"path": repo-relative, "sha256": hex64, "bytes": int}], diff: base64 unified diff.
-        Rolled-back/rejected/failed patches never get a project patch. Gameplay Lua is refused
-        as a final form (Lua only under ui/); gameplay logic is C++ under native/.
+        Rolled-back/rejected/failed patches never get a project patch. Gameplay Fledge twins
+        are project sources. Legacy Lua twins still require their matching C++ changes.
         """
         require(isinstance(files,list) and 0 < len(files) <= MAX_PROJECT_FILES,"invalid project patch files")
         paths=[]
@@ -796,11 +837,12 @@ class Store:
 
     @staticmethod
     def _require_twin_port(row, files):
-        """Stage 45: the project patch of an accepted lua:<id> edit is its C++ port. It must carry the exact twin
-        the owner accepted (same bytes) next to that module's C++ change, so the C++ is the source again."""
-        module = lua_twin_module(json.loads(row["envelope"]).get("target"))
-        twin = twin_payload(row["payload"]) if module else None
+        """The manifest must name the exact source the owner accepted."""
+        language, module, twin = _twin_edit(row)
         if twin is None:
+            return
+        if language == "FLEDGE":
+            _require_fledge_source(module, twin, files)
             return
         digest = hashlib.sha256(twin).hexdigest()
         names = [f["path"] for f in files if f["path"].split("/")[0] == "native"
@@ -816,15 +858,15 @@ class Store:
     def mark_project_patch(self, token, patch_id, status, commit_sha="", build="", parity=None):
         """applied = committed to the project branch; carried_over = the next build/test of
         that commit passed (commit and build id required); refused = developer declined.
-        For an accepted lua:<id> twin edit, carried_over also needs the --lua-twin-parity report of that build
-        proving the ported C++ equals the twin every tick (Stage 45)."""
+        For an accepted twin edit, carried_over also needs a passing parity report
+        for that module in its own language."""
         require(status in ("applied","carried_over","refused"),"invalid project patch status")
         require(status=="refused" or hex_id(commit_sha,40),"commit SHA required")
         require(status!="carried_over" or target_id(build),"build id required")
         order={"proposed":0,"applied":1,"carried_over":2,"refused":2}
         with self.transaction() as db:
             sid=self._scope(db,token,"agent")["id"]
-            row=db.execute("""SELECT pp.status,pp.commit_sha,p.envelope,p.payload FROM bridge_project_patches pp
+            row=db.execute("""SELECT pp.status,pp.commit_sha,pp.manifest,p.envelope,p.payload FROM bridge_project_patches pp
                 JOIN bridge_patches p ON p.session=pp.session AND p.id=pp.patch
                 WHERE pp.session=? AND pp.patch=?""",(sid,patch_id)).fetchone()
             require(row is not None,"project patch not found")
@@ -833,13 +875,22 @@ class Store:
             require(order[status]>order[row["status"]] and row["status"] not in ("refused","carried_over"),
                     "invalid project patch transition")
             require(status!="carried_over" or row["commit_sha"]==commit_sha,"carried-over build must use the applied commit")
-            module = lua_twin_module(json.loads(row["envelope"]).get("target"))
+            language, module, source = _twin_edit(row)
             stored = ""
-            if status=="carried_over" and module and twin_payload(row["payload"]) is not None:
-                require(twin_parity_ok(parity,module),
-                        f"lua:{module}: carried_over needs a passing nemi_headless --lua-twin-parity report of this "
+            if status=="carried_over" and source is not None:
+                fields = ("ok","ticks","twinned","seed")
+                if language == "FLEDGE":
+                    # Also protect receipts recorded before Fledge source checks existed.
+                    _require_fledge_source(module, source, json.loads(row["manifest"]))
+                    fields += ("language","firstDivergence")
+                    check = fledge_parity_ok
+                else:
+                    check = twin_parity_ok
+                label = language.lower()
+                require(check(parity,module),
+                        f"{label}:{module}: carried_over needs a passing nemi_headless --{label}-twin-parity report of this "
                         f"build (ok, >= {MIN_TWIN_PARITY_TICKS} ticks, {module} twinned, no divergence)")
-                stored = json.dumps({k:parity[k] for k in ("ok","ticks","twinned","seed") if k in parity},
+                stored = json.dumps({k:parity[k] for k in fields if k in parity},
                                     sort_keys=True,separators=(",",":"))
                 require(len(stored)<=MAX_PARITY_REPORT,"parity report too large")
             db.execute("UPDATE bridge_project_patches SET status=?,commit_sha=?,build=?,parity=? WHERE session=? AND patch=?",

@@ -1,0 +1,931 @@
+// The server of replication (engine/net/replica/Replica.h): which objects each client gets, and what it does not have of them yet.
+// For each client and object there is a track: the numbers sent last, and for each field the snapshot that carried it. A field goes
+// again when its number changed or that snapshot was lost. An object goes whole until a snapshot with it has arrived, and its
+// removal goes until that has. What a server keeps is in replica_host.fdg.
+// GPU-TWIN: exempt — bits of some hundred objects for each client, one after the other.
+// SIMD: exempt — the same.
+use math
+use replica_layout as wire
+
+const LEAVES_AT: f32 = 1.15       // an object stays until it is this much farther away than the distance at which it came
+const MAY_MOVE: f32 = 0.0375      // part of the smallest radius that a viewer moves before all objects are looked at again
+const CELL_LIMIT = 1048575
+const MOST_REMOVALS = 4096
+const MOST_MISSES = 32            // objects in a row that found no room: the snapshot is full
+const NARROW = 12                 // fields whose widths fit into a pick
+const FAR_TRACKS = 32             // snapshots that can carry the same new object
+const OWN: f32 = 1.0e30           // the order of the client's own objects
+const HEAD = 104                  // bits of a snapshot before its lists: kind, number, tick, last input
+const SNAPSHOT = 66
+const OF_WIDTH = 5
+const OF_AGE = 8
+
+const PENDING = 0
+const UNDER_WAY = 1
+const ARRIVED = 2
+const LOST = 3
+
+value struct ReplicaThing {
+	changed: u64 // when a field of snapshots changed last
+	x: f32
+	y: f32
+	z: f32
+	radius: f32  // 0: everybody gets it
+	priority: f32
+	at: int      // of its numbers; after them, for each field, when it changed last
+	kind: int    // its class
+	position: int // the field that holds its place; -1: none
+	sight: int   // its first row in the list of who must or must not see it; -1: none
+	owner: u8
+	age: u8      // counts the objects that had this number
+	alive: bool
+}
+
+value struct ReplicaSight {
+	thing: int
+	slot: int
+	on: bool
+}
+
+value struct ReplicaTrack {
+	late: u64    // reliable fields that changed while the client could not see the object
+	synced: u64  // when the client's numbers were those of the object
+	order: f32   // grows while the object waits
+	dist: f32
+	stamp: int
+	made_in: int // the newest snapshot that carried the whole object
+	made_bits: u32 // and the ones before it
+	gone_in: int
+	at: int      // of the numbers sent last; after them, for each field, the snapshot that carried it and what became of that
+	listed: int
+	made: u8
+	gone: u8
+	on: bool     // the client has the object, or gets it
+	seen: bool
+	settled: bool // all has arrived
+	works: bool  // is in the list of work
+	leaves: bool // is in the list of those that leave
+}
+
+value struct ReplicaSent {
+	at: u64
+	seq: int
+	arrived: bool
+}
+
+value struct ReplicaPeer {
+	seq: int
+	newest: int
+	stamp: int
+	slot: int
+	listed: int  // tracks
+	works: int
+	leaves: int
+	taken: int   // objects in the last snapshot
+	used: int    // of the memory for numbers
+}
+
+value struct ReplicaSpot {
+	x: f32
+	y: f32
+	z: f32
+	radius: f32
+	thing: int
+	column: int
+	level: int
+	row: int
+}
+
+value struct ReplicaCells {
+	reach: f32   // the largest radius
+	slack: f32
+	lowest: int
+	highest: int
+	spots: int
+	always: int
+	forced: int
+	kinds: int   // of cells with objects, or more
+}
+
+value struct ReplicaPick {
+	fields: u64
+	differs: u64
+	widths: u64
+	order: f32
+	thing: int
+	bits: int
+	whole: bool
+}
+
+value struct ReplicaRank {
+	order: f32
+	thing: int
+	pick: int
+}
+
+// What the host has to do before the snapshot goes: reliable fields of a new object (kind 0), fields that were held back (1),
+// and an object that the client may forget (2).
+value struct ReplicaEvent {
+	fields: u64
+	thing: int
+	kind: int
+}
+
+value struct ReplicaMade {
+	starved: long
+	looked: long
+	checks: long
+	differences: long
+	whole: long
+	relevant: int
+	entries: int
+	events: int
+	bytes: int
+}
+
+value struct ReplicaTurn {
+	now: u64
+	epoch: u64
+	order: u64    // bits that the client may get now
+	tick: long
+	input: long   // the last one that was applied
+	history: int
+	most: int     // bytes
+	class_bits: int
+	pass: bool    // all objects were looked at
+}
+
+// ---- who sees what
+
+fn _cell(v: f32, size: f32) -> int {
+	return int(min(max(floor(f64(v)/f64(size)), -1048575.0), 1048575.0))
+}
+
+fn _bucket(x, y, z, mask: int) -> int {
+	return int(((long(x)*73856093^long(y)*19349663^long(z)*83492791)&0x7FFFFFFFFFFF)%2147483647)&mask
+}
+
+// Puts the objects into cells: `start` has a power of two places and one more, `spots` one for each object. `lists` gets the
+// objects that everybody sees, then those with rows in `sights`; `owned` the first object of each slot, then the next of each object.
+fn cells(things: [ReplicaThing], size: f32, deep: bool, usual: f32, start: [int], spots: [ReplicaSpot], lists, owned: [int]) -> ReplicaCells {
+	let mask = len(start)-2
+	for i in 0..len(start) { start[i] = 0 }
+	for i in 0..256 { owned[i] = 0 }
+	var reach: f32 = 0.0
+	var least = usual
+	var lowest = 2147483647
+	var highest = -2147483647
+	var always = 0
+	var count = 0
+	for id in 1..len(things) {
+		let t = things[id]
+		if !t.alive { continue }
+		if t.owner!=0 {
+			owned[256+id] = owned[t.owner]
+			owned[t.owner] = id
+		}
+		if t.radius==0.0 {
+			lists[always] = id
+			always++
+			continue
+		}
+		reach = max(reach, t.radius)
+		least = min(least, t.radius)
+		let level = deep ? _cell(t.y, size) : 0
+		lowest = min(lowest, level)
+		highest = max(highest, level)
+		start[_bucket(_cell(t.x, size), level, _cell(t.z, size), mask)+1] += 1
+		count++
+	}
+	var kinds = 0
+	for i in 0..mask+1 {
+		if start[i+1]>0 { kinds++ }
+		start[i+1] += start[i]
+	}
+	var forced = 0
+	for id in 1..len(things) {
+		let t = things[id]
+		if !t.alive { continue }
+		if t.sight>=0 {
+			lists[always+forced] = id
+			forced++
+		}
+		if t.radius==0.0 { continue }
+		let column = _cell(t.x, size)
+		let level = deep ? _cell(t.y, size) : 0
+		let row = _cell(t.z, size)
+		let b = _bucket(column, level, row, mask)
+		spots[start[b]] = ReplicaSpot { x: t.x, y: t.y, z: t.z, radius: t.radius, thing: id, column, level, row }
+		start[b] += 1
+	}
+	for i in 0..mask+1 { start[mask+1-i] = start[mask-i] }
+	start[0] = 0
+	return ReplicaCells { reach, slack: least*MAY_MOVE, lowest, highest, spots: count, always, forced, kinds }
+}
+
+// 1: the slot must see the object, 0: it must not, -1: nobody said.
+fn _said(sights: [ReplicaSight], t: ReplicaThing, id, slot: int) -> int {
+	if t.sight<0 { return -1 }
+	var i = t.sight
+	while i<len(sights)&&sights[i].thing==id {
+		if sights[i].slot==slot { return sights[i].on ? 1 : 0 }
+		i++
+	}
+	return -1
+}
+
+fn _found(tracks: [ReplicaTrack], found: [int], count, stamp, id: int, dist: f32) -> int {
+	if tracks[id].stamp==stamp {
+		tracks[id].dist = min(tracks[id].dist, dist)
+		return count
+	}
+	tracks[id].stamp = stamp
+	tracks[id].dist = dist
+	found[count] = id
+	return count+1
+}
+
+fn _look(things: [ReplicaThing], sights: [ReplicaSight], tracks: [ReplicaTrack], spots: [ReplicaSpot], from, to, slot, stamp: int, x, y, z: f32, found: [int], already: int) -> int {
+	var count = already
+	for i in from..to {
+		let s = spots[i]
+		let dx = s.x-x
+		let dy = s.y-y
+		let dz = s.z-z
+		let far = dx*dx+dy*dy+dz*dz
+		let most = s.radius*LEAVES_AT
+		if far>most*most { continue }
+		if far>s.radius*s.radius&&!(tracks[s.thing].on&&tracks[s.thing].seen) { continue }
+		if things[s.thing].sight>=0&&_said(sights, things[s.thing], s.thing, slot)==0 { continue }
+		count = _found(tracks, found, count, stamp, s.thing, math.sqrt(far))
+	}
+	return count
+}
+
+fn _in(s: ReplicaSpot, x0, x1, y0, y1, z0, z1: int) -> bool {
+	return s.column>=x0&&s.column<=x1&&s.level>=y0&&s.level<=y1&&s.row>=z0&&s.row<=z1
+}
+
+// The objects near the viewers (three numbers each) of a client, and those that it sees from anywhere. `found[0]` becomes their count
+// and `found[1]` the memory that new tracks need, then their numbers follow. The result is the number of distances measured.
+fn look(things: [ReplicaThing], sights: [ReplicaSight], classes: [wire.ReplicaClass], tracks: [ReplicaTrack], peer: [ReplicaPeer], c: ReplicaCells, size: f32, deep: bool, start: [int], spots: [ReplicaSpot], lists, owned: [int], viewers: [f32], found: [int]) -> long {
+	let slot = peer[0].slot
+	let stamp = peer[0].stamp+1
+	peer[0].stamp = stamp
+	var count = 2
+	for i in 0..c.always+c.forced {
+		let id = lists[i]
+		let said = _said(sights, things[id], id, slot)
+		if i<c.always ? said!=0 : said==1 { count = _found(tracks, found, count, stamp, id, 0.0) }
+	}
+	var own = owned[slot]
+	while own!=0 {
+		if _said(sights, things[own], own, slot)!=0 { count = _found(tracks, found, count, stamp, own, 0.0) }
+		own = owned[256+own]
+	}
+	let mask = len(start)-2
+	let reach = c.reach*LEAVES_AT
+	var checks: long = 0
+	for v in 0..len(viewers)/3 {
+		let x = viewers[v*3]
+		let y = viewers[v*3+1]
+		let z = viewers[v*3+2]
+		let x0 = _cell(x-reach, size)
+		let x1 = _cell(x+reach, size)
+		let z0 = _cell(z-reach, size)
+		let z1 = _cell(z+reach, size)
+		let y0 = max(deep ? _cell(y-reach, size) : 0, c.lowest)
+		let y1 = min(deep ? _cell(y+reach, size) : 0, c.highest)
+		if y0>y1||c.spots==0 { continue }
+		if f64(x1-x0+1)*f64(y1-y0+1)*f64(z1-z0+1)>=f64(c.kinds) {
+			// fewer cells hold objects than the box has: all of them in turn
+			var i = 0
+			while i<c.spots {
+				if !_in(spots[i], x0, x1, y0, y1, z0, z1) {
+					i++
+					continue
+				}
+				var to = i+1
+				while to<c.spots&&_in(spots[to], x0, x1, y0, y1, z0, z1) { to++ }
+				count = _look(things, sights, tracks, spots, i, to, slot, stamp, x, y, z, found, count)
+				checks += to-i
+				i = to
+			}
+			continue
+		}
+		for column in x0..x1+1 {
+			for level in y0..y1+1 {
+				for row in z0..z1+1 {
+					let b = _bucket(column, level, row, mask)
+					var i = start[b]
+					let end = start[b+1]
+					while i<end { // cells that share a place stand in it in any order
+						var to = i
+						while to<end&&spots[to].column==column&&spots[to].level==level&&spots[to].row==row { to++ }
+						if to==i {
+							i++
+							continue
+						}
+						count = _look(things, sights, tracks, spots, i, to, slot, stamp, x, y, z, found, count)
+						checks += to-i
+						i = to
+					}
+				}
+			}
+		}
+	}
+	var room = 0
+	for i in 2..count {
+		if !tracks[found[i]].on {
+			let k = classes[things[found[i]].kind]
+			room += k.slots+k.snaps+1
+		}
+	}
+	found[0] = count-2
+	found[1] = room
+	return checks
+}
+
+// The same for one object: its distance, or -1 if the client does not see it.
+fn distance(things: [ReplicaThing], sights: [ReplicaSight], tracks: [ReplicaTrack], id, slot: int, viewers: [f32]) -> f32 {
+	let t = things[id]
+	if !t.alive { return -1.0 }
+	let said = _said(sights, t, id, slot)
+	if said>=0 { return said==1 ? 0.0 : -1.0 }
+	if t.radius==0.0||t.owner==slot { return 0.0 }
+	var best: f32 = -1.0
+	for v in 0..len(viewers)/3 {
+		let dx = t.x-viewers[v*3]
+		let dy = t.y-viewers[v*3+1]
+		let dz = t.z-viewers[v*3+2]
+		let far = dx*dx+dy*dy+dz*dz
+		if best<0.0||far<best { best = far }
+	}
+	let r = tracks[id].on&&tracks[id].seen ? t.radius*LEAVES_AT : t.radius
+	return best<0.0||best>r*r ? -1.0 : math.sqrt(best)
+}
+
+// ---- what a client gets
+
+struct Turn {
+	things: [ReplicaThing]
+	classes: [wire.ReplicaClass]
+	fields: [wire.ReplicaField] // of snapshots
+	numbers: [u64]
+	tracks: [ReplicaTrack]
+	listed: [int]
+	works: [int]
+	leaves: [int]
+	data: [u64]
+	free: [int]                 // for each class the first free place in `data`, plus 1; there the next one stands
+	sent: [ReplicaSent]
+	picks: [ReplicaPick]
+	events: [ReplicaEvent]
+	peer: ReplicaPeer
+	now: ReplicaTurn
+	count: int                  // events
+	differences: long
+	looked: long
+}
+
+fn _happened(t: Turn, kind, thing: int, fields: u64) {
+	t.events[t.count] = ReplicaEvent { fields, thing, kind }
+	t.count++
+}
+
+fn _track(t: Turn, id: int) {
+	let old = t.tracks[id]
+	let class = t.things[id].kind
+	let c = t.classes[class]
+	let size = c.slots+c.snaps+1
+	var at = t.free[class]-1
+	if at>=0 {
+		t.free[class] = int(t.data[at])
+	} else {
+		at = t.peer.used
+		t.peer.used += size
+	}
+	for i in 0..size { t.data[at+i] = 0 }
+	t.tracks[id] = ReplicaTrack {
+		late: 0, synced: 0, order: 0.0, dist: old.dist, stamp: old.stamp, made_in: 0, made_bits: 0, gone_in: 0, at, listed: t.peer.listed,
+		made: PENDING, gone: PENDING, on: true, seen: false, settled: false, works: old.works, leaves: old.leaves
+	}
+	t.listed[t.peer.listed] = id
+	t.peer.listed++
+	_happened(t, 0, id, c.reliable)
+}
+
+// An object that is gone still has its class: the host keeps it until every client has forgotten the object.
+fn _forget(t: Turn, id: int) {
+	let class = t.things[id].kind
+	let at = t.tracks[id].at
+	t.data[at] = u64(t.free[class])
+	t.free[class] = at+1
+	let place = t.tracks[id].listed
+	t.peer.listed--
+	let last = t.listed[t.peer.listed]
+	t.listed[place] = last
+	t.tracks[last].listed = place
+	t.tracks[id].on = false
+	t.tracks[id].seen = false
+	t.tracks[id].settled = false
+	_happened(t, 2, id, 0)
+}
+
+fn _comes(t: Turn, id: int) {
+	if !t.tracks[id].on {
+		_track(t, id)
+	} else if !t.tracks[id].seen { // its removal is called off
+		t.tracks[id].settled = false
+		if t.tracks[id].gone_in!=0 { t.tracks[id].made = PENDING }
+	}
+	t.tracks[id].seen = true
+	let late = t.tracks[id].late
+	if late!=0 {
+		_happened(t, 1, id, late&t.classes[t.things[id].kind].reliable)
+		t.tracks[id].late = 0
+	}
+	if t.tracks[id].works||t.tracks[id].settled&&t.things[id].changed<=t.tracks[id].synced { return }
+	t.tracks[id].works = true
+	t.works[t.peer.works] = id
+	t.peer.works++
+}
+
+fn _goes(t: Turn, id: int) {
+	if !t.tracks[id].on||!t.tracks[id].seen { return }
+	t.tracks[id].seen = false
+	t.tracks[id].settled = false
+	t.tracks[id].gone_in = 0
+	t.tracks[id].gone = PENDING
+	if t.tracks[id].leaves { return }
+	t.tracks[id].leaves = true
+	t.leaves[t.peer.leaves] = id
+	t.peer.leaves++
+}
+
+fn _fate(t: Turn, seq: int) -> int {
+	let s = t.sent[seq&(len(t.sent)-1)]
+	if s.seq!=seq||t.peer.seq-seq>=t.now.history { return LOST }
+	if s.arrived { return ARRIVED }
+	return seq<t.peer.newest ? LOST : UNDER_WAY // a client drops snapshots older than its newest
+}
+
+// An object has arrived with any of the snapshots that carried it. One that changes in each snapshot would go whole for ever if
+// only the newest counted.
+fn _made(t: Turn, id: int) -> int {
+	let k = t.tracks[id]
+	if int(k.made)!=UNDER_WAY { return k.made }
+	var fate = LOST
+	for i in 0..FAR_TRACKS {
+		if k.made_bits>>i&1==0 { continue }
+		let f = _fate(t, k.made_in-i)
+		if f==ARRIVED {
+			fate = f
+			break
+		}
+		if f==UNDER_WAY { fate = f }
+	}
+	t.tracks[id].made = fate
+	return fate
+}
+
+fn _apart(a, b: u64) -> u64 {
+	return wire.folded(long(a)-long(b))
+}
+
+// What the client has to get of an object now goes to picks[n]. False: nothing.
+fn _pick(t: Turn, id, n: int) -> bool {
+	let thing = t.things[id]
+	let c = t.classes[thing.kind]
+	t.looked++
+	let made = _made(t, id)
+	let own = int(thing.owner)==t.peer.slot
+	let at = t.tracks[id].at
+	let fates = at+c.slots
+	let synced = t.tracks[id].synced
+	var fields: u64 = 0
+	var differs: u64 = 0
+	var widths: u64 = 0
+	var bits = 0
+	var whole = made==PENDING||made==LOST
+	var settled = made==ARRIVED
+	if !whole {
+		for k in 0..c.snaps+1 {
+			var changed = false
+			let slot = k<c.snaps ? t.fields[c.sent+k].slot : c.slots-1
+			let parts = k<c.snaps ? t.fields[c.sent+k].parts : 1
+			if t.numbers[thing.at+c.slots+k]>synced {
+				for i in slot..slot+parts {
+					if t.numbers[thing.at+i]!=t.data[at+i] { changed = true }
+				}
+			}
+			if made==UNDER_WAY {
+				if changed {
+					whole = true
+					break
+				}
+				continue
+			}
+			var fate = int(t.data[fates+k]>>32)
+			if fate==UNDER_WAY {
+				let seq = t.data[fates+k]&0xFFFFFFFF
+				fate = _fate(t, int(seq))
+				t.data[fates+k] = seq|u64(fate)<<32
+			}
+			if fate!=ARRIVED { settled = false }
+			// The client corrects its own objects with this snapshot and the last input in it, so a field that has not arrived goes again:
+			// an old value would stand beside a newer input.
+			if !(changed||fate==LOST||fate==PENDING||own&&fate==UNDER_WAY) { continue }
+			fields |= u64(1)<<k
+			if k==c.snaps {
+				bits += 8
+				continue
+			}
+			let f = t.fields[c.sent+k]
+			if !f.differs {
+				bits += f.bits*parts
+				continue
+			}
+			bits += 1
+			var wide = 32 // the client has the numbers sent last only if they arrived
+			if fate==ARRIVED {
+				var most: u64 = 0
+				for i in slot..slot+parts { most |= _apart(t.numbers[thing.at+i], t.data[at+i]) }
+				wide = wire.width(most)
+			}
+			if wide<32&&OF_WIDTH+wide*parts<f.bits*parts {
+				differs |= u64(1)<<k
+				if k<NARROW { widths |= u64(wide)<<(5*k) }
+				bits += OF_WIDTH+wide*parts
+			} else {
+				bits += f.bits*parts
+			}
+		}
+	}
+	if whole {
+		bits = t.now.class_bits+OF_AGE+c.full
+	} else if fields==0 {
+		t.tracks[id].synced = t.now.epoch
+		t.tracks[id].settled = settled
+		return false
+	} else {
+		bits += c.snaps+1
+	}
+	t.picks[n] = ReplicaPick { fields, differs: whole ? 0 : differs, widths, order: 0.0, thing: id, bits: bits+1+wire.small_bits(id), whole }
+	return true
+}
+
+fn _sink(ranks: [ReplicaRank], from, count: int) {
+	let x = ranks[from]
+	var i = from
+	while i*2+1<count {
+		var k = i*2+1
+		if k+1<count&&_first(ranks[k+1], ranks[k]) { k++ }
+		if !_first(ranks[k], x) { break }
+		ranks[i] = ranks[k]
+		i = k
+	}
+	ranks[i] = x
+}
+
+fn _first(a, b: ReplicaRank) -> bool {
+	return a.order!=b.order ? a.order>b.order : a.thing<b.thing
+}
+
+fn _heap(ranks: [ReplicaRank], count: int) {
+	for i in 0..count/2 { _sink(ranks, count/2-1-i, count) }
+}
+
+// Takes the first one out.
+fn _next(ranks: [ReplicaRank], count: int) -> ReplicaRank {
+	let x = ranks[0]
+	ranks[0] = ranks[count-1]
+	_sink(ranks, 0, count-1)
+	return x
+}
+
+fn _write(t: Turn, b: wire.BitsOut, out: [u8], p: ReplicaPick) {
+	let id = p.thing
+	let thing = t.things[id]
+	let c = t.classes[thing.kind]
+	let at = t.tracks[id].at
+	let fates = at+c.slots
+	let mark = u64(t.peer.seq)|u64(UNDER_WAY)<<32
+	if p.whole {
+		wire.put(b, out, u64(thing.kind), t.now.class_bits)
+		wire.put(b, out, u64(thing.age), OF_AGE)
+		for k in 0..c.snaps {
+			let f = t.fields[c.sent+k]
+			for i in f.slot..f.slot+f.parts { wire.put(b, out, t.numbers[thing.at+i], f.bits) }
+		}
+		wire.put(b, out, t.numbers[thing.at+c.slots-1], 8)
+		for i in 0..c.slots { t.data[at+i] = t.numbers[thing.at+i] }
+		for i in 0..c.snaps+1 { t.data[fates+i] = mark }
+		let k = t.tracks[id]
+		let gone = t.peer.seq-k.made_in
+		t.tracks[id].made_bits = int(k.made)==UNDER_WAY&&gone<FAR_TRACKS ? (long(k.made_bits)<<gone|1)&0xFFFFFFFF : 1
+		t.tracks[id].made = UNDER_WAY
+		t.tracks[id].made_in = t.peer.seq
+	} else {
+		wire.put(b, out, p.fields, c.snaps+1)
+		for k in 0..c.snaps+1 {
+			if p.fields>>k&1==0 { continue }
+			t.data[fates+k] = mark
+			if k==c.snaps {
+				wire.put(b, out, t.numbers[thing.at+c.slots-1], 8)
+				t.data[at+c.slots-1] = t.numbers[thing.at+c.slots-1]
+				continue
+			}
+			let f = t.fields[c.sent+k]
+			let differs = p.differs>>k&1!=0
+			if f.differs { wire.put(b, out, differs ? 1 : 0, 1) }
+			var wide = 0
+			if differs {
+				t.differences++
+				wide = int(p.widths>>(5*k)&31)
+				if k>=NARROW {
+					var most: u64 = 0
+					for i in f.slot..f.slot+f.parts { most |= _apart(t.numbers[thing.at+i], t.data[at+i]) }
+					wide = wire.width(most)
+				}
+				wire.put(b, out, u64(wide), OF_WIDTH)
+			}
+			for i in f.slot..f.slot+f.parts {
+				let q = t.numbers[thing.at+i]
+				if differs {
+					wire.put(b, out, _apart(q, t.data[at+i]), wide)
+				} else {
+					wire.put(b, out, q, f.bits)
+				}
+				t.data[at+i] = q
+			}
+		}
+	}
+	t.tracks[id].order = 0.0
+	t.tracks[id].synced = t.now.epoch
+	t.tracks[id].settled = false
+}
+
+// The next snapshot of a client, in `out`. If `now` says so, `found` is what `look` gave; else `changes` are the objects that changed
+// since the last one, those after `from`. The host sends what `events` say before it.
+fn snapshot(things: [ReplicaThing], sights: [ReplicaSight], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], numbers: [u64], tracks: [ReplicaTrack], peer: [ReplicaPeer], listed, works, leaves: [int], data: [u64], free: [int], sent: [ReplicaSent], found, changes: [int], from: int, viewers: [f32], now: [ReplicaTurn], picks: [ReplicaPick], ranks: [ReplicaRank], events: [ReplicaEvent], out: [u8], made: [ReplicaMade]) {
+	let t = Turn {
+		things, classes, fields, numbers, tracks, listed, works, leaves, data, free, sent, picks, events, peer: peer[0], now: now[0], count: 0,
+		differences: 0, looked: 0
+	}
+	var checks: long = 0
+	if t.now.pass {
+		let stamp = t.peer.stamp
+		for i in 0..t.peer.listed {
+			if tracks[listed[i]].stamp!=stamp { _goes(t, listed[i]) }
+		}
+		for i in 0..found[0] { _comes(t, found[i+2]) }
+	} else {
+		t.peer.stamp++
+		for i in from..len(changes) {
+			let id = changes[i]
+			if tracks[id].stamp==t.peer.stamp { continue }
+			tracks[id].stamp = t.peer.stamp
+			checks++
+			let dist = distance(things, sights, tracks, id, t.peer.slot, viewers)
+			if dist<0.0 {
+				_goes(t, id)
+			} else {
+				tracks[id].dist = dist
+				_comes(t, id)
+			}
+		}
+	}
+
+	// objects that go: again and again until that has arrived
+	let removed: [int] = []
+	var i = 0
+	while i<t.peer.leaves {
+		let id = leaves[i]
+		var stays = tracks[id].on&&!tracks[id].seen
+		if stays {
+			var fate = tracks[id].gone_in!=0 ? int(tracks[id].gone) : PENDING
+			if fate==UNDER_WAY {
+				fate = _fate(t, tracks[id].gone_in)
+				tracks[id].gone = fate
+			}
+			if fate==ARRIVED {
+				_forget(t, id)
+				stays = false
+			} else if fate!=UNDER_WAY&&len(removed)<MOST_REMOVALS {
+				push(removed, id)
+			}
+		}
+		if stays {
+			i++
+			continue
+		}
+		tracks[id].leaves = false
+		t.peer.leaves--
+		leaves[i] = leaves[t.peer.leaves]
+	}
+
+	// objects that may have something to say, the ones that waited longest and are nearest first
+	var count = 0
+	i = 0
+	while i<t.peer.works {
+		let id = works[i]
+		let k = tracks[id]
+		let changed = things[id].changed>k.synced
+		if !k.on||!k.seen||k.settled&&!changed {
+			tracks[id].works = false
+			t.peer.works--
+			works[i] = works[t.peer.works]
+			continue
+		}
+		i++
+		let fate = _made(t, id)
+		if !changed&&fate!=PENDING&&fate!=LOST&&!_pick(t, id, 0) { continue }
+		let thing = things[id]
+		let order = k.order+(thing.priority*(thing.radius>0.0 ? 1.0/(1.0+k.dist/thing.radius) : f32(1.0))+1.0e-6)
+		tracks[id].order = order
+		ranks[count] = ReplicaRank { order: int(thing.owner)==t.peer.slot ? OWN : order, thing: id, pick: 0 }
+		count++
+	}
+	let relevant = t.peer.listed-t.peer.leaves
+
+	let hard = u64(t.now.most)*8
+	let budget = min(t.now.order, hard)
+	sort(removed)
+	var used = u64(HEAD+wire.small_bits(count)+wire.small_bits(len(removed)))
+	var gone = 0
+	var last = 0
+	for id in removed {
+		let bits = u64(wire.small_bits(last!=0 ? id-last-1 : id))
+		if used+bits>hard { break }
+		used += bits
+		last = id
+		gone++
+	}
+	let chosen: [long] = []
+	var starved: long = 0
+	var made_picks = 0
+	if count<=2*t.peer.taken+64 { // all of them fit most of the time
+		var sum: u64 = 0
+		for r in 0..count {
+			if !_pick(t, ranks[r].thing, made_picks) { continue }
+			sum += u64(picks[made_picks].bits)
+			ranks[made_picks] = ReplicaRank { order: ranks[r].order, thing: ranks[r].thing, pick: made_picks }
+			made_picks++
+		}
+		if used+sum<=budget {
+			for r in 0..made_picks { push(chosen, long(ranks[r].thing)<<32|long(r)) }
+		} else {
+			_heap(ranks, made_picks)
+			for r in 0..made_picks {
+				let x = _next(ranks, made_picks-r)
+				let bits = u64(picks[x.pick].bits)
+				if used+bits<=(x.order>=1.0e29 ? hard : budget) {
+					push(chosen, long(x.thing)<<32|long(x.pick))
+					used += bits
+				} else {
+					starved++
+				}
+			}
+		}
+	} else { // looks only at those that the memory of the snapshot reaches
+		_heap(ranks, count)
+		var least: u64 = 0
+		var misses = 0
+		var left = count
+		while left>0 {
+			if ranks[0].order<1.0e29&&(used+least>budget||misses>=MOST_MISSES) { break }
+			let x = _next(ranks, left)
+			left--
+			if !_pick(t, x.thing, made_picks) { continue }
+			let bits = u64(picks[made_picks].bits)
+			least = least!=0 ? min(least, bits) : bits
+			if used+bits<=(x.order>=1.0e29 ? hard : budget) {
+				push(chosen, long(x.thing)<<32|long(made_picks))
+				made_picks++
+				used += bits
+				misses = 0
+			} else {
+				starved++
+				misses++
+			}
+		}
+		starved += left
+	}
+	t.peer.taken = len(chosen)
+	sort(chosen)
+
+	t.peer.seq++
+	out[0] = SNAPSHOT
+	let b = wire.BitsOut { word: 0, used: 0, at: 1 }
+	wire.put(b, out, u64(t.peer.seq), 32)
+	wire.put(b, out, u64(t.now.tick), 32)
+	wire.put(b, out, u64(t.now.input), 32)
+	wire.put_small(b, out, gone)
+	last = 0
+	for r in 0..gone {
+		wire.put_small(b, out, last!=0 ? removed[r]-last-1 : removed[r])
+		last = removed[r]
+		tracks[last].gone_in = t.peer.seq
+		tracks[last].gone = UNDER_WAY
+	}
+	wire.put_small(b, out, len(chosen))
+	last = 0
+	var whole: long = 0
+	for x in chosen {
+		let p = picks[int(x&0xFFFFFFFF)]
+		wire.put_small(b, out, last!=0 ? p.thing-last-1 : p.thing)
+		last = p.thing
+		wire.put(b, out, p.whole ? 1 : 0, 1)
+		if p.whole { whole++ }
+		_write(t, b, out, p)
+	}
+	let bytes = wire.finish(b, out)
+	sent[t.peer.seq&(len(sent)-1)] = ReplicaSent { at: t.now.now, seq: t.peer.seq, arrived: false }
+	peer[0] = t.peer
+	made[0] = ReplicaMade {
+		starved, looked: t.looked, checks, differences: t.differences, whole, relevant, entries: len(chosen), events: t.count, bytes
+	}
+}
+
+// The client says which snapshots arrived: the newest, and bits for the 32 before it. The time that the newest took is the result; -1: it
+// was known already, -2: it was never sent.
+fn arrived(peer: [ReplicaPeer], sent: [ReplicaSent], newest, bits: long, now: u64) -> long {
+	if newest==0 { return -1 }
+	if newest>peer[0].seq { return -2 }
+	var took: long = -1
+	for i in 0..33 {
+		let seq = int(newest)-i
+		if seq<=0 { break }
+		if i>0&&bits>>(i-1)&1==0 { continue }
+		let k = seq&(len(sent)-1)
+		if sent[k].seq!=seq||sent[k].arrived { continue }
+		sent[k].arrived = true
+		if i==0 { took = long(min(now-min(now, sent[k].at), 60000)) }
+	}
+	peer[0].newest = max(peer[0].newest, int(newest))
+	return took
+}
+
+// The numbers of a new object, whose values are all 0.
+fn begin(c: wire.ReplicaClass, fields: [wire.ReplicaField], numbers: [u64], things: [ReplicaThing], id: int, epoch: u64) {
+	let at = things[id].at
+	let zero = wire.ReplicaValue { whole: 0, x: 0.0, y: 0.0, z: 0.0, w: 0.0, field: 0, thing: 0 }
+	for i in 0..c.fields {
+		let f = fields[c.first+i]
+		if f.snap>=0 { wire.press(f, zero, numbers, at+f.slot) }
+	}
+	numbers[at+c.slots-1] = 0
+	for k in 0..c.snaps+1 { numbers[at+c.slots+k] = epoch }
+	things[id].changed = epoch
+	place(c, fields, numbers, things, id)
+}
+
+// Takes the place of an object from its numbers.
+fn place(c: wire.ReplicaClass, fields: [wire.ReplicaField], numbers: [u64], things: [ReplicaThing], i: int) {
+	if things[i].position<0 { return }
+	let f = fields[c.first+things[i].position]
+	let v = wire.open(f, numbers, things[i].at+f.slot)
+	things[i].x = v.x
+	things[i].y = v.y
+	things[i].z = v.z
+}
+
+// Puts the first `count` values into the numbers of their objects, each field with the time of its last change. `log` gets the objects that changed,
+// each once in a time (`logged`: when it got there last). `row` has room for three numbers.
+fn change(things: [ReplicaThing], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], numbers: [u64], values: [wire.ReplicaValue], count: int, epoch: u64, logged: [u64], log: [int], row: [u64]) {
+	for i in 0..count {
+		let v = values[i]
+		let c = classes[things[v.thing].kind]
+		let at = things[v.thing].at
+		let f = fields[c.first+v.field]
+		wire.press(f, v, row, 0)
+		var changed = false
+		for k in 0..f.parts {
+			if numbers[at+f.slot+k]!=row[k] {
+				numbers[at+f.slot+k] = row[k]
+				changed = true
+			}
+		}
+		if !changed { continue }
+		numbers[at+c.slots+f.snap] = epoch
+		if v.field==things[v.thing].position { place(c, fields, numbers, things, v.thing) }
+		things[v.thing].changed = epoch
+		if logged[v.thing]!=epoch {
+			logged[v.thing] = epoch
+			push(log, v.thing)
+		}
+	}
+}
+
+// Whether a viewer went farther than `slack` since all objects were looked at.
+fn moved(viewers, before: [f32], slack: f32) -> bool {
+	if len(viewers)!=len(before) { return true }
+	for v in 0..len(viewers)/3 {
+		let dx = viewers[v*3]-before[v*3]
+		let dy = viewers[v*3+1]-before[v*3+1]
+		let dz = viewers[v*3+2]-before[v*3+2]
+		if dx*dx+dy*dy+dz*dz>slack*slack { return true }
+	}
+	return false
+}

@@ -1,0 +1,129 @@
+use archive as ar
+use ecs_world as world
+use game/archive
+use game/common_components as common
+use game/components as unit
+use game/game
+use game/gather_creativity as creative
+use game/gather_module as gather
+use game/gather_slots as slots
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools
+use mind_plans as mind
+use mind_turns as turns
+use plans
+
+fn _fixture() -> creative.Creativity! {
+	let m = run.new_run(29,20,0,true,run.Role.Offline)
+	let g = m.g
+	g.tick = 5
+	let base = game.create(g)
+	let who = game.create(g)
+	let actor = pools.in_world(who)
+	let first = game.create(g)
+	let second = game.create(g)
+	for target in [first,second] { pools.put(g.transform,target,common.new_transform()) }
+	let t = turns.new_turns(g.world)
+	let settings = turns.usual()
+	settings[2+turns.CREATIVITY] = 2048
+	assert turns.share(t,settings)
+	let planner = mind.new_planner(t)
+	let plan = mind.MindPlan { head:[4,0,0,32,128],
+		actions:[1|1<<32,2,1,1,0,2|2<<32,4,1,1,0],methods:[],parts:[],nodes:[],conditions:[],edges:[] }
+	assert mind.install(planner,[plan],65536,1)
+	let l = gather.Lab { m,planner,base,resource:0,agents:[gather.Agent { actor:who,definition:4 }],
+		slots:[gather.Slot { object:first,key:1 },gather.Slot { object:second,key:2 }],
+		progress:world.member(g.world),access:slots.fresh(g),cursor:none,placed:[],
+		community:gather.Config { enabled:true,deliveries:12,delegation_ticks:200,llm_reply_ticks:0,llm_strategy_ticks:0 } }
+	let p = gather.initial()
+	p.candidate_tick = g.tick
+	world.put(l.progress,actor,p)
+	world.put(t.thinkers,actor,turns.MindThinker { revision:1,channels:1|(long(1)<<turns.CREATIVITY),seen:g.tick })
+	world.put(planner.sights,actor,mind.MindSight { plan:4,facts:6,yes:1,no:0,seen:g.tick,revision:1,feedback:[] })
+	world.put(planner.wants,actor,mind.no_want())
+	world.put(planner.gates,actor,turns.no_stamp())
+	turns.give(t,g.tick)
+	return creative.setup(l,e=>true,e=>true)?
+}
+
+test "creative alternatives change only a live planner intent and only with a grant" {
+	let c = _fixture()?
+	let l = c.l
+	let now = l.m.g.tick
+	creative.evaluate(c,0)
+	let x = c.choices.data[0]
+	assert creative.valid(x)&&x.status==plans.COMPLETE&&x.reserved==1040&&len(x.routes)==2
+	assert x.routes[0].score==99900&&x.routes[1].score==99800
+	assert creative.choose(c,0,2)==0
+	mind.think(l.planner,now)
+	assert creative.choose(c,0,0)==1&&l.progress.data[0].object==l.slots[0].object
+	assert creative.choose(c,0,2)==2&&l.planner.wants.data[0].cost==2
+	assert l.progress.data[0].object==l.slots[1].object&&l.progress.data[0].key==2
+	// Stale advice leaves the planner's existing action alone.
+	x.observed = 2
+	assert creative.choose(c,0,1)==2
+	l.m.g.tick++
+	assert creative.choose(c,0,1)==0
+}
+
+test "an actual deposit updates the plan history once and survives the native archive" {
+	let c = _fixture()?
+	let l = c.l
+	let g = l.m.g
+	let who = l.agents[0].actor
+	creative.evaluate(c,0)
+	mind.think(l.planner,g.tick)
+	assert creative.choose(c,0,0)==1
+	assert !creative.accepted(c,0,1)
+	let order = unit.new_order()
+	order.type_ = unit.OrderType.Gather
+	order.target_ = l.slots[0].object
+	order.param = unit.GATHER_ONCE_PARAM
+	pools.put(g.orders,who,unit.Orders { queue:[order] })
+	world.put(l.planner.gates,pools.in_world(who),turns.MindStamp { revision:1,tick:g.tick,used:true })
+	assert creative.accepted(c,0,1)&&!creative.accepted(c,0,1)
+	assert creative.validate(c)=="Community creativity binding invalid"
+	l.progress.data[0].in_flight = true
+	assert creative.validate(c)==""
+	let save = archive.writer()
+	assert kept.through(l.m.parts,save,none)==""
+	creative.cancel(c,0)
+	assert kept.through(l.m.parts,archive.reader(save.data),none)==""
+	assert c.trips.data[0].active
+	g.tick++
+	assert !creative.finish(c,0,false)&&c.choices.data[0].history.revision==0
+	assert creative.finish(c,0,true)&&creative.finish(c,0,true)
+	let x = c.choices.data[0]
+	assert x.history.revision==1&&x.history.last==1792&&x.history.ids[0]==1
+	assert !c.trips.data[0].active&&creative.validate(c)==""
+	let a = ar.writer()
+	creative.choice_part(a,x)
+	assert a.ok&&len(a.data)==187
+	let read = ar.reader(a.data)
+	let loaded = creative.choice_part(read,creative.initial())
+	assert read.ok&&ar.left(read)==0&&loaded.history.last==1792
+	let next = creative.explore(c.plan,c.model,l.planner.sights.data[0],loaded.history)
+	assert next.routes[0].actions[0]==2&&next.routes[1].visits==1&&next.routes[1].score==49900
+	assert creative.record(x.history,c.model,1792,1)==none
+	if let h = creative.record(x.history,c.model,2048,1) {
+		assert h.revision==2&&h.rows[3]==2&&len(h.rows)==6
+	} else { assert false }
+}
+
+test "creative archive bounds reject forged usage sequences and active trips without receipts" {
+	let a = ar.writer()
+	creative.choice_part(a,creative.initial())
+	assert a.ok&&len(a.data)==95
+	a.data[16] = 17
+	let bad = ar.reader(a.data)
+	creative.choice_part(bad,creative.initial())
+	assert !bad.ok
+	let bytes = ar.writer()
+	creative.trip_part(bytes,creative.blank_trip())
+	assert bytes.ok&&len(bytes.data)==33
+	bytes.data[32] = 1
+	let read = ar.reader(bytes.data)
+	creative.trip_part(read,creative.blank_trip())
+	assert !read.ok
+}

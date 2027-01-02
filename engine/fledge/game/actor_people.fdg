@@ -67,15 +67,16 @@ fn crowd(count: int) -> Crowd {
 
 fn still() -> Blade = Blade { names: [0, 0], when: [0, 0, 0], begun: false, hit: [] }
 
+// Only the immutable column layout (at) is shared. Reserve both outer
+// lists at their exact length, copying even an empty mutable bag or hit list.
 fn copied(c: Crowd) -> Crowd {
-	let bags: [[Thing]] = []
-	let strikes: [Blade] = []
-	for b in c.bags { push(bags, b[..]) }
-	for s in c.strikes { push(strikes, Blade { names: s.names[..], when: s.when[..], begun: s.begun, hit: s.hit[..] }) }
+	let bags = map(c.bags, b => copy(b))
+	let strikes = map(c.strikes, s => Blade { names: copy(s.names), when: copy(s.when), begun: s.begun, hit: copy(s.hit) })
 	return Crowd {
-		count: c.count, at: c.at, id4: c.id4[..], id1: c.id1[..], body: c.body[..], body4: c.body4[..], body1: c.body1[..], health: c.health[..], health1: c.health1[..],
-		arms: c.arms[..], arms4: c.arms4[..], arms1: c.arms1[..], money: c.money[..], keys: c.keys[..], keys4: c.keys4[..], keys1: c.keys1[..],
-		act: c.act[..], act4: c.act4[..], act1: c.act1[..], blade: c.blade[..], blade4: c.blade4[..], blade1: c.blade1[..], bags, strikes
+		count: c.count, at: c.at, id4: copy(c.id4), id1: copy(c.id1), body: copy(c.body), body4: copy(c.body4), body1: copy(c.body1),
+		health: copy(c.health), health1: copy(c.health1), arms: copy(c.arms), arms4: copy(c.arms4), arms1: copy(c.arms1), money: copy(c.money),
+		keys: copy(c.keys), keys4: copy(c.keys4), keys1: copy(c.keys1), act: copy(c.act), act4: copy(c.act4), act1: copy(c.act1),
+		blade: copy(c.blade), blade4: copy(c.blade4), blade1: copy(c.blade1), bags, strikes
 	}
 }
 
@@ -161,9 +162,9 @@ fn _none(v: [num.Num], at, n: int) { for i in at..at+n { v[i] = num.zero() } }
 // ---- bytes ----
 
 fn spot(a: archive.Archive, v: [num.Num], at: int) { for i in at..at+3 { v[i] = archive.number(a, v[i]) } }
-fn _four(a: archive.Archive, v: [int], at: int) { v[at] = archive.signed(a, v[at], 4) }
+fn four(a: archive.Archive, v: [int], at: int) { v[at] = archive.signed(a, v[at], 4) }
 fn flag(a: archive.Archive, v: [u8], at: int) { v[at] = archive.flag(a, v[at]!=0) ? 1 : 0 }
-fn _one(a: archive.Archive, v: [u8], at: int) { v[at] = int(archive.wide(a, v[at], 1)) }
+fn one(a: archive.Archive, v: [u8], at: int) { v[at] = int(archive.wide(a, v[at], 1)) }
 
 // A person as snapshots and checksums have them (io of CharacterSnapshot in engine/actor/ActorMotor.cpp).
 fn person(a: archive.Archive, c: Crowd, k: int) {
@@ -175,69 +176,69 @@ fn person(a: archive.Archive, c: Crowd, k: int) {
 	let arms = m.ARMS4*i
 	let arms1 = m.ARMS1*i
 	let keys = m.KEYS4*i
-	_one(a, c.id1, m.ID1*i)
-	_one(a, c.id1, m.ID1*i+m.TEAM)
+	one(a, c.id1, m.ID1*i)
+	one(a, c.id1, m.ID1*i+m.TEAM)
 	spot(a, c.body, body)
 	spot(a, c.body, body+m.VELOCITY)
 	c.body[body+m.YAW] = archive.number(a, c.body[body+m.YAW])
 	c.body[body+m.PITCH] = archive.number(a, c.body[body+m.PITCH])
-	_four(a, c.health, hp)
-	_four(a, c.arms4, arms+m.ROUNDS)
-	_four(a, c.arms4, arms+m.RESERVE)
-	_four(a, c.id4, ids+m.KILLS)
-	_four(a, c.arms4, arms+m.RELOAD)
-	_four(a, c.arms4, arms+m.NEXT)
-	_four(a, c.health, hp+m.RESPAWN)
-	_four(a, c.keys4, keys+m.I_LAST)
-	_four(a, c.keys4, keys+m.I_LAST_SEQUENCE)
-	_four(a, c.id4, ids+m.LIFE)
-	_one(a, c.arms1, arms1)
-	for j in 0..8 { _four(a, c.arms4, arms+m.KEPT_ROUNDS+j) }
-	_four(a, c.arms4, arms+m.SHOTS)
-	_four(a, c.arms4, arms+m.HITS)
-	_four(a, c.arms4, arms+m.SWITCH)
+	four(a, c.health, hp)
+	four(a, c.arms4, arms+m.ROUNDS)
+	four(a, c.arms4, arms+m.RESERVE)
+	four(a, c.id4, ids+m.KILLS)
+	four(a, c.arms4, arms+m.RELOAD)
+	four(a, c.arms4, arms+m.NEXT)
+	four(a, c.health, hp+m.RESPAWN)
+	four(a, c.keys4, keys+m.I_LAST)
+	four(a, c.keys4, keys+m.I_LAST_SEQUENCE)
+	four(a, c.id4, ids+m.LIFE)
+	one(a, c.arms1, arms1)
+	for j in 0..8 { four(a, c.arms4, arms+m.KEPT_ROUNDS+j) }
+	four(a, c.arms4, arms+m.SHOTS)
+	four(a, c.arms4, arms+m.HITS)
+	four(a, c.arms4, arms+m.SWITCH)
 	flag(a, c.arms1, arms1+m.HELD)
 	flag(a, c.body1, body1+m.GROUNDED)
 	flag(a, c.body1, body1+m.CROUCHED)
-	_input(a, c, k)
-	_four(a, c.health, hp+m.ARMOR)
-	_four(a, c.money, i)
-	_one(a, c.arms1, arms1+m.OWNED)
-	for j in 0..4 { _one(a, c.arms1, arms1+m.EXTRAS+j) }
+	input(a, c, k)
+	four(a, c.health, hp+m.ARMOR)
+	four(a, c.money, i)
+	one(a, c.arms1, arms1+m.OWNED)
+	for j in 0..4 { one(a, c.arms1, arms1+m.EXTRAS+j) }
 	c.arms[m.ARMS*i+m.RECOIL] = archive.number(a, c.arms[m.ARMS*i+m.RECOIL])
 	flag(a, c.arms1, arms1+m.AIMING)
 	flag(a, c.body1, body1+m.PRONE)
 	flag(a, c.health1, m.HEALTH1*i+m.DOWNED)
 	flag(a, c.body1, body1+m.CLIMBING)
 	flag(a, c.body1, body1+m.FROZEN)
-	_four(a, c.health, hp+m.BLEED)
-	_four(a, c.health, hp+m.BLIND)
-	_four(a, c.body4, m.BODY4*i+m.VEHICLE)
-	_four(a, c.health, hp+m.HURT)
-	_one(a, c.act1, m.ACT1*i)
-	_four(a, c.act4, m.ACT4*i+m.A_UNTIL)
-	_four(a, c.act4, m.ACT4*i+m.A_TARGET)
+	four(a, c.health, hp+m.BLEED)
+	four(a, c.health, hp+m.BLIND)
+	four(a, c.body4, m.BODY4*i+m.VEHICLE)
+	four(a, c.health, hp+m.HURT)
+	one(a, c.act1, m.ACT1*i)
+	four(a, c.act4, m.ACT4*i+m.A_UNTIL)
+	four(a, c.act4, m.ACT4*i+m.A_TARGET)
 	spot(a, c.act, m.ACT*i+m.A_FROM)
-	c.bags[i] = archive.many(a, c.bags[i], 8, () => Thing { kind: 0, count: 0 }, t => _thing(a, t))
+	c.bags[i] = archive.many(a, c.bags[i], 8, () => Thing { kind: 0, count: 0 }, t => thing(a, t))
 }
 
-fn _thing(a: archive.Archive, t: Thing) -> Thing {
+fn thing(a: archive.Archive, t: Thing) -> Thing {
 	let kind = archive.signed(a, t.kind, 4)
 	return Thing { kind, count: archive.signed(a, t.count, 4) }
 }
 
-fn _input(a: archive.Archive, c: Crowd, k: int) {
+fn input(a: archive.Archive, c: Crowd, k: int) {
 	let at = m.KEYS*(k-1)
 	let at4 = m.KEYS4*(k-1)
-	_four(a, c.keys4, at4+m.I_AHEAD)
-	_four(a, c.keys4, at4+m.I_ASIDE)
+	four(a, c.keys4, at4+m.I_AHEAD)
+	four(a, c.keys4, at4+m.I_ASIDE)
 	c.keys[at+m.I_YAW] = archive.number(a, c.keys[at+m.I_YAW])
 	c.keys[at+m.I_PITCH] = archive.number(a, c.keys[at+m.I_PITCH])
-	_four(a, c.keys4, at4+m.I_KEYS)
-	_four(a, c.keys4, at4+m.I_VIEW)
-	_four(a, c.keys4, at4+m.I_SEQUENCE)
-	_one(a, c.keys1, m.KEYS1*(k-1)+m.I_ACTION)
-	_four(a, c.keys4, at4+m.I_ARGUMENT)
+	four(a, c.keys4, at4+m.I_KEYS)
+	four(a, c.keys4, at4+m.I_VIEW)
+	four(a, c.keys4, at4+m.I_SEQUENCE)
+	one(a, c.keys1, m.KEYS1*(k-1)+m.I_ACTION)
+	four(a, c.keys4, at4+m.I_ARGUMENT)
 }
 
 // What a match with blades has besides (ioMelee).
@@ -248,9 +249,9 @@ fn blade(a: archive.Archive, c: Crowd, k: int) {
 	for j in 0..3 { s.when[j] = archive.wide(a, s.when[j], 4) }
 	s.begun = archive.flag(a, s.begun)
 	s.hit = archive.many(a, s.hit, 8, () => long(0), v => archive.wide(a, v, 8))
-	_four(a, c.blade4, BLADE4*i+m.B_PARRY)
-	_four(a, c.blade4, BLADE4*i+m.B_STAGGER)
-	_one(a, c.blade1, BLADE1*i+m.B_LOCK)
+	four(a, c.blade4, BLADE4*i+m.B_PARRY)
+	four(a, c.blade4, BLADE4*i+m.B_STAGGER)
+	one(a, c.blade1, BLADE1*i+m.B_LOCK)
 	flag(a, c.blade1, BLADE1*i+m.B_GUARDS)
 	flag(a, c.blade1, BLADE1*i+m.B_TIP)
 	spot(a, c.blade, BLADE*i)

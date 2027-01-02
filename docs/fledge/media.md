@@ -1,6 +1,108 @@
 # Fledge in the engine: media
 
+Validate [network prefab catalogs and playback](../agent-handoffs/fledge-media-replica-prefab.md) against ReplicaPrefab.h and carry playback through a reliable ECS field.
+
+Check [ECS replica ownership](../agent-handoffs/fledge-media-ecs-replica.md) on the shared server, including generation reuse, transfers, revocations and private payloads. Compare the reliable channel with the original C++ server and cache.
+
+Unify project JSON loading across headless, map hashes and project text readers. Preserve include order, original file bytes, detached inheritance and edited sections on split. See [checks](../agent-handoffs/fledge-media-json-compose.md).
+
+Verify seeded integer Dijkstra, checked graph searches and reverse flow budgets against the original native loops. See [checks](../agent-handoffs/fledge-media-graph-search.md).
+
+Verify graph region cache ownership, bounded rebuilds, hierarchy fallback and incomplete route costs against the native graph search. See [checks](../agent-handoffs/fledge-media-graph-regions.md).
+
+Measure dense shard queries and preserve exact neighbour order in both numeric modes. See [checks](../agent-handoffs/fledge-media-shard-density.md).
+
+Compare packet loss, reordering and recoveries against one authoritative server over 70 ticks. See [checks](../agent-handoffs/fledge-media-shard-cluster.md).
+
+Run the distributed ECS server on the shared journal and packet layer with restart tests. See [checks](../agent-handoffs/fledge-media-shard-server.md).
+
+Bind shard rules to ECS pools and compare tick queries, emitted effects and child IDs to WorldShard.cpp. See [checks](../agent-handoffs/fledge-media-shard-step.md).
+
+Move WorldShard tick message and component archives to Fledge with native byte comparisons. See [checks](../agent-handoffs/fledge-media-shard-codec.md).
+Run the crowd rules through a real shard tick and compare each serialized walker, purse and emitted effect with the C++ world. See [checks](../agent-handoffs/fledge-media-shard-trial.md).
+
+Exercise shard journal leases, crash recovery and C++ compatibility using the shared world WAL. See [checks](../agent-handoffs/fledge-media-shard-journal.md).
+
+Run the city authority with timed admissions, account sweeps, durable state and live reports. See [checks](../agent-handoffs/fledge-media-city-serve.md).
+
+Connect runBots to the mirror and check both reports against the original client. See [checks](../agent-handoffs/fledge-media-bots-view.md).
+
+Apply CityNet snapshots to a local ECS match with prediction, events and account state. See [checks](../agent-handoffs/fledge-media-city-mirror.md).
+Run remote city bots through real CityNet clients and compare their packets with runBots on the same clock. See [checks](../agent-handoffs/fledge-media-city-bots.md).
+
+Check the final CityNet account lifecycle across server restart, seat changes and offline sale. See [checks](../agent-handoffs/fledge-media-city-accounts.md).
+
+Compare every direct-control direction with the native input helper and verify unbroken city movement through tick 80. See [checks](../agent-handoffs/fledge-media-city-direction.md).
+
+Compare driven vehicles, incident filtering and projectile delivery in city sessions. See [checks](../agent-handoffs/fledge-media-city-traffic.md).
+
+Compare library demo progression startup against the native consumer. See [checks](../agent-handoffs/fledge-media-library-progression.md).
+
+Compare library demo vehicles startup against the native consumer. See [checks](../agent-handoffs/fledge-media-library-vehicles.md).
+
+Measure city snapshot decoding without an intermediate array against the native client. See [checks](../agent-handoffs/fledge-media-city-snapshot-speed.md).
+
+Compare meta accounts and repeat client loopback timings across numeric modes. See [checks](../agent-handoffs/fledge-media-city-meta.md).
+
+Connect the city authority to account store callbacks and verify meta persistence. See [checks](../agent-handoffs/fledge-media-city-meta.md).
+
+Compare client admission and snapshot updates against the city network implementation. See [checks](../agent-handoffs/fledge-media-city-client.md).
+
+Compare city events and snapshots from the server with native transport output. See [checks](../agent-handoffs/fledge-media-city-broadcast.md).
+
+Compare city server polling and authoritative steps with the native match. See [checks](../agent-handoffs/fledge-media-city-server.md).
+
+Compare city server startup and local account storage against CityNet.cpp. See [checks](../agent-handoffs/fledge-media-city-project.md).
+
+Port client input prediction and reconciliation against the C++ replica tests. See [checks](../agent-handoffs/fledge-media-replica-predictor.md).
+
+Exercise the standalone client against the replica authority and compare state, counters and the original packet digest. See [checks](../agent-handoffs/fledge-media-replica-guest.md).
+
+Check replica schema and server transport against ReplicaServer and ReplicaSchema with local connections. See [checks](../agent-handoffs/fledge-media-replica-authority.md).
+
+Run the native 100-client authority scenario against the same sparse world in Fledge and compare traffic and command retention. See [checks](../agent-handoffs/fledge-media-authority-stress.md).
+
+Serialize captured actor snapshots with the live record codec and count nonempty deltas before transport limits. Compare with Session.cpp. See [checks](../agent-handoffs/fledge-media-actor-snapshot-records.md).
+
+Share [desync reports](../agent-handoffs/fledge-media-desync-shared.md) across the native lockstep and Fledge runners. Compare detailed snapshots and diff exit codes.
+
+[Streamed authority worlds](../agent-handoffs/fledge-media-authority-stream.md)
+must verify all listed assets before journal creation and recovery, bind
+the journal to the rules and map and prepare restored collision and
+navigation before the first peer or tick.
+
+Wire [portable authority CLI options](../agent-handoffs/fledge-media-authority-cli.md)
+to the journal. Recover before opening listeners, wait for the owner lock
+and flush the final checkpoint. Match
+the restored standalone entity layout and hash the recovered ledger.
+
+The [authority world journal](../agent-handoffs/fledge-media-authority-journal.md)
+allows a returning replica to join or a snapshot to be published only at a
+durable tick. Tests cover checkpoints, recovery, rejected inputs and
+continuation through the same checkpoint in C++ and Fledge.
+
+Restore the [persistent authority connection](../agent-handoffs/fledge-media-authority-failover.md)
+after losing a world owner. Verify the world greeting and preserve the
+confirmed slot, tick and input sequence when a standby takes over.
+
+The [authority commander feed](../agent-handoffs/fledge-media-commander-feed.md)
+uses the C++ packet sequence for a running match. Tests cover tick wrap,
+value ownership, confirmations and resynchronization.
+
+The [lockstep diagnostics](../agent-handoffs/fledge-media-lockstep-diagnostics.md)
+reuse the desync codec, checksum sections, match snapshots and replay
+keyframes. Tests cover explicit numeric mode admission, seek, trace
+exchange, mismatch isolation and snapshot and save continuation.
+
 Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge in the engine](../fledge-in-engine.md).
+
+The [Mac landing check](../agent-handoffs/fledge-media-land-mac.md) runs with the system Bash and xargs.
+
+The [Caverns streaming check](../agent-handoffs/fledge-media-caverns-streaming.md) links the same surface queries as the `cave_show` test while the planet adapter still calls C++.
+
+The [battle load options](../agent-handoffs/fledge-media-battle-options.md) share their configuration with the virtual-clock load runner. Project reading and match startup remain separate from argument parsing.
+
+The [battle commands](../agent-handoffs/fledge-media-battle-commands.md) use the existing Fledge ticket, control, datagram and stream modules. The program supplies time, randomness, asset reading and transport.
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
@@ -348,6 +450,34 @@ finds the classes of the frameworks while the program runs, so one C file serves
 
 ## Ready, waits for its callers
 
+- `engine/net/replica/ReplicaPrefab.h`: `replica_prefab.fdg` (local catalog, part validation, clip timing and playback codec)
+- `engine/net/replica/EcsReplica.h`: `ecs_replica.fdg` (live bindings, incarnation checks, private leases and revocation cache)
+
+- `engine/data/JsonCompose.h`: `json_compose.fdg` (reader, ordered source bytes and split documents)
+- `engine/data/JsonCompose.cpp`: `json_compose.fdg`, `game_data.fdg` (read queue, composition, inheritance and origin-aware splitting)
+
+- `engine/nav/BestFirstSearch.h`: `best_first.fdg` (seeded integer Dijkstra with forward relaxation and custom infinity)
+- `engine/nav/GraphSearch.h`: `graph_ways.fdg` (checked A*, Dijkstra and multi-goal reverse flow over directed graphs)
+
+- `engine/nav/GraphHierarchy.h`: `graph_ways.fdg` (directed corridors, portal statistics, cluster limits and full-search fallback)
+- `engine/nav/GraphRegionCache.h`: `graph_ways.fdg` (owned rows, atomic edits, cached HPA and complete flow fields with visit limits)
+
+- `engine/net/shard/ShardTrial.h`: `game/shard_trial.fdg` (crowd rules, cluster, network options and audit result)
+- `engine/net/shard/ShardTrial.cpp`: `game/shard_trial.fdg` (population, packet delivery, recovery, ownership and per-tick comparison)
+
+- `engine/net/shard/WorldShard.h`: `game/world_shard.fdg` (ECS rule factories, ownership, queries and server API)
+- `engine/net/shard/WorldShard.cpp`: `game/world_shard.fdg`, `world_regions.fdg` and `shard_journal.fdg` (distributed tick, transport, restart and audit)
+
+- `engine/net/shard/ShardJournal.h`: `shard_journal.fdg` (lease API and memory-backed crash injection)
+- `engine/net/shard/ShardJournal.cpp`: `shard_journal.fdg`, `world_wal.fdg` and `kept_file.fdg` (file-backed recovery and replacement)
+
+- `engine/net/city/CityMirror.h`: `game/city_mirror.fdg` (session, local map, interpolation and prediction state)
+- `engine/net/city/CityMirror.cpp`: `game/city_mirror.fdg` and `city.fdg` (shared hero movement)
+- `engine/net/city/CityNet.h`: `city.fdg` and the public options, accounts, server and client records in `game/city_*.fdg`
+- `engine/net/city/CityNet.cpp`: `city.fdg`, `game/city_project.fdg`, `game/city_server.fdg`, `game/city_broadcast.fdg`, `game/city_client.fdg`
+- `engine/net/city/CityMeta.cpp`: `game/city_meta.fdg`
+- `engine/net/city/CityMeta.h`: `game/city_meta.fdg`
+
 Only native modules of games in C++ and the C++ tests still use `engine/grpc`.
 
 - `engine/grpc/Grpc.h`: `grpc.fdg`, `grpc_talk.fdg`
@@ -414,6 +544,9 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/audio/speech/NeuralVoice.cpp`: `neural_voice.fdg`
 - `engine/audio/speech/Speech.h`: `speech.fdg`
 - `engine/audio/fledge/Speech.cpp`: `speech.fdg`
+- `libraries/include/nemilib/net/Admission.h`: `net_admission.fdg` wraps `net_conn.fdg` with the host verifier, authorization lifetime and admission queue.
+- `libraries/include/nemilib/net/LocalTickets.h`: `net_local_tickets.fdg` validates trusted local tables and translates UTC expiry to the connection clock.
+- `examples/native/strategy/AdmissionConsumer.cpp`: `tests/fledge/modules/net_admission_test.fdg` exercises the original acceptance exchange and revocation.
 - `engine/net/Conn.h`: `net_conn.fdg`
 - `engine/net/Loopback.cpp`: `net_conn.fdg`
 - `engine/net/NetEnd.cpp`: `net_udp.fdg`
@@ -434,6 +567,8 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/net/LanDiscovery.cpp`: `net_ways.fdg`
 - `engine/net/PlainHttp.h`: `net_ways.fdg`
 - `engine/net/PlainHttp.cpp`: `net_ways.fdg`
+- `engine/net/server/ServerExtension.h`: `game/server_session.fdg` and `project_server.fdg` provide project factories, configuration and extension hooks. C++ project extensions still need the native header.
+- `engine/net/server/ServerExtension.cpp`: `game/server_session.fdg` registers, replaces and looks up constructors and lists sorted names. See [server checks](../agent-handoffs/fledge-world-server-extension.md).
 - `engine/net/server/Server.h`: `match_host.fdg`
 - `engine/net/server/Server.cpp`: `match_host.fdg`
 - `engine/net/server/ServerInternal.h`: `match_house.fdg`
@@ -449,6 +584,39 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/platform/input/TouchMotion.h`: `input_hands.fdg`
 - `engine/platform/EnhancedInputAdapter.h`: `input_hands.fdg`
 
+The client of a match is whole in Fledge too (docs/agent-handoffs/fledge-media-match-client.md).
+
+- `engine/net/NetClient.h`: `match_client.fdg` in `engine/fledge/game`
+- `engine/net/NetClient.cpp`: `match_client.fdg`
+- `engine/net/Rollback.h`: `match_peer.fdg`
+- `engine/net/Rollback.cpp`: `match_peer.fdg`
+- `engine/net/authority/Commander.h`: `game/actor_commander.fdg`, `game/actor_authority.fdg`
+- `engine/net/authority/Commander.cpp`: `game/actor_commander.fdg`, `game/actor_authority.fdg`, `game/actor_wire.fdg`
+- `engine/net/replica/Replica.h`: `replica_schema.fdg`, `replica_authority.fdg`, `replica_guest.fdg`, `replica_predictor.fdg`. The [prediction checks](../agent-handoffs/fledge-media-replica-predictor.md) cover the remaining template.
+- `engine/net/replica/ReplicaClient.cpp`: `replica_guest.fdg`, `replica_viewer.fdg`, `replica_client.fdg`. See [client checks](../agent-handoffs/fledge-media-replica-guest.md).
+- `engine/net/replica/ReplicaServer.cpp`: `replica_authority.fdg`, `replica_host.fdg`, `replica_server.fdg`. The [standalone server](../agent-handoffs/fledge-media-replica-authority.md) shares the host with the native adapter.
+- `engine/net/replica/ReplicaSchema.cpp`: `replica_schema.fdg`, `replica_layout.fdg`
+- `engine/net/authority/Session.h`: `game/actor_authority.fdg`, `game/actor_wire.fdg`, `game/actor_persistence.fdg`
+- `engine/net/authority/Session.cpp`: `game/actor_authority.fdg`, `game/actor_wire.fdg`, `game/actor_prediction.fdg`, `game/actor_persistence.fdg`, `game/actor_commander.fdg`. [100-client comparison](../agent-handoffs/fledge-media-authority-stress.md). Native clients still use the original.
+- `engine/net/authority/Wire.h`: `game/actor_wire.fdg` (protocol 6)
+- `engine/net/lockstep/Lockstep.h`: `lockstep_mode.fdg`, `project_multiplayer.fdg`, `game/match_peer.fdg`, `game/match_client.fdg`, `game/replay.fdg`, `game/lockstep_reports.fdg` (include-only header)
+- `engine/net/lockstep/ProjectMultiplayer.h`: `project_multiplayer.fdg`
+- `engine/net/lockstep/Desync.h`: `game/lockstep_reports.fdg`, `desync.fdg`
+- `engine/net/lockstep/Desync.cpp`: `game/lockstep_reports.fdg`, `game/hash_sections.fdg`, `desync.fdg`
+- `engine/net/lockstep/TimeTravel.h`: `game/time_travel.fdg`, `game/replay.fdg`
+- `engine/net/lockstep/TimeTravel.cpp`: `game/time_travel.fdg`, `game/lockstep_reports.fdg`, `desync.fdg`
+- `engine/net/lockstep/MatchRecord.h`: `match_peer.fdg` (`record`)
+- `engine/net/lockstep/MatchRecord.cpp`: `match_peer.fdg`
+- `engine/net/BattleJoin.h`: `match_join.fdg`
+- `engine/net/BattleJoin.cpp`: `match_join.fdg`
+- `engine/net/Protocol.h`: `match_letters.fdg`
+- `engine/net/BattleProtocol.h`: `match_letters.fdg`
+- `engine/net/NetText.h`: `match_letters.fdg` (`Text`)
+- `engine/net/NetLocalize.h`: `match_letters.fdg` (`shown`)
+- `engine/net/Smoothing.h`: `net_pace.fdg` (`Smooth`)
+- `engine/net/Smoothing.cpp`: `net_pace.fdg`
+- `engine/net/HeroInput.h`: `hero_input.fdg` (`Hands`)
+
 ## To speed up before 6.0.0
 
 New time (time of the C++). The price of a call from C++ goes away with the C++ around it.
@@ -462,3 +630,23 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - gRPC channel: about 0.1 µs more for one `poll()`.
 - gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.
 - The whole gRPC client in Fledge (`grpc.fdg`) has not been timed against the C++ one. Only its parts have (above).
+- A match in Fledge leaves about 98 KB of memory in each step with 14 units (movement 74, garrison 12): gigabytes in 20 minutes. Numbers for each system:
+  `tests/fledge/rules/match_memory.fdg`. It is the first thing to mend in `engine/fledge/game`. A moment to go back to costs 4.5 KB, going back 21 KB.
+- The C++ option `incrementalWorldSnapshots` (a moment holds only what has changed) is not taken over.
+- Compiler: a program with one `spawn` has all code that function values can reach checked for data races. With a whole game that took more than two
+  minutes, so `match_host.fdg` starts no thread; `judge_thread.fdg` does, for programs that want it.
+
+Strategy session admission. Port the host-side connection decorators and
+bounded pending queue from nemilib/net/Admission.h using net_conn. Match
+the positive admission consumer and rejection cases from SessionProbe
+before switching the host. Player identity comes from the verifier.
+
+Local strategy tickets. Port the trusted local table from LocalTickets.h
+and the server's admission reload and lease logic. Check invalid and
+duplicate entries, slot reservation, expiry and revocation against the
+original SessionProbe and actor server before using it with an authority.
+
+### Cave trial area selection
+
+Keep all 32 area bits and the original draw order on the new compiler.
+Verify four C++ cave digests in each numeric mode.

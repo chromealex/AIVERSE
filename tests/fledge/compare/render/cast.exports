@@ -1,0 +1,4 @@
+use x_cast_game
+use gpu
+
+@export(nemi_fdg_cast_game) fn cast_game_x(door: ptr, script: [f64], nudge: fn(int) -> bool) -> [f64] = x_cast_game.cast_game(gpu.Gpu { door }, script, nudge)

@@ -95,6 +95,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	actor_vehicles.begin_race(h, all, b)?
 	actor_bots.begin(h)?
 	actor_regions.begin(h, all)?
+	if h.regions!=none&&h.land!=none { actor_land.bind_identity(h,rules_text,map_text)? }
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
 	h.content = _content(rules_text, map_text, h.land!=none)?
@@ -269,12 +270,17 @@ fn owns(c: calls.Command) -> bool = c.type_==1&&len(c.args_)==8&&len(c.units)==0
 
 const _KEYS: long = 65535
 
+// Can these be the keys of a player?
+fn are_keys(a: [long]) -> bool {
+	let one = long(65536)
+	if len(a)!=8||a[0]<-1000||a[0]>1000||a[1]<-1000||a[1]>1000||a[2]<0||a[2]>=one||a[3]<-one/4+64||a[3]>one/4-64||a[4]<0||a[4]>_KEYS||(a[4]&224)>>5>4 { return false }
+	return a[5]>=0&&a[5]<=4294967295&&a[6]>=0&&a[6]<=m.VAULT&&a[7]>=0&&a[7]<=4294967295
+}
+
 // The keys of a player: forward, right, yaw, pitch, buttons, the tick that was seen, action, its argument.
 fn command(h: host.Host, slot: int, sequence: long, a: [long]) {
 	let p = h.people
-	let one = long(65536)
-	if slot<1||slot>p.count||len(a)!=8||a[0]<-1000||a[0]>1000||a[1]<-1000||a[1]>1000||a[2]<0||a[2]>=one||a[3]<-one/4+64||a[3]>one/4-64||a[4]<0||a[4]>_KEYS||(a[4]&224)>>5>4 { return }
-	if a[5]<0||a[5]>4294967295||a[6]<0||a[6]>m.VAULT||a[7]<0||a[7]>4294967295 { return }
+	if slot<1||slot>p.count||!are_keys(a) { return }
 	let last = actor_people.as_long(actor_people.key(p, slot, m.I_LAST_SEQUENCE))
 	if sequence==0||sequence<=last||a[5]>h.g.tick||last!=0&&actor_people.as_long(actor_people.key(p, slot, m.I_LAST))==h.g.tick { return }
 	let at = m.KEYS*(slot-1)
@@ -315,8 +321,11 @@ fn _play(h: host.Host) {
 	if h.rules.mechanics.enabled { actor_play.rounds(h) }
 	actor_standing.tick(h)
 	if h.state[1]!=0 { return }
-	push(h.past, host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) })
-	while len(h.past)>h.rules.rewind+1 { remove(h.past, 0) }
+	// Keep the newest rewind ticks before appending. A full history
+	// never needs a spare slot or a shift of the newly captured frame.
+	let frame = host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) }
+	while len(h.past)>h.rules.rewind { remove(h.past, 0) }
+	push(h.past, frame)
 	actor_play.people(h)
 	if let race = h.rides.race {
 		actor_vehicles.tick_race(h, race)

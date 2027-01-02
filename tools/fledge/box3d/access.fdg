@@ -1,0 +1,741 @@
+use types
+use probes
+use bodies
+use distance_joints
+use joints
+use motor_joints
+use mover_joints
+use parallel_joints
+use pogo_joints
+use prismatic_joints
+use revolute_joints
+use shapes
+use spherical_joints
+use weld_joints
+use wheel_joints
+use worlds
+
+fn look_body(world: types.World, id: types.BodyId, k: probes.Hash) {
+	probes.whole(k, bodies.body_get_type(world, id))
+	probes.vector(k, bodies.body_get_position(world, id))
+	probes.turn(k, bodies.body_get_rotation(world, id))
+	probes.pose(k, bodies.body_get_transform(world, id))
+	probes.vector(k, bodies.body_get_linear_velocity(world, id))
+	probes.vector(k, bodies.body_get_angular_velocity(world, id))
+	probes.number(k, bodies.body_get_mass(world, id))
+	probes.matrix(k, bodies.body_get_local_rotational_inertia(world, id))
+	probes.number(k, bodies.body_get_inverse_mass(world, id))
+	probes.matrix(k, bodies.body_get_world_inverse_rotational_inertia(world, id))
+	probes.vector(k, bodies.body_get_local_center(world, id))
+	probes.vector(k, bodies.body_get_world_center(world, id))
+	probes.mass(k, bodies.body_get_mass_data(world, id))
+	probes.number(k, bodies.body_get_linear_damping(world, id))
+	probes.number(k, bodies.body_get_angular_damping(world, id))
+	probes.number(k, bodies.body_get_gravity_scale(world, id))
+	probes.yes(k, bodies.body_is_awake(world, id))
+	probes.yes(k, bodies.body_is_sleep_enabled(world, id))
+	probes.number(k, bodies.body_get_sleep_threshold(world, id))
+	probes.number(k, bodies.body_get_safety_factor(world, id))
+	probes.yes(k, bodies.body_is_enabled(world, id))
+	probes.yes(k, bodies.body_is_bullet(world, id))
+	probes.yes(k, bodies.body_is_fast_rotation_allowed(world, id))
+	probes.yes(k, bodies.body_is_contact_recycling_enabled(world, id))
+	probes.whole(k, bodies.body_get_shape_count(world, id))
+	probes.whole(k, bodies.body_get_joint_count(world, id))
+	probes.whole(k, bodies.body_get_contact_capacity(world, id))
+	probes.box(k, bodies.body_compute_aabb(world, id))
+	probes.number(k, bodies.body_get_min_extent(world, id))
+	probes.vector(k, bodies.body_get_max_extent(world, id))
+	probes.vector(k, bodies.body_get_max_extent_origin(world, id))
+}
+
+fn change_body(world: types.World, id: types.BodyId, which: int) {
+	if which==0 {
+		let v0 = probes.any3()
+		bodies.body_set_linear_velocity(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any3()
+		bodies.body_set_angular_velocity(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any3()
+		let v1 = probes.any(0.0, 1.0)>0.3
+		bodies.body_apply_force_to_center(world, id, v0, v1)
+	}
+	if which==3 {
+		let v0 = probes.any3()
+		let v1 = probes.any(0.0, 1.0)>0.3
+		bodies.body_apply_torque(world, id, v0, v1)
+	}
+	if which==4 {
+		let v0 = probes.any3()
+		let v1 = probes.any(0.0, 1.0)>0.3
+		bodies.body_apply_linear_impulse_to_center(world, id, v0, v1)
+	}
+	if which==5 {
+		let v0 = probes.any3()
+		let v1 = probes.any(0.0, 1.0)>0.3
+		bodies.body_apply_angular_impulse(world, id, v0, v1)
+	}
+	if which==6 {
+		let v0 = probes.any(0.0, 1.0)
+		bodies.body_set_linear_damping(world, id, v0)
+	}
+	if which==7 {
+		let v0 = probes.any(0.0, 1.0)
+		bodies.body_set_angular_damping(world, id, v0)
+	}
+	if which==8 {
+		let v0 = probes.any(0.0, 1.0)
+		bodies.body_set_gravity_scale(world, id, v0)
+	}
+	if which==9 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		bodies.body_set_awake(world, id, v0)
+	}
+	if which==10 {
+		let v0 = probes.any(0.0, 1.0)
+		bodies.body_set_sleep_threshold(world, id, v0)
+	}
+	if which==11 {
+		let v0 = probes.any(0.0, 1.0)
+		bodies.body_set_safety_factor(world, id, v0)
+	}
+	if which==12 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		bodies.body_set_bullet(world, id, v0)
+	}
+	if which==13 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		bodies.body_allow_fast_rotation(world, id, v0)
+	}
+	if which==14 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		bodies.body_enable_contact_recycling(world, id, v0)
+	}
+	if which==15 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		bodies.body_enable_hit_events(world, id, v0)
+	}
+}
+const CHANGES_BODY = 16
+
+fn look_shape(world: types.World, id: types.ShapeId, k: probes.Hash) {
+	probes.whole(k, shapes.shape_get_type(world, id))
+	probes.yes(k, shapes.shape_is_sensor(world, id))
+	probes.number(k, shapes.shape_get_density(world, id))
+	probes.number(k, shapes.shape_get_friction(world, id))
+	probes.number(k, shapes.shape_get_restitution(world, id))
+	probes.yes(k, shapes.shape_are_sensor_events_enabled(world, id))
+	probes.yes(k, shapes.shape_are_contact_events_enabled(world, id))
+	probes.yes(k, shapes.shape_are_pre_solve_events_enabled(world, id))
+	probes.yes(k, shapes.shape_are_hit_events_enabled(world, id))
+	probes.whole(k, shapes.shape_get_contact_capacity(world, id))
+	probes.whole(k, shapes.shape_get_sensor_capacity(world, id))
+	probes.box(k, shapes.shape_get_aabb(world, id))
+	probes.mass(k, shapes.shape_compute_mass_data(world, id))
+}
+
+fn change_shape(world: types.World, id: types.ShapeId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.0, 1.0)
+		let v1 = probes.any(0.0, 1.0)>0.3
+		shapes.shape_set_density(world, id, v0, v1)
+	}
+	if which==1 {
+		let v0 = probes.any(0.0, 1.0)
+		shapes.shape_set_friction(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.0, 1.0)
+		shapes.shape_set_restitution(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		shapes.shape_enable_sensor_events(world, id, v0)
+	}
+	if which==4 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		shapes.shape_enable_contact_events(world, id, v0)
+	}
+	if which==5 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		shapes.shape_enable_pre_solve_events(world, id, v0)
+	}
+	if which==6 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		shapes.shape_enable_hit_events(world, id, v0)
+	}
+	if which==7 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		shapes.shape_enable_mesh_pairs(world, id, v0)
+	}
+	if which==8 {
+		let v0 = probes.any3()
+		let v1 = probes.any(0.0, 1.0)
+		let v2 = probes.any(0.0, 1.0)
+		let v3 = probes.any(1.0, 3.0)
+		let v4 = probes.any(0.0, 1.0)>0.3
+		shapes.shape_apply_wind(world, id, v0, v1, v2, v3, v4)
+	}
+}
+const CHANGES_SHAPE = 9
+
+fn look_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.whole(k, joints.joint_get_type(world, id))
+	probes.pose(k, joints.joint_get_local_frame_a(world, id))
+	probes.pose(k, joints.joint_get_local_frame_b(world, id))
+	probes.yes(k, joints.joint_get_collide_connected(world, id))
+	probes.yes(k, joints.joint_is_awake(world, id))
+	probes.vector(k, joints.joint_get_constraint_force(world, id))
+	probes.vector(k, joints.joint_get_constraint_torque(world, id))
+	probes.number(k, joints.joint_get_linear_separation(world, id))
+	probes.number(k, joints.joint_get_angular_separation(world, id))
+	probes.number(k, joints.joint_get_force_threshold(world, id))
+	probes.number(k, joints.joint_get_torque_threshold(world, id))
+}
+
+fn change_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any_pose()
+		joints.joint_set_local_frame_a(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any_pose()
+		joints.joint_set_local_frame_b(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		joints.joint_set_collide_connected(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(0.5, 5.0)
+		let v1 = probes.any(0.0, 1.0)
+		joints.joint_set_constraint_tuning(world, id, v0, v1)
+	}
+	if which==4 {
+		let v0 = probes.any(0.0, 1.0)
+		joints.joint_set_force_threshold(world, id, v0)
+	}
+	if which==5 {
+		let v0 = probes.any(0.0, 1.0)
+		joints.joint_set_torque_threshold(world, id, v0)
+	}
+}
+const CHANGES_JOINT = 6
+
+fn look_world(world: types.World, k: probes.Hash) {
+	probes.box(k, worlds.world_get_bounds(world))
+	probes.yes(k, worlds.world_is_sleeping_enabled(world))
+	probes.yes(k, worlds.world_is_continuous_enabled(world))
+	probes.number(k, worlds.world_get_restitution_threshold(world))
+	probes.whole(k, worlds.world_get_restitution_iterations(world))
+	probes.yes(k, worlds.world_is_restitution_propagation_enabled(world))
+	probes.number(k, worlds.world_get_hit_event_threshold(world))
+	probes.vector(k, worlds.world_get_gravity(world))
+	probes.number(k, worlds.world_get_contact_recycle_distance(world))
+	probes.number(k, worlds.world_get_maximum_linear_speed(world))
+	probes.number(k, worlds.world_get_isotropic_inertia_tolerance(world))
+	probes.yes(k, worlds.world_is_warm_starting_enabled(world))
+	probes.whole(k, worlds.world_get_awake_body_count(world))
+}
+
+fn change_world(world: types.World, which: int) {
+	probes.nothing()
+}
+const CHANGES_WORLD = 0
+
+fn look_parallel_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.number(k, parallel_joints.parallel_joint_get_spring_hertz(world, id))
+	probes.number(k, parallel_joints.parallel_joint_get_spring_damping_ratio(world, id))
+	probes.number(k, parallel_joints.parallel_joint_get_max_torque(world, id))
+}
+
+fn change_parallel_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.5, 5.0)
+		parallel_joints.parallel_joint_set_spring_hertz(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(0.0, 1.0)
+		parallel_joints.parallel_joint_set_spring_damping_ratio(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.0, 1.0)
+		parallel_joints.parallel_joint_set_max_torque(world, id, v0)
+	}
+}
+const CHANGES_PARALLEL_JOINT = 3
+
+fn look_distance_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.number(k, distance_joints.distance_joint_get_length(world, id))
+	probes.yes(k, distance_joints.distance_joint_is_spring_enabled(world, id))
+	probes.number(k, distance_joints.distance_joint_get_spring_hertz(world, id))
+	probes.number(k, distance_joints.distance_joint_get_spring_damping_ratio(world, id))
+	probes.yes(k, distance_joints.distance_joint_is_limit_enabled(world, id))
+	probes.number(k, distance_joints.distance_joint_get_min_length(world, id))
+	probes.number(k, distance_joints.distance_joint_get_max_length(world, id))
+	probes.number(k, distance_joints.distance_joint_get_current_length(world, id))
+	probes.yes(k, distance_joints.distance_joint_is_motor_enabled(world, id))
+	probes.number(k, distance_joints.distance_joint_get_motor_speed(world, id))
+	probes.number(k, distance_joints.distance_joint_get_max_motor_force(world, id))
+	probes.number(k, distance_joints.distance_joint_get_motor_force(world, id))
+}
+
+fn change_distance_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.0, 1.0)
+		distance_joints.distance_joint_set_length(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		distance_joints.distance_joint_enable_spring(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(-1.0, 0.0)
+		let v1 = probes.any(1.0, 3.0)
+		distance_joints.distance_joint_set_spring_force_range(world, id, v0, v1)
+	}
+	if which==3 {
+		let v0 = probes.any(0.5, 5.0)
+		distance_joints.distance_joint_set_spring_hertz(world, id, v0)
+	}
+	if which==4 {
+		let v0 = probes.any(0.0, 1.0)
+		distance_joints.distance_joint_set_spring_damping_ratio(world, id, v0)
+	}
+	if which==5 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		distance_joints.distance_joint_enable_limit(world, id, v0)
+	}
+	if which==6 {
+		let v0 = probes.any(0.0, 1.0)
+		let v1 = probes.any(1.0, 3.0)
+		distance_joints.distance_joint_set_length_range(world, id, v0, v1)
+	}
+	if which==7 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		distance_joints.distance_joint_enable_motor(world, id, v0)
+	}
+	if which==8 {
+		let v0 = probes.any(0.0, 1.0)
+		distance_joints.distance_joint_set_motor_speed(world, id, v0)
+	}
+	if which==9 {
+		let v0 = probes.any(0.0, 1.0)
+		distance_joints.distance_joint_set_max_motor_force(world, id, v0)
+	}
+}
+const CHANGES_DISTANCE_JOINT = 10
+
+fn look_motor_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.vector(k, motor_joints.motor_joint_get_linear_velocity(world, id))
+	probes.vector(k, motor_joints.motor_joint_get_angular_velocity(world, id))
+	probes.number(k, motor_joints.motor_joint_get_max_velocity_force(world, id))
+	probes.number(k, motor_joints.motor_joint_get_max_velocity_torque(world, id))
+	probes.number(k, motor_joints.motor_joint_get_linear_hertz(world, id))
+	probes.number(k, motor_joints.motor_joint_get_linear_damping_ratio(world, id))
+	probes.number(k, motor_joints.motor_joint_get_angular_hertz(world, id))
+	probes.number(k, motor_joints.motor_joint_get_angular_damping_ratio(world, id))
+	probes.number(k, motor_joints.motor_joint_get_max_spring_force(world, id))
+	probes.number(k, motor_joints.motor_joint_get_max_spring_torque(world, id))
+}
+
+fn change_motor_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any3()
+		motor_joints.motor_joint_set_linear_velocity(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any3()
+		motor_joints.motor_joint_set_angular_velocity(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(1.0, 3.0)
+		motor_joints.motor_joint_set_max_velocity_force(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(1.0, 3.0)
+		motor_joints.motor_joint_set_max_velocity_torque(world, id, v0)
+	}
+	if which==4 {
+		let v0 = probes.any(0.5, 5.0)
+		motor_joints.motor_joint_set_linear_hertz(world, id, v0)
+	}
+	if which==5 {
+		let v0 = probes.any(0.0, 1.0)
+		motor_joints.motor_joint_set_linear_damping_ratio(world, id, v0)
+	}
+	if which==6 {
+		let v0 = probes.any(0.5, 5.0)
+		motor_joints.motor_joint_set_angular_hertz(world, id, v0)
+	}
+	if which==7 {
+		let v0 = probes.any(0.0, 1.0)
+		motor_joints.motor_joint_set_angular_damping_ratio(world, id, v0)
+	}
+	if which==8 {
+		let v0 = probes.any(1.0, 3.0)
+		motor_joints.motor_joint_set_max_spring_force(world, id, v0)
+	}
+	if which==9 {
+		let v0 = probes.any(1.0, 3.0)
+		motor_joints.motor_joint_set_max_spring_torque(world, id, v0)
+	}
+}
+const CHANGES_MOTOR_JOINT = 10
+
+fn look_mover_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.vector(k, mover_joints.mover_joint_get_linear_velocity(world, id))
+	probes.number(k, mover_joints.mover_joint_get_max_velocity_force(world, id))
+}
+
+fn change_mover_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any3()
+		mover_joints.mover_joint_set_linear_velocity(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(1.0, 3.0)
+		mover_joints.mover_joint_set_max_velocity_force(world, id, v0)
+	}
+}
+const CHANGES_MOVER_JOINT = 2
+
+fn look_pogo_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.number(k, pogo_joints.pogo_joint_get_rest_length(world, id))
+	probes.number(k, pogo_joints.pogo_joint_get_spring_hertz(world, id))
+	probes.number(k, pogo_joints.pogo_joint_get_spring_damping_ratio(world, id))
+	probes.number(k, pogo_joints.pogo_joint_get_max_tension_force(world, id))
+	probes.number(k, pogo_joints.pogo_joint_get_max_compression_force(world, id))
+	probes.vector(k, pogo_joints.pogo_joint_get_normal(world, id))
+	probes.number(k, pogo_joints.pogo_joint_get_current_length(world, id))
+	probes.number(k, pogo_joints.pogo_joint_get_current_speed(world, id))
+	probes.number(k, pogo_joints.pogo_joint_get_impulse(world, id))
+}
+
+fn change_pogo_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.0, 1.0)
+		pogo_joints.pogo_joint_set_rest_length(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(0.5, 5.0)
+		pogo_joints.pogo_joint_set_spring_hertz(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.0, 1.0)
+		pogo_joints.pogo_joint_set_spring_damping_ratio(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(0.0, 1.0)
+		pogo_joints.pogo_joint_set_max_tension_force(world, id, v0)
+	}
+	if which==4 {
+		let v0 = probes.any(0.0, 1.0)
+		pogo_joints.pogo_joint_set_max_compression_force(world, id, v0)
+	}
+	if which==5 {
+		let v0 = probes.any3()
+		pogo_joints.pogo_joint_set_normal(world, id, v0)
+	}
+}
+const CHANGES_POGO_JOINT = 6
+
+fn look_prismatic_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.yes(k, prismatic_joints.prismatic_joint_is_spring_enabled(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_spring_hertz(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_spring_damping_ratio(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_target_translation(world, id))
+	probes.yes(k, prismatic_joints.prismatic_joint_is_limit_enabled(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_lower_limit(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_upper_limit(world, id))
+	probes.yes(k, prismatic_joints.prismatic_joint_is_motor_enabled(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_motor_speed(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_max_motor_force(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_motor_force(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_translation(world, id))
+	probes.number(k, prismatic_joints.prismatic_joint_get_speed(world, id))
+}
+
+fn change_prismatic_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		prismatic_joints.prismatic_joint_enable_spring(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(0.5, 5.0)
+		prismatic_joints.prismatic_joint_set_spring_hertz(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.0, 1.0)
+		prismatic_joints.prismatic_joint_set_spring_damping_ratio(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(0.0, 1.0)
+		prismatic_joints.prismatic_joint_set_target_translation(world, id, v0)
+	}
+	if which==4 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		prismatic_joints.prismatic_joint_enable_limit(world, id, v0)
+	}
+	if which==5 {
+		let v0 = probes.any(-1.0, 0.0)
+		let v1 = probes.any(1.0, 3.0)
+		prismatic_joints.prismatic_joint_set_limits(world, id, v0, v1)
+	}
+	if which==6 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		prismatic_joints.prismatic_joint_enable_motor(world, id, v0)
+	}
+	if which==7 {
+		let v0 = probes.any(0.0, 1.0)
+		prismatic_joints.prismatic_joint_set_motor_speed(world, id, v0)
+	}
+	if which==8 {
+		let v0 = probes.any(0.0, 1.0)
+		prismatic_joints.prismatic_joint_set_max_motor_force(world, id, v0)
+	}
+}
+const CHANGES_PRISMATIC_JOINT = 9
+
+fn look_revolute_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.yes(k, revolute_joints.revolute_joint_is_spring_enabled(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_spring_hertz(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_spring_damping_ratio(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_target_angle(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_angle(world, id))
+	probes.yes(k, revolute_joints.revolute_joint_is_limit_enabled(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_lower_limit(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_upper_limit(world, id))
+	probes.yes(k, revolute_joints.revolute_joint_is_motor_enabled(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_motor_speed(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_motor_torque(world, id))
+	probes.number(k, revolute_joints.revolute_joint_get_max_motor_torque(world, id))
+}
+
+fn change_revolute_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		revolute_joints.revolute_joint_enable_spring(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(0.5, 5.0)
+		revolute_joints.revolute_joint_set_spring_hertz(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.0, 1.0)
+		revolute_joints.revolute_joint_set_spring_damping_ratio(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(0.0, 1.0)
+		revolute_joints.revolute_joint_set_target_angle(world, id, v0)
+	}
+	if which==4 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		revolute_joints.revolute_joint_enable_limit(world, id, v0)
+	}
+	if which==5 {
+		let v0 = probes.any(-1.0, 0.0)
+		let v1 = probes.any(1.0, 3.0)
+		revolute_joints.revolute_joint_set_limits(world, id, v0, v1)
+	}
+	if which==6 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		revolute_joints.revolute_joint_enable_motor(world, id, v0)
+	}
+	if which==7 {
+		let v0 = probes.any(0.0, 1.0)
+		revolute_joints.revolute_joint_set_motor_speed(world, id, v0)
+	}
+	if which==8 {
+		let v0 = probes.any(0.0, 1.0)
+		revolute_joints.revolute_joint_set_max_motor_torque(world, id, v0)
+	}
+}
+const CHANGES_REVOLUTE_JOINT = 9
+
+fn look_spherical_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.yes(k, spherical_joints.spherical_joint_is_cone_limit_enabled(world, id))
+	probes.number(k, spherical_joints.spherical_joint_get_cone_limit(world, id))
+	probes.number(k, spherical_joints.spherical_joint_get_cone_angle(world, id))
+	probes.yes(k, spherical_joints.spherical_joint_is_twist_limit_enabled(world, id))
+	probes.number(k, spherical_joints.spherical_joint_get_lower_twist_limit(world, id))
+	probes.number(k, spherical_joints.spherical_joint_get_upper_twist_limit(world, id))
+	probes.number(k, spherical_joints.spherical_joint_get_twist_angle(world, id))
+	probes.yes(k, spherical_joints.spherical_joint_is_spring_enabled(world, id))
+	probes.number(k, spherical_joints.spherical_joint_get_spring_hertz(world, id))
+	probes.number(k, spherical_joints.spherical_joint_get_spring_damping_ratio(world, id))
+	probes.turn(k, spherical_joints.spherical_joint_get_target_rotation(world, id))
+	probes.yes(k, spherical_joints.spherical_joint_is_motor_enabled(world, id))
+	probes.vector(k, spherical_joints.spherical_joint_get_motor_velocity(world, id))
+	probes.vector(k, spherical_joints.spherical_joint_get_motor_torque(world, id))
+	probes.number(k, spherical_joints.spherical_joint_get_max_motor_torque(world, id))
+}
+
+fn change_spherical_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		spherical_joints.spherical_joint_enable_cone_limit(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(0.0, 1.0)
+		spherical_joints.spherical_joint_set_cone_limit(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		spherical_joints.spherical_joint_enable_twist_limit(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(-1.0, 0.0)
+		let v1 = probes.any(1.0, 3.0)
+		spherical_joints.spherical_joint_set_twist_limits(world, id, v0, v1)
+	}
+	if which==4 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		spherical_joints.spherical_joint_enable_spring(world, id, v0)
+	}
+	if which==5 {
+		let v0 = probes.any(0.5, 5.0)
+		spherical_joints.spherical_joint_set_spring_hertz(world, id, v0)
+	}
+	if which==6 {
+		let v0 = probes.any(0.0, 1.0)
+		spherical_joints.spherical_joint_set_spring_damping_ratio(world, id, v0)
+	}
+	if which==7 {
+		let v0 = probes.any_turn()
+		spherical_joints.spherical_joint_set_target_rotation(world, id, v0)
+	}
+	if which==8 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		spherical_joints.spherical_joint_enable_motor(world, id, v0)
+	}
+	if which==9 {
+		let v0 = probes.any3()
+		spherical_joints.spherical_joint_set_motor_velocity(world, id, v0)
+	}
+	if which==10 {
+		let v0 = probes.any(0.0, 1.0)
+		spherical_joints.spherical_joint_set_max_motor_torque(world, id, v0)
+	}
+}
+const CHANGES_SPHERICAL_JOINT = 11
+
+fn look_weld_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.number(k, weld_joints.weld_joint_get_linear_hertz(world, id))
+	probes.number(k, weld_joints.weld_joint_get_linear_damping_ratio(world, id))
+	probes.number(k, weld_joints.weld_joint_get_angular_hertz(world, id))
+	probes.number(k, weld_joints.weld_joint_get_angular_damping_ratio(world, id))
+}
+
+fn change_weld_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.5, 5.0)
+		weld_joints.weld_joint_set_linear_hertz(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(0.0, 1.0)
+		weld_joints.weld_joint_set_linear_damping_ratio(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.5, 5.0)
+		weld_joints.weld_joint_set_angular_hertz(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(0.0, 1.0)
+		weld_joints.weld_joint_set_angular_damping_ratio(world, id, v0)
+	}
+}
+const CHANGES_WELD_JOINT = 4
+
+fn look_wheel_joint(world: types.World, id: types.JointId, k: probes.Hash) {
+	probes.yes(k, wheel_joints.wheel_joint_is_suspension_enabled(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_suspension_hertz(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_suspension_damping_ratio(world, id))
+	probes.yes(k, wheel_joints.wheel_joint_is_suspension_limit_enabled(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_lower_suspension_limit(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_upper_suspension_limit(world, id))
+	probes.yes(k, wheel_joints.wheel_joint_is_spin_motor_enabled(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_spin_motor_speed(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_max_spin_torque(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_spin_speed(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_spin_torque(world, id))
+	probes.yes(k, wheel_joints.wheel_joint_is_steering_enabled(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_steering_hertz(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_steering_damping_ratio(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_max_steering_torque(world, id))
+	probes.yes(k, wheel_joints.wheel_joint_is_steering_limit_enabled(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_lower_steering_limit(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_upper_steering_limit(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_target_steering_angle(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_steering_angle(world, id))
+	probes.number(k, wheel_joints.wheel_joint_get_steering_torque(world, id))
+}
+
+fn change_wheel_joint(world: types.World, id: types.JointId, which: int) {
+	if which==0 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		wheel_joints.wheel_joint_enable_suspension(world, id, v0)
+	}
+	if which==1 {
+		let v0 = probes.any(0.5, 5.0)
+		wheel_joints.wheel_joint_set_suspension_hertz(world, id, v0)
+	}
+	if which==2 {
+		let v0 = probes.any(0.0, 1.0)
+		wheel_joints.wheel_joint_set_suspension_damping_ratio(world, id, v0)
+	}
+	if which==3 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		wheel_joints.wheel_joint_enable_suspension_limit(world, id, v0)
+	}
+	if which==4 {
+		let v0 = probes.any(-1.0, 0.0)
+		let v1 = probes.any(1.0, 3.0)
+		wheel_joints.wheel_joint_set_suspension_limits(world, id, v0, v1)
+	}
+	if which==5 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		wheel_joints.wheel_joint_enable_spin_motor(world, id, v0)
+	}
+	if which==6 {
+		let v0 = probes.any(0.0, 1.0)
+		wheel_joints.wheel_joint_set_spin_motor_speed(world, id, v0)
+	}
+	if which==7 {
+		let v0 = probes.any(0.0, 1.0)
+		wheel_joints.wheel_joint_set_max_spin_torque(world, id, v0)
+	}
+	if which==8 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		wheel_joints.wheel_joint_enable_steering(world, id, v0)
+	}
+	if which==9 {
+		let v0 = probes.any(0.5, 5.0)
+		wheel_joints.wheel_joint_set_steering_hertz(world, id, v0)
+	}
+	if which==10 {
+		let v0 = probes.any(0.0, 1.0)
+		wheel_joints.wheel_joint_set_steering_damping_ratio(world, id, v0)
+	}
+	if which==11 {
+		let v0 = probes.any(0.0, 1.0)
+		wheel_joints.wheel_joint_set_max_steering_torque(world, id, v0)
+	}
+	if which==12 {
+		let v0 = probes.any(0.0, 1.0)>0.3
+		wheel_joints.wheel_joint_enable_steering_limit(world, id, v0)
+	}
+	if which==13 {
+		let v0 = probes.any(-1.0, 0.0)
+		let v1 = probes.any(1.0, 3.0)
+		wheel_joints.wheel_joint_set_steering_limits(world, id, v0, v1)
+	}
+	if which==14 {
+		let v0 = probes.any(0.0, 1.0)
+		wheel_joints.wheel_joint_set_target_steering_angle(world, id, v0)
+	}
+}
+const CHANGES_WHEEL_JOINT = 15

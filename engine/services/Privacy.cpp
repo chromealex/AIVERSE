@@ -1,4 +1,7 @@
 #include "Privacy.h"
+#ifdef __ANDROID__
+#include "engine/platform/android/StartupTrace.h"
+#endif
 
 #include "Ads.h"
 #include "Analytics.h"
@@ -77,6 +80,24 @@ void setConsent(const Consent& c) {
     S().consent = c;
     S().consentSet = true;
     apply();
+#ifdef __ANDROID__
+    // Only the explicit consent path enables diagnostic delivery. Never start an
+    // SDK at boot or infer permission from the default analytics setting.
+    platform::startup::Sink report = [](const platform::startup::Mark& m, bool previous, int reason) {
+        auto fields = json::Value::object();
+        fields.set("stage", json::Value::string(m.stage))
+              .set("screen", json::Value::string(m.screen))
+              .set("elapsed_ms", json::Value::number(int64_t(m.ms)))
+              .set("launch", json::Value::string(std::to_string(m.launch)))
+              .set("step_index", json::Value::number(int64_t(m.sequence)))
+              .set("detail", json::Value::number(int64_t(m.detail)))
+              .set("exit_reason", json::Value::number(int64_t(reason)));
+        analytics::event(previous ? "startup_previous" : "startup_stage", json::dump(fields));
+        if (previous || m.stage == "screen_present" || m.stage == "screen_error" || m.stage == "egl_terminal")
+            analytics::flush();
+    };
+    platform::startup::trace().consent(c.analytics ? report : nullptr);
+#endif
 }
 
 void apply() {

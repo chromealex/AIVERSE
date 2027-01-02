@@ -1,0 +1,122 @@
+// The wizard appends its rule handler before the tutorial map handler.
+// Only the generated data tables vary. Never evaluate them as Lua.
+use digests
+use data_fields
+use game/rule_scripts
+use game/wizard_bonus
+use game/wizard_data
+use game/wizard_tutorial
+use game_data as data
+
+const BONUS = "scripts/wizard/meta_bonus.lua"
+const TUTORIAL = "scripts/wizard/tutorial.lua"
+
+const META = "scripts/wizard/meta_config.json"
+const STEPS = "scripts/wizard/tutorial_steps.json"
+
+struct Layer { bonus:bool, config:data.Node }
+
+fn is_data(path:str) -> bool = path==META||path==STEPS
+
+// Only these two data files follow the ordinary script list. Check the
+// flattened catalog too, since it is also used without loose project files.
+fn check_order(names:[str]) -> ! {
+	var legacy = false
+	var meta = false
+	var steps = false
+	for name in names {
+		if is_data(name) {
+			if legacy||steps||meta&&name==META { fail("headless: invalid wizardData order") }
+			if name==META { meta = true } else { steps = true }
+		} else {
+			if meta||steps||ends_with(name,".json") { fail("headless: invalid wizardData path") }
+			if name==BONUS||name==TUTORIAL { legacy = true }
+		}
+	}
+}
+
+// Unlike scripts, wizardData does not deduplicate across rules and map.
+fn append_data(names:[str],rules,map_:data.Node) -> ! {
+	for name in names {
+		if ends_with(name,".json") { fail("headless: use wizardData for JSON") }
+	}
+	for part in [rules,map_] {
+		if !data.has_name(part,"wizardData") { continue }
+		var seen = false
+		for key in part.names {
+			if key!="wizardData" { continue }
+			if seen { fail("headless: duplicate wizardData") }
+			seen = true
+		}
+		let files = data.member(part,"wizardData")
+		if files.kind!=data.LIST { fail("headless: wizardData must be a list") }
+		for item in files.items {
+			if item.kind!=data.TEXT||!is_data(item.text) { fail("headless: invalid wizardData path") }
+			push(names,item.text)
+		}
+	}
+	check_order(names)?
+}
+
+// Keep the integer and nesting limits of the legacy table reader. Ordinary
+// game data would truncate a fractional step count or accept a repeated key.
+fn _check_json(v:data.Node,depth:int,left:[int]) -> ! {
+	left[0] -= 1
+	if depth>48||left[0]<0 { fail("wizard data: table limit exceeded") }
+	if v.kind==data.NUMBER {
+		if contains(v.text,".")||contains(v.text,"e")||contains(v.text,"E")||
+			str(data_fields.whole(v,0)?)!=v.text { fail("wizard data: invalid integer") }
+	}
+	if v.kind==data.OBJECT {
+		let seen:{str:bool} = {}
+		for key in v.names {
+			if has(seen,key) { fail("wizard data: duplicate key") }
+			seen[key] = true
+		}
+	}
+	for item in v.items { _check_json(item,depth+1,left)? }
+}
+
+fn _layer(bonus:bool,file:str,config:data.Node) -> Layer! {
+	let ok = bonus ? wizard_bonus.valid(config) : wizard_tutorial.valid(config)
+	if !ok { fail("headless: invalid wizard data: "+file) }
+	return Layer {bonus,config}
+}
+
+// Return the length of the ordered template prefix. A misplaced wizard
+// handler remains in the prefix and fails standard binding selection.
+fn prefix(names:[str]) -> int {
+	var n = len(names)
+	if n>0&&(names[n-1]==TUTORIAL||names[n-1]==STEPS) { n-- }
+	if n>0&&(names[n-1]==BONUS||names[n-1]==META) { n-- }
+	return n
+}
+
+fn read(name:str,sources:data.Node) -> Layer! {
+	if is_data(name) {
+		let text = data.member(sources,name)
+		if text.kind!=data.TEXT { fail("headless: missing wizard data: "+name) }
+		if len(text.text)>1048576 { fail("wizard data: source too large") }
+		let config = data.parse(text.text)?
+		_check_json(config,0,[65536])?
+		return _layer(name==META,name,config)?
+	}
+	let bonus = name==BONUS
+	if !bonus&&name!=TUTORIAL { fail("headless: unknown wizard script") }
+	let hashes = bonus ? "30ed1d37c89bf31a0a0c49098f6e6b7fcbc8bfd0b36598810461ab40375f4466|e05b85c9841e92f730bc7b21ecb1532c57fab5b10130c531f24302d0908a6af9" : "d8776f6502930e3d4aef96257060cad7861991e22aebc2465d5bf6271f42e6a1|806df24e2ad8a7113628a1e44cc7cc155473c05234e6511b6b432ebc38adfe0a"
+	if !data.has_name(sources,name) { fail("headless: missing rule script: "+name) }
+	let bytes = data.bytes_of(data.text_in(sources,name,""))
+	let hash = str(digests.hex(digests.sha256(bytes),false))
+	if !contains(split(hashes,"|"),hash) { fail("headless: changed rule script: "+name) }
+	let file = bonus ? "scripts/wizard/meta_config.lua" : "scripts/wizard/tutorial_steps.lua"
+	if !data.has_name(sources,file) { fail("headless: missing rule script: "+file) }
+	return _layer(bonus,file,wizard_data.parse(data.text_in(sources,file,""))?)?
+}
+
+fn install(s:rule_scripts.Scripts,layers:[Layer]) {
+	for layer in layers {
+		let cfg = data.twin(layer.config)
+		if layer.bonus { wizard_bonus.register(s,cfg) }
+		else { wizard_tutorial.register(s,cfg) }
+	}
+}

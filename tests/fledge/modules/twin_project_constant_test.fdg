@@ -1,0 +1,60 @@
+use game/lua_tokens as lex
+use game/match_setup as setup
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+
+fn _prepare(source:str,params:[str]) -> vm.Hook! {
+	let lines:[int]=[]
+	let tokens=lex.located("function read() return amount,tag end "+source+" end",true,lines)?
+	let helper=syntax.project_helper(tokens,lines,0)?
+	let parsed=syntax.project_parameters(tokens,lines,helper.next,params)?
+	let lit=lex.scan("'a\\n\\0\\\"b'",true)?
+	let declarations=[
+		syntax.project_constant("amount","-7",1)?,
+		syntax.project_constant("tag",lit[0],2)?,
+		syntax.project_constant("empty","nil",3)?,
+		syntax.project_constant("yes","true",4)?,
+		syntax.project_constant("no","false",5)?,
+		helper.body]
+	let body=parsed.body
+	let args=[syntax.Node {line:0,op:"file",text:str(len(declarations)),args:declarations}]
+	for n in body.args { push(args,n) }
+	body.args=args
+	return vm.prepare_project(body)?
+}
+
+test "file constants survive lexical shadows and retain decoded text" {
+	let g=setup.begin(setup._small(@"{""size"":[12,12]}"))?.g
+	let h=_prepare(@"
+		assert(yes and not no and empty==nil)
+		amount=amount+1
+		local tag='inner'
+		tag=tag..'!'
+		local a,b=read()
+		assert(a==-7 and tag=='inner!')
+		return a+amount,b",["amount"])?
+	for i in [3,9] {
+		let results=vm.project_results(h,g,[vm._number(i)])
+		if h.errors!=0 { fail(h.last) }
+		assert len(results)==2&&results[0].n==i-6
+		assert results[1].kind==vm.STRING&&results[1].text=="a\n\0\"b"
+	}
+	for body in ["amount=1","tag,amount='x',1","local function f() empty=1 end"] {
+		if let _=_prepare(body,[]) { fail(body) }
+	}
+}
+
+test "project file constant tokens reject expressions and malformed integer literals" {
+	for s in ["","-","+","--2","1.5","{}","game.tick()","a","+true","0x","0xQ","9223372036854775808"] {
+		if let _=syntax.project_constant("n",s,1) { fail(s) }
+	}
+	for name in ["game","state","if","bad.name"] {
+		if let _=syntax.project_constant(name,"1",1) { fail(name) }
+	}
+	for s in ["+17","17","0x11","-0Xffffffffffffffef"] {
+		let node=syntax.project_constant("n",s,3)?
+		assert node.line==3&&node.op=="constant"&&node.text=="n"
+		let init=node.args[0]
+		assert init.op=="initializers"&&init.text=="1"&&init.args[0].text=="17"
+	}
+}

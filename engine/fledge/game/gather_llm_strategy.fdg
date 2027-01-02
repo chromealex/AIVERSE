@@ -1,0 +1,211 @@
+// CommunityLlmStrategy.h. A preference is advice about the two known nodes,
+// never a claim that a node is free. The trip and planner continue without it.
+// GPU-TWIN and SIMD exempt for serial owner checks, receipts and archive IO.
+use archive as ar
+use ecs_world as world
+use game/ai_experience as xp
+use game/ai_llm_bridge as llm
+use game/gather_community as community
+use game/gather_creativity as creative
+use game/gather_evolution as trials
+use game/gather_module as gather
+use game/num
+use game/persistent_ecs as registry
+use game/pools
+use memories
+use mind_turns as turns
+use society
+use world_saves as saves
+
+const CATALOG: u64 = 0x434f4d4d53545231
+const LIFETIME = 3600
+
+struct Advice { last_trip, choice, expires: long, request, model: u64 }
+struct Strategy {
+	c: community.Community
+	q: creative.Creativity
+	e: trials.Evolution
+	r: llm.Runtime
+	who: pools.Entity
+	cache: world.Pool[Advice]
+}
+
+fn empty(last_trip: long) -> Advice = Advice { last_trip,choice:0,expires:0,request:0,model:0 }
+fn valid(x: Advice) -> bool {
+	if x.choice!=0 { return x.choice<=2&&x.expires!=0&&x.request!=0&&x.model!=0&&x.last_trip!=0 }
+	return x.expires==0&&x.request==0&&x.model==0
+}
+fn part(a: ar.Archive, x: Advice) -> Advice {
+	let last_trip = ar.wide(a,x.last_trip,4)
+	let choice = ar.wide(a,x.choice,4)
+	let expires = ar.wide(a,x.expires,4)
+	let request = ar.unsigned(a,x.request)
+	let model = ar.unsigned(a,x.model)
+	let out = Advice { last_trip,choice,expires,request,model }
+	if !valid(out) { a.ok = false }
+	return out
+}
+
+fn validate(s: Strategy) -> str {
+	let why = "Community LLM strategy state invalid"
+	if !pools.alive(s.c.l.m.g.living,s.who) { return "" }
+	let i = world.row(s.cache,pools.in_world(s.who))
+	if i<0 { return why }
+	let x = s.cache.data[i]
+	if !valid(x) { return why }
+	if let p = gather.progress(s.c.l,0) {
+		if x.last_trip>p.accepted { return why }
+	} else { return why }
+	if let b = llm.state(s.r,s.who) {
+		if x.choice!=0&&(x.model!=s.q.model||x.request>b.last_request) { return why }
+	} else { return why }
+	return ""
+}
+
+fn setup(c: community.Community, q: creative.Creativity, e: trials.Evolution, r: llm.Runtime) -> Strategy! {
+	if !gather.creative(c.l,0) { fail("gatherLab.community: LLM strategy requires creative speaker") }
+	let w = c.l.m.g.world
+	let who = c.l.agents[0].actor
+	let s = Strategy { c,q,e,r,who,cache:world.member(w) }
+	world.put(s.cache,pools.in_world(who),empty(0))
+	registry.part(c.l.m.parts,saves.Part { name:"demo.ai.community.llm-strategy",version:1,
+		go:a=>saves.pool(a,w,s.cache,empty(0),(actor,x)=>part(a,x)) },registry.COMPONENT)
+	registry.validator(c.l.m.parts,"demo.ai.community.llm-strategy",()=>validate(s))
+	return s
+}
+
+// Only counts of firsthand outcomes may leave memory. No reports, source
+// identities, paths or scores are added to the authored request.
+fn facts(scope: u64, person: society.SocietyPerson, shares: u64, memory: xp.Memory, curiosity: int) -> llm.Request? {
+	if !person.on||person.credibility>1000||person.acceptance>1000000||person.knowledge&shares&3!=3||
+		!memories.sound(memory.head,memory.limits,memory.episodes,len(memory.episodes)) { return none }
+	let rows = [llm.Fact { key:1,value:curiosity }]
+	for node in 1..3 {
+		var success = 0
+		var failed = 0
+		for episode in memory.episodes {
+			if episode.subject!=u64(node)||episode.origin!=0 { continue }
+			if episode.topic==1 { success++ } else if episode.topic==2 { failed++ }
+		}
+		push(rows,llm.Fact { key:2*node,value:success })
+		push(rows,llm.Fact { key:2*node+1,value:failed })
+	}
+	return llm.Request { id:0,revision:0,scope,catalog:CATALOG,issued:0,expires:0,purpose:llm.STRATEGY,facts:rows,options:[1,2] }
+}
+
+fn snapshot(s: Strategy) -> llm.Request? {
+	let c = s.c
+	let g = c.l.m.g
+	let actor = pools.in_world(s.who)
+	let i = world.row(c.s.people,actor)
+	let j = world.row(c.s.scopes,actor)
+	let k = world.row(c.memory,actor)
+	let a = world.row(c.people,actor)
+	let b = world.row(s.q.trips,actor)
+	if i<0||j<0||k<0||a<0||b<0||!world.has(s.cache,actor)||!community.depot(c.l)||!community.member(c.d,s.who)||
+		!pools.has(g.owner,s.who)||pools.get(g.owner,s.who).player!=gather.SEAT||
+		!pools.has(g.unit,s.who)||pools.get(g.unit,s.who).hp<=num.zero() { return none }
+	if let p = gather.progress(c.l,0) { if !p.in_flight { return none } } else { return none }
+	let trip = s.q.trips.data[b]
+	if !trip.active||!creative._valid_trip(trip) { return none }
+	return facts(pools.packed(c.l.base),c.s.people.data[i],c.s.scopes.data[j].shares,c.memory.data[k],int(c.people.data[a].small[3]))
+}
+
+fn _matches(s: Strategy, q: llm.Request) -> bool {
+	let t = s.c.l.planner.turns
+	let i = world.row(t.thinkers,pools.in_world(s.who))
+	if i<0||t.thinkers.data[i].revision!=q.revision { return false }
+	if let current = snapshot(s) { return llm.matches(q,current) }
+	return false
+}
+
+fn pending(s: Strategy) -> bool {
+	if let b = llm.state(s.r,s.who) { return llm.pending(b)&&b.request.purpose==llm.STRATEGY }
+	return false
+}
+fn cancel(s: Strategy) {
+	if pending(s) { llm.cancel(s.r,s.who) }
+}
+
+fn sample(s: Strategy) {
+	let actor = pools.in_world(s.who)
+	let i = world.row(s.cache,actor)
+	let t = s.c.l.planner.turns
+	let j = world.row(t.thinkers,actor)
+	if i<0||j<0 { return }
+	if let p = gather.progress(s.c.l,0) {
+		if !p.in_flight { return }
+		if let b = llm.state(s.r,s.who) {
+			if !pending(s)&&(llm.pending(b)||s.cache.data[i].last_trip==p.accepted) { return }
+			world.changes(t.thinkers,j)
+			t.thinkers.data[j].seen = s.c.l.m.g.tick
+			t.thinkers.data[j].revision = p.revision
+		}
+	}
+}
+
+fn _accept(s: Strategy, q: llm.Request, id: long) -> bool =
+	_matches(s,q)&&(id==0||any(q.options,x=>x==id))
+
+fn _advance(s: Strategy, p: gather.Progress, b: llm.Bridge, x: Advice, revision: u64, now, ttl: long) {
+	let actor = pools.in_world(s.who)
+	if pending(s) {
+		let q = b.request
+		if !_matches(s,q)||now>=q.expires { cancel(s); return }
+		if b.phase==llm.READY {
+			let request = q.id
+			if let id = llm.consume(s.r,s.who,q.scope,q.catalog,(req,choice)=>_accept(s,req,choice)) {
+				if id==0 {
+					world.put(s.cache,actor,empty(x.last_trip))
+				} else if now<=turns.NEVER-LIFETIME {
+					world.put(s.cache,actor,Advice { last_trip:x.last_trip,choice:id,expires:now+LIFETIME,request,model:s.q.model })
+				}
+			} else { cancel(s) }
+		}
+		return
+	}
+	if llm.pending(b)||x.last_trip==p.accepted||p.accepted==0||b.last_request>=9223372036854775807||ttl>turns.NEVER-now { return }
+	if let q = snapshot(s) {
+		q.id = b.last_request+1
+		q.revision = revision
+		q.issued = now
+		q.expires = now+ttl
+		// Count the attempt even when the shared budget refuses the request.
+		world.put(s.cache,actor,Advice { last_trip:p.accepted,choice:x.choice,expires:x.expires,request:x.request,model:x.model })
+		llm.request(s.r,s.who,q,1,req=>_matches(s,req))
+	}
+}
+
+fn advance(s: Strategy) {
+	let l = s.c.l
+	let ttl = l.community.llm_strategy_ticks
+	let now = l.m.g.tick
+	let actor = pools.in_world(s.who)
+	let i = world.row(s.cache,actor)
+	if i<0||ttl==0 { return }
+	let old = s.cache.data[i]
+	if old.choice!=0&&now>=old.expires { world.put(s.cache,actor,empty(old.last_trip)) }
+	let t = l.planner.turns
+	let j = world.row(t.thinkers,actor)
+	let worker = s.c.worker
+	if j<0||t.thinkers.data[j].seen!=now||!worker(s.who) { return }
+	if let p = gather.progress(l,0) {
+		if !p.in_flight { return }
+		if let b = llm.state(s.r,s.who) { _advance(s,p,b,s.cache.data[i],t.thinkers.data[j].revision,now,ttl) }
+	}
+}
+
+fn allowed(x: Advice, model: u64, now: long, person: society.SocietyPerson, shares: u64, scored: bool) -> long {
+	if !valid(x)||x.choice==0||now>=x.expires||x.model!=model||!person.on||person.tick!=now||scored||
+		person.knowledge&shares&(u64(1)<<int(x.choice-1))==0 { return 0 }
+	return x.choice
+}
+
+fn preference(s: Strategy) -> long {
+	let actor = pools.in_world(s.who)
+	let i = world.row(s.cache,actor)
+	let j = world.row(s.c.s.people,actor)
+	let k = world.row(s.c.s.scopes,actor)
+	if i<0||j<0||k<0 { return 0 }
+	return allowed(s.cache.data[i],s.q.model,s.c.l.m.g.tick,s.c.s.people.data[j],s.c.s.scopes.data[k].shares,trials.active(s.e,s.who))
+}

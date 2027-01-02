@@ -1,0 +1,71 @@
+// Inputs mirrored by the C++ Income parity runner at seed 37. The extra x
+// field makes the result of each Lua callback visible in its first report.
+use game/twin_tick as twin
+use game/game
+use game/twin_syntax as syntax
+use twin_loop_fixture as fixture
+use game/headless_twins as twins
+use headless_options as cli
+
+test "twin hook factory captures arguments once and binds the returned callback" {
+	let g=game.new_game()
+	for source in [
+		"local function make(n) return function(s) s.v.x=n end end tick=make(7)",
+		"local make=function(n) return function(s) s.v.x=n end end tick=make(3+4)",
+		"local function make(a,b) local n=a+b return function(s) s.v.x=n end end tick=make(2,5)",
+		"local function make(a,b) return function(s) if b==nil then s.v.x=a end end end tick=make(7)",
+		"local function make(a) return function(s) s.v.x=a end end local f=make(7) local g=make(9) tick=function(s) if f~=g then f(s) end end",
+		"local function make(k) return function(s) s.v.x=k end end tick=make(7) local copy=tick tick=make(8) tick=copy",
+		"local function make(n) return function(s) s.v.x=n end end tick=false and make(1//0) or make(7)",
+		"local n=7 local function make() return function(s) s.v.x=n end end local n=function() return 0 end tick=make()",
+		"local function make(k) return function(s) local k=7 s.v.x=k end end tick=make(1)",
+		"local function make(k) return function(s) s.v.x=k end end local alias=make command,tick=nil,alias(7)",
+		"local function make(k) return function(s) s.v.x=k end end local alias=make make=nil local f=alias(7) function tick(s) f(s) end",
+		"local function make(ok) local n=ok and 7 or 8 return function(s) s.v.x=n end end tick=make(true)"
+	] {
+		let h=twin.prepare_module(source,"income",{})?
+		if len(h.bodies)!=1||!twin.has_tick(h) { fail(source) }
+		for _ in 0..2 {
+			twin.tick(h,g)
+			if h.errors!=0||get(h.fields,"x",long(0))!=7 { fail(source+" got "+str(get(h.fields,"x",long(0)))+" "+h.last) }
+		}
+	}
+}
+
+test "twin hook factory arguments and body see no world during initialization" {
+	for row in [
+		["local function make(k) return function(s) end end tick=make(7,1//0)","top level: income.twin.lua:1: attempt to divide by zero"],
+		["local function make() local n=game.tick() return function(s) s.v.x=n end end tick=make()","top level: income.twin.lua:1: attempt to index a nil value (global 'game')"],
+		["local function make() error('stop') return function(s) end end tick=make()","top level: income.twin.lua:1: stop"]
+	] {
+		if let _=twin.prepare_module(row[0],"income",{}) { fail(row[0]) }
+		else why { if why!=row[1] { fail(row[0]+" got "+why) } }
+	}
+}
+
+test "twin hook factory Income parity on native payout and fallback" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--seed","37","--twin-ticks","2"],"p")?
+	for source in [
+		"local function make(period) return function(s) if game.tick()%period==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end end end tick=make(20)",
+		"local function make() error('skipped') return function(s) end end tick=false and make() or nil",
+		"local make=function() return function(s) error('bad') end end tick=make() tick=nil"
+	] {
+		let reply=twins.compare_sources(a,path=>fixture._read(path,source)?,{"income":"income.lua"})?
+		if reply.code!=0||!contains(reply.out,"\"firstDivergence\":-1") { fail(source+" got "+reply.out) }
+	}
+}
+
+test "twin hook factory parsing is inert and mutable upvalues are refused" {
+	let src="local function make() error('executed') return function(s) end end tick=make()"
+	let file=syntax.module_chunk(src,"income")?
+	assert any(file.declarations,d=>d.op=="factory")
+	if let _=twin.prepare_module(src,"income",{}) { fail("missing runtime error") }
+	else why { assert why=="top level: income.twin.lua:1: executed" }
+	for bad in [
+		"local function make(n) return function(s) n=n+1 s.v.x=n end end tick=make(3)",
+		"local function make() local n=1 return function(s) n=2 end end tick=make()",
+		"local function make() while true do end return function(s) end end tick=make()"
+	] {
+		if let _=twin.prepare_module(bad,"income",{}) { fail("unsafe factory accepted") } else _ {}
+	}
+}

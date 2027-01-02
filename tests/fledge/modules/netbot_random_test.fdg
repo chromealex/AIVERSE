@@ -1,0 +1,60 @@
+use game/netbot as bot
+use game/netbot_random as rng
+use game_texts as texts
+use map_info
+use net_conn
+
+test "Netbot random matches MT19937-64 across both twist boundaries" {
+	let next = rng.seeded(5489)
+	assert next()==14514284786278117030
+	assert next()==4620546740167642908
+	for i in 3..10001 {
+		let x = next()
+		if i==156 { assert x==489805578737239572 }
+		if i==157 { assert x==5271183164515543116 }
+		if i==312 { assert x==1370093900783164344 }
+		if i==313 { assert x==6776537281339823025 }
+		// Required 10000th result of a default constructed std::mt19937_64.
+		if i==10000 { assert x==9981545732273789042 }
+	}
+}
+
+fn _fill(bytes:[u8],calls:[int]) {
+	assert len(bytes)==4
+	push(calls,1)
+	for i in 0..4 { bytes[i] = 255 }
+}
+
+test "Netbot random draws client identities then seat seeds from one stream" {
+	let calls:[int] = []
+	let next = rng.stream(bytes=>_fill(bytes,calls))
+	let a = bot.parse(["--clients","2"],"tiny")?
+	let chart = map_info.MapInfo {file:"",title:"",sum:0,teams:[]}
+	let log:[str] = []
+	let s = bot.State {a,bots:[],maps:[],chosen:chart,loc:texts.nothing(),read:path=>_empty(),random:next,out:x=>push(log,x),last:0,code:0}
+	bot.start(s,"arena",x=>net_conn.pair(net_conn.usual_pair())[0])?
+	assert s.bots[0].net.who.key==3814183646661098318
+	assert s.bots[1].net.who.key==15337012084077158743
+	let seats = bot._players(s,[2,1])
+	assert seats[0].player==2&&seats[0].seed==15360522117559280555
+	assert seats[1].player==1&&seats[1].seed==9315341616274077054
+	assert len(calls)==1
+	bot.close(s)
+}
+
+fn _empty() -> str! = ""
+
+fn _word(bytes:[u8]) {
+	bytes[0] = 120
+	bytes[1] = 86
+	bytes[2] = 52
+	bytes[3] = 18
+}
+
+test "Netbot random uses all four little endian seed bytes" {
+	let next = rng.stream(_word)
+	assert next()==18108439076987754022
+	assert next()==221445571366219232
+	let zero = rng.seeded(0)
+	assert zero()==2947667278772165694
+}

@@ -1,0 +1,39 @@
+use game/library_bots as bots
+use game/actor_rules
+use game/bot_waypoints
+use game/num
+
+fn verify() -> bool! {
+	let a:{str:[long]} = {}
+	bots.initialize(a)?
+	let bytes = a["bots.fps"]
+	if len(bytes)!=65||bytes[0]!=1||bytes[1]!=1 { return false }
+	for i in 2..65 { if bytes[i]!=0 { return false } }
+	let r = bot_waypoints.read(actor_rules.book("[{\"point\":[-1.5,2,3],\"cover\":true,\"links\":[1,0,1]},{\"point\":[1,2,3],\"links\":[]}]")?)?
+	return len(r)==2&&r[0].cover&&r[0].point.x==num.ratio(-3,2)&&len(r[0].links)==2&&r[0].links[0]==0&&r[0].links[1]==1&&!r[1].cover
+}
+
+fn check(text:str) -> str! {
+	let b = actor_rules.book(text)?
+	if starts_with(text,"[") { return $"{len(bot_waypoints.read(b)?)}" }
+	let c = bots.commander(b)?
+	return $"{c.first_attack_army}/{c.max_attack_army}"
+}
+
+fn result(text:str) -> str {
+	if let answer=check(text) { return answer } else why { return why }
+}
+
+test "library bot defaults and canonical routes match native" {
+	if let ok=verify() { assert ok } else why { print(why); assert false }
+}
+
+test "library bot bounds and schema" {
+	assert result("{\"firstAttackArmy\":30}")=="bots.maxAttackArmy: incompatible default; set explicitly"
+	assert result("{\"firstAttackArmy\":30,\"maxAttackArmy\":40}")=="30/40"
+	assert result("{\"preset\":\"other\"}")=="bots.preset: unknown commander preset 'other'"
+	assert result("[{}]")=="bots.waypoints.point: expected [x,y,z]"
+	assert result("[{\"point\":[1,2,3],\"links\":[0.5]}]")=="bots.waypoints.links: invalid node index"
+	assert result("[{\"point\":[1,2,3],\"links\":[1]}]")=="bots.waypoints.links: invalid node index"
+	assert result("[{\"point\":[1,2,3],\"cover\":0}]")=="bots.waypoints.cover: expected bool"
+}

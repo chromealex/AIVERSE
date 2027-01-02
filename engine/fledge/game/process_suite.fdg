@@ -1,0 +1,116 @@
+// WorldProcessesSuite.h and hydrateMap's installer selection. Optional
+// spatial owners replace just their stage. Persistence and ticking stay
+// with each existing ECS implementation.
+use fracture
+use game/match_run as run
+use game/pools
+use game/process_map as doc
+use game/process_echo
+use game/process_fracture
+use game/process_aether
+use game/process_stratification
+use game/process_granular
+use game/process_morph
+use game/process_morph_gravity
+use game/process_circuit
+use game/process_society
+use game/process_crowd
+use game/process_imprint
+use game/process_imprint_surface
+use game/process_crowd_surface
+use game/process_evolve
+use game_data as data
+
+struct Owners {
+	trails: (fn(run.Run,process_imprint.Runtime)->!)?
+	crowd: (fn(run.Run,[doc.Item],bool)->process_crowd.Runtime!)?
+	areas: process_evolve.Areas
+	granular: (fn(run.Run,[doc.Item])->!)?
+	gravity: (fn(run.Run,[doc.Item])->!)?
+	gas: (fn(run.Run,[doc.Item])->!)?
+}
+
+struct Runtime {
+	agents: process_crowd.Runtime?
+	areas: process_evolve.Runtime?
+}
+
+struct Installed {
+	totals: doc.MapHydration
+	graph: fracture.Structure?
+	areas: process_evolve.Runtime?
+}
+
+fn defaults() -> Owners = Owners {trails:none,crowd:none,areas:process_evolve.flat(),granular:none,gravity:none,gas:none}
+
+fn _surface_trails(r:run.Run,p:process_imprint.Runtime) -> ! { process_imprint_surface.trails_for(r,p)? }
+
+fn game_core(planet:bool) -> Owners {
+	let owners = defaults()
+	owners.gravity = process_morph_gravity.install
+	owners.gas = process_stratification.install
+	if planet {
+		owners.crowd = process_crowd_surface.install
+		owners.trails = _surface_trails
+		owners.areas = process_evolve.planetary()
+		owners.granular = process_granular.install
+	}
+	return owners
+}
+
+fn enabled(flags:{str:bool}) -> bool = any(keys(flags),key=>flags[key])
+
+// Explicit suite activation without any map rows. Supports producers
+// which will add entities later in setup.
+fn install(r:run.Run,config:data.Node) -> ! {
+	install_with(r,doc.suite_flags(config)?,defaults())?
+}
+
+fn install_with(r:run.Run,flags:{str:bool},owners:Owners) -> Runtime! {
+	return _suite(r,flags,owners,[],data.new_object(),[])?
+}
+
+fn _suite(r:run.Run,flags:{str:bool},owners:Owners,items:[doc.Item],map_:data.Node,placed:[pools.Entity]) -> Runtime! {
+	let support = flags["crowdGravitySupport"]
+	if support&&owners.crowd==none { fail("CROWD gravity support requires a native surface owner") }
+	if flags["morphGravity"] {
+		if let gravity = owners.gravity { gravity(r,items)? } else { fail("MORPH gravity requires a native frame owner") }
+	} else if flags["morph"] { process_morph.install(r,items)? }
+	var agents:process_crowd.Runtime? = none
+	if flags["crowd"]||support {
+		if let crowd = owners.crowd { agents=crowd(r,items,support)? } else { agents=process_crowd.install(r,items)? }
+	}
+	if flags["imprint"] {
+		if let trails = owners.trails {
+			let marks = process_imprint.columns(r,items)?
+			trails(r,marks)?
+			process_imprint.diffuse(r,marks)
+		} else { process_imprint.install(r,items,agents)? }
+	}
+	if flags["circuit"] { process_circuit.install(r,items)? }
+	if flags["granular"] {
+		if let granular = owners.granular { granular(r,items)? } else { process_granular.install_for(r,items,false)? }
+	}
+	var areas:process_evolve.Runtime? = none
+	if flags["evolve"] { areas = process_evolve.attach_with(r,items,map_,placed,owners.areas)? }
+	if flags["society"] { process_society.install(r,items)? }
+	return Runtime {agents,areas}
+}
+
+fn hydrate(r:run.Run,map_:data.Node,placed:[pools.Entity],flags:{str:bool},owners:Owners) -> Installed! {
+	if flags["aetherStratification"]&&owners.gas==none { fail("World Processes: AETHER stratification needs a native spatial owner") }
+	if flags["crowdGravitySupport"]&&owners.crowd==none { fail("World Processes: CROWD gravity support needs native surface owner") }
+	let plan = doc.prepare_with_flags(r.g.living,map_,flags,placed,(e,k)=>false)?
+	let totals = doc.summary(plan)
+	if data.member(map_,"entities").kind==data.LIST&&plan.flags["morphGravity"]&&owners.gravity==none {
+		fail("World Processes: MORPH gravity needs native frame installer")
+	}
+	if totals.zones+totals.portals+totals.emitters+totals.receivers>0 { process_echo.attach(r,plan.items)? }
+	var graph:fracture.Structure? = none
+	if totals.bonds+totals.members>0 { graph = process_fracture.bind(r,plan.items)? }
+	if plan.flags["aetherStratification"] {
+		if let gas = owners.gas { gas(r,plan.items)? }
+	} else if totals.gas_cells+totals.ducts+totals.fluxes>0 { process_aether.install(r,plan.items)? }
+	let extra = _suite(r,plan.flags,owners,plan.items,map_,placed)?
+	return Installed {totals,graph,areas:extra.areas}
+}

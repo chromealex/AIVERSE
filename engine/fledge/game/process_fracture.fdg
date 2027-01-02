@@ -1,0 +1,78 @@
+// WorldProcessesMapHydration.h and FractureEcs.h. Map setup supplies the
+// existing support graph with placed entities. Only a host that handles
+// collapse consequences opts into a durable note on an individual member.
+// GPU-TWIN and SIMD exempt for map setup and ordered system registration.
+use ecs_world as world
+use fracture
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use shatter
+
+fn _tick(s: fracture.Structure, tick: long) { fracture.advance(s,tick) }
+
+fn _link(b: doc.Item, key: str, members: {u64:bool}, enabled: bool) -> pools.Entity! {
+	let e = get(b.links,key,pools.nobody())
+	if e==pools.nobody()&&!enabled { return e }
+	if !has(members,pools.packed(e)) { fail("World Processes: incompatible target for FractureBond") }
+	return e
+}
+
+// Items have already passed process_forms. Validate all resolved owners
+// before creating pools so a bad bond cannot install half a structure.
+fn bind(r: run.Run, items: [doc.Item]) -> fracture.Structure! {
+	let members: {u64:bool} = {}
+	let joints: {u64:bool} = {}
+	let bonds: [shatter.ShatterBond] = []
+	for b in items {
+		let k = pools.packed(b.entity)
+		if b.kind=="FractureMember" {
+			if !pools.alive(r.g.living,b.entity) { fail("World Processes: component on unspawned entity") }
+			if has(members,k) { fail("World Processes: duplicate component owner") }
+			members[k] = true
+		} else if b.kind=="FractureBond" {
+			if !pools.alive(r.g.living,b.entity) { fail("World Processes: linked component on unspawned entity") }
+			if has(joints,k) { fail("World Processes: duplicate linked component owner") }
+			joints[k] = true
+		}
+	}
+	if len(members)>fracture.MOST_MEMBERS||len(joints)>shatter.MOST_BONDS { fail("World Processes: map component budget exceeded") }
+	for b in items {
+		if b.kind!="FractureBond" { continue }
+		let enabled = doc.flag(b.config,"enabled")
+		let a = _link(b,"first",members,enabled)?
+		let z = _link(b,"second",members,enabled)?
+		if enabled&&a==z { fail("World Processes FractureBond: Self-link not allowed") }
+		let strength = doc.integer(b.config,"strength")
+		let damage = doc.integer(b.config,"damage")
+		if strength<1||strength>shatter.MOST_STRENGTH||damage<0||damage>strength { fail("World Processes FractureBond: invalid strength or damage") }
+		push(bonds,shatter.ShatterBond {first:pools.in_world(a),second:pools.in_world(z),strength,damage,enabled})
+	}
+	for id in ["fracture.member","fracture.bond","fracture.collapse"] {
+		if kept._find(r.parts,id)>=0 { fail("World Processes: duplicate component owner") }
+	}
+	let s = fracture.structure(r.g.world)
+	var i = 0
+	for b in items {
+		if b.kind=="FractureMember" {
+			let anchored = doc.flag(b.config,"anchored")
+			world.put(s.members,pools.in_world(b.entity),shatter.ShatterMember {anchored,broken:false,detached:false})
+		} else if b.kind=="FractureBond" {
+			world.put(s.bonds,pools.in_world(b.entity),bonds[i])
+			i++
+		}
+	}
+	for part in fracture.parts(s) { kept.part(r.parts,part,kept.COMPONENT) }
+	run.add(r,"fracture.support",false,g=>_tick(s,g.tick))
+	return s
+}
+
+fn install(r: run.Run, items: [doc.Item]) -> ! {
+	for b in items {
+		if b.kind=="FractureMember"||b.kind=="FractureBond" {
+			bind(r,items)?
+			return
+		}
+	}
+}

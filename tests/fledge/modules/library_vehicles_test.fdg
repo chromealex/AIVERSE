@@ -1,0 +1,41 @@
+// Fields and record sizes from vehiclesSportsConsumerExample, all bytes covered
+// by tests/tools/fledge_library_vehicles.py.
+use game/library_vehicles as consumer
+use game/native_fields as saved
+use game/num
+
+test "library vehicles and sports write race and kickoff memories in native order" {
+	for tuned in [false,true] {
+		let x=saved.empty()
+		let doc=tuned ? @"{""schemaVersion"":1,""vehicles"":{""raceLaps"":3,""botSkillMilli"":700,""botSteerGainMilli"":1700},""sports"":{""restartDelayTicks"":30,""botDecisionTicks"":4,""passSpeedMaxMilli"":14000}}" : @"{""schemaVersion"":1}"
+		consumer.initialize(x,doc)?
+		assert len(x.fields)==3&&len(x.arrays)==7
+		assert x.fields["mechanics.vehicle.definition"]==(num.FLOAT ? 6375553827371573408 : 7917779977217342533)
+		let definitions=x.fields["mechanics.sports.definitions"]
+		let hash=x.fields["mechanics.vehicles_sports.hash"]
+		if tuned {
+			assert definitions==(num.FLOAT ? 1636013744575822346 : 6707897161692620064)
+			assert hash==(num.FLOAT ? 1495587351508395920 : 2284629618370679457)
+		} else {
+			assert definitions==(num.FLOAT ? 4937446039783440987 : 1306568210851784663)
+			assert hash==(num.FLOAT ? 2189228810133963179 : 8838593379058244066)
+		}
+		let names=["mechanics.vehicle","mechanics.vehicle.damage","mechanics.vehicle.seats","mechanics.race","mechanics.sports","bots.race","bots.sports"]
+		let lengths=[163,42,49,112,171,40,49]
+		let kinds=[88,89,90,91,92,94,95]
+		for i in 0..len(names) {
+			let row=x.arrays[names[i]]
+			assert len(row)==lengths[i]&&row[5]==kinds[i]
+		}
+	}
+}
+
+test "library vehicles and sports reject conflicting settings without publishing" {
+	let x=saved.empty()
+	x.fields["before"]=7
+	for section in [@"""vehicles"":{""respawnWrongWayTicks"":1}",@"""vehicles"":{""stuckTicks"":1,""stuckSpeedMilli"":0}",
+		@"""sports"":{""clockMode"":2,""maxStoppageTicks"":0}",@"""sports"":{""periodTicks"":15,""possessionLockTicks"":16}"] {
+		if let _=consumer.initialize(x,@"{""schemaVersion"":1,"+section+"}") { assert false } else e { assert e!="" }
+		assert len(x.fields)==1&&x.fields["before"]==7&&len(x.arrays)==0
+	}
+}

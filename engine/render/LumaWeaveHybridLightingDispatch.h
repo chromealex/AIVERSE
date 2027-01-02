@@ -2,7 +2,6 @@
 #include "engine/compute/Pipeline.h"
 #include "engine/compute/shaders/generated/field_trace.h"
 #include "engine/compute/shaders/generated/mixed_rays.h"
-#include "LumaWeaveHybridLightingResolver.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createHybridLightingResolve(gfx::Device& dev,bool evidence){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};

@@ -1,7 +1,28 @@
 # Fledge: people, actors and the regions they own
 
+Store the queue, ledger and cold payloads in the ECS registry. Exercise shared snapshots, retries and idle ticks. See [checks](../agent-handoffs/fledge-actors-region-snapshots.md).
+
+Capture grouped ownership changes in the same transaction journal as individual moves. Verify actor restart frames against native matches. See [checks](../agent-handoffs/fledge-actors-region-reconcile.md).
+
+Stage ledger decoding, deliver bounded revision pages and capture changes through explicit reversible transactions. See [checks](../agent-handoffs/fledge-actors-region-mutations.md).
+
+Share spatial collider generations and staged publication over world_solids. Verify stream residency and stale writes against native worlds. See [checks](../agent-handoffs/fledge-actors-spatial-world.md).
+
+Process saved activation requests through the shared controller at a structural barrier, with reference admission and ordered retries. See [checks](../agent-handoffs/fledge-actors-region-lifecycle.md).
+
+Register the shared cold resource, marker and optional anchor with persistent ECS and verify ownership on load. See [checks](../agent-handoffs/fledge-actors-region-cold-load.md).
+
+Park typed region payloads at the tick barrier, update them in stable order and restore or retire whole groups through the ECS. See [checks](../agent-handoffs/fledge-actors-region-dormancy.md).
+
+Share the bounded RegionColdStore archive with actor saves and validate versioned payloads before replacing sleepers. See [checks](../agent-handoffs/fledge-actors-region-cold.md).
+
+Preflight dirty region groups and publish decoded marks and move requests only after validation. See [checks](../agent-handoffs/fledge-actors-region-pending.md).
+
+Give the threaded cell fixture a distinct result type so unrelated fallible ECS integer factories remain local in combined tests. See [checks](../agent-handoffs/fledge-actors-cell-worker-test.md).
+
 Earlier stages of this part are in [world.md](world.md). Times are microseconds with gcc on Linux, the C++ before and now.
 
+- [Voxel mobs](../agent-handoffs/fledge-actors-voxel-mobs.md) use the player motor with their own height and speed. Spawn checks and best-first paths read resident blocks and light. The roster owns all saved state.
 - Who owns what in the regions of the world (`region_book.fdg`) is the same to the bit: random things that come, go and move, transactions, saves,
   changes since a revision (`tests/fledge/region_book.cpp`). The rows lie in three lists of `RegionEntityLedger`, so a copy of a World copies lists and
   not trees: 10,000 things come in 1164 instead of 2987, a copy takes 25 instead of 953, 1000 things move in 135 instead of 597.
@@ -12,8 +33,7 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - Regions that rest (`region_rest.fdg`: who wakes, what may rest, which entity has which lasting id, who belongs to a car) are the same to the bit in random
   matches, crews and lists of ids (`tests/fledge/region_rest.cpp`). A tick of a match with 1000 things takes 1304 instead of 2819, the lists of 10,000 ids 317
   instead of 4556.
-- `RegionColdStore.h`, `RegionLifecycleRuntime.h`, `RegionDirtyQueue.h` and `RegionMoveRequests.h` hold components of any type, resources of the World
-  and their saves; they wait for the World itself (`engine/core/ECS.h`).
+- `RegionLifecycleRuntime.h` now schedules the shared controller. The ECS registry holds all three resources and detaches only the ones acquired for writing.
 - The rules of a match (`match_config.fdg`) give the same values, texts of errors and asked keys for 60,000 random documents
   (`tests/fledge/match_config.cpp`). Slower: one reading of a full document takes 44 instead of 37.
 - What somebody changes on a digital person by hand (`people_edits.fdg`: files of weights, joints, shapes and ways of the face, lists of changes, the
@@ -99,8 +119,10 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   `game/race_files.fdg` read cars, surfaces, tracks and rules of races. `game/vehicle_host.fdg` has the steps of cars and races for any host: what a
   host knows of its world comes in as a `Binding`. `game/vehicle_systems.fdg` is the same tied to the grid, to be replaced by it. A parked car
   sleeps only at a speed of exactly nothing: the square of a small one is nothing too in fixed point.
-- Still C++: zones of damage and tracks in `VehicleData.h`, places of coming
-  returns in `VehicleRace.cpp`.
+- [Authored damage zones and tracks](../agent-handoffs/fledge-world-match-vehicle-damage.md)
+  now load through `game/vehicle_files.fdg`. The library consumer applies hits
+  with `game/vehicle_damage.fdg`. Collision admission uses the shared
+  [race respawn queries](../agent-handoffs/fledge-world-race-positions.md) in `game/vehicle_race.fdg`.
 
 ## Players of the computer that think
 
@@ -153,6 +175,29 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - `touchSavePools` and `portableDerivedResourceTypes` have no counterpart: they counted the types of components in a world of the C++, and a match in Fledge
   has fields with names instead.
 
+## A match that lasts
+
+A match with regions can keep every tick on the disk and go on after a crash. From below:
+
+- `kept_file.fdg`: a file that one program holds, with writes that are on the disk when they return. `world_wal.fdg`: the journal, numbered frames with a
+  checksum. `world_files.fdg`: generations of checkpoint and journal, which one counts, which may go.
+- `region_ledger.fdg`: who owns what, as bytes and as the changes of a step. `world_restart.fdg`: seats, random numbers and commands that wait.
+  `world_state.fdg`: ledger, parts of each thing by its id, parts of the world; a checkpoint and a step as bytes.
+- `world_session.fdg`: a world in a folder: `create`, `open`, `commit`, `checkpoint`, the same three without waiting for the disk (`begin_...`, `poll`),
+  `backups`, `clean`, `fork`.
+- `game/actor_durable.fdg`: people, cars, things, shots and the match as such parts. `game/actor_keeper.fdg`: `keeper`, `create` or `open`, then `step` in
+  place of `match_run.step`, `checkpoint` now and then. `game/actor_run.fdg` joins a match of people to `match_run`.
+- Folders are the same bytes as those of the C++, and each side opens those of the other one.
+- Other than before: a match where somebody sits in a car with a type, so also every race, lasts (the C++ asked for a part `aiverse.vehicles.occupant` that a
+  match never had, and stopped); a checkpoint that is too large leaves the session usable; the last look whether a state fits the map is done once
+  after reading, not for each step; `step` during a checkpoint waits. After a return things have new handles, others than in the C++; the checksum of a match
+  with typed cars contains them, the folder does not.
+- One thing may change its region only once in a tick; a second change ends in NeedsRecovery, as before.
+- `PersistentEcsPolicy.h` has no counterpart yet: for each part of `game/persistent_ecs.fdg`, whether it is only in checkpoints, in the journal, or in none.
+
+[Region session switch](../agent-handoffs/fledge-actors-ledger-switch.md) checks the disk format of the ledger,
+including two changes to one entity in a single transaction and a fork from an older generation.
+
 ## Ready, waits for its callers
 
 - `engine/actor/ActorMotor.cpp`: `game/actor_modes.fdg`
@@ -188,4 +233,48 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - `engine/actor/ActorConfig.cpp`: `game/actor_rules.fdg`
 - `engine/actor/ActorDurableProjectile.h`: `game/actor.fdg`
 - `engine/actor/Project.h`: `actor_project.fdg`
+- `engine/mechanics/world/RegionEntityLedger.h`: `region_book.fdg`, `region_ledger.fdg`, `region_mutations.fdg`
+- `engine/mechanics/world/SpatialWorld.h`: `game/spatial_world.fdg`, `world_solids.fdg`, `cell_loads.fdg` (one generation sequence shared across host worlds)
+- `engine/mechanics/world/RegionOwners.h`: `region_owners.fdg`, `region_mutations.fdg`, `game/actor_regions.fdg`
+- `engine/mechanics/world/RegionLifecycleRuntime.h`: `game/region_activation.fdg`, `game/region_lifecycle.fdg`, `game/region_resources.fdg`
+- `engine/mechanics/world/RegionColdStore.h`: `region_cold.fdg`, `region_dormancy.fdg`, `game/region_cold_archive.fdg`
+- `engine/mechanics/world/RegionDirtyQueue.h`: `game/region_pending.fdg`, `game/actor_region_archive.fdg`
+- `engine/mechanics/world/RegionMoveRequests.h`: `game/region_pending.fdg`, `game/actor_region_archive.fdg`
 - `engine/mechanics/world/VehicleRegionTransfer.h`: `game/actor_regions.fdg`
+- `engine/world/RegionWalFrame.h`: `world_wal.fdg`
+- `engine/world/RegionWalReader.h`: `world_wal.fdg`
+- `engine/world/RegionWalWriter.h`: `world_wal.fdg`
+- `engine/world/RegionWalTransaction.h`: `world_wal.fdg`
+- `engine/world/RegionWalCheckpointIdentity.h`: `world_wal.fdg`
+- `engine/world/RegionWorldSessionLock.h`: `kept_file.fdg`
+- `engine/world/RegionCheckpointManifest.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointPublish.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointLoad.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointArchive.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointRetention.h`: `world_files.fdg`
+- `engine/world/UnifiedCheckpointRetention.h`: `world_files.fdg`
+- `engine/world/UnifiedWalSession.h`: `world_session.fdg`
+- `engine/world/UnifiedBackupRead.h`: `world_session.fdg`
+- `engine/world/UnifiedBackupCatalog.h`: `world_session.fdg`
+- `engine/world/AsyncPersistenceIo.h`: `world_session.fdg`
+- `engine/world/UnifiedCheckpointPublisher.h`: `world_session.fdg`
+- `engine/world/UnifiedCheckpointLoader.h`: `world_session.fdg`
+- `engine/world/UnifiedCheckpointFormat.h`: `world_state.fdg`
+- `engine/world/UnifiedCheckpointSections.h`: `world_state.fdg`
+- `engine/world/UnifiedComponentSection.h`: `world_state.fdg`
+- `engine/world/UnifiedEntitySection.h`: `world_state.fdg`
+- `engine/world/UnifiedResourceSection.h`: `world_state.fdg`
+- `engine/world/UnifiedWorldTransaction.h`: `world_state.fdg`
+- `engine/world/UnifiedWorldReplay.h`: `world_state.fdg`
+- `engine/world/DurableComponentCodecs.h`: `world_state.fdg`
+- `engine/world/DurableComponentTransaction.h`: `world_state.fdg`
+- `engine/world/DurableResourceTransaction.h`: `world_state.fdg`
+- `engine/world/NativeRestartState.h`: `world_restart.fdg`
+- `engine/world/PersistentDeferredReference.h`: `world_restart.fdg`
+- `engine/world/DurableRaceState.h`: `game/actor_durable.fdg`
+- `engine/world/DurableVehicleComponents.h`: `game/actor_durable.fdg`
+- `engine/world/ActorDurableComponents.h`: `game/actor_durable.fdg`
+- `engine/world/NativeWorldFinality.h`: `game/actor_keeper.fdg`
+- `engine/world/ActorPersistentSession.h`: `game/actor_keeper.fdg`
+- `engine/mechanics/world/PersistentEntityReferences.h`: `game/actor_regions.fdg`
+- `engine/mechanics/world/RegionEcsBridge.h`: `game/actor_regions.fdg`

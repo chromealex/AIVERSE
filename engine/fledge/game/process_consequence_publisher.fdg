@@ -1,0 +1,192 @@
+// PlanetConsequencePublisher.h. GPU-TWIN and SIMD exempt for serial scene
+// operations. Force sampling uses the shared PHYSIS and body_rules kernels.
+use body_rules as rules
+use game/game
+use game/num
+use game/outside
+use game/pairs
+use game/process_consequences as bodies
+use game/process_forest as trees
+use game/process_forest_sources as sources
+use game/process_frame as frames
+use game/process_gravity as gravity
+use game/process_planet_physics as host
+use game/process_source_publisher as statics
+use game/surface
+use game/vec
+use nature_air
+use winds
+
+value struct Pose { position,linear,angular:vec3,rotation:vec4,awake:bool }
+value struct Receiver { position,linear:vec3,mass,scale:f32 }
+struct Owner {
+	scene:statics.Owner
+	dynamic:fn(long)->bool
+	receiver:fn(long)->Receiver?
+	gravity:fn()->vec3
+	apply:fn(long,vec3)->bool
+}
+struct Entry { key:bodies.Key,handle:long }
+struct Publisher { token:u64,offset:vec.V3,entries:[Entry],standing:statics.Publisher }
+
+fn fresh() -> Publisher = Publisher {token:0,offset:vec.new_v3(),entries:[],standing:statics.fresh()}
+
+fn _find(rows:[Entry],k:bodies.Key) -> long {
+	let i = pairs.lower_by(rows,k,(a,b)=>bodies.before(a.key,b))
+	if i<len(rows)&&bodies.same(rows[i].key,k) { return rows[i].handle }
+	return 0
+}
+
+fn _compatible(p:Publisher,o:statics.Owner) -> bool = o.token!=0&&(p.token==0||p.token==o.token)
+
+fn reset(p:Publisher,o:statics.Owner) -> bool {
+	if !_compatible(p,o)||!statics.reset(p.standing,o) { return false }
+	for e in p.entries { if o.valid(e.handle) { o.destroy(e.handle) } }
+	p.token = 0
+	p.offset = vec.new_v3()
+	p.entries = []
+	return true
+}
+
+fn _float(v:vec.V3) -> vec3 = vec3(statics._f(v.x),statics._f(v.y),statics._f(v.z))
+fn _fixed(v:vec3) -> vec.V3? {
+	if !rules.within(v,1000000.0) { return none }
+	return vec.V3 {x:statics._fixed(v.x),y:statics._fixed(v.y),z:statics._fixed(v.z)}
+}
+
+fn _desc(b:bodies.Body,offset:vec.V3) -> statics.Descriptor {
+	let m = b.motion
+	let q = m.rotation
+	let d = statics.box(_float(m.position-offset),_float(b.dimensions))
+	d.body.motion = rules.FREE
+	d.body.shape = b.shape==bodies.BOX ? rules.BOX : b.shape==bodies.SPHERE ? rules.BALL : rules.CAPSULE
+	d.body.radius = d.body.size.x
+	d.body.half = d.body.size.y
+	d.body.density = statics._f(b.density)
+	d.body.friction = statics._f(b.friction)
+	d.body.speed = _float(m.linear)
+	d.body.spin = _float(m.angular)
+	d.rotation = vec4(statics._f(q.x),statics._f(q.y),statics._f(q.z),statics._f(q.w))
+	return d
+}
+
+fn publish(p:Publisher,o:statics.Owner,s:surface.Surface,id:str,r:bodies.Runtime,sleep:fn(long)->bool) -> bool! {
+	if !_compatible(p,o) { return false }
+	if r.value==none { return len(p.entries)==0 }
+	let records = pairs.the(r.value)
+	let index = surface.find_body(s,id)
+	if index<0||len(records.bodies)>bodies.LIMIT { return false }
+	let offset = surface.anchor(index)
+	let next:[Entry] = []
+	let added:[int] = []
+	for i in 0..len(records.bodies) {
+		let b = records.bodies[i]
+		if b.body!=id { continue }
+		if !bodies.valid(b) { return false }
+		if let f = frames.frame(s,b.motion.position) {
+			if f.body!=index { return false }
+		} else { return false }
+		let handle = _find(p.entries,b.key)
+		if handle!=0&&!o.valid(handle) { return false }
+		if handle==0 { push(added,i) }
+		push(next,Entry {key:b.key,handle})
+	}
+	sort_by(next,(a,b)=>bodies.before(a.key,b.key))
+	for i in 1..len(next) { if bodies.same(next[i-1].key,next[i].key) { return false } }
+	if len(added)>o.available() { return false }
+	let made:[long] = []
+	for i in added {
+		let b = records.bodies[i]
+		if let h = o.create(_desc(b,offset)) {
+			if h<=0||h>4294967295 {
+				statics._discard(o,made)
+				return false
+			}
+			push(made,h)
+			if !b.motion.awake&&!sleep(h) {
+				statics._discard(o,made)
+				return false
+			}
+			let row = pairs.lower_by(next,b.key,(a,k)=>bodies.before(a.key,k))
+			next[row].handle = h
+		} else why {
+			statics._discard(o,made)
+			fail(why)
+		}
+	}
+	for e in p.entries {
+		if _find(next,e.key)==0&&o.valid(e.handle) { o.destroy(e.handle) }
+	}
+	p.entries = next
+	p.token = o.token
+	p.offset = offset
+	return true
+}
+
+// WorldProcessesPlanetPhysicsHost publishes terrain first. On any failure
+// the caller clears all scenes before permitting another physics step.
+fn publish_forest(p:Publisher,o:statics.Owner,s:surface.Surface,scene:sources.Scene,f:trees.Runtime,sleep:fn(long)->bool) -> bool! {
+	if f.physical==none||f.plants.roots.delivery==none { return false }
+	let r = pairs.the(f.physical)
+	if r.value==none||!publish(p,o,s,scene.terrain.id,r,sleep)? { return false }
+	return statics.publish(p.standing,o,s,scene,pairs.the(f.plants.roots.delivery),pairs.the(r.value),true)?
+}
+
+fn _rotation(q:vec4) -> bodies.Rotation? {
+	if !rules.within(vec3(q.x,q.y,q.z),1000000.0)||!(abs(q.w)<=1000000.0) { return none }
+	let r = bodies.Rotation {x:statics._fixed(q.x),y:statics._fixed(q.y),z:statics._fixed(q.z),w:statics._fixed(q.w)}
+	if !bodies._bounded_q(r) { return none }
+	let n = num.root(bodies._norm(r))
+	if num.steps(n)<256 { return none }
+	return bodies.Rotation {x:r.x/n,y:r.y/n,z:r.z/n,w:r.w/n}
+}
+
+fn capture(p:Publisher,o:statics.Owner,s:surface.Surface,id:str,read:fn(long)->Pose?) -> host.Batch? {
+	if !_compatible(p,o) { return none }
+	let out = host.Batch {id,poses:[]}
+	for e in p.entries {
+		if !o.valid(e.handle) { return none }
+		let x = read(e.handle)?
+		let position = _fixed(x.position)?+p.offset
+		let f = frames.frame(s,position)?
+		if s.bodies[f.body].id!=id { return none }
+		let m = bodies.Motion {position,linear:_fixed(x.linear)?,angular:_fixed(x.angular)?,rotation:_rotation(x.rotation)?,awake:x.awake}
+		push(out.poses,host.Checkpoint {key:e.key,motion:m})
+	}
+	return out
+}
+
+// PhysisBox3D.h: the gravity of the scene is already integrated by Box3D.
+fn force(g:game.Game,offset:vec.V3,b:Receiver,own:vec3) -> vec3? {
+	if !(b.mass>0.0&&b.mass<=1000000.0&&abs(b.scale)<=1000000.0) { return none }
+	let limit = num.of(1000000)
+	if !bodies._bounded(offset,limit) { return none }
+	let p = _fixed(b.position)?+offset
+	if !bodies._bounded(p,limit) { return none }
+	let v = _fixed(b.linear)?
+	let mass = statics._fixed(b.mass)
+	let scale = statics._fixed(b.scale)
+	let native = outside._three(_fixed(own)?)
+	let pull = outside._three(gravity.at(g,p))
+	var wind = outside._three(vec.new_v3())
+	if let n = g.nature { wind = nature_air.wind_at(n,outside._three(p)) }
+	let loads = array(9,num.zero())
+	if mass>num.zero() {
+		winds.load(loads,0,[v.x,v.y,v.z,mass,num.ratio(1,2),num.one(),num.ratio(1225,1000),scale],0,wind,pull)
+	}
+	let result = rules.weather(winds.point(loads,0),pull,native,mass,scale)
+	return _float(outside._of_three(result))
+}
+
+fn apply_gravity(p:Publisher,o:Owner,g:game.Game) -> bool {
+	if !_compatible(p,o.scene) { return false }
+	for e in p.entries { if !o.scene.valid(e.handle)||!o.dynamic(e.handle) { return false } }
+	for e in p.entries {
+		if let b = o.receiver(e.handle) {
+			if let load = force(g,p.offset,b,o.gravity()) {
+				if !o.apply(e.handle,load) { return false }
+			} else { return false }
+		} else { return false }
+	}
+	return true
+}

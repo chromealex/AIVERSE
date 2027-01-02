@@ -1,0 +1,173 @@
+// tests/world/race_region_respawn_gate_test.cpp and compare/old_sums/race_positions.cpp
+use game/game
+use game/vehicle_race as race
+use game/vehicles
+use game/race_files
+use game/race_course as course
+use game/race_session as session
+use game/pairs
+use game/pools
+use game/vec
+use game/num
+use game/digest
+use game/archive
+use game/persistence
+
+const RULES = @"{""laps"":4,""countdownTicks"":10}"
+const TRACK = @"{""checkpoints"":[{""x"":64,""z"":0,""width"":8},{""x"":324,""z"":0,""width"":8}]}"
+
+fn _xyz(x,y,z:int)->vec.V3 = vec.V3 {x:num.of(x),y:num.of(y),z:num.of(z)}
+fn _open(g:game.Game,slots:[vec.V3])->race.VehicleRace! {
+	let a=race_files.read(g,RULES,TRACK,num.one(),20,vehicles.new_drive_rules(),[false,true])?
+	a.course.checkpoints[0].respawn=_xyz(60,1,0)
+	a.course.checkpoints[1].respawn=_xyz(320,1,0)
+	let s=pairs.the(g.race_state)
+	let drivers:[session.RaceSessionRacer]=[]
+	for p in slots {
+		push(s.racers,game.create(g))
+		push(drivers,session.RaceSessionRacer {id:len(s.racers),bot:false})
+		push(s.grid,course.RaceGridSlot {position:p,yaw:num.zero()})
+	}
+	let c=course.clone_race_course(a.course)
+	c.grid=s.grid
+	s.session=pairs.the(session.make_race_session(c,a.config,drivers,none,0))
+	return a
+}
+
+fn _hash(g:game.Game,r:race.VehicleRace)->long {
+	let h=digest.new_hasher()
+	race.vehicle_race_hash(g,r,h)
+	return digest.value_of(h)
+}
+
+fn _same(a,b:[vec.V3]) {
+	assert len(a)==len(b)
+	for i in 0..len(a) { assert a[i]==b[i] }
+}
+
+test "race positions protect the last and reachable gates across missing or stale samples" {
+	let g=game.new_game()
+	let r=_open(g,[_xyz(4,1,0)])?
+	let s=pairs.the(g.race_state)
+	s.started=true
+	let initial=[_xyz(4,1,0),_xyz(60,1,0)]
+	let next=[_xyz(60,1,0),_xyz(320,1,0)]
+	let before=_hash(g,r)
+	_same(race.possible_respawn_positions(g,r),initial)
+	assert before==_hash(g,r)
+	let route=s.session.race.route
+	let p=route.racers[1]
+	p.next_gate=1
+	let far=num.of(20)
+	_same(race.imminent_respawn_positions(g,r,far),next)
+	let c=pools.place(g.vehicle_drive,s.racers[0],vehicles.new_vehicle_drive()).controller
+	c.position=_xyz(64,1,-100)
+	let history=s.session.race.racers[1]
+	history.seen=true
+	history.last=c.position
+	_same(race.imminent_respawn_positions(g,r,far),[_xyz(60,1,0)])
+	c.position=_xyz(324,1,-3)
+	history.last=c.position
+	_same(race.imminent_respawn_positions(g,r,far),next)
+	history.last=_xyz(64,1,-100)
+	_same(race.imminent_respawn_positions(g,r,far),next)
+	_same(race.imminent_respawn_positions(g,r,num.zero()),next)
+	p.next_gate=2
+	_same(race.possible_respawn_positions(g,r),[_xyz(320,1,0)])
+	p.finished=true
+	p.place=1
+	route.finishers=1
+	assert len(race.possible_respawn_positions(g,r))==0
+	g.race_state=none
+	assert len(race.possible_respawn_positions(g,r))==0
+}
+
+fn _word(h:[u64],n:long) { h[0]=unchecked((h[0]^u64(n))*1099511628211) }
+fn _points(h:[u64],points:[vec.V3]) {
+	_word(h,len(points))
+	for p in points { for n in [p.x,p.y,p.z] { _word(h,unchecked(long(num.bits(n)))) } }
+}
+
+test "race positions match C++ for shared targets, same-frame changes, hash and bytes" {
+	let g=game.new_game()
+	let r=_open(g,[_xyz(60,1,0),_xyz(10,0,9),_xyz(10,0,4),_xyz(10,-1,9)])?
+	assert r.course.laps==4&&r.bots[1]
+	let s=pairs.the(g.race_state)
+	let cars=s.racers
+	let h:[u64]=[14695981039346656037]
+	_word(h,race.racer_of(g,cars[3]))
+	_word(h,race.holds(g,r,cars[0]) ? 1 : 0)
+	_points(h,race.possible_respawn_positions(g,r))
+	s.started=true
+	_word(h,race.holds(g,r,cars[0]) ? 1 : 0)
+	_word(h,race.crash_hurts(g,r,cars[0]) ? 1 : 0)
+	_word(h,race.racer_of(g,pools.nobody()))
+	_word(h,race.view(g,r,4294967297,2).racer)
+	_word(h,race.view(g,r,3,2).countdown_ticks)
+	let all=race.possible_respawn_positions(g,r)
+	_same(all,[_xyz(10,-1,9),_xyz(10,0,4),_xyz(10,0,9),_xyz(60,1,0)])
+	_points(h,all)
+	let run=s.session.race
+	for i in 0..4 {
+		let c=pools.place(g.vehicle_drive,cars[i],vehicles.new_vehicle_drive()).controller
+		c.position=_xyz(324,24+i,0)
+		run.route.racers[i+1].next_gate=1
+		run.racers[i+1].seen=true
+		run.racers[i+1].last=c.position
+	}
+	let car=pairs.the(vehicles.drive_of(g,cars[0])).controller
+	let history=run.racers[1]
+	let near:fn()=()=>_points(h,race.imminent_respawn_positions(g,r,num.of(20)))
+	near()
+	car.position.y=num.of(25)
+	near()
+	history.last=car.position
+	near()
+	car.gear=17
+	near()
+	car.gear=1
+	history.seen=false
+	near()
+	history.seen=true
+	_points(h,race.imminent_respawn_positions(g,r,num.of(-1)))
+	_points(h,race.imminent_respawn_positions(g,r,num.zero()))
+	run.route.racers[1].next_gate=0
+	run.route.racers[1].lap=1
+	near()
+	_word(h,_hash(g,r))
+	let a=archive.writer()
+	persistence.io_race(a,s)
+	_word(h,len(a.data))
+	for b in a.data { _word(h,long(b)) }
+	let copy=race.new_race_state()
+	let read=archive.reader(a.data)
+	persistence.io_race(read,copy)
+	assert read.ok&&archive.left(read)==0
+	a.data[0]=0
+	let waiting=archive.reader(a.data)
+	persistence.io_race_resource(waiting,copy)
+	assert waiting.ok&&!copy.started
+	a.data[0]=1
+	let blank=archive.writer()
+	persistence.io_race_resource(blank,race.new_race_state())
+	let empty=archive.reader(blank.data)
+	persistence.io_race_resource(empty,copy)
+	assert !empty.ok
+	a.data[1+4+4+8*len(cars)+4+32*len(s.grid)]=3
+	let bad=archive.reader(a.data)
+	persistence.io_race(bad,copy)
+	assert !bad.ok
+	s.session.phase=session.RacePhase.Finished
+	_word(h,race.holds(g,r,cars[0]) ? 1 : 0)
+	_word(h,race.crash_hurts(g,r,cars[0]) ? 1 : 0)
+	assert h[0]==(num.FLOAT ? 14759537573247399193 : 9795717686767774723)
+}
+
+test "race positions clear a previous race before invalid replacement" {
+	let g=game.new_game()
+	let r=_open(g,[_xyz(4,1,0)])?
+	assert race.racer_of(g,pairs.the(g.race_state).racers[0])==1
+	if let _=race_files.read(g,RULES,"{}",num.one(),20,vehicles.new_drive_rules(),[]) { assert false }
+	else why { assert starts_with(why,"map race") }
+	assert g.race_state==none&&!race.started(g,r)
+}

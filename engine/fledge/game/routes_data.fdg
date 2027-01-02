@@ -1,7 +1,10 @@
-use game/call
+use game_data as data
+use json_out as json
+use packet
+use real
+use routes_data as engine
 use game/num
 use game/outside
-use game/packet
 use game/pairs
 use game/vec
 
@@ -74,44 +77,39 @@ fn new_screen_def() -> ScreenDef {
 	}
 }
 
-fn route(from: packet.Unpacked) -> RouteDef {
-	let r = new_route_def()
-	let at_from = [r.from]
-	let at_to = [r.to]
-	outside.packet_op_call(from, at_from, at_to, r.points)
-	r.from = at_from[0]
-	r.to = at_to[0]
-	pairs.resize_with(r.offsets, int(outside.packet_get_(from)/8), () => array(8, num.zero()))
-	for all_ in r.offsets {
-		outside.packet_op_call2(from, all_)
-	}
-	let at_flying = [r.flying]
-	outside.packet_op_call3(from, r.zones, r.slowdown, r.lines, r.blockers, r.coverage, at_flying)
-	r.flying = at_flying[0]
-	return r
-}
-
 // Lane offset label of line k: even lines to the left (-1, -2, ...), odd to the right (+1, +2, ...), so sorting by
 // |offset| keeps the line order (GameCore::lanesBetween).
 fn route_line_offset(k: int) -> int {
 	return k%2==0 ? -(k/2+1) : k/2+1
 }
 
-fn numbers(p: packet.Packed) -> call.Items {
-	return outside.call_items3(p.n)
+fn spot(p: real.Flat[num.Num]) -> vec.V2 = vec.V2 { x: p.x, y: p.y }
+
+fn of_route(x: engine.Route[num.Num]) -> RouteDef = RouteDef {
+	from: x.from, to: x.to, points: map(x.points, p => spot(p)), offsets: map(range(0, len(x.offsets)/8), i => x.offsets[8*i..8*i+8]), lines: map(x.lines, l => map(l, p => spot(p))),
+	zones: map(x.zones, v => v), slowdown: x.slow, blockers: x.blockers, coverage: map(x.covered, c => pairs.Pair { a: c.tower, b: c.distances }), flying: x.flying
 }
 
-// The offsets go as one list, eight for each point.
-fn pack(to: packet.Packed, r: RouteDef) {
-	outside.packet_op_call4(to, r.from, r.to, r.points, len(r.offsets)*8)
-	for all_ in r.offsets {
-		outside.packet_op_call5(to, all_)
-	}
-	outside.packet_op_call6(to, r.zones, r.slowdown, r.lines, r.blockers, r.coverage, r.flying)
+// Geometry alone does not need gates or tower coverage. The map and packet do.
+fn _complete(r: RouteDef) -> engine.Route[num.Num] {
+	let x = outside._route(r)
+	x.blockers = r.blockers
+	x.covered = map(r.coverage, c => engine._Covered { tower: c.a, distances: c.b })
+	return x
 }
 
-fn packed(r: RouteDef) -> packet.Packed {
-	let out = packet.new_packed()
+fn route(from: packet.Packet) -> RouteDef = of_route(engine.take_route(from, num.one()))
+
+fn numbers(p: packet.Packet) -> [long] = p.n
+
+fn pack(to: packet.Packet, r: RouteDef) {
+	engine.put_route(to, _complete(r))
+}
+
+fn packed(r: RouteDef) -> packet.Packet {
+	let out = packet.new_packet()
 	pack(out, r)
 	return out
 }
+
+fn route_to_json(r: RouteDef) -> data.Node = json.tree(engine.write_route(_complete(r)))

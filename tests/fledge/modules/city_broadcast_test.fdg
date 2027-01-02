@@ -1,0 +1,129 @@
+use city
+use game/city_broadcast as relay
+use game/city_project as project
+use game/city_server as srv
+use game/components as ev
+use game/direct_control as direct
+use game/game_state
+use game/num
+use game/pairs
+use game/simulation
+use game/town_setup
+use game/vec
+use game_data as data
+use net_conn as net
+
+fn _open() -> srv.Server! {
+	let r=data.parse(@"{""types"":{""pilot"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""directControl"":{""heroes"":[""pilot""]}}")?
+	let m=data.parse(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pilot"",""pos"":[3,3],""owner"":1},{""type"":""pilot"",""pos"":[9,3],""owner"":2}]}")?
+	let o=srv.defaults()
+	o.empty_seats=false
+	o.radius=4
+	return srv.start(r,m,7,o,none)
+}
+
+fn _join(s:srv.Server) -> net.Conn! {
+	let a=net.pair(net.usual_pair())
+	srv.admit(s,a[0])
+	let b:[u8]=array(600,0)
+	let n=city.hello(project.PROTOCOL,unchecked(long(s.content)),str(len(s.peers)+1),[],b)
+	net.say(a[1],b[..n])
+	srv.poll(s,0)?
+	assert pairs.the(net.hear(a[1]))[0]==city.WELCOME
+	return a[1]
+}
+
+test "city relay keeps the original event coordinates, resolves missing text and filters each eye" {
+	let s=_open()?
+	let a=_join(s)?
+	let b=_join(s)?
+	relay.step(s)?
+	let g=s.r.g
+	pairs.clear(g.events)
+	let jump=simulation.new_sim_event()
+	jump.type_=ev.EV_CHAIN_JUMP
+	jump.a=direct.direct_control_hero_of(g,1)
+	jump.chain=simulation.ChainJumpPresentation {origin:vec.V3 {x:num.of(5),y:num.zero(),z:num.of(6)},payload:101}
+	push(g.events,jump)
+	let text=simulation.new_sim_event()
+	text.type_=ev.EV_MESSAGE
+	text.player=2
+	text.value_=len(game_state.trigger_state(g).messages)
+	push(game_state.trigger_state(g).messages,"private")
+	push(g.events,text)
+	let missing=simulation.new_sim_event()
+	missing.type_=ev.EV_MESSAGE
+	missing.value_=-1
+	push(g.events,missing)
+	let chat=simulation.new_sim_event()
+	chat.type_=ev.EV_CHAT
+	chat.player=1
+	let msg=simulation.new_match_message()
+	msg.text="hello"
+	msg.style="chat"
+	msg.duration=1.25
+	chat.message=msg
+	push(g.events,chat)
+	relay.collect(s)
+	let x=s.peers[0]
+	let y=s.peers[1]
+	// Each player already has the first tick's defeat event in the queue.
+	assert len(x.events)==3&&len(y.events)==3
+	assert x.events[0].kind==ev.EV_PLAYER_DEFEATED&&y.events[0].kind==ev.EV_PLAYER_DEFEATED
+	assert x.events[1].jumps&&x.events[1].x==0&&x.events[1].z==0&&x.events[1].from_x==320
+	assert x.events[2].text==0&&x.texts[0]=="hello"&&x.texts[1]=="chat"
+	assert y.events[1].text==0&&y.texts[0]=="private"&&y.events[2].text==2&&y.texts[2]=="hello"
+	let out=array(96,x.events[0])
+	relay.broadcast(s)
+	assert s.stats.snapshots==2&&s.stats.sim_events==6&&s.stats.fixed_told==2
+	assert len(x.events)==0&&len(y.texts)==0
+	var seen=0
+	for c in [a,b] {
+		for packet in net.all(c) {
+			if packet[0]!=city.NEWS { continue }
+			assert city.read_news(packet,ev.EV_CHAIN_JUMP,ev.EV_MESSAGE,ev.EV_CHAT,out)==3
+			assert out[2].lasts==1250
+			if seen==0 { assert out[1].load==101&&out[1].from_z==384 }
+			else { assert out[1].lasts==2500&&out[1].letters==7 }
+			seen+=1
+		}
+	}
+	assert seen==2
+}
+
+test "city relay caps events per recipient and grows a peer table without losing deliveries" {
+	let s=_open()?
+	let client=_join(s)?
+	relay.step(s)?
+	let p=s.peers[0]
+	p.units=array(1,city.NOTHING)
+	let e=simulation.new_sim_event()
+	e.type_=ev.EV_PLAYER_LEFT
+	let g=s.r.g
+	pairs.clear(g.events)
+	for i in 0..110 { push(g.events,e) }
+	relay.collect(s)
+	assert len(p.events)==96
+	relay.broadcast(s)
+	assert len(p.units)==2&&p.units_used==1&&s.stats.fixed_told==1&&s.stats.sim_events==96
+	let before=s.stats.reliable_bytes
+	relay.broadcast(s)
+	assert s.stats.fixed_told==1&&s.stats.reliable_bytes==before&&len(p.units)==4
+	assert len(net.all(client))>=3
+}
+
+test "city premises expose the books only to the operator and use native defaults" {
+	let pr=town_setup._empty()
+	let blank=relay.premise(pr,0)
+	assert blank.business==project.EMPTY_PREMISE.business&&blank.attendance==project.EMPTY_PREMISE.attendance
+	pr.tenant=2; pr.owner=1; pr.manager=true; pr.visited=true
+	pr.last_net=num.of(-2); pr.total=num.of(50); pr.stash_cash=num.of(35); pr.served=num.of(10)
+	pr.attendance=num.ratio(1,2)
+	let owner=relay.premise(pr,1)
+	let tenant=relay.premise(pr,2)
+	assert owner.owner==1&&owner.tenant==2&&owner.net==0&&owner.cash==0&&owner.total==0&&owner.served==0
+	assert tenant.owner==2&&tenant.tenant==1&&tenant.net==(-2*65536)&&tenant.total==50*65536
+	assert tenant.served==10*65536&&tenant.cash==35*65536&&tenant.attendance==127&&tenant.flags==3
+}

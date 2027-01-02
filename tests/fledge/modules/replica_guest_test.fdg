@@ -1,0 +1,223 @@
+// Adapted from tests/replica/replica_tests.cpp and ReplicaTest.h. Use only
+// the fields needed by these scenarios, with one signed reliable integer.
+use match_bytes as bytes
+use net_conn as net
+use replica_authority as server
+use replica_guest as client
+use replica_layout as wire
+use replica_schema as schema
+use replica_viewer as core
+
+struct World { defs:schema.Schema, s:server.Server, guests:[client.Client], ticks:int }
+
+fn _world() -> World! {
+	let defs=schema.schema()
+	var pos=schema.field_def(wire.OF_VEC3)
+	pos.low= -2048.0; pos.high=2048.0; pos.smooth=true
+	let p=schema.definition("player")
+	p.names=["pos","name"]
+	p.position=0
+	p.fields=[pos,schema.field_def(wire.OF_STRING)]
+	let player=schema.add(defs,p)?
+	var kind=schema.field_def(wire.OF_INT)
+	kind.reliable=true; kind.low= -15.0; kind.high=15.0
+	let it=schema.definition("item")
+	it.names=["pos","kind"]
+	it.position=0; it.fields=[pos,kind]
+	let item=schema.add(defs,it)?
+	assert player==0&&item==1
+	let o=server.defaults()
+	o.messages=10; o.most_message=100; o.inputs=2
+	return World {defs,s:server.server(defs,o),guests:[],ticks:0}
+}
+
+fn _add(w:World,delay:int) -> client.Client {
+	let link=net.usual_pair()
+	link.delay=delay
+	link.seed+=u64(len(w.guests))
+	let pair=net.pair(link)
+	let slot=server.attach(w.s,pair[0],1000)
+	server.set_viewer(w.s,slot,0.0,0.0,0.0)
+	let opt=client.defaults()
+	opt.further=100
+	let g=client.client(w.defs,pair[1],opt)
+	push(w.guests,g)
+	return g
+}
+
+fn _frame(w:World,moving:int,broadcast:bool) {
+	w.ticks+=1
+	let now=1000+w.ticks*1000/60
+	server.poll(w.s,now)
+	if moving!=0 {
+		var n=core.NO_VALUE
+		n.x=f32(w.ticks)*0.1
+		server.set(w.s,moving,0,schema.number(n))
+	}
+	server.tick(w.s)
+	if broadcast { server.broadcast(w.s,now) }
+	for g in w.guests { client.poll(g,now) }
+}
+
+fn _run(w:World,n:int) { for _ in 0..n { _frame(w,0,true) } }
+
+test "replica guest waits for both peers before reusing a destroyed object" {
+	let w=_world()?
+	let a=_add(w,5)
+	let b=_add(w,400)
+	let id=server.create(w.s,0)
+	server.set(w.s,id,1,schema.text(bytes.letters("doomed")))
+	let created:[int]=[]
+	let gone:[int]=[]
+	a.create=k=>push(created,k)
+	a.destroy=k=>push(gone,k)
+	assert client.connected(a)&&!client.ready(a)&&client.slot(a)==0
+	_run(w,120)
+	assert client.ready(a)&&client.ready(b)&&client.slot(b)==2
+	assert client.exists(a,id)&&client.exists(b,id)&&created[0]==id
+	let birth=client.incarnation(a,id)
+	assert birth!=0
+	server.destroy(w.s,id)
+	_run(w,10)
+	assert !client.exists(a,id)&&len(gone)==1&&gone[0]==id
+	assert client.incarnation(a,id)==0&&client.owner_of(a,id)==0
+	let fresh=server.create(w.s,0)
+	assert fresh!=id
+	_run(w,120)
+	assert !client.exists(b,id)
+	let reused=server.create(w.s,1)
+	assert reused==id
+	var kind=core.NO_VALUE
+	kind.whole= -3
+	server.set(w.s,id,1,schema.number(kind))
+	_run(w,120)
+	for g in w.guests {
+		assert client.exists(g,id)&&client.class_of(g,id)==1
+		assert client.latest(g,id,1).number.whole== -3
+		assert len(client.sample(g,id,1).text)==0
+		assert len(client.latest(g,id,42).text)==0
+	}
+	assert client.incarnation(a,id)!=birth
+	server.close(w.s)
+}
+
+fn _name(g:client.Client,names:[[u8]],id,field:int) {
+	if field==1 { push(names,client.latest(g,id,field).text) }
+}
+
+test "replica guest reads each reliable change inside callbacks and exchanges remote messages" {
+	let w=_world()?
+	let g=_add(w,30)
+	let id=server.create(w.s,0)
+	_run(w,30)
+	let names:[[u8]]=[]
+	g.change=(k,f)=>_name(g,names,k,f)
+	for i in 0..5 {
+		server.set(w.s,id,1,schema.text(bytes.letters($"name{i}")))
+		_run(w,1)
+	}
+	server.set(w.s,id,1,schema.text(bytes.letters("name4")))
+	_run(w,30)
+	assert len(names)==5
+	for i in 0..5 { assert bytes.same(names[i],bytes.letters($"name{i}")) }
+	let got:[int]=[]
+	let back:[int]=[]
+	w.s.message=(slot,channel,m)=>push(got,100*slot+channel+int(m[0]))
+	g.message=(channel,m)=>push(back,channel+int(m[0]))
+	client.send(g,3,[1,2,3])
+	client.send(g,4,array(101,0))
+	_run(w,10)
+	assert len(got)==1&&got[0]==104
+	server.send(w.s,0,9,[7])
+	server.send(w.s,1,10,[8])
+	server.send(w.s,5,11,[9])
+	_run(w,10)
+	assert len(back)==2&&back[0]==16&&back[1]==18
+	for i in 0..100 { client.send(g,1,[i]) }
+	_run(w,10)
+	assert len(got)-1>=15&&len(got)-1<=22&&server.stats(w.s).rejected>=78
+	let start=len(got)
+	for i in 0..120 {
+		for _ in 0..3 { client.send(g,1,[1]) }
+		_run(w,1)
+	}
+	assert len(got)-start>=15&&len(got)-start<=30
+	assert client.rtt_ms(g)>0&&client.server_time_ms(g)>0.0
+	server.close(w.s)
+}
+
+test "replica guest observes input acknowledgements, rejection and the per tick cap" {
+	let w=_world()?
+	let g=_add(w,0)
+	let seqs:[long]=[]
+	w.s.input=(slot,seq,m)=>push(seqs,seq==long(m[0]) ? seq : -1)
+	_run(w,10)
+	for t in 0..60 {
+		for i in 1..4 {
+			let seq=3*t+i
+			assert client.send_input(g,[seq])==seq
+		}
+		let start=len(seqs)
+		_run(w,1)
+		assert len(seqs)-start<=2
+	}
+	assert len(seqs)>0&&seqs[0]>0&&client.last_applied_input(g)>0
+	for i in 1..len(seqs) { assert seqs[i]>seqs[i-1] }
+	let pair=net.pair(net.usual_pair())
+	let bad=client.client(schema.schema(),pair[1],client.defaults())
+	assert server.attach(w.s,pair[0],2000)==2
+	push(w.guests,bad)
+	_run(w,10)
+	assert !client.ready(bad)&&!client.connected(bad)&&client.stats(bad).refused
+	assert client.ready(g)
+	client.close(g)
+	assert !client.connected(g)&&!client.ready(g)
+	server.close(w.s)
+}
+
+test "replica guest holds position after a stall with bounded extrapolation" {
+	let w=_world()?
+	let g=_add(w,0)
+	let id=server.create(w.s,0)
+	assert client.server_time_ms(g)==0.0&&client.snapshot_loss(g)==0.0
+	for _ in 0..120 { _frame(w,id,true) }
+	let stop=server.value_of(w.s,id,0).number.x
+	_run(w,60)
+	assert abs(client.sample(g,id,0).number.x-stop)<0.02
+	for _ in 0..60 { _frame(w,id,true) }
+	let last=server.value_of(w.s,id,0).number.x
+	let latest=client.latest_tick(g)
+	assert latest>0&&client.interpolation_delay_ms(g)==100.0
+	assert client.render_tick(g)==client.render_time_ms(g)*60.0/1000.0&&client.jitter_ms(g)>=0.0
+	var prev=client.sample(g,id,0).number.x
+	var still=0
+	for _ in 0..90 {
+		_frame(w,id,false)
+		let x=client.sample(g,id,0).number.x
+		assert x>=prev-0.0001&&x<=last+0.65
+		if x==prev { still+=1 }
+		prev=x
+	}
+	assert still>60&&client.latest_tick(g)==latest
+	let n=client.stats(g)
+	assert n.snapshots>0&&n.bytes_in>0&&n.bytes_out>0&&n.underruns>0&&n.underrun_ms>0
+	server.close(w.s)
+}
+
+test "replica guest waits for connection, caps the receive loop and sends hello once" {
+	let defs=schema.schema()
+	let pair=net.pair(net.usual_pair())
+	let connected=pair[1].state
+	pair[1].state=()=>net.ConnState.Connecting
+	let g=client.client(defs,pair[1],client.defaults())
+	client.poll(g,0)
+	assert !client.connected(g)&&client.stats(g).bytes_out==0
+	pair[1].state=connected
+	for _ in 0..4097 { net.say(pair[0],[255]) }
+	client.poll(g,1)
+	assert client.connected(g)&&!client.ready(g)&&client.stats(g).dropped==4096
+	assert client.stats(g).bytes_out==17
+	client.poll(g,2)
+	assert client.stats(g).dropped==4097&&client.stats(g).bytes_out==17
+	client.close(g)
+}

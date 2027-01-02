@@ -1,0 +1,154 @@
+use ecs_world as world
+use game/ai_llm_bridge as llm
+use game/ai_llm_host as host
+use game/command
+use game/game
+use game/match_run as run
+use game/pairs
+use game/pools
+use mind_turns as turns
+
+// The goal, actor, transport and session rollover from ecs_library_access_test.cpp.
+const PAYLOAD = "{\"schema\":1,\"request\":\"1\",\"fingerprint\":\"8816024273222738705\",\"purpose\":\"goal\",\"facts\":[],\"options\":[{\"id\":7,\"label\":\"goal\"}],\"allowAbstain\":true}"
+const PREFIX = "{\"schema\":1,\"request\":\"1\",\"fingerprint\":\"8816024273222738705\",\"choice\":"
+const ANSWER = "{\"schema\":1,\"request\":\"1\",\"fingerprint\":\"8816024273222738705\",\"choice\":7}"
+fn _goal() -> llm.Request = llm.Request { id:1,revision:1,scope:1,catalog:1,issued:0,expires:10,purpose:llm.GOAL,facts:[],options:[7] }
+fn _describe(catalog: u64, option: bool, key: long) -> str? {
+	if catalog==1&&option&&key==7 { return "goal" }
+	return none
+}
+
+struct Queue {
+	jobs: [host.Job]
+	completed: [host.Completion]
+	sent: [command.Command]
+	cancelled: [u64]
+	at: int
+	admit, accept, permit: bool
+}
+struct TestHost { actor:pools.Entity, r:llm.Runtime, p:host.Pump, q:Queue }
+fn _enqueue(q: Queue, task: host.Job) -> bool {
+	push(q.jobs,task)
+	return q.admit
+}
+fn _poll(q: Queue) -> host.Completion? {
+	if q.at>=len(q.completed) { return none }
+	q.at++
+	return q.completed[q.at-1]
+}
+fn _submit(q: Queue, c: command.Command) -> bool {
+	push(q.sent,c)
+	return q.accept
+}
+fn _setup() -> TestHost! {
+	let g = game.new_game()
+	let m = run.run_of(g,73,0,true,run.Role.Offline)
+	let actor = game.create(g)
+	let t = turns.new_turns(g.world)
+	let config = turns.usual()
+	config[2+turns.ADVICE] = llm.CREDITS
+	assert turns.share(t,config)
+	let r = llm.install(m,t,123,"ai.expire")?
+	llm.attach(r,actor)
+	world.put(t.thinkers,pools.in_world(actor),turns.MindThinker { revision:1,channels:1<<turns.ADVICE,seen:0 })
+	turns.give(t,0)
+	assert llm.request(r,actor,_goal(),1,x=>true)
+	let q = Queue { jobs:[],completed:[],sent:[],cancelled:[],at:0,admit:true,accept:true,permit:true }
+	let transport = host.Transport { enqueue:j=>_enqueue(q,j),poll:()=>_poll(q),cancel:s=>push(q.cancelled,s) }
+	return TestHost { actor,r,p:host.create(transport),q }
+}
+fn _exchange(x: TestHost, actors: [pools.Entity], authority, replay: bool) -> host.Report =
+	host.pump(x.p,x.r,actors,123,x.r.m.g.tick+1,authority,replay,(actor,q)=>x.q.permit,_describe,c=>_submit(x.q,c))
+fn _pump(x: TestHost) -> host.Report = _exchange(x,[x.actor],true,false)
+fn _complete(x: TestHost, i: int, reply: str) { push(x.q.completed,host.Completion { job:x.q.jobs[i],reply }) }
+
+test "LLM host exports only approved labels and reads exact canonical numbers and choices" {
+	let q = _goal()
+	assert pairs.the(host.write(q,_describe))==PAYLOAD
+	assert pairs.the(host.read(q,ANSWER)).choice==7
+	assert pairs.the(host.read(q,PREFIX+"0}")).choice==0
+	for suffix in ["1}","7.0}","-0}","\"7\"}","7,\"text\":\"extra\"}","7,\"choice\":7}","7} trailing"] {
+		assert host.read(q,PREFIX+suffix)==none
+	}
+	assert host.read(q,"{\"schema\":1,\"request\":\"01\",\"fingerprint\":\"8816024273222738705\",\"choice\":7}")==none
+	assert host.read(q,"{\"schema\":1,\"request\":1,\"fingerprint\":\"8816024273222738705\",\"choice\":7}")==none
+	assert !host.valid_label("")&&!host.valid_label("line\nbreak")&&!host.valid_label("tab\t")
+	var spaces = ""
+	for _ in 0..128 { spaces += " " }
+	assert host.valid_label(spaces)&&!host.valid_label(spaces+" ")
+	var large = ANSWER
+	while len(large)<=host.MAX_REPLY { large += spaces }
+	assert host.read(q,large)==none
+	q.catalog = 2
+	assert host.write(q,_describe)==none
+}
+
+test "LLM host drops stale transport jobs across session reset and only submits future input" {
+	let x = _setup()?
+	assert _pump(x).exported==0
+	assert host.reset(x.p,1)&&!host.reset(x.p,1)&&!host.reset(x.p,0)
+	assert _pump(x).queued==1&&x.q.jobs[0].payload==PAYLOAD
+	assert _pump(x).queued==0
+	_complete(x,0,ANSWER)
+	assert host.reset(x.p,2)
+	let stale = _pump(x)
+	assert stale.dropped==1&&stale.queued==1&&len(x.q.sent)==0
+	_complete(x,1,ANSWER)
+	let result = _pump(x)
+	assert result.submitted==1&&result.completed==1&&result.queued==0
+	let c = x.q.sent[0]
+	assert c.tick==1&&c.type_==123&&c.player==0&&c.units[0]==x.actor&&c.args_[2]==7
+	assert pairs.the(llm.state(x.r,x.actor)).phase==llm.WAITING
+	_complete(x,1,ANSWER)
+	assert _pump(x).dropped==1&&len(x.q.sent)==1
+	host.close(x.p)
+	host.close(x.p)
+	assert len(x.q.cancelled)==2&&x.q.cancelled[0]==1&&x.q.cancelled[1]==2
+	assert !host.reset(x.p,3)
+}
+
+test "LLM host refuses a changed actor scope, authority, replay, rollback and lost permission" {
+	let x = _setup()?
+	assert host.reset(x.p,1)
+	assert _exchange(x,[x.actor,x.actor],true,false).queued==0
+	assert _pump(x).queued==1
+	_complete(x,0,ANSWER)
+	x.q.permit = false
+	assert _pump(x).dropped==1&&len(x.q.sent)==0
+	x.q.permit = true
+	assert _exchange(x,[],true,false).exported==0
+	assert _pump(x).exported==0
+	assert host.reset(x.p,2)&&_pump(x).queued==1
+	assert _exchange(x,[x.actor],false,false).exported==0&&_pump(x).exported==0
+	assert host.reset(x.p,3)&&_exchange(x,[x.actor],true,true).exported==0&&_pump(x).exported==0
+	x.r.m.g.tick = 3
+	assert host.reset(x.p,4)&&_pump(x).queued==1
+	x.r.m.g.tick = 2
+	assert _pump(x).exported==0
+	assert host.reset(x.p,5)&&_pump(x).queued==1
+	host.close(x.p)
+}
+
+test "LLM host limits polling and never retries failed queueing or rejected submission" {
+	let x = _setup()?
+	x.q.admit = false
+	assert host.reset(x.p,1)&&_pump(x).dropped==1
+	x.q.admit = true
+	assert _pump(x).queued==0&&len(x.q.jobs)==1
+	assert host.reset(x.p,2)&&_pump(x).queued==1
+	for _ in 0..33 { _complete(x,0,ANSWER) }
+	_complete(x,1,ANSWER)
+	x.q.accept = false
+	let first = _pump(x)
+	assert first.completed==32&&first.dropped==32
+	let second = _pump(x)
+	assert second.completed==2&&second.dropped==2&&second.submitted==0
+	x.q.accept = true
+	assert _pump(x).queued==0&&len(x.q.sent)==1
+	let done = host.Completion { job:x.q.jobs[1],reply:ANSWER }
+	assert host.route(x.r,done,2,123,0,(a,q)=>true)==none
+	assert host.route(x.r,done,2,123,10,(a,q)=>true)==none
+	done.job.request.revision++
+	assert host.route(x.r,done,2,123,1,(a,q)=>true)==none
+	host.close(x.p)
+}

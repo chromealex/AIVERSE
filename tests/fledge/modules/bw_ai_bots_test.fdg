@@ -1,0 +1,152 @@
+use battle
+use game/archive as ar
+use game/bw_ai_profile as profiles
+use game/bw_ai_bots as bots
+use game/bw_ai_state as bw
+use game/chance
+use game/command
+use game/match_setup as setup
+use game/num
+use game/pools
+use game_data as data
+
+fn _spot(owner,units:int) -> battle.BwSpot[num.Num] {
+	let z = num.zero()
+	return battle.BwSpot {defense:num.one(),next_defense:num.one(),production:z,screen_time:z,kind:0,owner,role:1,level:0,units,room:50,leaving:0,on_screen:0}
+}
+
+fn _side(units:int) -> battle.BwSide[num.Num] {
+	return battle.BwSide {damage:num.one(),speed:num.one(),morale:num.one(),alive:1,neutral:0,team:0,units,room:80,smithies:0,morale_level:0,unit:0}
+}
+
+fn _plan() -> battle.BwPlan {
+	return battle.BwPlan {upgrading:0,dominates:0,hill:0,next_level:8,to_house:-1,to_tower:-1,to_smithy:-1,upgrade_cost:3,house_cost:0,tower_cost:0,smithy_cost:0,smithies:0}
+}
+
+fn _host(sent,upgrades:[int],percents:[num.Num]) -> bots.Host! {
+	let z = num.zero()
+	let one = num.one()
+	let gun = battle.BwGun {x:z,height:z,z,range:z,cooldown:one,shoots:0,spare:0}
+	let b = battle.Battle {
+		spots:[_spot(1,40),_spot(2,2)],plans:[_plan(),_plan()],guns:[gun,gun],sides:[_side(0),_side(40),_side(2)],marches:[],
+		ways:battle.Ways {length:[z,one,one,z],open:[0,1,1,0],at:[0,0,0,0,0],corners:[],cover:[],beside:[]},
+		allied:[0,0,0,0,0,0,0,0,0],slots:3,me:1,time:num.of(5),row_distance:one,release:one,rows:false
+	}
+	let rules = setup.rules_of(data.parse(@"{""types"":{""base"":{""hp"":20}}}")?)?.whole
+	rules.types[0].spawn_interval = z
+	return bots.Host {
+		b,points:[pools.Entity {index:9,gen:1},pools.Entity {index:10,gen:2}],rules,
+		send_units:(i,j,n)=>push(sent,i==0&&j==1 ? n : -1),
+		upgrade:(i,k)=>push(upgrades,i==0 ? k : -1),
+		send_percent:(i,j,r)=>push(percents,i==0&&j==1 ? r : z)
+	}
+}
+
+test "bw bots Ashley waits, reserves a target, builds and expires it" {
+	let upgrades:[int] = []
+	let percents:[num.Num] = []
+	let h = _host([],upgrades,percents)?
+	let s = bw.create(1,12)
+	s.ashley_need = [bw.Need {point:h.points[0],units:12},bw.Need {point:pools.nobody(),units:15}]
+	bots.ashley(s,h,num.ratio(3,4))
+	assert len(percents)==0&&len(s.ashley_need)==2
+	bots.ashley(s,h,num.ratio(1,2))
+	assert s.ashley_timer==num.zero()&&len(percents)==1&&percents[0]==num.ratio(1,4)
+	assert len(s.active_targets)==1&&s.active_targets[0].time==num.of(10)&&s.active_targets[0].target_==h.points[1]
+	assert len(s.ashley_need)==1&&s.ashley_need[0].units==12
+	h.b.time = num.of(9)
+	bots.ashley(s,h,num.one())
+	assert len(percents)==1&&len(upgrades)==1&&upgrades[0]==8&&len(s.ashley_need)==0
+	h.b.time = num.of(10)
+	bots.ashley(s,h,num.one())
+	assert len(percents)==2&&len(s.active_targets)==1&&s.active_targets[0].time==num.of(15)
+}
+
+fn _task(h:bots.Host,n:int) -> bw.Task {
+	return bw.Task {type_:0,target_:h.points[1],src:[bw.TaskSrc {from:h.points[0],count:n,timer:num.one()}]}
+}
+
+test "bw bots Bishop dispatches old tasks while waiting for the human" {
+	let sent:[int] = []
+	let h = _host(sent,[],[])?
+	let s = bw.create(1,12)
+	let x = bots.scratch()
+	let p = profiles.builtin("normal")
+	p.await_for_player_action = true
+	p.first_action_delay = num.of(2)
+	s.b_error = num.one()
+	s.tasks = [_task(h,60),_task(h,5)]
+	s.tasks[1].target_ = pools.nobody()
+	let c = command.new_command()
+	c.player = 2
+	let rng = chance.clone_random(s.rng)
+	bots.bishop(s,h,x,p,num.one(),[c],[2])
+	assert !s.b_ready&&s.b_await==num.of(-1)&&len(x.scans)==0&&len(s.tasks)==0&&s.b_error==num.zero()
+	assert len(sent)==1&&sent[0]==40
+	bots.bishop(s,h,x,p,num.one(),[c],[])
+	assert !s.b_ready&&s.b_await==num.one()
+	bots.bishop(s,h,x,p,num.one(),[],[])
+	assert !s.b_ready&&s.b_await==num.one()
+	s.enable_attack = false
+	s.enable_upgrade = false
+	bots.bishop(s,h,x,p,num.one(),[c],[])
+	assert s.b_ready&&len(x.scans)==2&&s.b_scan==p.analyze_period
+	assert s.b_defense==p.defense.delay+chance.unit(rng)*num.part(p.defense.delay,2)
+	assert s.b_attack==p.attack.delay+chance.unit(rng)*num.part(p.attack.delay,2)
+	assert chance.state(rng)==chance.state(s.rng)
+}
+
+test "bw bots Bishop rescans after restore, drops weak assaults and counts reservations" {
+	let sent:[int] = []
+	let h = _host(sent,[],[])?
+	let s = bw.create(1,12)
+	s.b_ready = true
+	s.b_scan = num.of(8)
+	s.b_defense = num.of(9)
+	s.b_attack = num.of(9)
+	s.b_upgrade = num.of(9)
+	s.attack_testing = true
+	s.tasks = [_task(h,1)]
+	let w = ar.writer()
+	assert bw.through(w,s,1)
+	let restored = bw.create(1,0)
+	assert bw.through(ar.reader(w.data),restored,1)
+	let x = bots.scratch()
+	let p = profiles.builtin("normal")
+	p.analyze_period = num.of(10)
+	p.error_percent_per_second = num.of(200)
+	bots.bishop(restored,h,x,p,num.one(),[],[])
+	assert len(sent)==0&&len(restored.tasks)==0&&x.reserved[0]==1&&restored.b_error==num.one()
+	restored.tasks = [_task(h,2)]
+	bots.bishop(restored,h,x,p,num.one(),[],[])
+	assert len(sent)==1&&sent[0]==2&&restored.b_error==num.zero()
+	restored.tasks = [_task(h,3)]
+	h.b.spots[1] = _spot(1,2)
+	bots.bishop(restored,h,x,p,num.one(),[],[])
+	assert len(restored.tasks)==0&&len(sent)==1
+}
+
+test "bw bots Bishop explicit sources bypass attack toggle then ignored targets allow upgrades" {
+	let sent:[int] = []
+	let upgrades:[int] = []
+	let h = _host(sent,upgrades,[])?
+	let s = bw.create(1,12)
+	let p = profiles.builtin("bishop")
+	let x = bots.scratch()
+	s.b_ready = true
+	s.enable_attack = false
+	s.has_obj_sources = true
+	s.obj_sources = [0]
+	s.has_obj_targets = true
+	s.obj_targets = [1]
+	s.use_all_units_for_attack = true
+	bots.bishop(s,h,x,p,num.one(),[],[])
+	assert len(sent)==1&&sent[0]==40&&s.b_attacks==1&&x.reserved[0]==40&&len(upgrades)==0
+	s.b_scan = num.zero()
+	s.b_upgrade = num.zero()
+	s.has_ignore = true
+	s.ignore = [1]
+	bots.bishop(s,h,x,p,num.one(),[],[])
+	assert len(x.outlook)==1&&x.outlook[0].point==0&&x.reserved[0]==0
+	assert len(sent)==1&&len(upgrades)==1&&upgrades[0]==8
+}

@@ -23,6 +23,8 @@ The files of the C++ are compiled from the tree alone, without the engine. `trai
 `Renderer3D` of which only the read fields are filled, the new one gets the scene itself. Both draw on `tests/fledge/trace_device.h`, which sums every call
 and sometimes refuses to make something. Every call, all numbers told, and what waits for the card have to be equal.
 
+The comparison itself: `tests/fledge/compare/trail/build.sh`.
+
 ## Ready, waits for its callers
 
 - `engine/render/Renderer3DReactive.cpp`: `cover_pass.fdg`

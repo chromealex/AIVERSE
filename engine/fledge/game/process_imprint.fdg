@@ -1,0 +1,231 @@
+// Planar WorldProcessesSuite.h. CROWD owns movement. The trails and
+// imprint kernels own displacement, trace levels, fade and diffusion.
+// GPU-TWIN and SIMD exempt for map registration, validation and ECS IO.
+use archive as ar
+use crowd
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools
+use game/process_crowd
+use game/process_map as doc
+use imprint
+use processes
+use trails
+use world_saves as saves
+
+struct Runtime {
+	living: world.Entities
+	cells: world.Pool[imprint.ImprintCell]
+	links: world.Pool[imprint.ImprintLink]
+	deposits: world.Pool[imprint.ImprintDeposit]
+	trackers: world.Pool[trails.TraceTracker]
+}
+
+fn _cell(a: ar.Archive,v: imprint.ImprintCell) -> imprint.ImprintCell {
+	var c = v
+	c.footprint = ar.wide(a,c.footprint,8)
+	c.scent = ar.wide(a,c.scent,8)
+	c.residue = ar.wide(a,c.residue,8)
+	c.footprint_fade = ar.wide(a,c.footprint_fade,8)
+	c.scent_fade = ar.wide(a,c.scent_fade,8)
+	c.residue_fade = ar.wide(a,c.residue_fade,8)
+	c.on = ar.flag(a,c.on)
+	c.tick = ar.wide(a,c.tick,4)
+	if !a.writing&&!imprint.sound(c) {a.ok=false}
+	return c
+}
+
+fn _rate(a: ar.Archive,v: long) -> long {
+	let n = ar.wide(a,v,8)
+	if !a.writing&&!processes.within(n,imprint.RATE) {a.ok=false}
+	return n
+}
+fn _link(a: ar.Archive,v: imprint.ImprintLink) -> imprint.ImprintLink {
+	let first = ar.entity(a,v.a)
+	let b = ar.entity(a,v.b)
+	let transfer = _rate(a,v.transfer)
+	return imprint.ImprintLink {a:first,b,transfer,on:ar.flag(a,v.on)}
+}
+fn _deposit(a: ar.Archive,v: imprint.ImprintDeposit) -> imprint.ImprintDeposit {
+	let cell = ar.entity(a,v.cell)
+	let footprint = _rate(a,v.footprint)
+	let scent = _rate(a,v.scent)
+	let residue = _rate(a,v.residue)
+	return imprint.ImprintDeposit {cell,footprint,scent,residue,on:ar.flag(a,v.on)}
+}
+fn _tracker(a: ar.Archive,v: trails.TraceTracker) -> trails.TraceTracker {
+	var t = v
+	t.source = ar.entity(a,t.source)
+	t.cell = ar.entity(a,t.cell)
+	t.last_x = ar.wide(a,t.last_x,8)
+	t.last_z = ar.wide(a,t.last_z,8)
+	t.x = ar.wide(a,t.x,8)
+	t.z = ar.wide(a,t.z,8)
+	t.least = ar.wide(a,t.least,8)
+	t.footprint = ar.wide(a,t.footprint,8)
+	t.scent = ar.wide(a,t.scent,8)
+	t.residue = ar.wide(a,t.residue,8)
+	t.moved = ar.wide(a,t.moved,4)
+	t.stamped = ar.wide(a,t.stamped,4)
+	t.begun = ar.flag(a,t.begun)
+	t.on = ar.flag(a,t.on)
+	if !a.writing&&!trails.sound(t) {a.ok=false}
+	return t
+}
+
+fn _fresh(source,cell: ecs.Entity,least,footprint,scent,residue: long,on: bool) -> trails.TraceTracker =
+	trails.TraceTracker {source,cell,last_x:0,last_z:0,x:0,z:0,least,footprint,scent,residue,
+	moved:processes.NEVER,stamped:processes.NEVER,begun:false,on}
+
+fn _save(m: run.Run,r: Runtime) {
+	let e = ecs.nobody()
+	parts.save_pool(m.g,m.parts,"imprint.tracker",r.trackers,_fresh(e,e,25,0,0,0,true),_tracker)
+	parts.save_pool(m.g,m.parts,"imprint.cell",r.cells,imprint.ImprintCell {
+		footprint:0,scent:0,residue:0,footprint_fade:10,scent_fade:10,residue_fade:1,on:true,tick:processes.NEVER
+		},_cell)
+	parts.save_pool(m.g,m.parts,"imprint.link",r.links,imprint.ImprintLink {a:e,b:e,transfer:0,on:true},_link)
+	parts.save_pool(m.g,m.parts,"imprint.deposit",r.deposits,imprint.ImprintDeposit {cell:e,footprint:0,scent:0,residue:0,on:true},_deposit)
+}
+
+fn _accept(t: trails.TraceTracker,tick: long) -> bool =
+	t.on&&trails.sound(t)&&t.stamped!=tick&&(t.moved==processes.NEVER||tick>=t.moved)
+
+fn _sample(r: Runtime,i: int,tick,x,z: long) {
+	world.changes(r.trackers,i)
+	r.trackers.data[i].x = x
+	r.trackers.data[i].z = z
+	r.trackers.data[i].moved = tick
+}
+
+// A host can replace the pending sample up to the stamp barrier.
+fn sample(r: Runtime,who: pools.Entity,tick,x,z: long) -> bool {
+	let e = pools.in_world(who)
+	let i = world.row(r.trackers,e)
+	if i<0||!world.alive(r.living,e)||tick<0||tick>processes.NEVER||!_accept(r.trackers.data[i],tick) {return false}
+	if !processes.near(x,trails.FAR)||!processes.near(z,trails.FAR) {return false}
+	_sample(r,i,tick,x,z)
+	return true
+}
+
+// Validate every participating agent before publishing the first sample.
+// Trackers for other sources remain under their own host's control.
+fn sample_crowd(r: Runtime,p: process_crowd.Runtime,tick: long) -> bool {
+	let agents = saves.column(p.agents)
+	let ready: [int] = []
+	for i in processes.in_order(r.trackers.owner) {
+		let t = r.trackers.data[i]
+		if !t.on||!world.alive(r.living,r.trackers.owner[i]) {continue}
+		let j = ecs.row(agents,t.source)
+		if j<0 {continue}
+		let a = agents.data[j]
+		if !_accept(t,tick)||!a.on||!crowd.sound(a)||a.tick!=tick {return false}
+		push(ready,i)
+	}
+	for i in ready {
+		let a = agents.data[ecs.row(agents,r.trackers.data[i].source)]
+		_sample(r,i,tick,a.x,a.z)
+	}
+	return true
+}
+
+fn stamp(r: Runtime,tick: long) -> bool {
+	let n = len(r.trackers.data)
+	if n>8192 {return false}
+	let cells = saves.column(r.cells)
+	let living = ecs.Living {gens:r.living.gens,alive:r.living.alive}
+	let ready = trails.ready(r.trackers.data,cells,living,tick)
+	if ready!=processes.CHANGED {return ready!=processes.REFUSED}
+	let touched = array(n,0)
+	let count = trails.stamp(r.trackers.data,cells,tick,touched)
+	for i in 0..n {world.changes(r.trackers,i)}
+	for i in 0..count {world.changes(r.cells,touched[i])}
+	return true
+}
+
+fn advance(r: Runtime,tick: long) -> bool {
+	let p = r.cells
+	let next = ecs.Column {slot:p.slot,owner:p.owner,data:copy(p.data)}
+	let result = imprint.advance(next,saves.column(r.links),saves.column(r.deposits),tick)
+	if result==processes.CHANGED {
+		for i in 0..len(p.data) {
+			world.changes(p,i)
+			p.data[i]=next.data[i]
+		}
+	}
+	return result!=processes.REFUSED
+}
+
+fn _sample_agents(r: Runtime,p: process_crowd.Runtime,tick: long) {sample_crowd(r,p,tick)}
+fn _stamp(r: Runtime,tick: long) {stamp(r,tick)}
+fn _spread(r: Runtime,tick: long) {advance(r,tick)}
+
+fn _target(r: Runtime,item: doc.Item,key: str) -> ecs.Entity! {
+	let e = pools.in_world(get(item.links,key,pools.nobody()))
+	if e.index<0&&!doc.flag(item.config,"enabled") {return e}
+	if !world.alive(r.living,e)||key!="source"&&!world.has(r.cells,e) {fail("invalid IMPRINT link "+key)}
+	return e
+}
+
+fn columns(m: run.Run,items: [doc.Item]) -> Runtime! {
+	for id in ["imprint.cell","imprint.link","imprint.deposit","imprint.tracker"] {
+		if kept._find(m.parts,id)>=0 {fail("IMPRINT already installed")}
+	}
+	let w = m.g.world
+	let r = Runtime {living:w.entities,cells:world.member(w),links:world.member(w),deposits:world.member(w),trackers:world.member(w)}
+	for item in items {
+		if item.kind!="ImprintCell" {continue}
+		let e = pools.in_world(item.entity)
+		if !world.alive(r.living,e)||world.has(r.cells,e) {fail("invalid ImprintCell owner")}
+		let c = item.config
+		world.put(r.cells,e,imprint.ImprintCell {
+			footprint:doc.integer(c,"footprint"),scent:doc.integer(c,"scent"),residue:doc.integer(c,"residue"),
+			footprint_fade:doc.integer(c,"footprintFade"),scent_fade:doc.integer(c,"scentFade"),residue_fade:doc.integer(c,"residueFade"),
+			on:doc.flag(c,"enabled"),tick:processes.NEVER
+		})
+	}
+	for item in items {
+		if !contains(["ImprintLink","ImprintDeposit","ImprintTracker"],item.kind) {continue}
+		let e = pools.in_world(item.entity)
+		if !world.alive(r.living,e) {fail("invalid IMPRINT owner")}
+		let c = item.config
+		let on = doc.flag(c,"enabled")
+		if item.kind=="ImprintLink" {
+			if world.has(r.links,e) {fail("duplicate ImprintLink")}
+			let a = _target(r,item,"a")?
+			let b = _target(r,item,"b")?
+			world.put(r.links,e,imprint.ImprintLink {a,b,transfer:doc.integer(c,"transfer"),on})
+			continue
+		}
+		let cell = _target(r,item,"cell")?
+		let footprint = doc.integer(c,"footprint")
+		let scent = doc.integer(c,"scent")
+		let residue = doc.integer(c,"residue")
+		if item.kind=="ImprintDeposit" {
+			if world.has(r.deposits,e) {fail("duplicate ImprintDeposit")}
+			world.put(r.deposits,e,imprint.ImprintDeposit {cell,footprint,scent,residue,on})
+		} else {
+			if world.has(r.trackers,e) {fail("duplicate ImprintTracker")}
+			let source = _target(r,item,"source")?
+			world.put(r.trackers,e,_fresh(source,cell,doc.integer(c,"minimumDistance"),footprint,scent,residue,on))
+		}
+	}
+	_save(m,r)
+	return r
+}
+
+fn diffuse(m: run.Run,r: Runtime) {
+	run.add(m,"imprint.diffusion",false,g=>_spread(r,g.tick))
+}
+
+fn bind(m: run.Run,items: [doc.Item],agents: process_crowd.Runtime?) -> Runtime! {
+	let r = columns(m,items)?
+	if let p = agents {run.add(m,"imprint.crowd_sampling",false,g=>_sample_agents(r,p,g.tick))}
+	run.add(m,"imprint.motion_trails",false,g=>_stamp(r,g.tick))
+	diffuse(m,r)
+	return r
+}
+
+fn install(r: run.Run,items: [doc.Item],agents: process_crowd.Runtime?) -> ! {bind(r,items,agents)?}

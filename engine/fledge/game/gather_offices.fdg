@@ -1,0 +1,127 @@
+// Community.h. The existing group and action stamp own the election.
+// GPU-TWIN and SIMD exempt for ordered appointments of three workers.
+use ecs
+use ecs_world as world
+use game/persistent_ecs as registry
+use mind_groups as groups
+use mind_turns as turns
+use offices
+
+const WORK: u64 = 1
+const COORDINATE: u64 = 2
+const CREDITS = 256
+
+struct Depot {
+	group: groups.Groups
+	base: ecs.Entity
+	workers: [ecs.Entity]
+	gates: world.Pool[turns.MindStamp]
+}
+
+fn install(t: turns.Turns, gates: world.Pool[turns.MindStamp], parts: registry.Registry, base: ecs.Entity, workers: [ecs.Entity]) -> Depot! {
+	if len(workers)!=3 { fail("Community demo requires three workers and 1-16 slots") }
+	let group = groups.new_groups(t)
+	world.put(group.boards,base,groups.no_board())
+	for e in workers { world.put(group.links,e,base) }
+	let h = groups.new_house()
+	groups.add_office(h,1,0,3,2,0,false)
+	for id in 2..4 { groups.add_office(h,id,1,1,0,0,false) }
+	world.put(group.houses,base,h)
+	for part in groups.saved(group) {
+		if part.name!="ai.group.plan" { registry.part(parts,part,registry.COMPONENT) }
+	}
+	return Depot { group,base,workers,gates }
+}
+
+fn _member(d: Depot, e: ecs.Entity) -> bool = groups.is_member(d.group,d.base,e)
+fn has(d: Depot, e: ecs.Entity, right: u64, now: long) -> bool = groups.has_right(d.group,d.base,e,right,now)
+
+fn _occupant(h: groups.MindHouse, id: long) -> ecs.Entity? {
+	let i = offices._find(h.ids,id)
+	if i<0||!offices._filled(h.big,i) { return none }
+	return turns.unpacked(h.big[5*i+3])
+}
+
+fn leader(d: Depot) -> bool {
+	let i = world.row(d.group.houses,d.base)
+	if i<0 { return false }
+	if let e = _occupant(d.group.houses.data[i],1) { return _member(d,e) }
+	return false
+}
+
+// A lost leader vacates the whole hierarchy. Keep a fresh revision only
+// when a new election is needed, before turns.give.
+fn sample(d: Depot, now: long, alive: bool, eligible: fn(ecs.Entity) -> bool) {
+	let t = d.group.turns
+	let at = world.row(t.thinkers,d.base)
+	if at<0 { return }
+	world.changes(t.thinkers,at)
+	t.thinkers.data[at].seen = turns.NEVER
+	let i = world.row(d.group.houses,d.base)
+	if !alive||i<0 { return }
+	let h = d.group.houses.data[i]
+	if !groups.sound_house(h) { return }
+	var lost = false
+	if let e = _occupant(h,1) { lost = !_member(d,e)||!eligible(e) }
+	for k in 0..len(h.ids)/10 {
+		let id = long(h.ids[10*k])
+		if let e = _occupant(h,id) {
+			if lost||!_member(d,e)||!eligible(e) {
+				let revision = d.group.houses.data[i].own[0]
+				groups.appoint(d.group,d.base,now,revision,id,false,ecs.nobody(),() => true)
+			}
+		}
+	}
+	let current = d.group.houses.data[i]
+	if offices._find(current.ids,1)>=0&&_occupant(current,1)==none {
+		t.thinkers.data[at].seen = now
+		t.thinkers.data[at].revision = u64(now+1)
+	}
+}
+
+fn _assigned(h: groups.MindHouse, e: ecs.Entity) -> bool {
+	for k in 0..len(h.ids)/10 {
+		if offices._filled(h.big,k)&&h.big[5*k+3]==turns.packed(e) { return true }
+	}
+	return false
+}
+
+// score returns -1 when personality or delivery history is unavailable.
+fn prepare(d: Depot, now, duration: long, eligible: fn(ecs.Entity) -> bool, score: fn(ecs.Entity) -> int) {
+	let g = d.group
+	let at = world.row(g.turns.thinkers,d.base)
+	let i = world.row(g.houses,d.base)
+	if i<0||at<0||!groups.sound_house(g.houses.data[i]) { return }
+	let p = g.turns.thinkers.data[at]
+	if _occupant(g.houses.data[i],1)==none&&p.seen==now {
+		let ids: [u64] = []
+		let suits: [i16] = []
+		for e in d.workers {
+			if !_member(d,e)||!eligible(e) { continue }
+			let value = score(e)
+			if value>=0 { groups.add_candidate(ids,suits,turns.packed(e),min(1000,value),true) }
+		}
+		if len(ids)>0&&groups.nominate(g,d.base,now,p.revision,1,ids,suits,50,CREDITS,() => true)==groups.COMPLETE {
+			groups.install(g,d.gates,d.base,now,n => n.office==1&&eligible(turns.unpacked(n.member)))
+		}
+	}
+	let root = _occupant(g.houses.data[i],1)
+	if root==none { return }
+	let chief = root??ecs.nobody()
+	if !_member(d,chief)||!eligible(chief) { return }
+	for id in 2..4 {
+		let h = g.houses.data[i]
+		if _occupant(h,id)!=none { continue }
+		for e in d.workers {
+			if !_member(d,e)||!eligible(e)||_assigned(h,e) { continue }
+			groups.appoint(g,d.base,now,h.own[0],id,true,e,() => has(d,chief,COORDINATE,now)&&eligible(e))
+			break
+		}
+	}
+	let h = g.houses.data[i]
+	if let second = _occupant(h,2) {
+		if !has(d,second,COORDINATE,now) {
+			groups.lend(g,d.base,chief,now,h.own[0],1,2,COORDINATE,u64(duration),() => has(d,chief,COORDINATE,now))
+		}
+	}
+}

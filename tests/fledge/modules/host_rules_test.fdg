@@ -1,0 +1,271 @@
+use c as std_c
+use game/host_rules as host
+use game/grid_fields as fields
+use game/crossing as wire
+use game/match_setup as setup
+use game/pairs
+use game/pools
+use game/num
+use game/script
+use game/rule_scripts as rules
+use game/tables
+
+test "mixed host selects event handlers from both documents and rejects incompatible sources" {
+	let boss = @"{""fledgeRules"":[""boss_arena""]}"
+	let perk = @"{""fledgeRules"":[""perk_arena""]}"
+	let both = host.plan(boss,perk)
+	assert both[0]==""&&both[1]!=""
+	assert contains(both,"on_burning_hits")&&contains(both,"progression_can_offer")
+	assert host.plan(boss,boss)[0]!=""
+	assert host.plan(perk,@"{""scripts"":[""legacy.lua""]}")[0]!=""
+	assert host.plan(@"{""fledgeRules"":[""missing""]}","{}")[0]!=""
+	let lab = @"{""fledgeRules"":[""lab""]}"
+	assert host.plan(lab,perk)[0]!=""&&host.plan(boss,lab)[0]!=""
+}
+
+test "mixed host retains the native callback and saves event state and log entries once" {
+	let plan = host.plan("{}",@"{""fledgeRules"":[""extraction""]}")
+	assert plan[0]==""&&plan[3]=="2"
+	let g = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}"))?.g
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(what+17))
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,plan[2])
+	push(words,0)
+	wire.give_list_int(words,[0,0])
+	assert host.attach(g,wire.Row {w:words,at:0})
+	let engine = pairs.the(g.core.script)
+	let fn_ = engine.host
+	assert fn_(3, std_c.null(), 0)==20
+	let s = pairs.the(rules.of(g))
+	rules.tick(g,s)
+	assert s.started
+	tables.set_whole(s.state,"freed",7)
+	rules.say(g,"one")
+	let saved:[long] = []
+	host.save(g,saved)
+	let r = wire.Row {w:saved,at:0}
+	let blob = wire.take_str(r)
+	assert tables.whole(tables.table_of(blob),"freed")==7
+	assert wire.next(r)==1&&len(wire.take_list_int(r))==2
+	assert wire.next(r)==1&&wire.next(r)==0&&wire.next(r)==g.tick&&wire.take_str(r)=="one"
+	assert r.at==len(saved)
+	let again:[long] = []
+	host.save(g,again)
+	assert len(again)>0&&again[len(again)-1]==0
+	let restored:[long] = []
+	wire.give_str(restored,plan[1])
+	wire.give_str(restored,blob)
+	push(restored,1)
+	wire.give_list_int(restored,[0,1])
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+	assert host.attach(g,wire.Row {w:restored,at:0})
+	let second = pairs.the(rules.of(g))
+	rules.tick(g,second)
+	assert second.started&&second.disabled[1]==1&&tables.whole(second.state,"freed")==7
+}
+
+test "scripted host runs start and decodes the native order payload in Q16" {
+	let doc = @"{""fledgeRules"":[""scripted""]}"
+	let raid = @"{""fledgeRules"":[""extraction""]}"
+	assert host.plan(doc,raid)[0]!=""&&host.plan(raid,doc)[0]!=""
+	let plan = host.plan("{}",doc)
+	assert plan[0]==""&&plan[3]=="4"
+	assert contains(plan,"chain_heal")&&contains(plan,"on_command")
+	let match_ = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[1,1]}]}"))?
+	let g = match_.g
+	let scout = match_.placed[0]
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,plan[2])
+	push(words,0)
+	wire.give_list_int(words,[0,0,0,0])
+	assert host.attach(g,wire.Row {w:words,at:0})
+	let s = pairs.the(rules.of(g))
+	rules.tick(g,s)
+	assert s.started&&has(s.state.by_name,"trained")&&has(s.state.by_name,"without_hall")
+	let missing:[long] = []
+	wire.give_str(missing,"not_registered")
+	assert host.order(g,wire.Row {w:missing,at:0})== -1
+	for id in ["rally_cry","muster"] {
+		let payload:[long] = []
+		wire.give_str(payload,"on_command")
+		wire.give_str(payload,id)
+		push(payload,1)
+		wire.give_list_entity(payload,[scout])
+		if id=="muster" {
+			push(payload,1)
+			wire.give_str(payload,"where")
+			push(payload,3) // ScriptArgDef::Point
+			wire.give_list_str(payload,[])
+			push(payload,278528) // 4.25
+			push(payload,491520) // 7.5
+		} else { push(payload,0) }
+		let row = wire.Row {w:payload,at:0}
+		assert host.order(g,row)==1&&row.at==len(payload)
+	}
+	let buffs = pools.get(g.buffs,scout).list
+	assert len(buffs)==1&&buffs[0].add==num.ratio(1,4)&&buffs[0].until==200
+	let orders = pools.get(g.orders,scout).queue
+	assert len(orders)==1&&orders[0].point.x==num.ratio(17,4)&&orders[0].point.z==num.ratio(15,2)
+	assert len(s.ready)==0&&s.errors==0
+}
+
+test "bench mode six reads whole ECS tables and sends dirty records exactly once" {
+	let doc = @"{""fledgeRules"":[""bench""]}"
+	let other = @"{""fledgeRules"":[""perk_arena""]}"
+	assert host.plan(doc,other)[0]!=""&&host.plan(other,doc)[0]!=""
+	let plan = host.plan(doc,"{}")
+	assert plan[0]==""&&plan[1]=="fledge:bench"&&plan[3]=="2"
+	let played = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,3]},{""type"":""scout"",""owner"":2,""pos"":[8,9]}]}"))?
+	let g = played.g
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+	let state = tables.table()
+	tables.set_whole(state,"mode",6)
+	let extra = tables.table()
+	tables.set_text(extra,"extra","from host")
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,tables.as_bytes(state))
+	push(words,1)
+	wire.give_list_int(words,[0,0])
+	let count_at = len(words)
+	push(words,1)
+	wire.give_entity(words,played.placed[1])
+	wire.give_str(words,tables.as_bytes(extra))
+	let input = wire.Row {w:words,at:0}
+	assert host.attach(g,input)&&input.at==len(words)
+	let s = pairs.the(rules.of(g))
+	rules.tick(g,s)
+	host.flush(g)
+	for pass in 0..2 {
+		let out:[long] = []
+		host.save(g,out)
+		let row = wire.Row {w:out,at:0}
+		assert wire.take_str(row)==tables.as_bytes(state)
+		assert wire.next(row)==1&&len(wire.take_list_int(row))==2
+		assert wire.next(row)==0 // no log messages
+		let count = int(wire.next(row))
+		assert count==(pass==0 ? 2 : 0)
+		let seen:[pools.Entity] = []
+		for _ in 0..count {
+			let e = wire.take_entity(row)
+			assert any(played.placed,x=>x==e)&&!any(seen,x=>x==e)
+			push(seen,e)
+			let record = tables.table_of(wire.take_str(row))
+			let pos = pools.get(g.transform,e).pos
+			assert tables.number(record,"x")==pos.x&&tables.number(record,"z")==pos.z
+			assert tables.number(record,"hp")==num.of(40)
+			assert tables.text(record,"extra")==(e==played.placed[1] ? "from host" : "")
+		}
+		assert row.at==len(out)
+	}
+	let duplicate = words[..]
+	duplicate[count_at] = 2
+	wire.give_entity(duplicate,played.placed[1])
+	wire.give_str(duplicate,tables.as_bytes(extra))
+	assert !host.attach(g,wire.Row {w:duplicate,at:0})
+}
+
+test "lab sessions reuse the falling fuel hook and consume native chain heal once" {
+	let plan = host.plan("{}",@"{""fledgeRules"":[""lab""]}")
+	assert plan[0]==""&&plan[3]=="17"&&contains(plan,"chain_heal")
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[3,3]},{""type"":""scout"",""owner"":2,""pos"":[9,9]}]}")
+	wish.rules = @"{""types"":{""scout"":{""health"":{""max"":100},""move"":{""speed"":2}},""tree"":{""health"":{""max"":10}}},
+		""fields"":{""fuel"":{""type"":""int"",""min"":0,""max"":100}}}"
+	let played = setup.begin(wish)?
+	let g = played.g
+	let caster = played.placed[0]
+	let slot = pools.row(g.unit,caster)
+	g.unit.data[slot].hp = num.of(29)
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,plan[2])
+	push(words,1)
+	wire.give_list_int(words,array(17,0))
+	for _ in 0..3 {
+		g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+		for _ in 0..2 {
+			assert host.attach(g,wire.Row {w:words,at:0})
+			let d = pairs.the(fields.grid_fields_data(g))
+			let index = fields.grid_field_find(d,"fuel")
+			assert index>=0&&len(d.hooks)==1&&len(d.hooks_of[index])==1
+			assert d.hooks_of[index][0]==0&&d.hooks[0].field==index&&d.hooks[0].value_==1&&d.hooks[0].fall
+		}
+	}
+	let batch:[long] = [2]
+	let good:[long] = [1]
+	let args = @"{""amount"":13,""jumps"":1,""jumpRadius"":2}"
+	for json in [args,"{"] {
+		let row:[long] = []
+		wire.give_str(row,"chain_heal")
+		wire.give_str(row,json)
+		push(row,1)
+		wire.give_entity(row,caster)
+		wire.give_entity(row,pools.nobody())
+		push(row,65535)
+		wire.give_v3(row,pools.get(g.transform,caster).pos)
+		push(row,unchecked(long(num.bits(num.one()))))
+		wire.give_list_entity(row,[caster])
+		for word in row {
+			push(batch,word)
+			if json==args { push(good,word) }
+		}
+	}
+	let s = pairs.the(rules.of(g))
+	assert !host.effects(g,wire.Row {w:batch,at:0})&&len(s.effects)==0
+	let input = wire.Row {w:good,at:0}
+	assert host.effects(g,input)&&input.at==len(good)&&len(s.effects)==1
+	assert host.attach(g,wire.Row {w:words,at:0})
+	assert g.unit.data[slot].hp==num.of(29)
+	for _ in 0..2 {
+		rules.tick(g,s)
+		assert g.unit.data[slot].hp==num.of(42)&&len(s.effects)==0&&s.errors==0
+	}
+}
+
+test "lab keeps the host blob until first state access and drops local edits on reattach" {
+	let plan = host.plan("{}",@"{""fledgeRules"":[""lab""]}")
+	assert plan[0]==""&&plan[3]=="17"
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+	wish.rules = @"{""types"":{""tree"":{""health"":{""max"":10}}},""fields"":{""fuel"":{""type"":""int"",""min"":0,""max"":100}}}"
+	let g = setup.begin(wish)?.g
+	g.core.script = script.new_engine(0,31,true,(what,at,n)=>long(0))
+	let original = tables.table()
+	tables.set_whole(original,"marker",19)
+	let blob = tables.as_bytes(original)
+	assert blob!=""
+	let words:[long] = []
+	wire.give_str(words,plan[1])
+	wire.give_str(words,blob)
+	push(words,1)
+	wire.give_list_int(words,array(17,0))
+	assert host.attach(g,wire.Row {w:words,at:0})
+	let s = pairs.the(rules.of(g))
+	assert s.deferred_state==blob
+	for pass in 0..2 {
+		if pass==1 { host.flush(g) }
+		assert s.deferred_state==blob
+		let out:[long] = []
+		host.save(g,out)
+		assert wire.take_str(wire.Row {w:out,at:0})==blob&&s.deferred_state==blob
+	}
+	let local_state = rules.state(g)
+	assert s.deferred_state==""&&tables.whole(local_state,"marker")==19
+	tables.set_whole(local_state,"marker",23)
+	tables.set_text(local_state,"local_only","edit")
+	host.flush(g)
+	let changed:[long] = []
+	host.save(g,changed)
+	let published = tables.table_of(wire.take_str(wire.Row {w:changed,at:0}))
+	assert tables.whole(published,"marker")==23&&tables.text(published,"local_only")=="edit"
+	assert host.attach(g,wire.Row {w:words,at:0})
+	assert pairs.the(rules.of(g)).deferred_state==blob
+	let restored = rules.state(g)
+	assert tables.whole(restored,"marker")==19&&!has(restored.by_name,"local_only")
+	assert pairs.the(rules.of(g)).deferred_state==""
+}

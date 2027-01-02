@@ -1,0 +1,61 @@
+// The regular world_processes native installer. No schemas on an empty map.
+use game/process_forest
+use game/process_forest_config as policy
+use game/process_banks
+use game/process_bank_config as settings
+use game/match_run as run
+use game/pools
+use game/process_map as doc
+use game/process_suite as systems
+use game/pairs
+use game_data as data
+
+const ID = "world_processes"
+
+fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
+	install_with(r,cfg,map_,placed,none)?
+}
+
+fn install_with(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
+	host:(fn(run.Run,process_forest.Runtime)->!)?) -> ! {
+	hydrate(r,cfg,map_,placed,host)?
+}
+
+fn hydrate(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
+	host:(fn(run.Run,process_forest.Runtime)->!)?) -> doc.MapHydration! {
+	let suite = cfg.kind==data.OBJECT ? data.new_object() : cfg
+	for key in cfg.names {
+		if key!="planetForest"&&key!="planetBanks"&&key!="planetForestPhysics" { data.put(suite,key,data.member(cfg,key)) }
+	}
+	if data.has_name(cfg,"planetForestPhysics")&&data.member(cfg,"planetForestPhysics").kind!=data.TRUTH {
+		fail("planetForestPhysics requires Boolean")
+	}
+	let forest = policy.effective(cfg,map_)
+	let physics = doc.flag(cfg,"planetForestPhysics")
+	if physics&&(host==none||forest.kind==data.NOTHING||!run.has_authority(r)) {
+		fail("planetForestPhysics requires a linked single-authority native host")
+	}
+	// The three opt-in schema groups are owned exclusively by this installer.
+	let flags = doc.suite_flags(suite)?
+	let planet = pairs.the(r.g.state).grid.surf!=none
+	let support = flags["crowdGravitySupport"]
+	if support&&!planet { fail("CROWD gravity support requires planetary Surface") }
+	let installed = systems.hydrate(r,map_,placed,flags,systems.game_core(planet))?
+	let graph = installed.graph
+	let areas = installed.areas
+	var edges: process_banks.Runtime? = none
+	if data.has_name(cfg,"planetBanks") {
+		let document = data.member(cfg,"planetBanks")
+		let roots = data.member(document,"rootFalls")
+		if forest.kind!=data.NOTHING&&(roots.kind!=data.TRUTH||roots.text!="true") {
+			fail("planetBanks.rootFalls required with planetForest")
+		}
+		let banks = settings.parse(r.g,map_,document,placed,graph)?
+		edges = process_banks.install(r,banks,graph)?
+	}
+	if forest.kind!=data.NOTHING {
+		let trees = process_forest.install(r,forest,map_,placed,areas,edges)?
+		if physics { if let attach = host { attach(r,trees)? } }
+	}
+	return installed.totals
+}

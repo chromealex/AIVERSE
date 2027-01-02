@@ -1,0 +1,301 @@
+From 58dccafe8edfb5748e4c43de06bf81e6d9b1279b Mon Sep 17 00:00:00 2001
+From: port
+Date: Mon, 28 Dec 2026 23:35:03 +0000
+Subject: [PATCH 1/3] Libraries: a call that follows one without memory of its
+ own costs a third less
+
+The two arenas of a host thread take turns only if the call before used its arena, and a plain result is no longer volatile.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CV4ypwTPg2w1onyWoX2DDC
+---
+ src/export.rs         |  6 ++++--
+ src/runtime.c         | 19 ++++++++++++-------
+ tests/export/host.c   | 10 ++++++++++
+ tests/export/want.txt |  1 +
+ 4 files changed, 27 insertions(+), 9 deletions(-)
+
+diff --git a/src/export.rs b/src/export.rs
+index e973befe..50f5de1b 100644
+--- a/src/export.rs
++++ b/src/export.rs
+@@ -668,7 +668,8 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib,
+             _ => false,
+         };
+         if plain_res {
+-            let _ = writeln!(w, "\tvolatile {rty} r;\n\tmemset((void *)&r, 0, sizeof r);");
++            // set only after the last step that can jump back, so it need not be volatile
++            let _ = writeln!(w, "\t{rty} r;");
+         } else if !matches!(r, Ret::Plain(_)) {
+             w.push_str("\tvolatile int32_t r = 101;\n");
+         }
+@@ -752,7 +753,8 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib,
+                 }
+             }
+         }
+-        w.push_str("\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n");
++        w.push_str("\t\ttn_lib_leave(&fr);\n\t} else ");
++        w.push_str(if plain_res { "{\n\t\ttn_lib_failed(&fr);\n\t\tmemset(&r, 0, sizeof r);\n\t}\n" } else { "tn_lib_failed(&fr);\n" });
+         if matches!(r, Ret::Plain(K::Void)) {
+             w.push_str("}\n");
+         } else {
+diff --git a/src/runtime.c b/src/runtime.c
+index 81645587..4db6e4a1 100644
+--- a/src/runtime.c
++++ b/src/runtime.c
+@@ -9433,6 +9433,16 @@ TN void tn_lib_globals_ready(void) {
+     }
+     __atomic_store_n(&tn_lib_gstate, 2, __ATOMIC_RELEASE);
+ }
++// The arenas take turns, and that of the call before the last one is emptied.
++static __attribute__((noinline)) void tn_lib_turn(void) {
++    tn_lib_swap();
++    if (tn_lib_check) {
++        tn_lib_retire();
++        tn_lib_by = tn_lib_fn;
++        tn_lib_by_gen = ++tn_lib_gen;
++    } else tn_release(tn_lib_base);
++    tn_del_close(-1);
++}
+ // A call from the host, or (top = 0) of a function value that C got: that one frees nothing, as the function value
+ // itself is memory of an earlier call.
+ TN void tn_lib_enter(tn_lib_frame *f, int top) {
+@@ -9448,13 +9458,8 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
+     }
+     // a thread of Fledge (a task, a worker of `parallel`, a module's) that reaches here through C holds live data
+     if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part) {
+-        tn_lib_swap();
+-        if (tn_lib_check) {
+-            tn_lib_retire();
+-            tn_lib_by = tn_lib_fn;
+-            tn_lib_by_gen = ++tn_lib_gen;
+-        } else tn_release(tn_lib_base);
+-        tn_del_close(-1);
++        // if the call before made nothing, its arena serves this call too, and what the call before that gave lives on
++        if (tn_cur != tn_lib_base || tn_lib_check || tn_loans || tn_ar.dels || __atomic_load_n(&tn_loose_hi, __ATOMIC_RELAXED) > (uintptr_t)tn_lib_base) tn_lib_turn();
+     }
+     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
+     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
+diff --git a/tests/export/host.c b/tests/export/host.c
+index 39f846f5..5a22b576 100644
+--- a/tests/export/host.c
++++ b/tests/export/host.c
+@@ -202,6 +202,16 @@ int main(void) {
+     long long total = 0;
+     for (int i = 0; i < 200000; i++) total += greet(fl_cstr("loop")).len + words(fl_cstr("a b c")).len;
+     printf("loop: %lld\n", total);
++    // calls that make nothing between the others: what a call gave is still there for the next one
++    total = 0;
++    for (int i = 0; i < 200000; i++) {
++        for (int k = 0; k < i % 4; k++) total += add(k, 1);
++        fl_str a = greet(fl_cstr("x"));
++        if (i % 3) a = greet(a);
++        else total += add(0, 1);
++        total += a.len * (a.ptr[a.len - 1] == '!');
++    }
++    printf("mixed: %lld\n", total);
+ 
+     pthread_t ts[THREADS];
+     for (int i = 0; i < THREADS; i++) pthread_create(&ts[i], NULL, worker, (void *)(intptr_t)i);
+diff --git a/tests/export/want.txt b/tests/export/want.txt
+index 2d8c6aae..4f4422a1 100644
+--- a/tests/export/want.txt
++++ b/tests/export/want.txt
+@@ -64,5 +64,6 @@ handler: {"code":"FDG1016","message":"exit(3) was called inside a library called
+ quit: {"code":"FDG1016","message":"exit(3) was called inside a library called from C","at":"260"}
+ handler calls: 4
+ loop: 3000000
++mixed: 3433331
+ threads: 0 bad
+ after thread_end: 3
+-- 
+2.43.0
+
+
+From e403a4cf1c8f6d034a31ef3123e4cbc497d46904 Mon Sep 17 00:00:00 2001
+From: port
+Date: Mon, 28 Dec 2026 23:56:01 +0000
+Subject: [PATCH 2/3] Libraries: a call with arrays and a result of numbers
+ leaves the arena as it was; encoding moves 2, 4 and 8 bytes in one step
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CV4ypwTPg2w1onyWoX2DDC
+---
+ src/export.rs             | 16 ++++++++++++++++
+ src/runtime.c             |  6 +++++-
+ std/encoding.c            | 20 +++++++++++++++++++-
+ tests/ok/std_encoding.fdg | 20 ++++++++++++++++++++
+ 4 files changed, 60 insertions(+), 2 deletions(-)
+
+diff --git a/src/export.rs b/src/export.rs
+index 50f5de1b..d6b8e2cd 100644
+--- a/src/export.rs
++++ b/src/export.rs
+@@ -417,6 +417,16 @@ impl Gen<'_> {
+             K::Fn(..) => "void *".into(),
+         }
+     }
++    /// Is there no pointer in a C value of `k`?
++    fn only_numbers(&self, k: &K) -> bool {
++        match k {
++            K::Num(t) => *t != Ty::Ptr,
++            K::Bool | K::Void => true,
++            K::Struct(i) => self.p.structs[*i].tys.iter().all(|t| kind(self.p, t).is_ok_and(|k| self.only_numbers(&k))),
++            _ => false,
++        }
++    }
++
+     /// A C value `v` of `k` as Fledge has it.
+     fn cin(&mut self, k: &K, v: &str) -> String {
+         match k {
+@@ -710,6 +720,12 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib,
+             let _ = writeln!(w, "\t\t{it} q{k} = {v};");
+             args.push(format!("q{k}"));
+         }
++        if matches!(&r, Ret::Plain(k) if g.only_numbers(k)) 
++            && pars.iter().all(|x| matches!(x, Par::Plain(k) if !matches!(k, K::Fn(..))))
++            && pars.iter().any(|x| matches!(x, Par::Plain(k) if !g.only_numbers(k)))
++        {
++            w.push_str("\t\tfr.args = tn_cur;\n");
++        }
+         let call = format!("{}({})", names[fi], args.join(", "));
+         let irt = (g.ity)(&f.ret_ty);
+         match &r {
+diff --git a/src/runtime.c b/src/runtime.c
+index 4db6e4a1..d72ec082 100644
+--- a/src/runtime.c
++++ b/src/runtime.c
+@@ -9210,6 +9210,7 @@ typedef struct {
+     sigjmp_buf *before;
+     int held, nforeign, depth;
+     void *sides;
++    char *args; // where the arena was once the arguments were made, of a call whose result is only numbers; else 0
+     tn_cstr_slot *outer_slots;
+     unsigned outer_next;
+ } tn_lib_frame;
+@@ -9462,7 +9463,7 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
+         if (tn_cur != tn_lib_base || tn_lib_check || tn_loans || tn_ar.dels || __atomic_load_n(&tn_loose_hi, __ATOMIC_RELAXED) > (uintptr_t)tn_lib_base) tn_lib_turn();
+     }
+     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
+-    f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
++    f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now(); f->args = 0;
+     if (tn_lib_depth) {
+         f->outer_slots = tn_cstr_nested;
+         f->outer_next = tn_cstr_next;
+@@ -9480,11 +9481,14 @@ TN void tn_lib_leave(tn_lib_frame *f) {
+         }
+         tn_cstr_nested = f->outer_slots;
+         tn_cstr_next = f->outer_next;
++    } else if (f->args && f->args == tn_cur && tn_cur != tn_lib_base && !tn_lib_check && !tn_loans && !tn_ar.dels) {
++        tn_release(tn_lib_base); // the call made only its arguments: the next one does not have to change the arena
+     }
+     tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
+ }
+ // after a runtime error, which jumped to f->j
+ TN void tn_lib_failed(tn_lib_frame *f) {
++    f->args = 0;
+     tn_lib_leave(f);
+     tn_sides_back(f->sides);
+     tn_unlock_to(f->held);
+diff --git a/std/encoding.c b/std/encoding.c
+index e2560893..30c8df74 100644
+--- a/std/encoding.c
++++ b/std/encoding.c
+@@ -354,13 +354,31 @@ const char *fdg_encoding_from_hex(const char *s, int64_t n) {
+ }
+ int64_t fdg_encoding_bad(void) { return en_bad; }
+ 
+-/* Numbers as bytes, size 1 to 8, lowest byte first or (big) last; Fledge has checked the place. */
++/* Numbers as bytes, size 1 to 8, lowest byte first or (big) last; Fledge has checked the place. The usual sizes in one step. */
++#if defined(_WIN32) || defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++#define EN_LITTLE 1
++#else
++#define EN_LITTLE 0
++#endif
++static inline uint64_t en_order(uint64_t x, int32_t size, int32_t big) {
++    if (!big) return x;
++    x = x >> 32 | x << 32;
++    x = (x >> 16 & 0x0000ffff0000ffffull) | (x & 0x0000ffff0000ffffull) << 16;
++    x = (x >> 8 & 0x00ff00ff00ff00ffull) | (x & 0x00ff00ff00ff00ffull) << 8;
++    return x >> (64 - 8 * size);
++}
+ void fdg_encoding_put(uint8_t *b, int64_t at, uint64_t x, int32_t size, int32_t big) {
++    if (EN_LITTLE && size == 8) { uint64_t w = en_order(x, 8, big); memcpy(b + at, &w, 8); return; }
++    if (EN_LITTLE && size == 4) { uint32_t w = (uint32_t)en_order(x, 4, big); memcpy(b + at, &w, 4); return; }
++    if (EN_LITTLE && size == 2) { uint16_t w = (uint16_t)en_order(x, 2, big); memcpy(b + at, &w, 2); return; }
+     for (int32_t i = 0; i < size; i++) b[at + i] = (uint8_t)(x >> 8 * (big ? size - 1 - i : i));
+ }
+ uint64_t fdg_encoding_get(const char *s, int64_t n, int64_t at, int32_t size, _Bool big) {
+     (void)n;
+     const uint8_t *p = (const uint8_t *)s + at;
++    if (EN_LITTLE && size == 8) { uint64_t w; memcpy(&w, p, 8); return en_order(w, 8, big); }
++    if (EN_LITTLE && size == 4) { uint32_t w; memcpy(&w, p, 4); return en_order(w, 4, big); }
++    if (EN_LITTLE && size == 2) { uint16_t w; memcpy(&w, p, 2); return en_order(w, 2, big); }
+     uint64_t v = 0;
+     for (int32_t i = 0; i < size; i++) v |= (uint64_t)p[i] << 8 * (big ? size - 1 - i : i);
+     return v;
+diff --git a/tests/ok/std_encoding.fdg b/tests/ok/std_encoding.fdg
+index f9b53fa5..2226e226 100644
+--- a/tests/ok/std_encoding.fdg
++++ b/tests/ok/std_encoding.fdg
+@@ -97,6 +97,26 @@ test "numbers into a buffer" {
+ 	assert encoding.get_le(b, 15, 1)==u64(b[15])
+ }
+ 
++test "numbers of every size at every place" {
++	let x: u64 = 0xf1e2d3c4b5a69788
++	for size in 1..9 {
++		for at in 0..9 {
++			let low: [u8] = array(18, 7)
++			let high: [u8] = array(18, 7)
++			encoding.put_le(low, at, x, size)
++			encoding.put_be(high, at, x, size)
++			var want: u64 = 0
++			for i in 0..size {
++				let byte = x>>i*8&255
++				assert u64(low[at+i])==byte&&u64(high[at+size-1-i])==byte
++				want = want|byte<<i*8
++			}
++			for i in 0..18 { if i<at||i>=at+size { assert low[i]==7&&high[i]==7 } }
++			assert encoding.get_le(low, at, size)==want&&encoding.get_be(high, at, size)==want
++		}
++	}
++}
++
+ test "binary results keep zero bytes" {
+ 	let d = encoding.from_hex("00ff000041")??"bad"
+ 	assert len(d)==5
+-- 
+2.43.0
+
+
+From 7d36021568eb4c4753a3b566f1e9ffe841253762 Mon Sep 17 00:00:00 2001
+From: port
+Date: Tue, 29 Dec 2026 00:05:28 +0000
+Subject: [PATCH 3/3] Small functions of standard modules are marked inline for
+ gcc
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CV4ypwTPg2w1onyWoX2DDC
+---
+ src/cgen.rs | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/cgen.rs b/src/cgen.rs
+index 06dc6536..2b9308b4 100644
+--- a/src/cgen.rs
++++ b/src/cgen.rs
+@@ -752,7 +752,9 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
+                 let i = i.parse::<usize>().unwrap();
+                 if !open(i) {
+                     u.push_str("static ");
+-                    if lib.is_none() && dbg.is_none() && !trace && enum_reader(p, &p.funcs[i], sizes[at[i]]) {
++                    // gcc needs the word to take more than a few lines into a loop
++                    let little = small[i] && sizes[at[i]] < 1200;
++                    if dbg.is_none() && !trace && (little || lib.is_none() && enum_reader(p, &p.funcs[i], sizes[at[i]])) {
+                         u.push_str("inline ");
+                     }
+                 }
+-- 
+2.43.0
+

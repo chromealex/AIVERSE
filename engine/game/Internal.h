@@ -27,7 +27,6 @@ void sysSharedDamage(Simulation& sim);       // before "death"
 SystemAccess sharedAccess(const GameCore& core, const char* name);
 // False when the host's own walls stand between a unit and the character `target`; true for any other target.
 void sysMatchStats(Simulation& sim, bool pointStats);
-void sysVision(Simulation& sim);
 uint8_t matchTeam(Simulation& sim, uint8_t player);
 int mapRegionAt(const GameState& state, Vec3 point);
 // Legacy ABI v2 offers and replay must agree on the installed ECS declaration.

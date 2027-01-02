@@ -1,0 +1,64 @@
+use game/headless_cli as cli
+use game/headless_rules as attached
+use game/match_setup as setup
+use game/match_run as run
+use game/num
+use game/rule_api as api
+use game_data as data
+use fs
+use match_bytes as bytes
+use process
+
+const MAP=@"{""size"":[12,12],""players"":[{},{}],""initialVars"":{""wiz_up_hp"":5,""wiz_up_arm"":2,""wiz_up_start"":1},""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},{""type"":""pawn"",""owner"":2,""pos"":[9,9]}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""resources"":{""gold"":{""kind"":""stock"",""start"":7}},""types"":{""pawn"":{""health"":{""max"":100}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+const SETTINGS=@"return {player=2,upgrades={{stat=""maxHp"",percent=10,id=""hp""},{stat=""armor"",add=3,id=""arm""},{resource=""gold"",id=""start""}}}"
+
+test "user copy of meta bonus imports immutable upgrade rows and selects a player" {
+	let path=(process.env("CPATH")??"../..")+"/tools/wizard/kit/scripts/wizard/meta_bonus.lua"
+	let script=replace(fs.read(path,0,fs.info(path)?.size)?,"wizard.meta_config","user_config")
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(script)}
+	for fallback in [false,true] {
+		files["p/scripts/user_config.lua"]=bytes.letters(fallback ? replace(SETTINGS,"player=2,","") : SETTINGS)
+		let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+		if reply.code!=0 { fail(reply.error) }
+		let expected=fallback ? (num.FLOAT ? "c93769b767a972d0" : "87e30f6babbef1b9") : (num.FLOAT ? "854b66a3ef7aa5ad" : "dcb660edb7df78f4")
+		if !contains(reply.out,"Checksum: "+expected) { fail(reply.out[len(reply.out)-min(len(reply.out),700)..]) }
+	}
+}
+
+fn _plan(config,code:str) -> attached.Factory! {
+	let inputs=data.new_object()
+	data.put(inputs,"scripts/custom.lua",data.text_of("local cfg=require('user_config') "+code))
+	data.put(inputs,"scripts/user_config.lua",data.text_of(config))
+	return attached.factory(["scripts/custom.lua"],none,inputs,"headless")?
+}
+
+test "config field defaults follow Lua truth rather than numeric truth" {
+	for item in ["false","nil","0","3"] {
+		let config="return {value="+item+",rows={{n=1}}}"
+		let plan=_plan(config,"local n=cfg.value or 4 on('start',function() game.give(1,'gold',n) end)")?
+		let w=setup._small(MAP)
+		w.rules=replace(RULES,"\"scripts\":[\"scripts/custom.lua\"],","")
+		w.script=attached.make(plan)
+		let m=setup.begin(w)?
+		assert run.step(m.run)
+		assert api.stock(m.g,1,0)==num.of(item=="0" ? 7 : (item=="3" ? 10 : 11))
+	}
+}
+
+test "configuration cannot smuggle an initializer, mutable row, or iterator" {
+	for edit in ["cfg.upgrades[1].id='x'","local t=cfg.upgrades state.saved=t",
+		"for i,r in ipairs(cfg.upgrades or {}) do r.id='x' end",
+		"for i,r in ipairs(cfg.upgrades) do state.saved=r end",
+		"for i,r in ipairs(cfg.upgrades or game.units{}) do end",
+		"local c=require('user_config') c.upgrades[1].id='x'"] {
+		if let _=_plan(SETTINGS,"on('start',function() "+edit+" end)") { fail(edit) }
+	}
+	for init in ["cfg.upgrades","cfg.player or game.tick()","cfg.player or cfg.player"] {
+		if let _=_plan(SETTINGS,"local x="+init+" on('start',function() end)") { fail(init) }
+	}
+	for cfg in ["return {a={}}","return {a={{x=game.tick()}}}","return {a={{x={}}}}","return {a={{y=1}},f=function() end}"] {
+		if let _=_plan(cfg,"on('start',function() end)") { fail(cfg) }
+	}
+}

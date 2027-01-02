@@ -1,0 +1,88 @@
+use game/archive as ar
+use game/command
+use game/components
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_registry as reg
+use game/native_system as system
+use game/native_views as views
+use game/pairs
+use game/pools
+use game/project_modules as mods
+use game/rule_scripts as scripts
+use game/system_access as access
+use game_data as data
+
+fn _open(order:[str]) { push(order,"open") }
+fn _register(s:scripts.Scripts,order:[str]) { push(order,"rules") }
+fn _setup(order:[str]) -> ! { push(order,"setup") }
+fn _show(x:reg.Context,seat:int,out:[views.Body]) {
+	let b = views.body()
+	b.pos = pools.get(x.r.g.transform,x.placed[0]).pos
+	b.moving = seat==1
+	push(out,b)
+}
+fn _read(seat:int) -> data.Node {
+	let n = data.new_object()
+	data.put(n,"viewer",data.number_of(seat))
+	return n
+}
+fn _inspect(x:reg.Context,e:pools.Entity,c,s:data.Node) {
+	if !pools.has(x.r.g.transform,e) { return }
+	data.put(c,"position",data.new_object())
+	data.put(s,"position",data.new_object())
+}
+fn _card(order:[str],id:str) -> bool { push(order,id); return true }
+
+fn _install(x:reg.Context,order:[str]) -> native.Entry! {
+	let a = access.read(access.named(""),["Transform"])
+	return system.installer(x,1,system.Installer {
+		setup:()=>_setup(order),access:a,scripted:(d,c)=>_card(order,d.id),
+		viewer:(seat,out)=>_show(x,seat,out),snapshot:_read,inspect:(e,c,s)=>_inspect(x,e,c,s)
+	})?
+}
+
+test "native installer registers viewer, snapshot, inspector and command with no legacy store" {
+	let order:[str] = []
+	let defs = [reg.Definition {id:"scene",version:1,create:x=>_install(x,order)}]
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	w.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""scene""}],""commands"":{""look"":{""native"":""scene""}}}"
+	let register = reg.rule_binding(data.parse(w.rules)?,defs,{"scene":_open},()=>order,_register)
+	let s = scripts.scripts()
+	register(s)
+	w.script = s
+	let m = setup.begin_with(w,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,defs))?
+	let r = m.run
+	let n = r.g.core.native
+	assert join(order,",")=="open,rules,setup"
+	assert !any(r.systems,t=>t.name=="native.scene")&&len(n.legacy)==0&&native.has_hook(n,native.HOOK_SCENE)
+	assert access.may_read(pairs.the(r.command_access),"Transform")
+	let archive = ar.writer()
+	assert native.transfer(n,archive)&&len(archive.data)==4+4+5+4+4+2+2+8
+	let c = command.new_command()
+	c.type_ = components.CMD_SCRIPT
+	c.player = 1
+	c.seq = 1
+	c.param = 0
+	run.inject(r,c)
+	assert run.step(r)&&join(order,",")=="open,rules,setup,look"
+	let saved = run.write(r)
+	assert run.step(r)&&run.read(r,saved)==""
+	let checksum = run.checksum(r)
+	let seats = run.seats(r)
+	let out:[views.Body] = []
+	views.bodies(n,n.scene,0,seats,0,out)
+	views.bodies(n,n.scene,2,seats,0,out)
+	assert len(out)==0
+	views.bodies(n,n.scene,1,seats,0,out)
+	assert len(out)==1&&out[0].moving&&!out[0].posed&&!out[0].has_y&&out[0].scale[2]==1.0
+	assert out[0].pos.x==pools.get(r.g.transform,m.placed[0]).pos.x
+	assert views.snapshot(n,n.views,2,seats,"scene").kind==data.NOTHING
+	assert data.write(views.snapshot(n,n.views,1,seats,"scene"))==@"{""viewer"":1}"
+	let fields = data.new_object()
+	let schemas = data.new_object()
+	views.components(n,n.views,r.g.living,m.placed[0],fields,schemas)
+	assert data.has_name(fields,"position")&&data.has_name(schemas,"position")
+	assert run.checksum(r)==checksum
+}

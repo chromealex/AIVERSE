@@ -18,6 +18,16 @@ const SAFE = 0
 const STUCK = 1
 const NO_GOAL = 2
 const TOO_MANY = 3
+const INVALID = 4
+const NO_CELLS = "the map has no cells"
+
+// Ordered as SoftlockStatus. Keep the final fallback for unknown ABI values.
+fn status_names() -> [str] = ["safe","stuck","no-goal","budget-exceeded","invalid","?"]
+
+fn status_name(status: int) -> str {
+	let names = status_names()
+	return names[status>=0&&status<=INVALID ? status : INVALID+1]
+}
 
 const BEGIN = 0 // kinds of moves
 const ACT = 1
@@ -46,8 +56,8 @@ struct Link { name: str, from: [int], to: int, needs: [Need] }
 
 struct Gate { name: str, cells: [int], open: bool }
 
-// `steps` puts the steps from a cell into `step`, those from number `from` on, and tells how many there are in all: each has the cell
-// and the two at the corner of a slanting step, -1 without. What does not fit comes with the next call.
+// Each step has a target and two corner cells (-1 when absent). The provider
+// owns the row and can reuse its storage on the next call. Neither pass keeps it.
 struct Map {
 	walkable: [u8]
 	starts: [int]
@@ -56,15 +66,28 @@ struct Map {
 	gates: [Gate]
 	actions: [Action]
 	links: [Link]
-	step: [int]
-	steps: fn(int, int) -> int
+	steps: fn(int) -> [int]
 }
+
+// Keep the callback buffer packed for the two graph passes.
+value struct Step { cell, corner_a, corner_b: int }
+
+fn append_step(row: [int], s: Step) {
+	push(row,s.cell)
+	push(row,s.corner_a)
+	push(row,s.corner_b)
+}
+
+struct Options { budget, max_findings: u64, reduce: bool }
+
+fn options() -> Options = Options { budget: 200000, max_findings: 16, reduce: true }
 
 value struct Move { kind, index, cell, arrive: int }
 
 struct Finding { start: int, way: [Move], area: [int], vars: [long], closed, missed: [int] }
 
 struct Result {
+	error: str
 	status, places: int
 	situations: long
 	comes_back: bool // no goal: safe is who can come back
@@ -81,8 +104,9 @@ fn _outside(list: [int], count: int) -> bool = any(list, x => x<0||x>=count)
 
 fn wrong(m: Map) -> str {
 	let cells = len(m.walkable)
-	if cells==0 { return "the map has no cells" }
+	if cells==0 { return NO_CELLS }
 	if len(m.starts)==0 { return "no start" }
+	if len(m.first)!=len(m.stock) { return "missing variable flags" }
 	for s in m.starts {
 		if s<0||s>=cells||m.walkable[s]==0 { return "a start is not on a walkable cell" }
 	}
@@ -193,25 +217,19 @@ fn _all_gates(classes: [_Class], of: [int], cells: [int]) -> [int] {
 fn _flood(w: _World, of: [int], first, id: int, stack: [int]) {
 	let m = w.m
 	let k = of[first]
-	let room = len(m.step)/3
 	w.node_of[first] = id
 	push(stack, first)
 	while len(stack)>0 {
 		let c = pop(stack)
-		var from = 0
-		var all = 1
-		while from<all {
-			all = m.steps(c, from)
-			for i in 0..min(all-from, room) {
-				let to = m.step[3*i]
-				if of[to]!=k||w.node_of[to]>=0 { continue }
-				let a = m.step[3*i+1]
-				let b = m.step[3*i+2]
-				if a>=0&&of[a]!=k||b>=0&&of[b]!=k { continue }
-				w.node_of[to] = id
-				push(stack, to)
-			}
-			from += room
+		let step = m.steps(c)
+		for i in 0..(len(step)/3) {
+			let to = step[3*i]
+			if of[to]!=k||w.node_of[to]>=0 { continue }
+			let a = step[3*i+1]
+			let b = step[3*i+2]
+			if a>=0&&of[a]!=k||b>=0&&of[b]!=k { continue }
+			w.node_of[to] = id
+			push(stack, to)
 		}
 	}
 }
@@ -219,30 +237,24 @@ fn _flood(w: _World, of: [int], first, id: int, stack: [int]) {
 fn _edges_of(w: _World, classes: [_Class], of: [int], at: int) {
 	let m = w.m
 	let node = w.nodes[at]
-	let room = len(m.step)/3
 	let known: {str: bool} = {}
 	var last = [-1, 0, 0, 0, 0] // the place and the classes of the last edge: most cells of a border repeat it
 	for c in node.cells {
-		var from = 0
-		var all = 1
-		while from<all {
-			all = m.steps(c, from)
-			for i in 0..min(all-from, room) {
-				let to = m.step[3*i]
-				let a = m.step[3*i+1]
-				let b = m.step[3*i+2]
-				let id = w.node_of[to]
-				if id<0||id==at { continue }
-				if last[0]==id&&last[1]==of[c]&&last[2]==of[to]&&last[3]==(a<0 ? 0 : of[a])&&last[4]==(b<0 ? 0 : of[b]) { continue }
-				last = [id, of[c], of[to], a<0 ? 0 : of[a], b<0 ? 0 : of[b]]
-				let gates = _all_gates(classes, of, [c, to, a, b])
-				var name = str(id)
-				for g in gates { name += $" {g}" }
-				if has(known, name) { continue }
-				known[name] = true
-				push(node.edges, _Edge { to: id, gates: gates })
-			}
-			from += room
+		let step = m.steps(c)
+		for i in 0..(len(step)/3) {
+			let to = step[3*i]
+			let a = step[3*i+1]
+			let b = step[3*i+2]
+			let id = w.node_of[to]
+			if id<0||id==at { continue }
+			if last[0]==id&&last[1]==of[c]&&last[2]==of[to]&&last[3]==(a<0 ? 0 : of[a])&&last[4]==(b<0 ? 0 : of[b]) { continue }
+			last = [id, of[c], of[to], a<0 ? 0 : of[a], b<0 ? 0 : of[b]]
+			let gates = _all_gates(classes, of, [c, to, a, b])
+			var name = str(id)
+			for g in gates { name += $" {g}" }
+			if has(known, name) { continue }
+			known[name] = true
+			push(node.edges, _Edge { to: id, gates: gates })
 		}
 	}
 }
@@ -940,7 +952,7 @@ fn check(m: Map, budget: long, most: int, reduce: bool) -> Result {
 	w.seen = array(len(w.nodes), 0)
 	_analyse(w)
 	let r = Result {
-		status: SAFE, places: len(w.nodes), situations: 0, comes_back: !any(m.actions, a => a.goal), findings: [], solution: [], unused: [], impossible: []
+		error: "", status: SAFE, places: len(w.nodes), situations: 0, comes_back: !any(m.actions, a => a.goal), findings: [], solution: [], unused: [], impossible: []
 	}
 	for i in 0..len(m.actions) { if !m.actions[i].possible { push(r.impossible, i) } }
 	for i in 0..len(m.starts) {
@@ -951,6 +963,29 @@ fn check(m: Map, budget: long, most: int, reduce: bool) -> Result {
 	r.findings = r.findings[..min(len(r.findings), most)]
 	for i in 0..len(m.actions) { if w.used[i]==0&&m.actions[i].possible { push(r.unused, i) } }
 	return r
+}
+
+fn dimensions(cells: int, walkable: [u8], available: bool) -> bool = available&&cells>0&&cells==len(walkable)
+
+// The typed authoring API returns the same empty, invalid result on every
+// bad request. The native export uses the throwing form for its error slot.
+fn evaluate(m: Map, cells: int, available: bool, o: Options) -> Result {
+	var message = NO_CELLS
+	if dimensions(cells,m.walkable,available) {
+		if let r = validated(m,o.budget,o.max_findings,o.reduce) { return r } else why { message = why }
+	}
+	return Result { error: message, status: INVALID, places: 0, situations: 0, comes_back: false, findings: [], solution: [], unused: [], impossible: [] }
+}
+
+// Invalid dimensions take priority over options. Validate the rest of the
+// map only after the budget, as in checkSoftlock.
+fn validated(m: Map, budget, most: u64, reduce: bool) -> Result! {
+	if len(m.walkable)==0 { fail(NO_CELLS) }
+	if budget==0 { fail("budget must be positive") }
+	let error = wrong(m)
+	if error!="" { fail(error) }
+	let limit = u64(2147483647)
+	return check(m, long(min(budget,limit)), int(min(most,limit)), reduce)
 }
 
 // ---- between this and SoftlockCheck.cpp: whole numbers in a row, with the length in front of each list
@@ -1006,9 +1041,9 @@ fn _action(r: Reader) -> Action {
 	}
 }
 
-fn read(row: [long], names: [str], walkable: [u8], step: [int], steps: fn(int, int) -> int) -> Map {
+fn read(row: [long], names: [str], walkable: [u8], steps: fn(int) -> [int]) -> Map {
 	let r = Reader { row: row, names: names, at: 0, name: 0 }
-	let m = Map { walkable: walkable, starts: _ints(r), first: [], stock: [], gates: [], actions: [], links: [], step: step, steps: steps }
+	let m = Map { walkable: walkable, starts: _ints(r), first: [], stock: [], gates: [], actions: [], links: [], steps: steps }
 	for _ in 0.._int(r) {
 		push(m.first, _next(r))
 		push(m.stock, _int(r))

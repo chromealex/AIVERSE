@@ -1,0 +1,82 @@
+// Alternate project_native for a host explicitly built with single-authority
+// physics. No other installer imports rigid_scene or the Box3D package.
+use box3d/bodies
+use box3d/types
+use box3d/worlds
+use game/match_run as run
+use game/native
+use game/pools
+use game/process_consequence_publisher as moving
+use game/process_demo as demo
+use game/process_forest as trees
+use game/process_forest_physics as physics
+use game/process_module
+use game/process_source_publisher as statics
+use game/rule_scripts
+use game_data as data
+use rigid_scene as scene
+use rigid_step
+
+fn _create(s:scene.Solids,d:statics.Descriptor) -> long! {
+	let b = d.body
+	let w = scene.wish(b.motion,b.shape)
+	w.size = b.size
+	w.radius = b.radius
+	w.half = b.half
+	w.points = d.vertices
+	w.corners = d.indices
+	w.place = b.place
+	w.speed = b.speed
+	w.spin = b.spin
+	let q = d.rotation
+	w.turn = types.Quat {v:vec3(q.x,q.y,q.z),s:q.w}
+	w.density = b.density
+	w.friction = b.friction
+	w.bounce = b.bounce
+	w.slows = b.slows
+	w.turns_slower = b.turns_slower
+	w.falls = b.falls
+	w.bullet = b.bullet
+	w.sensor = b.sensor
+	w.category = d.category
+	w.mask = d.mask
+	w.user = long(d.user)
+	w.mass = b.mass
+	w.inertia = b.inertia
+	w.limit = b.limit
+	w.policy = b.policy
+	return scene.create(s,w)
+}
+
+fn _pose(s:scene.Solids,h:long) -> moving.Pose? {
+	if !scene.lives(s,h) { return none }
+	let q = scene.turn(s,h)
+	return moving.Pose {position:scene.place(s,h),linear:scene.speed(s,h),angular:scene.spin(s,h),
+		rotation:vec4(q.v.x,q.v.y,q.v.z,q.s),awake:scene.awake(s,h)}
+}
+
+fn _receiver(s:scene.Solids,h:long) -> moving.Receiver? {
+	if !scene.lives(s,h)||!scene.is_free(s,h) { return none }
+	let id = scene.native(s,h)
+	return moving.Receiver {position:scene.place(s,h),linear:scene.speed(s,h),mass:bodies.body_get_mass(s.world,id),
+		scale:bodies.body_get_gravity_scale(s.world,id)}
+}
+
+fn _destroy(s:scene.Solids,h:long) { scene.destroy(s,h) }
+
+fn open(token:u64,rate:int) -> physics.Scene {
+	let cfg = scene.usual_rules()
+	cfg.rate = rate
+	cfg.gravity = vec3(0.0,0.0,0.0)
+	let s = scene.scene(cfg)
+	let owner = statics.Owner {token,available:()=>s.most-scene.count(s),valid:h=>scene.lives(s,h),
+		create:d=>_create(s,d),destroy:h=>_destroy(s,h)}
+	let motion = moving.Owner {scene:owner,dynamic:h=>scene.is_free(s,h),receiver:h=>_receiver(s,h),
+		gravity:()=>worlds.world_get_gravity(s.world),apply:(h,v)=>scene.pull(s,h,v)}
+	return physics.Scene {motion,sleep:h=>scene.wake(s,h,false),read:h=>_pose(s,h),advance:()=>rigid_step.step(s)}
+}
+
+fn attach(r:run.Run,f:trees.Runtime) -> ! { physics.install(r,f,open)? }
+fn handles(id:str) -> bool = id==process_module.ID
+fn install(r:run.Run,s:rule_scripts.Scripts,id:str,cfg,map_:data.Node,placed:[pools.Entity],command:int) -> native.Entry! =
+	demo.install(r,s,id,cfg,map_,placed,command,attach)

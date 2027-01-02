@@ -1,0 +1,313 @@
+// Cameras of macOS and iOS through AVFoundation: the list, a stream, and the planes of a picture. AVFoundation speaks Objective-C; messages go through
+// its runtime, as numbers. GPU-TWIN: exempt - calls of the operating system.
+use codecs_apple
+use native
+
+// What the host keeps for a camera
+const SESSION = 0
+const VIEWER = 1 // the object that gets the pictures
+const QUEUE = 2
+const WIDTH = 3
+const HEIGHT = 4
+const FPS = 5 // 0 when it is the choice of the camera
+const FUNCTIONS = 6 // for every picture, as looking for them takes longer than calling them
+const IMAGE_OF = 6
+const LOCK = 7
+const UNLOCK = 8
+const KIND_OF = 9
+const WIDTH_OF = 10
+const HEIGHT_OF = 11
+const PLANE = 12
+const LINE = 13
+const SHOWN_AT = 14
+let _often = [
+	"CoreMedia CMSampleBufferGetImageBuffer",
+	"CoreVideo CVPixelBufferLockBaseAddress",
+	"CoreVideo CVPixelBufferUnlockBaseAddress",
+	"CoreVideo CVPixelBufferGetPixelFormatType",
+	"CoreVideo CVPixelBufferGetWidth",
+	"CoreVideo CVPixelBufferGetHeight",
+	"CoreVideo CVPixelBufferGetBaseAddressOfPlane",
+	"CoreVideo CVPixelBufferGetBytesPerRowOfPlane",
+	"CoreMedia CMSampleBufferGetPresentationTimeStamp",
+]
+
+const BACK = 1 // AVCaptureDevicePosition
+const FRONT = 2
+const ALLOWED = 3 // AVAuthorizationStatusAuthorized
+const UTF8 = 0x08000100
+const NV12 = 0x34323076 // 420v, and with all steps 420f
+const NV12_FULL = 0x34323066
+
+extern fn _double(f, object, selector: long) -> f64 = "nemi_system_media_double"
+extern fn _set_time(f, object, selector, value: long, scale: int) = "nemi_system_media_set_time"
+extern fn _on_picture(room: long) -> long = "nemi_system_camera_picture"
+extern fn _moment(f, sample: long, out: [long]) = "nemi_system_media_moment"
+
+fn _in(framework, name: str) -> long { return native.symbol(native.library([$"/System/Library/Frameworks/{framework}.framework/{framework}"]), name) }
+
+fn _constant(framework, name: str) -> long {
+	let at = _in(framework, name)
+	return at==0 ? 0 : native.peek(at, native.cell())
+}
+
+fn _runtime(name: str, a, b, c, d: long) -> long {
+	let f = native.symbol(native.library(["/usr/lib/libobjc.A.dylib"]), name)
+	return f==0 ? 0 : native.call(f, a, b, c, d, 0)
+}
+
+fn _named(what, name: str) -> long {
+	let bytes = native.text(name)
+	return _runtime(what, native.at_bytes(bytes), 0, 0, 0)
+}
+
+fn _class(name: str) -> long { return _named("objc_getClass", name) }
+
+fn _word(name: str) -> long { return _named("sel_registerName", name) }
+
+// A message with up to three arguments
+fn _tell(object: long, name: str, a, b, c: long) -> long {
+	let send = native.symbol(native.library(["/usr/lib/libobjc.A.dylib"]), "objc_msgSend")
+	return send==0||object==0 ? 0 : native.call(send, object, _word(name), a, b, c)
+}
+
+fn _ask(object: long, name: str) -> long { return _tell(object, name, 0, 0, 0) }
+
+// What a message with a BOOL says: only its lowest byte counts
+fn _yes(answer: long) -> bool { return answer&255!=0 }
+
+fn _rate(object: long, name: str) -> f64 {
+	let send = native.symbol(native.library(["/usr/lib/libobjc.A.dylib"]), "objc_msgSend")
+	return send==0||object==0 ? 0.0 : _double(send, object, _word(name))
+}
+
+fn _count(list: long) -> int { return list==0 ? 0 : int(_ask(list, "count")) }
+
+fn _item(list: long, i: int) -> long { return _tell(list, "objectAtIndex:", i, 0, 0) }
+
+fn _string(object: long) -> str { return native.from_text(_ask(object, "UTF8String"), 1024) }
+
+fn _release(object: long) { _ask(object, "release") }
+
+// Width and height of a format, 4 bytes each
+fn _size(format: long) -> long {
+	let f = _in("CoreMedia", "CMVideoFormatDescriptionGetDimensions")
+	return f==0 ? 0 : native.call(f, _ask(format, "formatDescription"), 0, 0, 0, 0)
+}
+
+fn _fastest(format: long) -> f64 {
+	let ranges = _ask(format, "videoSupportedFrameRateRanges")
+	var most = 0.0
+	for i in 0.._count(ranges) { most = max(most, _rate(_item(ranges, i), "maxFrameRate")) }
+	return most
+}
+
+fn _cameras(desktop: bool) -> long {
+	let types = _ask(_class("NSMutableArray"), "array")
+	let add: fn(str) = name => _tell(types, "addObject:", _constant("AVFoundation", $"AVCaptureDeviceTypeBuiltIn{name}Camera"), 0, 0)
+	add("WideAngle")
+	if desktop { // what a newer macOS has is not there in an older one
+		let external = _constant("AVFoundation", "AVCaptureDeviceTypeExternal")
+		let more = [external!=0 ? external : _constant("AVFoundation", "AVCaptureDeviceTypeExternalUnknown"),
+			_constant("AVFoundation", "AVCaptureDeviceTypeDeskViewCamera"), _constant("AVFoundation", "AVCaptureDeviceTypeContinuityCamera")]
+		for one in more { if one!=0 { _tell(types, "addObject:", one, 0, 0) } }
+	} else {
+		add("UltraWide")
+		add("Telephoto")
+	}
+	let found = _tell(_class("AVCaptureDeviceDiscoverySession"), "discoverySessionWithDeviceTypes:mediaType:position:", types, _constant("AVFoundation", "AVMediaTypeVideo"), 0)
+	return _ask(found, "devices")
+}
+
+// Calls `found` with the id, the name and the side of every camera (0 front, 1 back, 2 other) and then `mode` with its modes: width, height, pictures
+// in a second. Those of the front come first, as they look at the player.
+fn list(desktop: bool, found: fn(str, str, int), mode: fn(int, int, int)) {
+	let pool = _runtime("objc_autoreleasePoolPush", 0, 0, 0, 0)
+	let cameras = _cameras(desktop)
+	for pass in 0..2 {
+		for i in 0.._count(cameras) {
+			let camera = _item(cameras, i)
+			let place = int(_ask(camera, "position"))
+			if (pass==0)!=(place==FRONT) { continue }
+			found(_string(_ask(camera, "uniqueID")), _string(_ask(camera, "localizedName")), place==FRONT ? 0 : place==BACK ? 1 : 2)
+			_modes(_ask(camera, "formats"), mode)
+		}
+	}
+	_runtime("objc_autoreleasePoolPop", pool, 0, 0, 0)
+}
+
+// Every size once, with the fastest of its formats
+fn _modes(formats: long, mode: fn(int, int, int)) {
+	var sizes: [long] = []
+	var rates: [int] = []
+	for i in 0.._count(formats) {
+		let format = _item(formats, i)
+		let size = _size(format)
+		let rate = int(_fastest(format)+0.5)
+		let known = find(sizes, size)
+		if known<0 {
+			push(sizes, size)
+			push(rates, rate)
+		} else { rates[known] = max(rates[known], rate) }
+	}
+	for i in 0..len(sizes) { mode(native.small(sizes[i]), native.small(sizes[i]>>32), rates[i]) }
+}
+
+// The class of the objects that get pictures, made once in a program
+fn _viewers() -> long {
+	let name = native.text("NemiReelCameraDelegate")
+	let known = _runtime("objc_lookUpClass", native.at_bytes(name), 0, 0, 0)
+	if known!=0 { return known }
+	let made = _runtime("objc_allocateClassPair", _class("NSObject"), native.at_bytes(name), 0, 0)
+	if made==0 { return _runtime("objc_lookUpClass", native.at_bytes(name), 0, 0, 0) }
+	let kinds = native.text("v@:@^{opaqueCMSampleBuffer=}@")
+	let room = native.symbol(native.library(["/usr/lib/libobjc.A.dylib"]), "object_getIndexedIvars")
+	_runtime("class_addMethod", made, _word("captureOutput:didOutputSampleBuffer:fromConnection:"), _on_picture(room), native.at_bytes(kinds))
+	let manners = _named("objc_getProtocol", "AVCaptureVideoDataOutputSampleBufferDelegate")
+	if manners!=0 { _runtime("class_addProtocol", made, manners, 0, 0) }
+	_runtime("objc_registerClassPair", made, 0, 0, 0)
+	return made
+}
+
+// Starts the camera `id`, the first one for "". `viewer`: the address of a function of the host (its own address, a picture) and of its own, which
+// stay until `stop`. "" or why it did not work.
+fn start(row: [long], desktop: bool, id: str, width, height, fps: int, viewer: ptr) -> str {
+	let pool = _runtime("objc_autoreleasePoolPush", 0, 0, 0, 0)
+	let why = _start(row, desktop, id, width, height, fps, viewer)
+	_runtime("objc_autoreleasePoolPop", pool, 0, 0, 0)
+	return why
+}
+
+fn _find(id: str) -> long {
+	let bytes = native.text(id)
+	let name = native.call(_in("CoreFoundation", "CFStringCreateWithBytes"), 0, native.at_bytes(bytes), len(id), UTF8, 0)
+	if name==0 { return 0 }
+	let found = _tell(_class("AVCaptureDevice"), "deviceWithUniqueID:", name, 0, 0)
+	_release(name)
+	return found
+}
+
+fn _first(desktop: bool) -> long {
+	let cameras = _cameras(desktop)
+	let n = _count(cameras)
+	for i in 0..n {
+		let camera = _item(cameras, i)
+		if int(_ask(camera, "position"))==FRONT { return camera }
+	}
+	return n>0 ? _item(cameras, 0) : 0
+}
+
+fn _start(row: [long], desktop: bool, id: str, width, height, fps: int, viewer: ptr) -> str {
+	let camera = id=="" ? _first(desktop) : _find(id)
+	if camera==0 { return "camera not found" }
+	if _tell(_class("AVCaptureDevice"), "authorizationStatusForMediaType:", _constant("AVFoundation", "AVMediaTypeVideo"), 0, 0)!=ALLOWED {
+		return "camera permission not granted (engine/platform/CameraPermission.h)"
+	}
+	let trouble: [long] = [0]
+	let input = _tell(_class("AVCaptureDeviceInput"), "deviceInputWithDevice:error:", camera, native.at_longs(trouble), 0)
+	if input==0 { return "cannot open the camera device" }
+	let best = _nearest(_ask(camera, "formats"), width, height, fps)
+	let session = _ask(_ask(_class("AVCaptureSession"), "alloc"), "init")
+	row[SESSION] = session
+	_ask(session, "beginConfiguration")
+	if !_yes(_tell(session, "canAddInput:", input, 0, 0)) {
+		_ask(session, "commitConfiguration")
+		return "camera input refused by the session"
+	}
+	_tell(session, "addInput:", input, 0, 0)
+	if best!=0&&_yes(_tell(camera, "lockForConfiguration:", native.at_longs(trouble), 0, 0)) {
+		_tell(camera, "setActiveFormat:", best, 0, 0)
+		if fps>0&&_reaches(best, fps) {
+			let send = native.symbol(native.library(["/usr/lib/libobjc.A.dylib"]), "objc_msgSend")
+			for name in ["setActiveVideoMinFrameDuration:", "setActiveVideoMaxFrameDuration:"] { _set_time(send, camera, _word(name), 1, fps) }
+			row[FPS] = fps
+		}
+		_ask(camera, "unlockForConfiguration")
+	}
+	let output = _ask(_ask(_class("AVCaptureVideoDataOutput"), "alloc"), "init")
+	_tell(output, "setAlwaysDiscardsLateVideoFrames:", 1, 0, 0)
+	let kind = _tell(_class("NSNumber"), "numberWithUnsignedInt:", NV12, 0, 0)
+	let wish = _tell(_class("NSDictionary"), "dictionaryWithObject:forKey:", kind, _constant("CoreVideo", "kCVPixelBufferPixelFormatTypeKey"), 0)
+	_tell(output, "setVideoSettings:", wish, 0, 0)
+	for i in 0..len(_often) {
+		let words = split(_often[i], " ")
+		row[FUNCTIONS+i] = _in(words[0], words[1])
+	}
+	row[VIEWER] = _runtime("class_createInstance", _viewers(), native.cell(), 0, 0)
+	let mine: [long] = [native.at(viewer)]
+	native.copy(_runtime("object_getIndexedIvars", row[VIEWER], 0, 0, 0), native.at_longs(mine), native.cell())
+	let label = native.text("nemi.reel.camera")
+	row[QUEUE] = native.system("dispatch_queue_create", native.at_bytes(label), 0, 0)
+	_tell(output, "setSampleBufferDelegate:queue:", row[VIEWER], row[QUEUE], 0)
+	let taken = _yes(_tell(session, "canAddOutput:", output, 0, 0))
+	if taken { _tell(session, "addOutput:", output, 0, 0) }
+	_release(output)
+	_ask(session, "commitConfiguration")
+	if !taken { return "camera output refused by the session" }
+	let size = _size(_ask(camera, "activeFormat"))
+	row[WIDTH] = native.small(size)
+	row[HEIGHT] = native.small(size>>32)
+	_ask(session, "startRunning")
+	return ""
+}
+
+// The format closest to the wish, 0 when there is none
+fn _nearest(formats: long, width, height, fps: int) -> long {
+	var best = long(0)
+	var least = long(0)
+	for i in 0.._count(formats) {
+		let format = _item(formats, i)
+		let size = _size(format)
+		let fastest = _fastest(format)
+		var far = long(abs(native.small(size)-width)+abs(native.small(size>>32)-height))*1000
+		if fps>0&&fastest+0.5<f64(fps) { far += long((f64(fps)-fastest)*400.0) }
+		if best==0||far<least {
+			best = format
+			least = far
+		}
+	}
+	return best
+}
+
+fn _reaches(format: long, fps: int) -> bool {
+	let ranges = _ask(format, "videoSupportedFrameRateRanges")
+	for i in 0.._count(ranges) {
+		let range = _item(ranges, i)
+		if f64(fps)>=_rate(range, "minFrameRate")-0.01&&f64(fps)<=_rate(range, "maxFrameRate")+0.01 { return true }
+	}
+	return false
+}
+
+// No picture comes after this.
+fn stop(row: [long]) {
+	let pool = _runtime("objc_autoreleasePoolPush", 0, 0, 0, 0)
+	if row[SESSION]!=0 { _ask(row[SESSION], "stopRunning") } // waits for the last one
+	if row[VIEWER]!=0 {
+		let nobody: [long] = [0]
+		native.copy(_runtime("object_getIndexedIvars", row[VIEWER], 0, 0, 0), native.at_longs(nobody), native.cell())
+	}
+	_release(row[SESSION])
+	_release(row[VIEWER])
+	if row[QUEUE]!=0 { native.system("dispatch_release", row[QUEUE], 0, 0) }
+	for i in 0..FUNCTIONS { row[i] = 0 }
+	_runtime("objc_autoreleasePoolPop", pool, 0, 0, 0)
+}
+
+// Gives the planes of a picture: light, color, their distances from line to line, width, height, 1 when all 256 steps are used, microseconds.
+fn picture(row: [long], sample: ptr, take: fn(ptr, ptr, int, int, int, int, int, long)) {
+	let image = _do(row, IMAGE_OF, native.at(sample), 0)
+	if image==0||native.small(_do(row, LOCK, image, 1))!=0 { return }
+	let kind = _do(row, KIND_OF, image, 0)&0xffffffff
+	let width = native.small(_do(row, WIDTH_OF, image, 0))
+	let height = native.small(_do(row, HEIGHT_OF, image, 0))
+	let light = _do(row, PLANE, image, 0)
+	let color = _do(row, PLANE, image, 1)
+	if light!=0&&color!=0&&(kind==NV12||kind==NV12_FULL) {
+		let when: [long] = [0, 0, 0]
+		_moment(row[SHOWN_AT], native.at(sample), when)
+		take(native.pointer(light), native.pointer(color), native.small(_do(row, LINE, image, 0)), native.small(_do(row, LINE, image, 1)), width, height, kind==NV12_FULL ? 1 : 0, codecs_apple.micro(when[0], when[1], when[2], 0))
+	}
+	_do(row, UNLOCK, image, 1)
+}
+
+fn _do(row: [long], what: int, a, b: long) -> long { return row[what]==0 ? 0 : native.call(row[what], a, b, 0, 0, 0) }

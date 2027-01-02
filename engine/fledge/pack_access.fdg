@@ -1,0 +1,71 @@
+// Protected RPAK layout in PackCrypto.cpp and Pack.cpp. The host owns the
+// activated key, policy and scratch wiping. No key is kept by a directory.
+// GPU-TWIN and SIMD exempt for per-file IO. Reuse blake and sealing.
+use blake
+use encoding
+use pack_file as pack
+use sealing
+use zstd
+
+// Keep the callback specific to pack scratch. Generic byte sinks may
+// capture native pointers and cannot run in an actor streaming job.
+struct Scratch { bytes:[u8] }
+
+struct Access {
+	approve:fn([u8])->bool
+	open:fn([u8],[u8],[u8])->bool
+	wipe:fn(Scratch)
+}
+
+fn _hash(bytes:[u8],size:int) -> [u8] {
+	let out:[u8]=array(size,0)
+	blake.hash(out,[],bytes)
+	return out
+}
+
+fn directory_nonce(content:long) -> [u8] {
+	let data=encoding.bytes("aiverse-pack-toc-nonce-v1")
+	pack._put(data,content,8)
+	return _hash(data,24)
+}
+
+fn entry_nonce(content:long,chunk:int,offset:long) -> [u8] {
+	let data:[u8]=[]
+	pack._put(data,content,8)
+	push(data,chunk)
+	pack._put(data,offset,8)
+	return _hash(data,24)
+}
+
+fn approved(a:Access,head,table:str) -> bool {
+	let bytes=encoding.bytes("aiverse-protect-toc-v1"+head+table)
+	let digest=_hash(bytes,32)
+	a.wipe(Scratch {bytes})
+	return a.approve(digest)
+}
+
+// Hosts with a transient key can call this inside Access.open.
+fn unlock(key,out,once,raw:[u8]) -> bool =
+	len(key)==32&&len(once)==24&&len(raw)==len(out)+pack.MAC&&sealing.unseal(out,key,once,[],raw)
+
+fn decode(a:Access,once:[u8],raw:str,size:long,compressed:bool,what,denied:str) -> str! {
+	if len(raw)<pack.MAC { fail(denied) }
+	let plain:[u8]=array(len(raw)-pack.MAC,0)
+	if !a.open(plain,once,encoding.bytes(raw)) {
+		a.wipe(Scratch {bytes:plain})
+		fail(denied)
+	}
+	if compressed {
+		let decoded=zstd.bytes(str(plain),size)
+		a.wipe(Scratch {bytes:plain})
+		if let bytes=decoded { if len(bytes)==size { return str(bytes) } }
+		fail(what+" (decompression failed)")
+	}
+	if len(plain)!=size {
+		a.wipe(Scratch {bytes:plain})
+		fail(what+" (bad plaintext size)")
+	}
+	let value=str(plain)
+	a.wipe(Scratch {bytes:plain})
+	return value
+}

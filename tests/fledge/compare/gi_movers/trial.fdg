@@ -1,0 +1,210 @@
+use cast_rows
+use caster_refit
+use drawn_model
+use gi_movers
+use gi_tree
+use gpu
+use macro_profile
+use model_draft
+use model_trial
+
+struct Dice { x: long }
+fn some(d: Dice, n: long) -> int {
+	d.x = (d.x*1103515245+12345)&0x7FFFFFFF
+	return int((d.x>>4)%n)
+}
+fn number(d: Dice, span: int) -> f32 = f32(some(d, 2*span*1000+1)-span*1000)*f32(0.001)
+fn put(h: [long], n: long) { h[0] = (h[0]*1000003+(n&0xFFFFFFFFFF))&0xFFFFFFFFFFF }
+
+fn look(d: Dice) -> drawn_model.Look {
+	let l = model_trial.plain_look()
+	let odd = some(d, 90)
+	if odd==0 { l.alpha = model_draft.Alpha.Mask }
+	if odd==1 { l.clear = true }
+	if odd==2 { l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Other, quality: 0, moves: false, pictures: 0, linear: 0, paged: false, scatters: false } }
+	if odd==3 {
+		l.fine.mode = macro_profile.MacroMode.Granular
+		l.fine.density = 0.5
+		l.fine.relief = 0.004
+		l.fine.cell = 0.01
+		l.fine.small = 0.004
+		l.fine.large = 0.009
+		l.fine.tall = 0.004
+		l.fine.detail = 3
+	}
+	if odd==4 {
+		l.fine.mode = macro_profile.MacroMode.Height
+		l.fine.relief = 0.004
+		l.fine.detail = 3
+	}
+	if odd>84 { l.casts = false }
+	return l
+}
+
+fn place(d: Dice) -> mat4 {
+	let s = 1.0+number(d, 1)*0.5
+	let x = number(d, 9)
+	let y = number(d, 9)
+	let bad = some(d, 200)==0
+	return mat4(vec4(s, 0.25, 0.0, f32(bad ? 1.0 : 0.0)), vec4(0.0, 1.0, 0.5, 0.0), vec4(0.125, 0.0, s, 0.0), vec4(x, y, 3.0, 1.0))
+}
+
+struct Room { v, i: int }
+
+fn model(d: Dice, ids: [int], k: int, r: Room) -> drawn_model.Model {
+	let t = model_trial.model(model_trial.dice(1), k+1, false)
+	let m = drawn_model.Model { id: u64(k+1), path: "", nodes: [], order: [], rest: [], meshes: [], looks: [], skins: [], rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: false,
+		in_clusters: false, alias: false, vertices: ids[3*k], indices: ids[3*k+1], shapes: 0, pool: false, base_vertex: 0, first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 30.0, baked: [], has_baked: false, shape_change: 1, look_change: 1 }
+	let looks = 1+some(d, 3)
+	for _ in 0..looks { push(m.looks, look(d)) }
+	let meshes = 1+some(d, 2)
+	for _ in 0..meshes {
+		let parts: [drawn_model.Part] = []
+		let n = 1+some(d, 3)
+		for _ in 0..n {
+			var count = 3*(1+some(d, 20))
+			let odd = some(d, 120)
+			if odd==0 { count = 0 }
+			if odd==1 { count += 1 }
+			let material = odd==2 ? looks : some(d, looks)
+			push(parts, drawn_model.Part { first: u32(r.i), count: u32(count), first_vertex: u32(r.v), vertices: odd==3 ? u32(0) : u32(count), material, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0, has_page: false, in_shadow_batch: false })
+			r.i += count
+			r.v += count
+		}
+		push(m.meshes, drawn_model.Mesh { parts, shadow: t.meshes[0].shadow, batches: [], simpler: [], low: vec3(0.0), high: vec3(0.0), bends: false })
+	}
+	let nodes = 1+some(d, 3)
+	for _ in 0..nodes {
+		let which = some(d, meshes*4)
+		let odd = some(d, 150)
+		push(m.nodes, drawn_model.Node { mesh: odd==1 ? meshes : which<meshes ? -1 : which%meshes, skin: odd==0 ? 0 : -1, loose: false, bent: [] })
+		push(m.rest, place(d))
+	}
+	let odd = some(d, 80)
+	if odd==0 { m.pool = true }
+	if odd==1 { m.base_vertex = 3 }
+	if odd==2 { push(m.skins, drawn_model.Skin { nodes: [], back: [] }) }
+	return m
+}
+
+fn draw(d: Dice, m: drawn_model.Model, stream: int, v: int) -> drawn_model.Draw {
+	let x = drawn_model.new_draw(m, place(d))
+	let all = [0, 1, 4, 64, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 16, 8]
+	x.flags = all[some(d, 20)]
+	x.layers = long(1+some(d, 3))
+	let odd = some(d, 100)
+	if odd==0 { x.tint = vec4(1.0, 1.0, 1.0, 0.5) }
+	if odd==1 { x.burnt = 0.5 }
+	if odd==2 { x.moves = true }
+	if odd==3 { x.variant = 1 }
+	if odd==4 { x.nodes = [1] }
+	if odd==5 { x.places = [mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0)] }
+	if odd>5&&odd<30 { x.places = map(m.nodes, n => place(d)) }
+	if odd>=30&&odd<40 { x.only_material = some(d, 3) }
+	if odd>=40&&odd<50 { x.materials = [1, 0] }
+	if odd>=50&&odd<60 {
+		let n = 1+some(d, 3)
+		for _ in 0..n { push(x.looks, look(d)) }
+	}
+	let much: int = odd==60 ? v-1 : v
+	if odd!=61 { x.stream = drawn_model.Stream { buffer: stream, count: u32(much) } }
+	return x
+}
+
+@export(gi_trial_movers) fn gi_trial_movers(door: ptr, seed: int, ids: [int], tick: fn(int), h: [long]) {
+	let d = Dice { x: long(seed) }
+	let g = gpu.Gpu { door }
+	let spans: [gi_movers.Span] = []
+	let models: [drawn_model.Model] = []
+	let rooms: [Room] = []
+	for k in 0..3 {
+		push(rooms, Room { v: 0, i: 0 })
+		push(models, model(d, ids, k, rooms[k]))
+	}
+	let scene: long = 7
+	let limit = some(d, 9)==0 ? 60 : 4000
+	let draws = some(d, 5)
+	for _ in 0..draws {
+		let k = some(d, 3)
+		let ok = gi_movers.add_spans(g, draw(d, models[k], ids[3*k+2], rooms[k].v), 1, scene, limit, spans)
+		put(h, ok ? 1 : 0)
+		put(h, len(spans))
+		h[1] += ok ? 1 : 0
+	}
+	for s in spans {
+		put(h, s.node*100+s.part)
+		put(h, gpu.bits(s.world[3].x))
+	}
+	let change = some(d, 40)
+	if change==0 { models[0].shape_change += 1 }
+	if change==1 { models[1].look_change += 1 }
+	if change==2 { tick(1) }
+	let revision: long = 3
+	let groups: [gi_movers.Groups] = []
+	let many = some(d, 3)
+	for c in 0..many {
+		let numbers = array(32, 0)
+		for i in 0..16 { numbers[i] = some(d, 1000) }
+		numbers[16] = some(d, 50)==0 ? 2049 : 1+some(d, 30)
+		numbers[18] = 1+some(d, 200)
+		numbers[19] = some(d, 60)
+		for i in 20..29 { numbers[i] = 1+some(d, 30) }
+		let odd = some(d, 60)
+		let b = 9+5*c
+		let still = some(d, 40)!=0
+		push(groups, gi_movers.Groups {
+			stamp: gi_movers.stamp(g, scene, odd==0 ? 4 : revision), numbers, still: (a, b2, c2) => still&&b2==scene
+			buffers: caster_refit.CasterGroups { pool: ids[b], facts: ids[b+1], ranges: odd==1 ? ids[11] : ids[b+2], counters: ids[b+3], offsets: odd==2 ? ids[2] : odd==3 ? ids[b] : ids[b+4] }
+		})
+	}
+	let posed: [gi_movers.Posed] = []
+	let bodies = some(d, 3)
+	for c in 0..bodies {
+		let odd = some(d, 60)
+		let b = 19+3*c
+		let tris = 1+some(d, 90)
+		let vertices = odd==0 ? 1048577 : 1+some(d, 500)
+		let still = some(d, 40)!=0
+		let sources = [ids[b], odd==1 ? ids[25] : ids[b+1], odd==2 ? ids[26] : ids[b+2]]
+		push(posed, gi_movers.Posed {
+			stamp: gi_movers.stamp(g, scene, revision), owner: odd==3 ? 2 : 1, capture: odd==4 ? 1 : c+1, tris, vertices, sources, still: (a, b2, c2) => still, owns: x => x==ids[25]
+			write: (g2, kernel, s, r, to) => write(g2, kernel, to, tris, sources[1])
+		})
+	}
+	let known: [gi_tree.GiTri] = []
+	let n = some(d, 30)
+	for i in 0..n {
+		let x = number(d, 9)
+		let bad = some(d, 900)==0
+		push(known, gi_tree.GiTri { a: vec4(x, 0.0, 1.0, 0.0), b: vec4(x+1.0, 0.5, 0.0, 0.0), c: vec4(x, 1.0, 0.0, 0.0), color: vec4(f32(bad ? -1.0 : 0.5), 0.25, 0.125, 0.0) })
+	}
+	let all = gi_movers.Movers { known, spans, groups, posed }
+	let total = gi_movers.count(all, limit)
+	put(h, total)
+	let sources = gi_movers.are_sources_now(g, all, scene, revision)
+	put(h, sources ? 1 : 0)
+	var beside: gi_movers.Beside? = none
+	if some(d, 2)==0&&total>0 {
+		let told = some(d, 20)==0&&total<4000 ? total+1 : total
+		let words = cast_rows.words(told, [], [], [], [])
+		let rows = array(((words+3)/4+1)*12, 0)
+		cast_rows.write(0x414c5048, told, [], [], [], [], rows, [])
+		let fits = some(d, 30)!=0
+		beside = gi_movers.Beside { words: rows, fits: t => fits, still: (a, b, c) => true }
+	}
+	let kernels = caster_refit.CasterKernels { spans: 61, refit: 62, scan: some(d, 60)==0 ? 0 : 63, groups: some(d, 60)==0 ? 62 : 64 }
+	let wrong = some(d, 50)
+	let buffers = caster_refit.CasterBuffers { triangles: wrong==0 ? ids[2] : wrong==1 ? ids[9] : wrong==2 ? ids[25] : ids[26], nodes: wrong==3 ? ids[26] : ids[27], state: wrong==4 ? ids[19] : ids[28] }
+	if let m = gi_movers.encode(g, all, kernels, buffers, scene, revision, limit, beside) {
+		put(h, m.tris*1000+m.nodes)
+		put(h, m.fence)
+		h[2] += 1
+		h[3] += len(spans)
+		h[4] += len(groups)
+		h[5] += len(posed)
+	} else {
+		put(h, 5)
+	}
+}
+
+fn write(g: gpu.Gpu, kernel: int, to: gi_movers.Place, tris, source: int) -> bool = gpu.run(g, kernel, [to.triangles, source, to.state], [u32(to.first), u32(to.total)], tris, 1)

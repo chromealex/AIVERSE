@@ -1,0 +1,176 @@
+// WorldProcessesPlanetForestPipeline.h. GPU-TWIN and SIMD exempt for
+// ordered publication. Growth, decay and routing keep their own kernels.
+use dead_wood
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_banks as banks
+use game/process_climate as climate
+use game/process_consequences as bodies
+use game/process_deadwood as wood
+use game/process_ecology as ecology
+use game/process_evolve as regions
+use game/process_forest_config as policy
+use game/process_forest_falls as falls
+use game/process_forest_placement as placement
+use game/process_roots as roots
+use game/process_harvest as harvest
+use plant_soil as soil
+use game/surface
+use game/vec
+use game_data as data
+use processes
+
+const ID = "worldprocess.planet_forest_pipeline"
+const MAXIMUM:u64 = 18446744073709551615
+
+struct Status {
+	attempt,success:long
+	completed,rejected,births,deaths,decayed,absorbed,advected:u64
+}
+
+struct Runtime {
+	status:Status?
+	cfg:policy.Config
+	weather:[climate.Mapping]
+	areas:regions.Runtime?
+	plants:placement.Runtime
+	growth:ecology.Runtime
+	dead:wood.Runtime
+	physical:bodies.Runtime?
+	cuts:harvest.Runtime?
+}
+
+// Only projects registering terraweave.forest_harvest during setup opt in.
+// Always resolve the runtime again after a restore.
+fn harvested(p:Runtime,id:soil.PlantId) -> bool {
+	if let r = p.cuts { if let s = r.state { return harvest.harvested(s,id) } }
+	return false
+}
+
+fn fresh() -> Status = Status {attempt:processes.NEVER,success:processes.NEVER,completed:0,rejected:0,births:0,deaths:0,decayed:0,absorbed:0,advected:0}
+
+fn io(a:ar.Archive,x:Status) -> Status {
+	let attempt = ar.half(a,x.attempt)
+	let success = ar.half(a,x.success)
+	let completed = ar.unsigned(a,x.completed)
+	let rejected = ar.unsigned(a,x.rejected)
+	let births = ar.unsigned(a,x.births)
+	let deaths = ar.unsigned(a,x.deaths)
+	let decayed = ar.unsigned(a,x.decayed)
+	let absorbed = ar.unsigned(a,x.absorbed)
+	let advected = ar.unsigned(a,x.advected)
+	if !a.writing&&success!=processes.NEVER&&(attempt==processes.NEVER||success>attempt) { ar.fail(a) }
+	return Status {attempt,success,completed,rejected,births,deaths,decayed,absorbed,advected}
+}
+
+fn _permille(n:num.Num) -> int = int(max(0,min(1000,num.cut(n*num.of(1000)))))
+
+fn _decay(b:climate.Batch,id:str,pos:vec.V3) -> dead_wood.WoodWeather {
+	if let o = climate.at(b,id,pos) {
+		return dead_wood.WoodWeather {warm:int(max(-8000,min(7000,num.cut(o.warm*num.of(100))))),damp:_permille(o.wet)}
+	}
+	return dead_wood.WoodWeather {warm:2000,damp:700}
+}
+
+fn _rain(b:climate.Batch,id:str,pos:vec.V3) -> wood.Weather {
+	if let o = climate.at(b,id,pos) { return wood.Weather {rain:_permille(o.rain),damp:_permille(o.wet)} }
+	return wood.Weather {rain:0,damp:700}
+}
+
+fn _add(total,delta:u64) -> u64? {
+	if delta>MAXIMUM-total { return none }
+	return total+delta
+}
+
+fn _batch(g:game.Game,s:surface.Surface,p:Runtime,h:Status,decay,nutrient:bool) -> Status? {
+	var tick:u64 = 0
+	if let n = g.nature { tick = n.tick }
+	let b = climate.prepare(g,s,p.weather,p.areas,tick)?
+	let cfg = p.cfg
+	let state = p.plants.authority.state?
+	// advance returns an isolated copy even on steps between growth ticks.
+	let next = ecology.advance(g,s,p.growth.state?,state.land,p.plants.roots.delivery?,p.dead.value?,cfg,g.tick,
+		(sites,base)=>climate.sample(b,sites,base),id=>harvested(p,id))?
+	let v = next.wood?
+	let c = wood.Context {g,s,land:next.land,delivery:next.delivery,lives:next.state.plants,tick:g.tick}
+	var decayed = h.decayed
+	var absorbed = h.absorbed
+	var advected = h.advected
+	if decay {
+		let result = wood.decay(v,c,cfg.decay,(id,pos)=>_decay(b,id,pos))?
+		decayed = _add(decayed,result.decayed)?
+	}
+	var staged:bodies.Resource? = none
+	if let owner = p.physical { staged = bodies.clone(owner.value?) }
+	if !falls.step_with(c,next.state,v,cfg,staged) { return none }
+	if nutrient {
+		let result = wood.nutrients(v,c,cfg.nutrient,(id,pos)=>_rain(b,id,pos),p.cuts==none ? none : (id=>harvested(p,id)))?
+		absorbed = _add(absorbed,result.absorbed)?
+		advected = _add(advected,result.advected)?
+	}
+	if b.comparisons>climate.LIMIT { return none }
+	let completed = _add(h.completed,1)?
+	let births = _add(h.births,u64(len(next.born)))?
+	let deaths = _add(h.deaths,u64(len(next.died)))?
+	if let owner = p.physical { owner.value = staged }
+	state.land = c.land
+	p.plants.roots.delivery = c.delivery
+	p.dead.value = v
+	p.growth.state = next.state
+	return Status {attempt:g.tick,success:g.tick,completed,rejected:h.rejected,births,deaths,decayed,absorbed,advected}
+}
+
+fn _due(begun:bool,last,now:u64,interval:int) -> bool = !begun||now>=last&&now-last>=u64(interval)
+
+fn advance(g:game.Game,s:surface.Surface,p:Runtime) -> bool {
+	if p.status==none||p.dead.value==none||g.tick>=processes.NEVER { return false }
+	let h = pairs.the(p.status)
+	let cfg = p.cfg
+	if h.attempt!=processes.NEVER&&h.attempt>=g.tick||cfg.growth<=0||cfg.decay<=0||cfg.nutrient<=0 { return false }
+	let v = pairs.the(p.dead.value)
+	let now = u64(g.tick)
+	let decay = _due(v.initialized,v.last,now,cfg.decay)
+	let nutrient = _due(v.nutrient_initialized,v.last_nutrient,now,cfg.nutrient)
+	if let e = p.growth.state {
+		if !decay&&!nutrient&&!_due(e.initialized,e.last,now,cfg.growth) { return true }
+	}
+	h.attempt = g.tick
+	if let result = _batch(g,s,p,h,decay,nutrient) {
+		p.status = result
+		return true
+	}
+	if h.rejected<MAXIMUM { h.rejected += 1 }
+	return false
+}
+
+fn _tick(g:game.Game,p:Runtime) {
+	if let state = g.state { if let s = state.grid.surf { advance(g,s,p) } }
+}
+
+fn _set(p:Runtime,x:Status?) { p.status = x }
+
+fn install(r:run.Run,doc,map_:data.Node,placed:[pools.Entity],areas:regions.Runtime?,edges:banks.Runtime?) -> Runtime! {
+	let cfg = policy.parse(doc,map_)?
+	let places = placement.prepare(r,map_,placed)?
+	for body in places.s.bodies {
+		if !has(cfg.scales,body.id) { cfg.scales[body.id] = num.ratio(6,100) }
+	}
+	let weather = climate.parse(places,doc)?
+	var existing:roots.Runtime? = none
+	if let e = edges { existing = e.roots_owner }
+	let plants = placement.install(r,places,doc,cfg,existing)?
+	if let e = edges { e.trees = plants.authority }
+	let growth = ecology.install(r)?
+	let dead = wood.install(r,places.s,cfg.baseline)?
+	var physical:bodies.Runtime? = none
+	if len(cfg.bodies)>0 { physical = bodies.install(r)? }
+	let p = Runtime {status:fresh(),cfg,weather,areas,plants,growth,dead,physical,cuts:none}
+	kept.resource(r.parts,ID,1,()=>p.status,x=>_set(p,x),fresh,io)
+	run.add(r,ID,false,g=>_tick(g,p))
+	return p
+}

@@ -1,0 +1,48 @@
+use cast_rows
+use gi_holes
+use gi_tree
+
+@export(gi_trial_holes) fn gi_trial_holes(tris: [gi_tree.GiTri], covers: [cast_rows.CastCover], pictures: [cast_rows.CastPicture], levels: [cast_rows.CastLevel], bytes: [u8], reliefs: [cast_rows.CastRelief], heights, normals, rays, out: [f32]) -> bool {
+	let all: [gi_holes.Picture] = []
+	var at = 0
+	for p in pictures {
+		let l: [gi_holes.Level] = []
+		for i in p.first..p.first+p.count {
+			push(l, gi_holes.Level { width: levels[i].width, height: levels[i].height, alpha: bytes[at..at+int(levels[i].bytes)] })
+			at += int(levels[i].bytes)
+		}
+		push(all, gi_holes.Picture { filter: p.filter, repeat_u: p.repeat_u!=0, repeat_v: p.repeat_v!=0, levels: l })
+	}
+	let ground: [gi_holes.Relief] = []
+	at = 0
+	for r in reliefs {
+		let n = r.picture.width*r.picture.height
+		push(ground, gi_holes.Relief { material: r.material, heights: heights[at..at+n], normals: normals[3*at..3*(at+n)], picture: r.picture, grains: r.grains })
+		at += n
+	}
+	if let h = gi_holes.build(copy(tris), copy(covers), all, ground) {
+		out[0] = f32(h.bytes)
+		out[1] = f32(h.relief_bytes)
+		out[2] = gi_holes.padding(h)
+		out[3] = f32(h.up.grains)
+		out[4] = f32(h.up.reliefs)
+		for i in 0..len(rays)/10 {
+			let r = i*10
+			let o = 5+i*9
+			let hit = gi_holes.trace(h, vec3(f32(rays[r]), f32(rays[r+1]), f32(rays[r+2])), vec3(f32(rays[r+3]), f32(rays[r+4]), f32(rays[r+5])), rays[r+6], rays[r+7], vec2(f32(rays[r+8]), f32(rays[r+9])))
+			if let x = hit {
+				out[o] = 1.0
+				out[o+1] = x.distance
+				out[o+2] = x.normal.x
+				out[o+3] = x.normal.y
+				out[o+4] = x.normal.z
+				out[o+5] = x.color.x
+				out[o+6] = x.color.z
+				out[o+7] = f32(x.tris)
+				out[o+8] = f32(x.nodes)
+			}
+		}
+		return true
+	}
+	return false
+}

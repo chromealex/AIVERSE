@@ -1,0 +1,43 @@
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/pools
+use game/process_bank_config as banks
+use game/process_fracture as structure
+use game/process_map as doc
+use game_data as data
+use process
+
+fn _file(name: str) -> data.Node! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+}
+
+fn _fixture(r: run.Run,m: data.Node,placed: [pools.Entity]) -> ! {
+	let plan = doc.prepare(r.g.living,m,data.new_object(),placed,(e,k)=>false)?
+	let graph = structure.bind(r,plan.items)?
+	let cfg = data.parse("{\"intervalTicks\":2,\"banks\":[{\"entity\":\"local_slot\",\"soil\":0}],\"foundations\":[\"station\"]}")?
+	let c = banks.parse(r.g,m,cfg,placed,graph)?
+	assert c.interval==2&&c.ms==100&&c.limit==1000000000
+	assert c.banks[0].entity==placed[4]&&c.banks[0].soil.body_id=="terra"&&c.banks[0].soil.soil==0
+	assert len(c.foundations)==1&&pools.of_world(c.foundations[0].member)==placed[0]
+	for invalid in ["{\"banks\":[]}","{\"intervalTicks\":21,\"banks\":[{}]}","{\"intervalTicks\":1.5,\"banks\":[{}]}",
+		"{\"banks\":[{\"entity\":\"local_slot\"},{\"entity\":\"local_slot\"}]}",
+		"{\"banks\":[{\"entity\":\"local_slot\",\"shieldPermille\":1001}]}",
+		"{\"banks\":[{\"entity\":\"none\"}]}","{\"banks\":[{\"entity\":\"local_slot\"}],\"foundations\":[\"local_slot\"]}"] {
+		if let _ = banks.parse(r.g,m,data.parse(invalid)?,placed,graph) { assert false } else why { assert starts_with(why,"planetBanks") }
+	}
+}
+
+test "planet bank config resolves the scheduled demo fixtures before registration" {
+	let rules = _file("rules.json")?
+	let m = _file("maps/planet.json")?
+	data.put(rules,"terrain",data.parse("{\"model\":\"heightfield\"}")?)
+	let terra = data.member(data.member(m,"world"),"bodies").items[0]
+	data.put(terra,"seaLevel",data.number_of(4))
+	data.put(terra,"nereid",data.parse("{\"current\":5,\"conserveVolume\":true}")?)
+	let p = setup.begin_with(setup.Wish {
+		rules:data.write(rules),map_:data.write(m),seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	},(r,s,defs,map_,placed)=>_fixture(r,map_,placed))?
+	assert len(p.placed)==8
+}

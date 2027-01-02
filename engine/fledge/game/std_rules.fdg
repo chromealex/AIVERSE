@@ -287,6 +287,18 @@ fn sys_wave_rules(g: game.Game) {
 	}
 }
 
+// ScriptStd.cpp rDefeat and the normal victory pass both honor DefeatGuard.
+// ScriptApi.cpp gDefeat instead forces the loss of a live player.
+fn defeat(g: game.Game, slot: int, reason: long) -> bool {
+	if let p = outside.simulation_player(g,slot) {
+		if !game_core.defeat_allowed(g,p.slot) { return false }
+		p.alive = false
+		events.emit(g,simulation.sim_event_with(components.EV_PLAYER_DEFEATED,p.slot,pools.nobody(),pools.nobody(),reason,vec.new_v3()))
+		return true
+	}
+	return false
+}
+
 fn sys_victory_rules(g: game.Game) {
 	let gs = game_core.state(g)
 	if gs.winner_team>=0||raid_queries.raid_active(g) {
@@ -295,13 +307,7 @@ fn sys_victory_rules(g: game.Game) {
 	// extraction raids decide the match themselves (Raid.cpp)
 	let m = read_match(g)
 	for slot in outside.match_rules_lost_sides(m.rules, m.sides, m.tickets) {
-		let p = outside.simulation_player(g, slot)
-		if !game_core.defeat_allowed(g, pairs.the(p).slot) {
-			continue
-		}
-		// game code may keep a side in the match (DefeatGuard)
-		pairs.the(p).alive = false
-		events.emit(g, simulation.sim_event_with(components.EV_PLAYER_DEFEATED, pairs.the(p).slot, pools.nobody(), pools.nobody(), 0, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		if !defeat(g,slot,0) { continue }
 		for side in m.sides {
 			if side.slot==slot {
 				side.alive = 0

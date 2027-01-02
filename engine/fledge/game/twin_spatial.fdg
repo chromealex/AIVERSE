@@ -1,0 +1,92 @@
+// ScriptTerritory.cpp and ScriptRoutes.cpp. Keep validation order and Lua
+// return arities here. The match owners perform movement, paint and route
+// calculations. Serial Lua projection is SIMD/GPU-TWIN exempt.
+use game/dungeon
+use game/game
+use game/game_core as core
+use game/num
+use game/pools
+use game/routes
+use game/rule_api as rules
+use game/twin_actions as unit
+use game/twin_api as api
+use game/twin_tick as vm
+use game/vec
+
+fn _point(args:[vm.Value],i:int) -> vec.V3! {
+	let x=vm._coord(args,i,"x")?
+	return rules.at(x,vm._coord(args,i+1,"z")?)
+}
+
+fn _route(g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let first=vm._at(args,0)
+	let second=vm._at(args,1)
+	if first.kind!=vm.INTEGER||second.kind!=vm.INTEGER { fail(name[5..]+": expected two entities") }
+	let a=unit._entity(first)
+	let b=unit._entity(second)
+	if name=="game.can_send" {
+		return [vm._bool(pools.alive(g.living,a)&&pools.alive(g.living,b)&&pools.has(g.garrison,a)&&pools.has(g.garrison,b)&&routes.may_send(g,a,b))]
+	}
+	let length=routes.lane_length(g,a,b)
+	return [length<num.zero() ? vm._nil() : vm._fx(length)]
+}
+
+fn _screen(g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	if name=="game.on_screen" { return [vm._bool(routes.within_screen(g,_point(args,0)?))] }
+	let center=[vec.new_v3()]
+	let size=[vec.new_v2()]
+	if name=="game.set_screen" {
+		let p=_point(args,0)?
+		if !routes.match_screen(g,center,size) { fail("set_screen: the map has no \"screen\" or map scroller") }
+		routes.set_screen_center(g,p)
+		return []
+	}
+	if !routes.match_screen(g,center,size) { return [vm._nil()] }
+	return [vm._fx(center[0].x),vm._fx(center[0].z),vm._fx(size[0].x),vm._fx(size[0].y)]
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	if name=="game.can_send"||name=="game.route_length" { return _route(g,name,args)? }
+	if name=="game.screen"||name=="game.on_screen"||name=="game.set_screen" { return _screen(g,name,args)? }
+	let first=vm._at(args,0)
+	if name=="game.order_target" {
+		if let p=rules.order_target(g,unit._entity(first)) { return [vm._fx(p.x),vm._fx(p.z)] }
+		return [vm._nil()]
+	}
+	if name!="game.territory_count"&&core.state(g).grid.surf!=none {
+		fail("territory brush/formation API requires a flat map")
+	}
+	if name=="game.territory_at" {
+		let owner=rules.territory_at(g,_point(args,0)?)
+		return [owner<0 ? vm._nil() : vm._number(owner)]
+	}
+	if name=="game.set_position" {
+		let e=unit._entity(first)
+		if !rules.lives(g,e)||!pools.has(g.mobile,e) { return [vm._bool(false)] }
+		return [vm._bool(rules.set_position(g,e,_point(args,1)?))]
+	}
+	let slot=vm._lookup_index("player",first)?
+	if slot<0||slot>254||slot!=0&&api.player(g,slot)==none { fail("unknown territory player") }
+	let player=int(slot)
+	if name=="game.territory_count" { return [vm._number(dungeon.territory_cell_count(g,player))] }
+	if name=="game.frontier" {
+		let out=vm._record(h,{})
+		// Retain the complete frontier while allocating Lua records.
+		// Bind positions to the native edge order, independent of table size.
+		let edges=rules.frontier(g,player)
+		let sequence=h.records[int(out.n)].sequence
+		for i in 0..len(edges) {
+			let edge=edges[i]
+			vm._slots(h,6)?
+			sequence[long(i)+1]=vm._record(h,{"x":vm._fx(edge.x),"z":vm._fx(edge.z),"nx":vm._number(edge.out_x),
+				"nz":vm._number(edge.out_z),"owner":vm._number(edge.owner),"cell":vm._number(edge.cell)})
+		}
+		return [out]
+	}
+	if name!="game.paint_territory" { fail("unknown territory query") }
+	let p=_point(args,1)?
+	let radius=vm._coord(args,3,"radius")?
+	if !core.rules(g).territory.enabled { fail("paint_territory requires rules.territory") }
+	if radius<num.zero()||radius>num.of(64) { fail("territory brush radius must be between 0 and 64") }
+	return [vm._number(rules.paint_territory(g,player,p,radius,vm._truth(vm._at(args,4))))]
+}

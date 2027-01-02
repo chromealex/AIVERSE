@@ -1,0 +1,54 @@
+use game/game
+use game/headless_project as projects
+use game/match_run as run
+use game/computer_player_host as bots
+use headless_options as cli
+use relaunch
+use fs
+use game/num
+
+fn _read(name:str) -> str! = fs.read(name,0,fs.info(name)?.size)?
+
+// On 64-bit Darwin the two timevals precede ru_maxrss (bytes).
+// Increases are attributed to the system active at each new peak.
+// This includes other threads and does not count individual allocations.
+if target.os=="macos" {
+	extern fn _usage(who:int,stats:[long])->int = "getrusage"
+} else {
+	fn _usage(who:int,stats:[long])->int = -1
+}
+
+fn monitor(s:run.System,tot:[long],i:int,buf:[long],g:game.Game) {
+	let inner = s.run
+	assert _usage(0,buf)==0
+	let before = buf[4]
+	inner(g)
+	assert _usage(0,buf)==0
+	tot[i] += buf[4]-before
+}
+
+fn wrap(s:run.System,tot:[long],i:int,buf:[long])->run.System {
+	return run.System {name:s.name,access:s.access,always:s.always,run:g => monitor(s,tot,i,buf,g)}
+}
+
+fn main() {
+	assert target.os=="macos"&&!num.FLOAT&&len(args())==1
+	let a = cli.parse(["--seed","2"],args()[0]+"/tests/checksums/games/lua_lab")?
+	let p = projects.open(a,_read)?
+	let seats = run.seats(p.run)
+	let r = p.run
+	let buf:[long] = array(32,0)
+	let tot:[long] = array(len(r.systems),0)
+	for j in 0..len(r.systems) { r.systems[j] = wrap(r.systems[j],tot,j,buf) }
+	for i in 0..5001 {
+		if i%1000==0||i==20 {
+			print($"tick {i} {relaunch.hex16(run.checksum(p.run))}")
+			if i==5000 { break }
+		}
+		if run.result(p.run)!=0 { break }
+		for seat in seats { bots.computer_player_update(p.run.g,seat.slot,2) }
+		assert run.step(p.run)
+	}
+	assert r.g.tick==5000&&relaunch.hex16(run.checksum(r))=="17db6ebe80f94a7e"
+	for j in 0..len(r.systems) { print($"{r.systems[j].name} {tot[j]/1024} KiB") }
+}

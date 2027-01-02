@@ -1,0 +1,174 @@
+// tests/checksums/games/lua_lab/bench/scripts/bench.lua.
+// GPU-TWIN and SIMD exempt: ordered calls to the scripting API and script tables.
+use game/chance
+use game/components
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/gameplay_actions as actions
+use game/helpers
+use game/map_grid as grid
+use game/num
+use game/pools
+use game/rule_api as api
+use game/rule_scripts as rules
+use game/tables as tab
+use game/vec
+
+const FIELD = 64
+
+fn register(s:rules.Scripts) {
+	rules.on(s,"start",_start)
+	rules.on(s,"tick",_tick)
+}
+
+fn _start(g:game.Game,event:rules.Event) {
+	let state = rules.state(g)
+	let n = num.cut(api.variable(g,"bench_n"))
+	let mode = num.cut(api.variable(g,"bench_mode"))
+	tab.set_whole(state,"mode",mode)
+	var side:long = 1
+	while side*side<n { side++ }
+	// The Lua script deliberately bases both axes on the width.
+	let left = core.state(g).grid.w-side
+	let origin = left>=0 ? left/2 : -((1-left)/2)
+	var spawned = 0
+	if n>0 {
+		let dummy = api.unit_type(g,"dummy")
+		for i in 0..int(n) {
+			let x = num.of(origin+i%side)+num.ratio(1,2)
+			let z = num.of(origin+i/side)+num.ratio(1,2)
+			if api.spawn(g,dummy,0,api.at(x,z))!=pools.nobody() { spawned++ }
+		}
+	}
+	tab.put(state,"u",tab.Group(tab.table()))
+	tab.set_number(state,"sum",num.zero())
+	if mode==5 {
+		let f = tab.table()
+		for i in 1..FIELD*FIELD+1 { tab.put_at(f,i,tab.Whole(i*7919%1000)) }
+		tab.put(state,"f",tab.Group(f))
+	}
+	rules.say(g,$"bench: n={n} spawned={spawned} mode={mode}")
+}
+
+fn _record(g:game.Game,e:pools.Entity,t:tab.Table) {
+	let p = api.place(g,e)
+	tab.set_number(t,"x",p.x)
+	tab.set_number(t,"z",p.z)
+	tab.set_number(t,"hp",pools.get(g.unit,e).hp)
+}
+
+// ScriptApi.cpp gUnit. This benchmark asks for the whole table even though
+// the only field read back by its script is hp.
+fn _unit(g:game.Game,e:pools.Entity) -> tab.Table {
+	let t = tab.table()
+	let r = core.rules(g)
+	let u = pools.get(g.unit,e)
+	let kind = r.types[u.type_]
+	tab.set_unit(t,"id",e)
+	tab.set_text(t,"type",kind.id)
+	tab.set_text(t,"name",kind.name)
+	tab.set_whole(t,"owner",api.owner(g,e))
+	_record(g,e,t)
+	tab.set_number(t,"y",api.place(g,e).y)
+	tab.set_number(t,"max_hp",core.stat(g,e,defs.Stat.MaxHp))
+	tab.set_number(t,"energy",u.energy)
+	tab.set_flag(t,"structure",kind.structure)
+	tab.set_flag(t,"under_construction",u.flags&components.UNIT_UNDER_CONSTRUCTION!=0)
+	tab.set_flag(t,"alive",u.hp>num.zero())
+	if let h = pools.find(g.hero,e) { tab.set_whole(t,"level",h.level) }
+	if let a = pools.find(g.garrison,e) { tab.set_whole(t,"garrison",a.count_) }
+	let tags = tab.group(t,"tags")
+	for i in 0..min(len(r.tag_names),64) {
+		if kind.tags&(u64(1)<<u64(i))!=0 { tab.add(tags,tab.Text(r.tag_names[i])) }
+	}
+	let statuses = tab.group(t,"statuses")
+	if let list = pools.find(g.statuses,e) {
+		for item in list.list {
+			if item.def>=0&&item.def<len(r.statuses) { tab.add(statuses,tab.Text(r.statuses[item.def].id)) }
+		}
+	}
+	return t
+}
+
+fn _cell(f:tab.Table,i:int) -> long = tab.as_whole(tab.of(f,i),0)
+
+fn _diffuse(state:tab.Table) {
+	let f = tab.group(state,"f")
+	let next = tab.table()
+	// Read each input once, including the halo looked up by the Lua
+	// handler. Linear neighbours cross a row at cells 64 and 65.
+	let n = FIELD*FIELD
+	let cells = array(n+2*FIELD,long(0))
+	for j in 0..len(cells) { cells[j] = _cell(f,j+1-FIELD) }
+	for i in 1..n+1 {
+		let j = i+FIELD-1
+		let value = cells[j]*4+cells[j-1]+cells[j+1]+cells[j-FIELD]+cells[j+FIELD]
+		tab.put_at(next,i,tab.Whole(value/8))
+	}
+	tab.put(state,"f",tab.Group(next))
+}
+
+fn _count(g:game.Game,center:vec.V3,e:pools.Entity,total:[long]) {
+	if helpers.dist2_d(api.place(g,e),center)<=num.of(3) { total[0]++ }
+}
+
+fn _near(g:game.Game,units:[pools.Entity]) -> long {
+	// ScriptApi.cpp builds a fresh index after spawn. Queries include
+	// structures and the centre itself. Only the centres are filtered.
+	let map_ = core.state(g).grid
+	// Radius three fits a 3x3 neighbourhood of four-unit cells.
+	// Keep the coarser index for large sparse worlds and spherical maps.
+	let cell = map_.surf==none&&max(map_.w,map_.h)<=256 ? 4 : 8
+	let index = grid.SpatialHash {cell,w:0,h:0,buckets:[],used:[],surf:map_.surf}
+	grid.spatial_hash_reset(index,map_.w,map_.h,cell)
+	for e in api.units(g,api.any_unit()) { grid.insert_(index,e,api.place(g,e)) }
+	let total:[long] = [0]
+	for i in 0..min(100,len(units)) {
+		let center = api.place(g,units[i])
+		grid.query32(index,center,num.of(3),e=>_count(g,center,e,total))
+	}
+	return total[0]
+}
+
+fn _tick(g:game.Game,event:rules.Event) {
+	let state = rules.state(g)
+	let mode = tab.whole(state,"mode")
+	if mode==5 { _diffuse(state); return }
+	if mode<1||mode>7||mode==4&&event.tick%20!=0 { return }
+	let f = api.any_unit()
+	f.kind = api.Kind.Units
+	if mode==4 { f.owner = 0 }
+	let units = api.units(g,f)
+	if mode==1 {
+		var sum = num.zero()
+		for e in units {
+			let p = api.place(g,e)
+			sum = sum+p.x+p.z+pools.get(g.unit,e).hp
+		}
+		tab.set_number(state,"sum",sum)
+	} else if mode==2 {
+		var count = 0
+		for e in units { if tab.number(_unit(g,e),"hp")>num.of(50) { count++ } }
+		tab.set_number(state,"sum",num.of(count))
+	} else if mode==3 {
+		let rows = tab.table()
+		for e in units {
+			let row = tab.table()
+			_record(g,e,row)
+			tab.put_at(rows,unchecked(long(pools.packed(e))),tab.Group(row))
+		}
+		tab.put(state,"u",tab.Group(rows))
+	} else if mode==4 {
+		let map_ = core.state(g).grid
+		for e in units {
+			let x = chance.between(g.chance,8,map_.w-8)
+			let z = chance.between(g.chance,8,map_.h-8)
+			actions.order_units(g,[e],components.CMD_MOVE,api.at(num.of(x),num.of(z)),pools.nobody())
+		}
+	} else if mode==6 {
+		for e in units { _record(g,e,rules.data(g,e)) }
+	} else if mode==7 {
+		tab.set_number(state,"sum",num.of(_near(g,units)))
+	}
+}

@@ -1,0 +1,163 @@
+// The same lifecycle as the road_race template, without external assets.
+use game/archive
+use game/driving
+use game/num
+use game/race_course as course
+use game/race_bot
+use game/vec
+use game/vehicle_controllers as cars
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/persistence
+use game/race_session as session
+use game/vehicle_race as race
+
+fn _open() -> run.Run! {
+	let wish = setup._small(@"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],
+	""entities"":[{""type"":""guy"",""owner"":1,""pos"":[2,2]},{""type"":""guy"",""owner"":2,""pos"":[13,13]},
+	{""type"":""sedan"",""owner"":0,""pos"":[8,6]},{""type"":""sedan"",""owner"":0,""pos"":[10,6]}],
+	""race"":{""checkpoints"":[{""x"":9,""z"":8,""width"":6},{""x"":9,""z"":12,""width"":6}],
+	""grid"":[{""x"":8,""z"":6},{""x"":10,""z"":6}],""line"":[[9,6],[9,12],[3,12],[3,6]]}}")
+	wish.rules = @"{""types"":{""guy"":{""health"":{""max"":100},""move"":{""speed"":4,""radius"":0.3}},
+	""sedan"":{""health"":{""max"":400},""move"":{""speed"":0,""radius"":0.5}}},
+	""victory"":{""mode"":""survive"",""seconds"":600},""topDown"":{""heroes"":[""guy""]},
+	""driving"":{""metersPerCell"":4,""vehicles"":{""sedan"":{""length"":1.1,""width"":0.5}}},""race"":{}}"
+	wish.seed = 7
+	return setup.begin(wish)?.run
+}
+
+fn _three(r:run.Run) -> [long] {
+	let sums:[long] = []
+	for _ in 0..3 {
+		assert run.step(r)&&pairs.the(r.g.race_state).started
+		push(sums,run.checksum(r))
+	}
+	return sums
+}
+
+fn _same(a,b:[long]) {
+	assert len(a)==3&&len(b)==3
+	for i in 0..3 { assert a[i]==b[i] }
+}
+
+fn _restore(r:run.Run,bytes:[u8]) -> ! {
+	let why = run.read(r,bytes)
+	if why!="" { fail(why) }
+	assert str(run.write(r))==str(bytes)
+}
+
+fn _verify(r,fresh:run.Run) -> ! {
+	assert !pairs.the(r.g.race_state).started
+	let moment = run.share_moment(r)
+	let original = run.write(r)
+	assert len(original)>0
+	let sums = _three(r)
+	let started = run.write(r)
+	run.go_back(r,moment)
+	assert !pairs.the(r.g.race_state).started
+	_same(sums,_three(r))
+	_restore(r,original)?
+	_same(sums,_three(r))
+	_restore(fresh,original)?
+	_same(sums,_three(fresh))
+	_restore(fresh,started)?
+	assert pairs.the(fresh.g.race_state).started
+}
+
+test "race restore tick zero loads before the session has drivers" {
+	_verify(_open()?,_open()?)?
+}
+
+fn _record(x:race.RaceState) -> [u8] {
+	let a = archive.writer()
+	persistence.io_race(a,x)
+	return a.data
+}
+fn _accepted(bytes:[u8]) -> bool {
+	let a = archive.reader(bytes)
+	persistence.io_race(a,race.new_race_state())
+	return a.ok
+}
+
+test "race restore rejects a partial session and an empty started race" {
+	let x = race.new_race_state()
+	assert !session.valid2(x.session)
+	assert _accepted(_record(x))
+	x.started = true
+	assert !_accepted(_record(x))
+	x.started = false
+	x.session.last_tick = 1
+	assert !_accepted(_record(x))
+	x.session.last_tick = 0
+	x.winner_team = 1
+	assert !_accepted(_record(x))
+	let bytes = _record(race.new_race_state())
+	assert !_accepted(bytes[..len(bytes)-1])
+	// An unrecognized phase must not become an ordinary countdown.
+	// Byte 13 follows started, winner and two empty list counts.
+	bytes[13] = 255
+	assert !_accepted(bytes)
+}
+
+test "race restore validates started rows and does not relabel them as pending" {
+	let r = _open()?
+	assert run.step(r)
+	let x = pairs.the(r.g.race_state)
+	assert x.started&&len(x.racers)==2
+	let bytes = _record(x)
+	assert _accepted(bytes)
+	bytes[0] = 0
+	assert !_accepted(bytes)
+	pop(x.racers)
+	assert !_accepted(_record(x))
+}
+
+fn _unchanged(before:[u8],x:race.RaceState) {
+	let after = _record(x)
+	assert len(before)==len(after)
+	for i in 0..len(before) { assert before[i]==after[i] }
+}
+
+test "race restore leaves countdown counters untouched on bad samples" {
+	let r = _open()?
+	assert run.step(r)
+	let x = pairs.the(r.g.race_state)
+	let race_ = pairs.the(driving.driving_data_of(r.g).race)
+	let s = x.session
+	s.phase = session.RacePhase.Countdown
+	s.go_tick = s.last_tick+1
+	s.race.racers[1].slow_for = 2
+	let before = _record(x)
+	let bad = course.RaceSample { racer:1, position:vec.new_v3(), velocity:vec.new_v3() }
+	assert session.valid2(s)
+	assert session.step_race_session(race_.course,race_.config,s,s.go_tick,[bad,bad],[])==none
+	_unchanged(before,x)
+	assert session.step_race_session(race_.course,race_.config,s,s.go_tick,[bad],[])!=none
+	assert s.phase==session.RacePhase.Running
+}
+
+test "race restore rejects a late bot error without committing earlier pedals" {
+	let r = _open()?
+	assert run.step(r)
+	let x = pairs.the(r.g.race_state)
+	let race_ = pairs.the(driving.driving_data_of(r.g).race)
+	let s = x.session
+	s.phase = session.RacePhase.Running
+	let tick = max(s.go_tick,s.last_input_tick+1)
+	let drivers:[session.RaceDriver] = []
+	for id in 1..3 {
+		s.bots[id] = race_bot.new_race_bot_state()
+		push(drivers,session.RaceDriver { racer:id,position:vec.new_v3(),velocity:vec.new_v3(),
+			yaw:num.zero(),input:cars.new_vehicle_input() })
+	}
+	s.bots[2].last_tick = tick
+	s.bots[2].initialized = true
+	let before = _record(x)
+	assert session.valid2(s)
+	assert session.race_session_inputs(race_.config,race_.line,s,tick,drivers)==none
+	_unchanged(before,x)
+	s.bots[2].initialized = false
+	assert session.race_session_inputs(race_.config,race_.line,s,tick,drivers)!=none
+	assert s.bots[1].last_tick==tick&&s.bots[2].last_tick==tick
+}

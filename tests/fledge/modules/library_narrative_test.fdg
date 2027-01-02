@@ -1,0 +1,27 @@
+use game/library_narrative as demo
+use game/native_fields as saved
+use hashes
+
+fn sum(a:[long]) -> u64 {
+	let bytes:[u8] = []
+	for b in a { push(bytes,int(b)) }
+	return hashes.fnv64_bytes(hashes.FNV64,bytes)
+}
+
+test "library narrative matches native state, cues and world" {
+	for tuned in [false,true] {
+		let x = saved.empty()
+		demo.initialize(x,tuned ? @"{""schemaVersion"":1,""narrative"":{""meterInitial"":5,""backlogLimit"":1}}" : "{\"schemaVersion\":1}")?
+		assert x.fields["mechanics.narrative.config"]==(tuned ? 8222430295144782116 : 3859163954292303060)
+		assert x.fields["mechanics.narrative.cue"]==2
+		assert sum(x.arrays["mechanics.narrative.legacy"])==0xaa99d6ff5feeb2ec
+		assert sum(x.arrays["mechanics.narrative"])==(tuned ? 0x4d5f1d9c5375757b : 0x36a51e677feaee86)
+		assert x.fields["mechanics.narrative.world"]==(tuned ? 2814846857389677888 : 8375098319548785079)
+	}
+}
+
+test "library narrative rejects a failed trust gate" {
+	let x = saved.empty()
+	if let _ = demo.initialize(x,@"{""schemaVersion"":1,""narrative"":{""meterInitial"":-1}}") { assert false }
+	assert len(x.arrays)==0
+}

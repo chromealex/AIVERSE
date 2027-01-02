@@ -1,0 +1,480 @@
+// The pictures beside the picture of the opaque pass: normals and roughness, how much is mirrored, the light without a direction, and which thing a
+// place belongs to; and the second pass that writes the last ones when the first has no room for them (engine/render/Renderer3DSurfaces.cpp).
+// CPU-ONLY: passes and textures of the card. SIMD: exempt.
+use ao_layer
+use gpu
+use gpu_draw
+use moved_things
+use model_queue
+
+// Why the pictures were not written.
+const FINE = 0
+const NO_LINEAR = 1
+const NO_PROGRAM = 2
+const NO_PASSES = 3
+const TO_SCREEN = 4
+const NO_SURFACE = 5
+const NO_MIRROR = 6
+const PASS_REFUSED = 7
+const NO_LIGHT_PROGRAM = 8
+const OWN_DRAW_FAILED = 9
+// Why the second pass was not.
+const NO_ROOM = 10
+const NO_REPLAY_PICTURES = 11
+const NOT_WHOLE = 12
+const REPLAY_REFUSED = 13
+const REPLAY_FAILED = 14
+
+fn text(why: int) -> str {
+	return match why {
+		1 => "surface G-buffer needs an HDR (RGBA16F) post-process scene target"
+		2 => "surface G-buffer model pipeline unavailable (see modelError)"
+		3 => "device has no multi-target render passes"
+		4 => "scene renders directly to the screen"
+		5 => "surface G-buffer allocation failed"
+		6 => "specular G-buffer allocation failed"
+		7 => "multi-target pass rejected by the device"
+		8 => "indirect diffuse MRT pipeline unavailable"
+		9 => "custom AO receiver replay unavailable"
+		10 => "combined replay not admitted by capability or budget"
+		11 => "AO replay resources unavailable"
+		12 => "opaque replay incomplete or over budget"
+		13 => "AO replay MRT unavailable"
+		14 => "AO replay shader/draw failed"
+		_ => ""
+	}
+}
+
+value struct Status {
+	asked, written: bool
+	width, height: int
+	why: int
+	replay_asked, replay_sent: bool
+	replay_draws: int
+	replay_triangles: long
+	replay_why: int
+}
+
+// What the frame wants, before the pass.
+struct Wish {
+	effects: bool // the picture goes through them
+	surface, mirror: bool // that they ask for
+	light: long // bytes for the light without a direction, 0: not asked
+	replay: ao_layer.AoReplay
+	things: ao_layer.AoThings
+	linear: bool // the picture holds light, not colours
+	plain: bool // it shows something else, for whoever builds the scene
+	bends: bool // see moved_things.prepare
+}
+
+// For the shade in corners.
+struct Resolve {
+	drawn: ao_layer.AoDrawn
+	first_side: int // the normals of the first pass if `drawn` is of the second, or 0
+	things: int // the picture with numbers of rows, or 0
+	rows: [u32]
+}
+
+// What the renderer does for it.
+struct Hands {
+	frame: fn() // the numbers of the frame and the map of the sun, after a pass has begun
+	retire: fn(int) // a texture that the card may still use
+	surface: fn(int, int, int) // for the effects: texture, width, height
+	mirror: fn(int, int, int, int)
+	resolve: fn(Resolve)
+	draw: fn([int], long, long) -> bool // items of the queue at once: first index, count of them
+	forget: fn() // what was bound last
+	again: fn() // all opaque models, with their first programs
+	own: [fn() -> bool] // others that draw into the light without a direction
+}
+
+struct _Batch {
+	items: [int]
+	first, count: u32
+}
+
+struct Surfaces {
+	g: gpu.Gpu
+	asked: bool // whatever the effects want
+	// what the open pass writes
+	on, mirror_on, light_on, things_on, bent_on: bool
+	no_program, no_light, no_things: bool // the programs failed; that stays
+	side, width, height: int
+	mirror: [int] // two textures
+	light, out, replay_side, things: int
+	things_wide: bool // whole floats
+	batches: [_Batch]
+	limits: ao_layer.AoReplay
+	copies, triangles: long
+	captures, whole, replaying, replay_things, replay_bent: bool
+	own_failed: bool
+	moved: moved_things.Moved
+	status: Status
+}
+
+fn _status() -> Status = Status {
+	asked: false, written: false, width: 0, height: 0, why: FINE, replay_asked: false, replay_sent: false, replay_draws: 0, replay_triangles: 0, replay_why: FINE
+}
+fn _no_replay() -> ao_layer.AoReplay = ao_layer.AoReplay { target: 0, triangles: 0, draws: 0, copies: 0 }
+
+fn new_surfaces(g: gpu.Gpu) -> Surfaces = Surfaces {
+	g, asked: false, on: false, mirror_on: false, light_on: false, things_on: false, bent_on: false, no_program: false, no_light: false, no_things: false, side: 0, width: 0, height: 0
+	mirror: [0, 0], light: 0, out: 0, replay_side: 0, things: 0, things_wide: false, batches: [], limits: _no_replay(), copies: 0, triangles: 0, captures: false, whole: false
+	replaying: false, replay_things: false, replay_bent: false, own_failed: false, moved: moved_things.new_moved(), status: _status()
+}
+
+// ---- the second pass
+
+fn _forget_replay(s: Surfaces) {
+	s.captures = false
+	s.whole = false
+	s.replaying = false
+	s.replay_things = false
+	s.replay_bent = false
+	s.batches = []
+	s.copies = 0
+	s.triangles = 0
+	s.limits = _no_replay()
+}
+
+fn _replay_good(a: ao_layer.AoReplay) -> bool = a.target>=24&&a.triangles>0&&a.draws>0&&a.draws<=16384&&a.copies>0&&a.copies<=262144
+
+// A draw of the first pass, for the second. One that does not fit ends it all.
+fn record(s: Surfaces, q: model_queue.Queue, items: [int]) {
+	if !s.captures||!s.whole { return }
+	let count = long(len(items))
+	for i in items {
+		if i<0||i>=len(q.items) {
+			s.whole = false
+			return
+		}
+	}
+	if count==0 {
+		s.whole = false
+		return
+	}
+	let n = q.items[items[0]].n
+	let triangles = long(n.count/3)*count
+	if long(len(s.batches))>=s.limits.draws||count>s.limits.copies-s.copies||triangles>s.limits.triangles-s.triangles {
+		s.whole = false
+		return
+	}
+	push(s.batches, _Batch { items: items[0..len(items)], first: n.first, count: n.count })
+	s.copies += count
+	s.triangles += triangles
+}
+
+fn _to(texture: int, clear: bool) -> gpu_draw.Attachment {
+	let a = gpu_draw.attachment(texture, 0, 0)
+	a.clear = clear
+	return a
+}
+
+// Nothing was drawn at a place: below 0.
+fn _light_to(texture: int) -> gpu_draw.Attachment {
+	let a = _to(texture, true)
+	a.a = -1.0
+	return a
+}
+
+fn _begin(s: Surfaces, colors: [gpu_draw.Attachment], depth: int) -> bool = gpu_draw.begin_targets(s.g, colors, _to(depth, false), 1.0, false)
+
+fn _again(s: Surfaces, h: Hands, depth, wide, high: int) -> bool {
+	let g = s.g
+	if !s.whole||len(s.batches)==0||s.replay_side==0||!gpu.healthy(g) {
+		s.status.replay_why = NOT_WHOLE
+		return false
+	}
+	let to = [_to(s.out, true), _to(s.replay_side, true), _light_to(s.light)]
+	var opened = false
+	if s.replay_things {
+		push(to, _to(s.things, true))
+		opened = _begin(s, to, depth)
+		if !opened {
+			s.no_things = true
+			s.replay_things = false
+			s.replay_bent = false
+			pop(to)
+			opened = _begin(s, to, depth)
+		}
+	} else { opened = _begin(s, to, depth) }
+	if !opened {
+		s.status.replay_why = REPLAY_REFUSED
+		return false
+	}
+	s.replaying = true
+	s.on = true
+	s.light_on = true
+	s.things_on = s.replay_things
+	s.bent_on = s.replay_bent
+	gpu_draw.viewport(g, 0, 0, wide, high)
+	h.frame()
+	h.forget()
+	var good = true
+	for b in s.batches {
+		if !h.draw(b.items, long(b.first), long(b.count)) {
+			good = false
+			break
+		}
+		s.status.replay_draws += 1
+		s.status.replay_triangles += long(b.count/3)*long(len(b.items))
+	}
+	gpu_draw.end_pass(g)
+	s.replaying = false
+	_off(s)
+	h.forget()
+	s.status.replay_sent = good&&gpu.healthy(g)&&!s.no_light&&!(s.replay_things&&s.no_things)
+	if !s.status.replay_sent { s.status.replay_why = REPLAY_FAILED }
+	return s.status.replay_sent
+}
+
+fn _off(s: Surfaces) {
+	s.on = false
+	s.light_on = false
+	s.things_on = false
+	s.bent_on = false
+}
+
+// ---- the first pass
+
+fn _picture(s: Surfaces, wide, high, format, more: int, label: str) -> int = gpu_draw.create_texture(s.g, gpu_draw.texture_desc(wide, high, format, gpu_draw.TARGET|more, label), [])
+
+fn _retire(h: Hands, texture: int) { if texture!=0 { h.retire(texture) } }
+
+fn _retire_light(s: Surfaces, h: Hands) {
+	_retire(h, s.light)
+	_retire(h, s.out)
+	_retire(h, s.replay_side)
+	s.light = 0
+	s.out = 0
+	s.replay_side = 0
+}
+
+fn _retire_things(s: Surfaces, h: Hands) {
+	_retire(h, s.things)
+	s.things = 0
+}
+
+fn _retire_mirror(s: Surfaces, h: Hands) {
+	for i in 0..2 {
+		_retire(h, s.mirror[i])
+		s.mirror[i] = 0
+	}
+}
+
+fn _resume(s: Surfaces, h: Hands, color, depth, wide, high: int) {
+	let d = gpu_draw.pass_desc(color, depth)
+	d.clear = false
+	d.clear_depth = false
+	gpu_draw.begin_pass(s.g, d)
+	gpu_draw.viewport(s.g, 0, 0, wide, high)
+	h.frame()
+}
+
+fn _refuse(s: Surfaces, h: Hands, w: Wish, why: int) -> bool {
+	s.status.why = why
+	if w.effects {
+		h.surface(0, 0, 0)
+		if w.mirror { h.mirror(0, 0, 0, 0) }
+	}
+	return false
+}
+
+// Instead of the open pass, one that writes the pictures too. False: the open one goes on.
+fn begin(s: Surfaces, h: Hands, q: model_queue.Queue, w: Wish, color, depth, wide, high: int) -> bool {
+	let g = s.g
+	let cells = long(wide)*long(high)
+	s.status = _status()
+	_forget_replay(s)
+	s.own_failed = false
+	s.moved.row_of = array(len(q.items), 0)
+	let mirror = w.effects&&w.mirror
+	let budget: long = w.effects ? w.light : 0
+	let replays = gpu.can(g, gpu.DEPTH_REPLAY)
+	s.status.replay_asked = mirror&&budget!=0
+	var light = (!mirror||replays&&_replay_good(w.replay)&&wide>0&&high>0&&cells<=w.replay.target/24)&&budget!=0&&!s.no_light&&!w.plain&&
+		gpu.can_with(g, gpu.STORAGE_TEXTURE, gpu_draw.RGBA16F, gpu_draw.D2)&&wide>0&&high>0&&wide<=16384&&high<=16384&&cells<=budget/16
+	let others = len(h.own)!=0
+	if others&&(mirror||!replays) { light = false }
+	s.status.asked = s.asked||w.effects&&w.surface||mirror||light
+	if !light {
+		_retire_light(s, h)
+		_retire_things(s, h)
+	}
+	if !mirror {
+		_retire(h, s.replay_side)
+		s.replay_side = 0
+	}
+	if s.status.replay_asked&&!light { s.status.replay_why = NO_ROOM }
+	if !mirror { _retire_mirror(s, h) }
+	if !s.status.asked { // nothing is kept
+		_retire(h, s.side)
+		s.side = 0
+		s.width = 0
+		s.height = 0
+		return false
+	}
+	if !w.linear { return _refuse(s, h, w, NO_LINEAR) }
+	if s.no_program { return _refuse(s, h, w, NO_PROGRAM) }
+	if !gpu.can(g, gpu.TARGET_PASSES) { return _refuse(s, h, w, NO_PASSES) }
+	if color==0||depth==0||wide<=0||high<=0 { return _refuse(s, h, w, TO_SCREEN) }
+	if s.side==0||s.width!=wide||s.height!=high {
+		let next = _picture(s, wide, high, gpu_draw.RGBA16F, 0, "surface G-buffer (oct normal, roughness, metallic)")
+		if next==0 { return _refuse(s, h, w, NO_SURFACE) }
+		_retire(h, s.side)
+		s.side = next
+		s.width = wide
+		s.height = high
+		_retire_mirror(s, h) // they have the same size
+		_retire_light(s, h)
+		_retire_things(s, h)
+	}
+	if mirror {
+		for i in 0..2 {
+			if s.mirror[i]!=0 { continue }
+			s.mirror[i] = _picture(s, wide, high, gpu_draw.RGBA16F, 0, i==0 ? "specular G-buffer (split-sum weight W)" : "specular G-buffer (environment specular E)")
+			if s.mirror[i]==0 { return _refuse(s, h, w, NO_MIRROR) }
+		}
+	}
+	if light&&(s.light==0||s.out==0) {
+		_retire_light(s, h)
+		s.light = _picture(s, wide, high, gpu_draw.RGBA16F, 0, "opaque indirect diffuse lobe")
+		if s.light!=0 { s.out = _picture(s, wide, high, gpu_draw.RGBA16F, gpu_draw.IMAGE, "opaque native AO HDR output") }
+		if s.out==0 {
+			_retire_light(s, h)
+			light = false
+		}
+	}
+	if mirror&&light {
+		if s.replay_side==0 { s.replay_side = _picture(s, wide, high, gpu_draw.RGBA16F, 0, "AO replay surface") }
+		if s.replay_side==0 {
+			_retire_light(s, h)
+			light = false
+			s.status.replay_why = NO_REPLAY_PICTURES
+		} else {
+			s.limits = w.replay
+			s.whole = true
+		}
+	}
+	let a = w.things
+	var things = light&&!others&&!s.no_things&&moved_things.good_ask(a)&&cells<=a.target/moved_things.pixel_bytes(a)&&
+		(!a.bent||gpu.can_with(g, gpu.FORMAT, gpu_draw.RGBA32F, 0))&&moved_things.prepare(s.moved, q, a, w.bends)
+	if things&&s.things!=0&&s.things_wide!=a.bent { _retire_things(s, h) }
+	if things&&s.things==0 {
+		s.things = _picture(s, wide, high, a.bent ? gpu_draw.RGBA32F : gpu_draw.RGBA16F, 0, "opaque AO exact motion row")
+		things = s.things!=0
+		s.things_wide = things&&a.bent
+	}
+	if !things { _retire_things(s, h) }
+	if !_open(s, mirror, light, things, color, depth) {
+		_resume(s, h, color, depth, wide, high)
+		return _refuse(s, h, w, PASS_REFUSED)
+	}
+	light = light&&!s.no_light // the card may have refused them
+	things = things&&!s.no_things&&light
+	gpu_draw.viewport(g, 0, 0, wide, high)
+	h.frame()
+	s.on = true
+	s.mirror_on = mirror
+	s.captures = mirror&&light
+	s.replay_things = s.captures&&things
+	s.replay_bent = s.replay_things&&a.bent
+	s.light_on = light&&!mirror
+	s.things_on = things&&!mirror
+	s.bent_on = s.things_on&&a.bent
+	if s.light_on&&others {
+		for draw in h.own {
+			if !draw()||!gpu.healthy(g) {
+				s.own_failed = true
+				break
+			}
+		}
+		h.frame()
+	}
+	return true
+}
+
+// With fewer pictures when the card refuses.
+fn _open(s: Surfaces, mirror, light, things: bool, color, depth: int) -> bool {
+	let to = [_to(color, false), _to(s.side, true)]
+	if mirror {
+		push(to, _to(s.mirror[0], true))
+		push(to, _to(s.mirror[1], true))
+	} else if light {
+		push(to, _light_to(s.light))
+		if things { push(to, _to(s.things, true)) }
+	}
+	gpu_draw.end_pass(s.g)
+	if _begin(s, to, depth) { return true }
+	if mirror||!light { return false }
+	if things {
+		s.no_things = true
+		pop(to)
+		if _begin(s, to, depth) { return true }
+	}
+	s.no_light = true
+	pop(to)
+	return _begin(s, to, depth)
+}
+
+fn _resolve(s: Surfaces, h: Hands, color, depth, wide, high: int, second, things: bool) {
+	h.resolve(Resolve {
+		drawn: ao_layer.AoDrawn { color, depth, side: second ? s.replay_side : s.side, light: s.light, out: s.out, width: wide, height: high }
+		first_side: second ? s.side : 0
+		things: things ? s.things : 0
+		rows: things ? s.moved.rows : []
+	})
+}
+
+// After the opaque models: outlines, mirrors, water and all that is clear come later and are not touched by it.
+fn end(s: Surfaces, h: Hands, effects: bool, color, depth, wide, high: int) {
+	let mirror = s.mirror_on
+	let light = s.light_on
+	let things = s.things_on
+	let second = s.captures
+	s.captures = false
+	s.mirror_on = false
+	_off(s)
+	gpu_draw.end_pass(s.g)
+	if second&&!s.no_program&&effects&&_again(s, h, depth, wide, high) { _resolve(s, h, color, depth, wide, high, true, s.replay_things) }
+	_forget_replay(s)
+	if s.own_failed { s.status.why = OWN_DRAW_FAILED }
+	let failed = s.no_light||things&&s.no_things // the programs did, while it was drawn
+	if light&&!s.own_failed&&!failed&&!s.no_program&&effects { _resolve(s, h, color, depth, wide, high, false, things) }
+	moved_things.clear_rows(s.moved)
+	_resume(s, h, color, depth, wide, high)
+	if light&&failed {
+		h.again()
+		s.status.why = NO_LIGHT_PROGRAM
+		if effects { h.surface(0, 0, 0) }
+		return
+	}
+	if s.own_failed {
+		if effects { h.surface(0, 0, 0) }
+		return
+	}
+	s.status.written = true
+	s.status.width = wide
+	s.status.height = high
+	if effects {
+		h.surface(s.side, wide, high)
+		if mirror { h.mirror(s.mirror[0], s.mirror[1], wide, high) }
+	}
+}
+
+fn drop(s: Surfaces, h: Hands) {
+	_retire(h, s.side)
+	s.side = 0
+	s.width = 0
+	s.height = 0
+	s.status = _status()
+	_retire_mirror(s, h)
+	_retire_light(s, h)
+	_forget_replay(s)
+	s.no_light = false
+	_retire_things(s, h)
+	s.no_things = false
+	s.things_wide = false
+	_off(s)
+	moved_things.forget(s.moved)
+}

@@ -1,0 +1,117 @@
+// tests/world/async.cpp::exampleIntegration, with replica coverage checks.
+use actor_project
+use fs
+use game/actor_authority as auth
+use game/actor_land as land
+use game/actor_people as people
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game_data as data
+use match_people as m
+use net_conn as net
+use process
+
+fn _read(name:str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/world/streamed/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+struct Pair { s:auth.Server, c:auth.Client }
+
+fn _start(door:bool) -> Pair! {
+	let project = actor_project.read_project(_read,0)?
+	let doc = data.parse(project.map_)?
+	if !door { data.member(doc,"spawns").items[0] = data.parse("[25,2,32]")? }
+	let content = wire.content(data.parse(project.rules)?,doc)
+	let w = setup.Wish {rules:project.rules,map_:data.write(doc),seed:3,rate:60,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+	let game = arena.arena(w,doc,_read)?
+	let s = auth.server(game.r,game.h,content)
+	let links = net.pair(net.usual_pair())
+	assert auth.attach(s,1,links[1])
+	w.seed = 1
+	w.role = run.Role.ReplicaClient
+	let local = arena.arena(w,doc,_read)?
+	let c = auth.replica(links[0],content,local)?
+	return Pair {s,c}
+}
+
+fn _close(pair:Pair) {
+	pair.c.conn.close()
+	land.close_land(pairs.the(pair.c.predicted).h)
+	land.close_land(pair.s.h)
+}
+
+test "streamed prediction waits for coverage and retains confirmed ground during a correction" {
+	let pair = _start(true)?
+	let c = pair.c
+	let s = pair.s
+	let h = pairs.the(c.predicted).h
+	for i in 1..161 {
+		auth.update(c,i*17)
+		auth.poll(s,i*17)
+		auth.step(s)
+		auth.update(c,i*17)
+		if c.latest!=none { break }
+	}
+	assert s.m.g.tick>0
+	assert c.latest!=none
+	let view = pairs.the(c.latest)
+	let at = people.pos(view.characters,1)
+	assert !land.covers_around(h,at,num.of(9))
+	assert auth.submit(c,[1000,0,0,0,0,0,0,0])
+	assert people.pos(h.people,1)==at
+	for _ in 0..12 { auth.update_streaming(c) }
+	assert land.covers_around(h,at,num.of(9))
+	assert auth.submit(c,[1000,0,0,0,0,0,0,0])
+	assert people.pos(h.people,1)!=at
+	let far = people.three(h.spawns,3)
+	assert !land.covers_around(h,far,num.of(9))
+	people.set_pos(h.people,1,far)
+	// This map allows only two simultaneous jobs. Wait through the
+	// loader's retry interval while keeping the confirmed cell resident.
+	for _ in 0..160 {
+		auth.update_streaming(c)
+		assert land.covers_around(h,at,num.of(9))
+		if land.covers_around(h,far,num.of(9)) { break }
+	}
+	assert land.covers_around(h,far,num.of(9))
+	assert people.pos(view.characters,1)==at
+	_close(pair)
+}
+
+test "streamed prediction walks through a doorway and stops at its wall" {
+	for door in [true,false] {
+		let pair = _start(door)?
+		let s = pair.s
+		let c = pair.c
+		let h = pairs.the(c.predicted).h
+		for i in 1..1601 {
+			let now = long(i)*17
+			auth.update_streaming(c)
+			auth.update(c,now)
+			auth.poll(s,now)
+			auth.submit(c,[1000,0,0,0,0,0,0,0])
+			auth.poll(s,now)
+			auth.step(s)
+			auth.update(c,now)
+			if s.m.g.tick==1500 { break }
+		}
+		assert s.m.g.tick==1500&&c.latest!=none&&people.mark(s.h.people,1,m.GROUNDED)
+		let server = people.pos(s.h.people,1).z
+		let predicted = people.pos(h.people,1).z
+		for z in [server,predicted] {
+			if door { assert z>num.of(128) }
+			else { assert z>num.of(60)&&z<num.of(63) }
+		}
+		if !num.FLOAT { assert num.steps(server)==(door ? 10270772 : 4043505) }
+		for actor in [h,s.h] {
+			let stream = pairs.the(pairs.the(actor.land).walls)
+			assert stream.loads.now.bytes<=41943040
+		}
+		_close(pair)
+	}
+}

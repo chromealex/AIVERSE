@@ -1,0 +1,380 @@
+// BehaviorData.h project assets. GPU-TWIN and SIMD exempt for ordered file IO.
+// Use the match's planner and policy types and its schema readers directly.
+use attention
+use game/ai_experience as experience
+use game/ai_policy_parts as policy
+use game/authored_plans as plans
+use game/row_in as take
+use game_data as data
+use game_rows as doc
+use habits
+use memories
+use mind_plans as mind
+use rule_minds as rules
+use rule_rows as rows
+use temper
+use tension
+use whereabouts
+
+struct Profile { id: long, value: experience.Profile }
+struct Capture { capacity: long, labels: [u32] }
+struct Planning {
+	tick_credits, desired_period: long
+	definitions: [mind.MindPlan]
+	shared: [u32] // empty or attention budget with credits and period
+	profiles: [Profile]
+	capture: Capture?
+}
+struct Sample { id: u64, features: [int], action: long }
+
+fn _sheet(text: str) -> rows.Sheet! = rows.sheet(doc.read(data.bytes_of(text))?,!feature("float"))
+fn _row(s: rows.Sheet) -> rows.Row! = rows.Row { row:rows.done(s)?,at:0,exact:s.exact }
+fn _number(n: long) -> data.Node = data._plain(data.NUMBER,str(n))
+fn _schema() -> data.Node {
+	let d = data.new_object()
+	data.put(d,"schema",_number(1))
+	return d
+}
+
+fn valid_profile(p: Profile) -> bool {
+	if p.id<1||p.id>4294967295||len(p.value.traits)!=7||len(p.value.limits)!=3 { return false }
+	let m = experience.memory(p.value)
+	let t = experience.person(p.value)
+	return memories.sound(m.head,m.limits,m.episodes,0)&&temper.sound(t.small,t.big)
+}
+
+fn _profile(r: rows.Row, path: str) -> Profile! {
+	let p = Profile { id:take.next(r),value:experience.profile() }
+	for i in 0..7 { p.value.traits[i] = take.next(r) }
+	for i in 0..3 { p.value.limits[i] = take.next(r) }
+	if !valid_profile(p) { fail(path+": invalid profile") }
+	return p
+}
+
+fn read_profile(text, path: str) -> Profile! {
+	let s = _sheet(text)?
+	rules.profile(s,doc.At { row:0 },path)
+	return _profile(_row(s)?,path)?
+}
+
+fn write_profile(p: Profile) -> data.Node! {
+	if !valid_profile(p) { fail("ai.livingProfiles: invalid profile") }
+	let d = data.new_object()
+	let traits = data.new_list()
+	let memory = data.new_object()
+	data.put(d,"id",_number(p.id))
+	for i in 0..6 { push(traits.items,_number(p.value.traits[i])) }
+	data.put(d,"traits",traits)
+	data.put(d,"recoveryPerTick",_number(p.value.traits[6]))
+	let keys_ = ["capacity","decayInterval","decayPerInterval"]
+	for i in 0..3 { data.put(memory,keys_[i],_number(p.value.limits[i])) }
+	data.put(d,"memory",memory)
+	return d
+}
+
+fn validate_settings(p: Planning) -> ! {
+	let b = p.shared
+	if len(b)>0 {
+		if len(b)!=attention.CHANNELS+2||b[0]!=p.tick_credits||b[1]!=p.desired_period||attention.turn(b)<=0 {
+			fail("ai.sharedBudget: channel caps must fit the authored tick budget")
+		}
+		for d in p.definitions {
+			if len(d.head)!=5||d.head[4]>b[2] { fail("ai.sharedBudget.planning: cap smaller than a planner work budget") }
+		}
+		if b[4]!=0&&b[4]<4097||b[6]!=0&&b[6]<32 {
+			fail("ai.sharedBudget: nonzero influence/learned caps must cover minimum adapter cost")
+		}
+	}
+	if len(p.profiles)>256 { fail("ai.livingProfiles: too many profiles") }
+	let ids: {long:bool} = {}
+	for v in p.profiles {
+		if !valid_profile(v)||has(ids,v.id) { fail("ai.livingProfiles: invalid or duplicate profile ID") }
+		ids[v.id] = true
+	}
+	if let c = p.capture {
+		if !habits.sound_examples(c.capacity,c.labels,[],[],[]) { fail("ai.capture: invalid capacity or duplicate/unsorted labels") }
+	}
+}
+
+fn read_settings(r: rows.Row, p: Planning) -> ! {
+	if take.next(r)!=0 {
+		p.shared = [p.tick_credits,p.desired_period]
+		for i in 0..attention.CHANNELS { push(p.shared,take.next(r)) }
+	}
+	if take.next(r)!=0 {
+		let c = Capture { capacity:take.whole(r,4096),labels:[] }
+		for i in 0..int(take.next(r)) { push(c.labels,take.next(r)) }
+		p.capture = c
+	}
+	if take.next(r)!=0 {
+		let all: [Profile] = []
+		for i in 0..int(take.next(r)) { push(all,_profile(r,$"ai.livingProfiles[{i}]")?) }
+		sort_by(all,a=>a.id)
+		p.profiles = all
+	}
+	validate_settings(p)?
+}
+
+fn write_settings(p: Planning, d: data.Node) -> ! {
+	validate_settings(p)?
+	if len(p.shared)>0 {
+		let names = ["planning","environment","influence","director","learned","social","negotiation",
+			"motivation","group","prediction","dialogue","story","intelligence","organization",
+			"culture","counterfactual","creativity","llmBridge","evolution"]
+		let b = data.new_object()
+		for i in 0..len(names) {
+			if i<7||p.shared[i+2]!=0 { data.put(b,names[i],_number(p.shared[i+2])) }
+		}
+		data.put(d,"sharedBudget",b)
+	}
+	if len(p.profiles)>0 {
+		let all = map(p.profiles,v=>v)
+		sort_by(all,v=>v.id)
+		let list = data.new_list()
+		for v in all { push(list.items,write_profile(v)?) }
+		data.put(d,"livingProfiles",list)
+	}
+	if let c = p.capture {
+		let row = data.new_object()
+		let labels = data.new_list()
+		for v in c.labels { push(labels.items,_number(v)) }
+		data.put(row,"capacity",_number(c.capacity))
+		data.put(row,"labels",labels)
+		data.put(d,"capture",row)
+	}
+}
+
+fn read_definition(text, path: str) -> mind.MindPlan! {
+	let s = _sheet(text)?
+	rules.plan(s,doc.At { row:0 },path)
+	return plans.definition(_row(s)?,path)?
+}
+
+fn read_planning(text: str) -> Planning! = planning_at(doc.read(data.bytes_of(text))?,doc.At { row:0 })?
+
+// Match installers can pass their existing project document and planning subobject.
+fn planning_at(document: doc.Doc, at: doc.At) -> Planning! {
+	let s = rows.sheet(document,!feature("float"))
+	rules.plans(s,at)
+	let r = _row(s)?
+	let p = Planning { tick_credits:take.whole(r,65536),desired_period:take.whole(r,1),definitions:[],shared:[],profiles:[],capture:none }
+	for i in 0..int(take.next(r)) { push(p.definitions,plans.definition(r,$"ai.definitions[{i}]")?) }
+	sort_by(p.definitions,v=>v.head[0])
+	for i in 1..len(p.definitions) {
+		if p.definitions[i-1].head[0]==p.definitions[i].head[0] { fail("ai.definitions: duplicate definition ID") }
+	}
+	read_settings(r,p)?
+	return p
+}
+
+fn _condition(yes, no: u64) -> data.Node {
+	let d = data.new_object()
+	data.put(d,"yes",data.text_of(str(yes)))
+	data.put(d,"no",data.text_of(str(no)))
+	return d
+}
+
+fn _order(words: [u64], stride: int) -> [int] {
+	let order: [int] = []
+	for i in 0..len(words)/stride { push(order,i*stride) }
+	sort_by(order,i=>words[i]&4294967295)
+	return order
+}
+
+fn _definition(p: mind.MindPlan) -> data.Node {
+	let row = data.new_object()
+	let kinds = ["goap","htn","tree"]
+	data.put(row,"id",_number(p.head[0]))
+	data.put(row,"kind",data.text_of(kinds[int(p.head[1])]))
+	data.put(row,"stateBudget",_number(p.head[3]))
+	data.put(row,"workBudget",_number(p.head[4]))
+	let actions = data.new_list()
+	let a = p.actions
+	for i in _order(a,5) {
+		let v = data.new_object()
+		data.put(v,"id",_number(long(a[i]&4294967295)))
+		data.put(v,"cost",_number(long(a[i]>>32)))
+		data.put(v,"requires",_condition(a[i+1],a[i+2]))
+		data.put(v,"set",data.text_of(str(a[i+3])))
+		data.put(v,"clear",data.text_of(str(a[i+4])))
+		push(actions.items,v)
+	}
+	data.put(row,"actions",actions)
+	if p.head[1]==1 {
+		data.put(row,"root",_number(p.head[2]))
+		let methods = data.new_list()
+		let m = p.methods
+		for i in _order(m,6) {
+			let v = data.new_object()
+			data.put(v,"id",_number(long(m[i])))
+			data.put(v,"task",_number(long(m[i+1])))
+			data.put(v,"requires",_condition(m[i+2],m[i+3]))
+			let tasks = data.new_list()
+			for k in 0..int(m[i+5]) { push(tasks.items,_number(p.parts[int(m[i+4])+k])) }
+			data.put(v,"subtasks",tasks)
+			push(methods.items,v)
+		}
+		data.put(row,"methods",methods)
+	} else if p.head[1]==2 {
+		let nodes = data.new_list()
+		let names = ["sequence","selector","condition","intent"]
+		for i in 0..len(p.nodes)/8 {
+			let v = data.new_object()
+			let kind = int(p.nodes[i*8])
+			data.put(v,"kind",data.text_of(names[kind]))
+			if kind<2 {
+				let children = data.new_list()
+				for k in 0..int(p.nodes[i*8+2]) { push(children.items,_number(p.edges[int(p.nodes[i*8+1])+k])) }
+				data.put(v,"children",children)
+			} else if kind==2 {
+				data.put(v,"condition",_condition(p.conditions[i*4+2],p.conditions[i*4+3]))
+			} else { data.put(v,"action",_number(p.nodes[i*8+3])) }
+			push(nodes.items,v)
+		}
+		data.put(row,"nodes",nodes)
+	}
+	return row
+}
+
+// Check the flat storage boundaries before the match validator uses them.
+fn _formed(p: mind.MindPlan) -> bool {
+	if len(p.head)!=5||p.head[0]<1||p.head[0]>4294967295||p.head[2]<0||p.head[2]>4294967295||
+		len(p.actions)%5!=0||len(p.methods)%6!=0||len(p.nodes)%8!=0||len(p.conditions)!=len(p.nodes)/2 { return false }
+	for i in 0..len(p.methods)/6 {
+		let a = i*6
+		if p.methods[a]>4294967295||p.methods[a+1]>4294967295||p.methods[a+4]>u64(len(p.parts))||p.methods[a+5]>u64(len(p.parts))-p.methods[a+4] { return false }
+	}
+	for i in 0..len(p.nodes)/8 {
+		if p.conditions[4*i]!=(u64(p.nodes[8*i])|(u64(p.nodes[8*i+1])<<32))||
+			p.conditions[4*i+1]!=(u64(p.nodes[8*i+2])|(u64(p.nodes[8*i+3])<<32)) { return false }
+		if p.nodes[8*i]>3||p.nodes[8*i]<2&&long(p.nodes[8*i+1])+p.nodes[8*i+2]>len(p.edges) { return false }
+	}
+	return mind.sound_plan(p)
+}
+
+fn write_planning(p: Planning) -> data.Node! {
+	if len(p.definitions)==0||len(p.definitions)>1024||p.tick_credits<1||p.tick_credits>16777216||p.desired_period<1||p.desired_period>65536 {
+		fail("ai: invalid schedule or definition count")
+	}
+	let defs = map(p.definitions,v=>v)
+	sort_by(defs,v=>len(v.head)>0 ? v.head[0] : 0)
+	let out = _schema()
+	data.put(out,"tickCredits",_number(p.tick_credits))
+	data.put(out,"desiredPeriod",_number(p.desired_period))
+	let list = data.new_list()
+	var last: long = 0
+	for d in defs {
+		if !_formed(d)||d.head[0]<=last||d.head[4]>p.tick_credits { fail("ai.definitions: invalid or duplicate definition") }
+		last = d.head[0]
+		push(list.items,_definition(d))
+	}
+	data.put(out,"definitions",list)
+	write_settings(p,out)?
+	return out
+}
+
+fn _valid(m: policy.Model) -> bool = len(m.actions)%9==0&&habits.sound_policy(m.version,policy.ids(m),m.actions)
+
+fn read_model(text: str) -> policy.Model! {
+	let s = _sheet(text)?
+	rules.weights(s,doc.At { row:0 })
+	let r = _row(s)?
+	let m = policy.Model { version:1,actions:[] }
+	let order: [int] = []
+	for i in 0..int(take.next(r)) { push(order,1+i*9) }
+	sort_by(order,i=>r.row[i])
+	for i in order {
+		for j in 0..9 { push(m.actions,unchecked(int(r.row[i+j]))) }
+	}
+	if !_valid(m) { fail("model: invalid model or duplicate action ID") }
+	return m
+}
+
+fn _eight(a: [int], first: int) -> data.Node {
+	let list = data.new_list()
+	for i in first..first+8 { push(list.items,data.number_of(a[i])) }
+	return list
+}
+
+fn write_model(m: policy.Model) -> data.Node! {
+	if !_valid(m) { fail("model: invalid frozen model") }
+	let out = _schema()
+	let list = data.new_list()
+	for i in 0..len(m.actions)/9 {
+		let d = data.new_object()
+		data.put(d,"id",_number(long(m.actions[9*i])&4294967295))
+		data.put(d,"weights",_eight(m.actions,9*i+1))
+		push(list.items,d)
+	}
+	data.put(out,"actions",list)
+	return out
+}
+
+fn _labels(m: policy.Model) -> [long] {
+	let labels: [long] = []
+	for i in 0..len(m.actions)/9 { push(labels,long(m.actions[9*i])&4294967295) }
+	return labels
+}
+
+fn read_dataset(text: str, m: policy.Model) -> [Sample]! {
+	if !_valid(m) { fail("dataset: invalid reference model") }
+	let s = _sheet(text)?
+	rules.samples(s,doc.At { row:0 },_labels(m))
+	let r = _row(s)?
+	let all: [Sample] = []
+	for i in 0..int(take.next(r)) {
+		let id = unchecked(u64(take.next(r)))
+		let features: [int] = []
+		for j in 0..8 { push(features,int(take.next(r))) }
+		push(all,Sample { id,features,action:take.next(r) })
+	}
+	sort_by(all,v=>v.id)
+	for i in 1..len(all) { if all[i-1].id==all[i].id { fail("dataset.samples: duplicate sample ID") } }
+	return all
+}
+
+fn write_dataset(samples: [Sample], m: policy.Model) -> data.Node! {
+	if len(samples)==0||len(samples)>4096||!_valid(m) { fail("dataset: invalid training set or reference model") }
+	let all = map(samples,v=>v)
+	sort_by(all,v=>v.id)
+	let labels = _labels(m)
+	let out = _schema()
+	let list = data.new_list()
+	var previous: u64 = 0
+	for s in all {
+		if s.id<=previous||len(s.features)!=8||!habits.sound_situation(s.features,0)||!contains(labels,s.action) {
+			fail("dataset.samples: invalid or duplicate sample")
+		}
+		previous = s.id
+		let d = data.new_object()
+		data.put(d,"id",data.text_of(str(s.id)))
+		data.put(d,"features",_eight(s.features,0))
+		data.put(d,"action",_number(s.action))
+		push(list.items,d)
+	}
+	data.put(out,"samples",list)
+	return out
+}
+
+fn read_director(text: str) -> [int]! {
+	let s = _sheet(text)?
+	rules.pace(s,doc.At { row:0 })
+	let r = _row(s)?
+	let values = [0,1000,500,50,25,800,200,10,60]
+	for i in 0..len(values) { values[i] = unchecked(int(take.whole(r,values[i]))) }
+	if !tension.sound_settings(values) { fail("director: invalid thresholds or interval") }
+	return values
+}
+
+fn read_query(text: str) -> whereabouts.MindWish! {
+	let s = _sheet(text)?
+	rules.places(s,doc.At { row:0 })
+	let r = _row(s)?
+	let q = whereabouts.MindWish {
+		with:unchecked(u64(take.next(r))),without:unchecked(u64(take.next(r))),
+		most_path:int(take.whole(r,1000000)),most_exposure:int(take.whole(r,1000000)),
+		path:int(take.whole(r,1)),exposure:int(take.whole(r,1)),value:int(take.whole(r,1))
+	}
+	if !whereabouts.sound_wish(q,1,1) { fail("environment: invalid query policy") }
+	return q
+}

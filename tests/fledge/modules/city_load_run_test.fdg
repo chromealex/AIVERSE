@@ -1,0 +1,48 @@
+use game/city_load_run as load
+use game/components
+use game_data as data
+
+fn _read(name:str) -> str! {
+	if name=="game.json" { return @"{""maps"":[{""file"":""arena.json""}],""rules"":""base.json""}" }
+	if name=="base.json" {
+		return @"{""types"":{""hero"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""directControl"":{""heroes"":[""hero""]},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	}
+	if name=="arena.json" {
+		return @"{""size"":[12,12],""terrain"":[""............"",""............"",""............"",""............"",
+			""............"",""............"",""............"",""............"",""............"",""............"",""............"",""............""],
+			""city"":{""junctions"":[{""x"":2,""z"":2},{""x"":8,""z"":8}]},
+			""players"":[{""team"":1}],""entities"":[{""type"":""hero"",""owner"":1,""pos"":[3,3]}]}"
+	}
+	fail("unknown "+name)
+}
+
+test "city load merges rules before preparing seats and rejects missing scripts" {
+	let p=load.prepare(_read,"",@"{""types"":{""hero"":{""move"":{""speed"":2}}}}",4,none)?
+	let hero=data.member(data.member(p.rules,"types"),"hero")
+	assert data.write(data.member(hero,"move"))==@"{""speed"":2,""radius"":0.4}"
+	assert len(data.member(p.world,"players").items)==4
+	if let _=load.prepare(_read,"missing","",1,none) { assert false } else e { assert e=="unknown missing" }
+	if let _=load.prepare(_read,"",@"{""scripts"":[""new.lua""]}",1,none) { assert false } else e {
+		assert contains(e,"compiled rule scripts")
+	}
+}
+
+test "city load keeps the thumb schedule across reconnects" {
+	let t=load.thumb(17,0)
+	if let first=load.wander(t,0,4) {
+		assert first.player==4&&first.type_==components.CMD_DIRECT_CONTROL
+		assert first.param&65535==t[0].angle
+	} else { assert false }
+	assert load.wander(t,1,4)==none
+	let a=load.defaults()
+	a.players=4
+	a.seconds=2
+	a.churn=1
+	let result=load.load(a,_read,none,()=>27.0)?
+	assert result.rejoined==1
+	let row=data.parse(result.json)?
+	assert data.member(row,"rssMb").text=="27"
+	assert data.member(row,"players").text=="4"
+	assert contains(result.top,"hero")
+}

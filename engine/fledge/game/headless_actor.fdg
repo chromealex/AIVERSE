@@ -1,0 +1,239 @@
+// apps/headless/ActorRunner.h. GPU-TWIN and SIMD exempt for serial file access and tick scheduling.
+use actor_project
+use game/actor_content
+use fs
+use game/actor
+use game/actor_host as host
+use game/actor_land
+use game/actor_rules
+use game/actor_run
+use game/chance
+use game/headless_rules
+use game/battle_project
+use game/direct_rules
+use game/rule_scripts
+use game/map_made
+use game/match_new
+use game/match_run as run
+use game/match_setup as setup
+use game/match_start
+use game/nature_setup
+use game_data as data
+use game/headless_json
+use game/headless_paths as paths
+use headless_binding
+use rules_doc
+use headless_options as options
+use headless_clock
+use time
+
+struct Match { r: run.Run, h: host.Host, generated: str }
+
+// GameCore sets up the host after applying the map's rules and preparing
+// its entities. The actor's content checksum must use those same documents.
+fn _join(s: match_start.Start, r: run.Run, hosts: [host.Host]) -> ! {
+	let h = actor.begin(r.g, rules_doc.json(s.r.b, s.rules), rules_doc.json(s.r.b, s.map_), map(run.seats(r), p => p.team), r.g.shared_match)?
+	actor_run.shared(r, h)
+	push(hosts, h)
+}
+
+fn _shared(rules,map_:data.Node,seed:u64,rate:long,ways:int,read:fn(str)->str!) -> Match! {
+	return _bind(_new_shared(rules,map_,seed,rate,ways,read)?,read)?
+}
+
+// ActorRunner hands the composed rules directly to GameCore::setup.
+// Unlike the ordinary game loader it never adds loose files to the JSON.
+// Even a view-only source would change the actor document checksum.
+fn _actor_scripts(rules,map_:data.Node,read:fn(str)->str!) -> headless_rules.Selection! {
+	if direct_rules.requested(rules,map_) {
+		if !setup.world_space(map_)||!setup.grid_content(rules,map_) { fail("actor: fledgeRules are not supported") }
+		// ScriptEngine::load also rejects an embedded standard replacement.
+		headless_rules._check_sources(rules)?
+		let declarations = battle_project.actor_declarations(rules)?
+		let level = battle_project.actor_declarations(map_)?
+		return headless_rules.bind(declarations,level,headless_binding.compiled())?
+	}
+	let names=headless_rules.entries(rules,map_)?
+	if len(names)==0 { return headless_rules.Selection {script:none} }
+	if let binding=headless_binding.compiled() {
+		return headless_rules.load(rules,map_,read,binding)?
+	}
+	if data.has_name(rules,"$scriptSources") { return headless_rules.bind(rules,map_,none)? }
+	let s=rule_scripts.scripts()
+	for file in names {
+		if starts_with(file,"scripts/std/") { continue }
+		s.declared_user=true
+		rule_scripts.wrong(s,0,file+": script source not loaded (the loader must call embedScripts)")
+	}
+	return headless_rules.Selection {script:s}
+}
+
+fn _new_shared(rules, map_: data.Node, seed: u64, rate: long, ways:int, read: fn(str)->str!) -> Match! {
+	let script = _actor_scripts(rules,map_,read)?.script
+	return _new_mixed(setup.Wish {
+		rules: data.write(rules), map_: data.write(map_), seed, rate, ways,
+		host: none, script, delay: 0, record: true, role: run.Role.Offline
+	}, map_)?
+}
+
+fn _bind(m:Match,world:fn(str)->str!) -> Match! {
+	actor_land.reads(m.h,world,false)?
+	return m
+}
+
+// Ordinary game projects use the simulation clock and delay from their
+// recording. Only the dedicated FPS runner chooses its own defaults.
+fn mixed(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
+	return _bind(_new_mixed(w,map_)?,read)?
+}
+
+fn _new_mixed(w:setup.Wish,map_:data.Node) -> Match! {
+	let hosts: [host.Host] = []
+	let hook = setup.Host { characters: true, begin: (s, r) => _join(s, r, hosts) }
+	let m = setup.begin(setup.Wish {
+		rules:w.rules,map_:w.map_,seed:w.seed,rate:w.rate,ways:w.ways,
+		host:hook,script:w.script,delay:w.delay,record:w.record,role:w.role
+	})?
+	let h = hosts[0]
+	let generated = map_made.wanted(map_) ? rules_doc.json(m.s.r.b,m.s.map_) : ""
+	return Match { r:m.run, h, generated }
+}
+
+fn arena(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
+	return _bind(_new_arena(w,map_)?,read)?
+}
+
+fn _new_arena(w:setup.Wish,map_:data.Node) -> Match! {
+	let r = run.new_run(w.seed,w.rate,w.delay,w.record,w.role)
+	r.g.chance = chance.make_random(w.seed, 0xda3e39cb94b95bdb)
+	match_new.seats(r.g, data.member(map_, "players"))
+	let h = actor.begin(r.g, w.rules, w.map_, map(run.seats(r), s => s.team), none)?
+	actor_run.standalone(r, h)?
+	// Simulation::setup installs the map environment after the module
+	// registers its systems and before the save registry is sealed.
+	if data.has_name(map_,"physis") { nature_setup.setup(r,actor_rules.book(w.map_)?)? }
+	run.finish_setup(r)
+	return Match{r, h, generated:""}
+}
+
+fn _open(p: actor_project.Project, seed: u64, read: fn(str)->str!) -> Match! {
+	return _configured(p,seed,-1,read)?
+}
+
+// Project launches can ask for defaults. Recorded rates take precedence.
+fn match_tick_rate(enabled:bool,rules:str,m:data.Node) -> long! {
+	if enabled&&setup.world_space(m) { return actor_rules.read(rules)?.rate }
+	return 20
+}
+
+fn _configured(p:actor_project.Project,seed:u64,ways:int,read:fn(str)->str!) -> Match! {
+	return _bind(_prepare(p,seed,ways,read)?,read)?
+}
+
+fn _prepare(p:actor_project.Project,seed:u64,ways:int,read:fn(str)->str!) -> Match! {
+	let map_ = data.parse(p.map_)?
+	let rate = actor_rules.read(p.rules)?.rate
+	let rules = data.parse(p.rules)?
+	let space = setup.world_space(map_)
+	if space&&setup.grid_content(rules,map_) { return _new_shared(rules,map_,seed,rate,ways,read)? }
+	if direct_rules.requested(rules,map_) { fail("actor: fledgeRules are not supported") }
+	let wish = setup.Wish {
+		rules:p.rules,map_:p.map_,seed,rate,ways,host:none,script:none,
+		delay:0,record:true,role:run.Role.Offline
+	}
+	if !space {
+		// ActorRunner calls GameCore::setup before looking up the actor host.
+		setup.begin(wish)?
+		fail("actor::host: the simulation does not run a world-space map")
+	}
+	return _new_arena(wish,map_)?
+}
+
+// A streaming tick may stay in place until the collision data arrives.
+fn _attempt(r:run.Run) -> long {
+	run.step(r)
+	return r.g.tick
+}
+
+fn _continue(r, other: run.Run, ticks: long) -> ! {
+	if run.read(other, run.write(r))!="" { fail("FPS restore mismatch") }
+	let snapshot = run.moment(r)
+	let _ = headless_clock.actor_verify(r.g.tick,ticks,
+		second=>_attempt(second ? other : r),
+		second=>unchecked(u64(run.checksum(second ? other : r))))?
+	run.go_back(r, snapshot)
+}
+
+fn _verify(r: run.Run, p: actor_project.Project, ticks: long, ways:int, read: fn(str)->str!) -> ! {
+	let _ = _check(r,p,ticks,ways,read,read)?
+}
+
+fn _check(r:run.Run,p:actor_project.Project,ticks:long,ways:int,read,world:fn(str)->str!) -> bool! {
+	let m = _bind(_prepare(p,r.seed,ways,read)?,world)?
+	if let _ = _continue(r, m.r, ticks) { actor_land.close_land(m.h) }
+	else why { actor_land.close_land(m.h); fail(why) }
+	return true
+}
+
+fn _save(r:run.Run,path:str,write:fn(str,[u8])->bool) -> bool! {
+	let bytes = run.write(r)
+	return len(bytes)>0&&write(path,bytes)
+}
+
+fn _play(a: options.Args, p: actor_project.Project, r: run.Run, asset,world: fn(str)->str!, read: fn(str)->[u8]!, write: fn(str, [u8])->bool) -> str! {
+	if a.load_file!="" {
+		if let bytes = read(a.load_file) {
+			let why = run.read(r, bytes)
+			if why!="" { fail(why) }
+		} else { fail("cannot read FPS save") }
+	}
+	let start = time.monotonic()
+	let _ = headless_clock.actor(r.g.tick,r.g.tick_rate,a.max_seconds,a.verify_restore,a.restore_at,a.save_file!="",a.save_at,
+		()=>run.result(r),()=>_attempt(r),
+		()=>_check(r,p,a.restore_ticks,a.planet_hpa,asset,world)?,
+		()=>_save(r,a.save_file,write)?)?
+	let ms = (time.monotonic()-start)/1000000
+	let sum = unchecked(u64(run.checksum(r)))
+	return options.actor_result(run.result(r),r.g.tick,ms,sum)
+}
+
+// ActorRunner.h uses filesystem::path(project) / map for an explicit
+// override. This does not change how project-relative assets are read.
+fn _windows_map(project,file:str) -> str {
+	let root = paths.windows_root(project)
+	let other = paths.windows_root(file)
+	if other!=""&&(other!=root||paths.slash(file,len(other))) { return file }
+	if paths.slash(file,0) { return root+file }
+	let tail = file[len(other)..len(file)]
+	if (project==root&&len(root)==2)||(len(project)>0&&paths.slash(project,len(project)-1)) { return project+tail }
+	return fs.join(project,tail)
+}
+
+fn _map_path(project,file:str) -> str {
+	if target.os=="windows" { return _windows_map(project,file) }
+	return fs.join(project,file)
+}
+
+fn play(a: options.Args, read: fn(str)->[u8]!, write: fn(str, [u8])->bool) -> str! {
+	return play_with_files(a,read,write,actor_content.memory(read))?
+}
+
+fn play_with_files(a:options.Args,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,files:actor_content.Files) -> str! {
+	let asset: fn(str)->str! = name => str(read(a.project+"/"+name)?)
+	let p = actor_project.read_project(asset, 0)?
+	if a.map_file!="" {
+		let path = _map_path(a.project,a.map_file)
+		p.map_ = data.write(headless_json.parse_file(path,read)?)
+	}
+	let mode_error = options.actor_mode(a.record!="",a.generate!="")
+	if mode_error!="" { fail(mode_error) }
+	// ActorRunner creates the content reader after Simulation::setup,
+	// then reuses that same mount when checking a fresh simulation.
+	let m = _prepare(p,a.seed,a.planet_hpa,asset)?
+	let world = m.h.land!=none ? actor_content.reader(files,a.project) : asset
+	actor_land.reads(m.h,world,false)?
+	if let answer = _play(a, p, m.r, asset, world, read, write) {
+		actor_land.close_land(m.h)
+		return answer
+	} else why { actor_land.close_land(m.h); fail(why) }
+}

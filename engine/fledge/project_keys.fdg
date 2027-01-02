@@ -29,9 +29,12 @@ fn standing[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> doc.At! {
 	return rules_doc.at(b, j, read_key(b, j, LAST_STANDING, OLD_STANDING)?)
 }
 
+fn key_of(at:data.Node,now,before:str) -> str! =
+	_one_of(now,before,data.has_name(at,now),data.has_name(at,before))?
+
 // Gives a key its present name, at the end of the object.
 fn upgrade(at: data.Node, now, before: str) -> data.Node! {
-	if _one_of(now, before, data.has_name(at, now), data.has_name(at, before))?==now { return at }
+	if key_of(at,now,before)?==now { return at }
 	let out = data.without(at, before)
 	data.put(out, now, data.member(at, before))
 	return out

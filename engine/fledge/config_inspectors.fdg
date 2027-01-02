@@ -1,0 +1,30 @@
+// PrefabStaticInspectorRegistry (engine/scene/PrefabStaticInspector.h).
+// Use one registry per world. Each typed inspector already holds its world's
+// Configs and emits only detached JSON, even for an unsealed registry.
+use ecs
+use game_data as data
+use scene_configs as configs
+
+struct Registry { entries: [configs.Inspector], sealed: bool }
+
+fn registry() -> Registry = Registry { entries: [], sealed: false }
+
+fn add(r: Registry, view: configs.Inspector) -> bool {
+	if r.sealed||!configs.is_component(view.id)||any(r.entries, x => x.id==view.id) { return false }
+	// Keep the registration stable even if the caller reuses the descriptor.
+	push(r.entries, configs.Inspector { id: view.id, append: view.append })
+	sort_by(r.entries, x => x.id)
+	return true
+}
+
+fn seal(r: Registry) -> bool {
+	if r.sealed { return false }
+	r.sealed = true
+	return true
+}
+
+fn size(r: Registry) -> int = len(r.entries)
+
+fn append(r: Registry, e: ecs.Entity, components, schemas: data.Node) {
+	for view in r.entries { view.append(e, components, schemas) }
+}

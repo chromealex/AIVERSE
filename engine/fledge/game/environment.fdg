@@ -127,13 +127,13 @@ fn ordinal_env_zone_kind(x: EnvZoneKind) -> int {
 	return match x {
 		Water => 0
 		Road => 1
-		Other => 2
+		Other => 3
 	}
 }
 
 fn env_zone_kind_of(n: int) -> EnvZoneKind {
 	if n==1 { return EnvZoneKind.Road }
-	if n==2 { return EnvZoneKind.Other }
+	if n==3 { return EnvZoneKind.Other }
 	return EnvZoneKind.Water
 }
 

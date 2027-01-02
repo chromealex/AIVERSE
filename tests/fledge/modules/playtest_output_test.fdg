@@ -1,0 +1,47 @@
+use playtest_output as output
+use fs
+use game_data as data
+
+test "playtest output preserves failure, replay and reproduction fields" {
+	let doc = data.parse(@"{""winner"":""draw"",""seconds"":2.5,""commands"":0,""players"":[],""checksum"":""01"",""result"":-1,""incidents"":[{""kind"":""script-error"",""failure"":true,""second"":1.5,""detail"":""oops""}],""frames"":[]}")?
+	let r = output.observed(doc,"round","out/runs/round.json","game","maps/a.json","maps/a.json","out","out/replays/round.rpl",7,30)
+	assert r.code==1
+	assert r.out=="Result: winner=draw  2 game-s  commands=0\nChecksum: 01\nIncident: script-error t=1.5s oops\nPlaytest: round class=error incidents=1 frames=0 run=out/runs/round.json"
+	assert data.member(doc,"repro").text=="nemi_headless --project game --map maps/a.json --seed 7 --max-seconds 30 --playtest out"
+	assert data.member(doc,"replayCommand").text=="nemi_headless --replay out/replays/round.rpl"
+	assert data.member(doc,"maxSeconds").kind==data.NUMBER
+}
+
+test "softlock output preserves every verdict and diagnostic" {
+	let doc = data.parse(@"{""proof"":true,""summary"":""why"",""findings"":[{}],""notModelled"":[""first"",""second""]}")?
+	for status in ["safe","stuck","no-goal","unknown"] {
+		data.put(doc,"status",data.text_of(status))
+		let r = output.softlock(doc,"run.json")
+		assert r.code==(status=="safe" ? 0 : status=="unknown" ? 2 : 1)
+		assert r.out=="Softlock: "+status+" proof=1 findings=1 report=run.json\nwhy\n  not modelled: first\n  not modelled: second"
+	}
+}
+
+test "playtest files share partial cadence and preserve binary frame bytes" {
+	let root = fs.temp_dir()?
+	let id = output.prepare(root,"maps/a.v2.json",7)?
+	assert id=="a.v2-s7"
+	assert output.progress(root,id,20,20)==""
+	let partial = output.progress(root,id,600,20)
+	assert partial==fs.join(root,"replays/a.v2-s7.partial.rpl")
+	fs.write(partial,"pending")?
+	let doc = data.parse(@"{""winner"":""draw"",""seconds"":30,""commands"":0,""players"":[],""result"":-1,""incidents"":[],""frames"":[]}")?
+	let binary:[u8] = [255,0,10,26,0]
+	let writer:fn(str,str)->bool = (path,raw)=>_store(path,raw)
+	let reply = output.finish(doc,id,"game","","a.v2.json",root,7,30,"archive",1,i=>"final",i=>str(binary),writer,writer)?
+	assert reply.code==0&&!fs.exists(partial)
+	assert fs.read(fs.join(root,"frames/"+id+"-final.png"),0,5)?==str(binary)
+	assert fs.read(fs.join(root,"replays/"+id+".rpl"),0,7)?=="archive"
+	assert fs.exists(fs.join(root,"runs/"+id+".json"))
+	fs.remove(root)?
+}
+
+fn _store(path,raw:str) -> bool {
+	if let _ = fs.write(path,raw) { return true }
+	return false
+}

@@ -18,7 +18,7 @@
 // error. The bindings are pure (no world access) and raise errors with luaL_error: no C++ object with a
 // destructor is alive in them (see ScriptInternal.h, error discipline).
 //
-// What is more than one operation (dot2, atan2, sincos, segment) is Fledge: engine/fledge/script_float.fdg.
+// Fledge owns the scalar arithmetic (script_ieee.fdg) and the longer operations (script_float.fdg).
 #include "ScriptIeee.h"
 #include "engine/fledge/Call.h"
 #include <cfloat>
@@ -29,17 +29,14 @@
 extern "C" {
 #include "lauxlib.h"
 #include "lua.h"
+#include "lstate.h"
 }
 
 // IEEE-exact primitives: compiler builtins on GCC / Clang, the (correctly rounded) <cmath> versions on MSVC
 namespace {
 #if defined(__GNUC__) || defined(__clang__)
-inline float ieeeSqrtf(float a) { return __builtin_sqrtf(a); }
-inline double ieeeSqrt(double a) { return __builtin_sqrt(a); }
 inline float ieeeFloorf(float a) { return __builtin_floorf(a); }
 #else
-inline float ieeeSqrtf(float a) { return std::sqrt(a); }
-inline double ieeeSqrt(double a) { return std::sqrt(a); }
 inline float ieeeFloorf(float a) { return std::floor(a); }
 #endif
 } // namespace
@@ -84,34 +81,58 @@ inline void requireEnv(lua_State* L) {
     if (tEnv < 0) luaL_error(L, "f32/f64: the floating-point environment is not the IEEE default (flush-to-zero or rounding mode)");
 }
 
+// Positive argument slots only. As in the bundled Lua 5.4 index2value, an absent
+// argument is not an integer. Copy the value before calling any Lua API.
+inline bool integerAt(lua_State* L, int i, lua_Integer& v) {
+    if (i <= 0 || i > LUA_MINSTACK) return false;
+    const auto slot = L->ci->func.p + i;
+    if (slot >= L->top.p || !ttisinteger(s2v(slot))) return false;
+    v = ivalue(s2v(slot));
+    return true;
+}
 inline uint32_t arg32(lua_State* L, int i) {
-    const int ok = lua_isinteger(L, i);
-    const lua_Integer v = lua_tointeger(L, i);
-    if (!ok || v < 0 || v > lua_Integer(0xffffffffu)) luaL_error(L, "f32: argument %d is not a binary32 bit pattern (integer 0..0xffffffff)", i);
+    lua_Integer v = 0;
+    if (!integerAt(L, i, v) || uint64_t(v) > UINT32_MAX) luaL_error(L, "f32: argument %d is not a binary32 bit pattern (integer 0..0xffffffff)", i);
     return uint32_t(v);
 }
 inline uint64_t arg64(lua_State* L, int i) {
-    if (!lua_isinteger(L, i)) luaL_error(L, "f64: argument %d is not a binary64 bit pattern (integer)", i);
-    return uint64_t(lua_tointeger(L, i));
+    lua_Integer v = 0;
+    if (!integerAt(L, i, v)) luaL_error(L, "f64: argument %d is not a binary64 bit pattern (integer)", i);
+    return uint64_t(v);
 }
 inline lua_Integer argInteger(lua_State* L, int i, const char* what) {
-    if (!lua_isinteger(L, i)) luaL_error(L, "%s: argument %d is not an integer", what, i);
-    return lua_tointeger(L, i);
+    lua_Integer v = 0;
+    if (!integerAt(L, i, v)) luaL_error(L, "%s: argument %d is not an integer", what, i);
+    return v;
 }
 inline int push32(lua_State* L, float f) { lua_pushinteger(L, lua_Integer(canon(f))); return 1; }
-inline int push64(lua_State* L, double d) { lua_pushinteger(L, lua_Integer(canon(d))); return 1; }
 
-// One operation per function (never a*b+c in one expression: no contraction).
-int f32Add(lua_State* L) { requireEnv(L); const float r = f32Of(arg32(L, 1)) + f32Of(arg32(L, 2)); return push32(L, r); }
-int f32Sub(lua_State* L) { requireEnv(L); const float r = f32Of(arg32(L, 1)) - f32Of(arg32(L, 2)); return push32(L, r); }
-int f32Mul(lua_State* L) { requireEnv(L); const float r = f32Of(arg32(L, 1)) * f32Of(arg32(L, 2)); return push32(L, r); }
-int f32Div(lua_State* L) { requireEnv(L); const float r = f32Of(arg32(L, 1)) / f32Of(arg32(L, 2)); return push32(L, r); }
-int f32Sqrt(lua_State* L) { requireEnv(L); const float a = f32Of(arg32(L, 1)); const float r = ieeeSqrtf(a); return push32(L, r); }
-int f32FromInt(lua_State* L) { requireEnv(L); const float r = float(argInteger(L, 1, "f32.fromint")); return push32(L, r); }
-int f32Lt(lua_State* L) { lua_pushboolean(L, f32Of(arg32(L, 1)) < f32Of(arg32(L, 2))); return 1; }
-int f32Le(lua_State* L) { lua_pushboolean(L, f32Of(arg32(L, 1)) <= f32Of(arg32(L, 2))); return 1; }
-int f32Eq(lua_State* L) { lua_pushboolean(L, f32Of(arg32(L, 1)) == f32Of(arg32(L, 2))); return 1; }
-int f32ToF64(lua_State* L) { requireEnv(L); const double r = double(f32Of(arg32(L, 1))); return push64(L, r); }
+inline float read32(lua_State* L, int i) { return f32Of(arg32(L, i)); }
+inline double read64(lua_State* L, int i) { return f64Of(arg64(L, i)); }
+
+// Pure numeric exports require no arena and return no borrowed memory.
+// Comparisons deliberately keep the original behaviour without an environment check.
+template <auto read, auto op>
+int binary(lua_State* L) {
+    requireEnv(L);
+    const auto a = read(L, 1), b = read(L, 2);
+    lua_pushinteger(L, lua_Integer(canon(op(a, b))));
+    return 1;
+}
+template <auto read, auto op>
+int compare(lua_State* L) {
+    const auto a = read(L, 1), b = read(L, 2);
+    lua_pushboolean(L, op(a, b));
+    return 1;
+}
+template <auto read, auto op>
+int unary(lua_State* L) {
+    requireEnv(L);
+    lua_pushinteger(L, lua_Integer(canon(op(read(L, 1)))));
+    return 1;
+}
+inline lua_Integer intFor32(lua_State* L, int i) { return argInteger(L, i, "f32.fromint"); }
+inline lua_Integer intFor64(lua_State* L, int i) { return argInteger(L, i, "f64.fromint"); }
 
 // a*b + c*d rounded once to binary32 (a fused two-term dot product).
 float dot2(float a, float b, float c, float d) {
@@ -138,7 +159,7 @@ inline uint32_t field32(lua_State* L, int t, const char* k) {
     const int ok = lua_isinteger(L, -1);
     const lua_Integer v = lua_tointeger(L, -1);
     lua_pop(L, 1);
-    if (!ok || v < 0 || v > lua_Integer(0xffffffffu)) luaL_error(L, "f32: field %s is not a binary32 bit pattern (integer 0..0xffffffff)", k);
+    if (!ok || uint64_t(v) > UINT32_MAX) luaL_error(L, "f32: field %s is not a binary32 bit pattern (integer 0..0xffffffff)", k);
     return uint32_t(v);
 }
 // floorint(a): Mathf.FloorToInt of a finite value in the int32 range
@@ -169,17 +190,6 @@ int f32SqDist(lua_State* L) {
     if (!finite32(canon(x)) || !finite32(canon(y))) luaL_error(L, "nonfinite dot operand");
     return push32(L, dot2(x, x, y, y));
 }
-
-int f64Add(lua_State* L) { requireEnv(L); const double r = f64Of(arg64(L, 1)) + f64Of(arg64(L, 2)); return push64(L, r); }
-int f64Sub(lua_State* L) { requireEnv(L); const double r = f64Of(arg64(L, 1)) - f64Of(arg64(L, 2)); return push64(L, r); }
-int f64Mul(lua_State* L) { requireEnv(L); const double r = f64Of(arg64(L, 1)) * f64Of(arg64(L, 2)); return push64(L, r); }
-int f64Div(lua_State* L) { requireEnv(L); const double r = f64Of(arg64(L, 1)) / f64Of(arg64(L, 2)); return push64(L, r); }
-int f64Sqrt(lua_State* L) { requireEnv(L); const double a = f64Of(arg64(L, 1)); const double r = ieeeSqrt(a); return push64(L, r); }
-int f64FromInt(lua_State* L) { requireEnv(L); const double r = double(argInteger(L, 1, "f64.fromint")); return push64(L, r); }
-int f64Lt(lua_State* L) { lua_pushboolean(L, f64Of(arg64(L, 1)) < f64Of(arg64(L, 2))); return 1; }
-int f64Le(lua_State* L) { lua_pushboolean(L, f64Of(arg64(L, 1)) <= f64Of(arg64(L, 2))); return 1; }
-int f64Eq(lua_State* L) { lua_pushboolean(L, f64Of(arg64(L, 1)) == f64Of(arg64(L, 2))); return 1; }
-int f64ToF32(lua_State* L) { requireEnv(L); const float r = float(f64Of(arg64(L, 1))); return push32(L, r); }
 
 // ---- grid segment walk: f32.segment(walkable, burning, owners, width, height, first, second, from, to)
 // The four-connected cell walk from point `from` to point `to` (tables {x=, y=} of binary32 bit patterns) of a
@@ -257,14 +267,20 @@ int f32SinCos(lua_State* L) {
 } // namespace
 
 void openIeee(lua_State* L) {
-    static const luaL_Reg f32[] = {{"add", f32Add}, {"sub", f32Sub}, {"mul", f32Mul}, {"div", f32Div}, {"sqrt", f32Sqrt},
-                                   {"dot2", f32Dot2}, {"fromint", f32FromInt}, {"lt", f32Lt}, {"le", f32Le}, {"eq", f32Eq}, {"tof64", f32ToF64},
-                                   {"floorint", f32FloorInt}, {"cellat", f32CellAt}, {"fdot2", f32FiniteDot2}, {"sqdist", f32SqDist},
-                                   {"atan2", f32Atan2}, {"sincos", f32SinCos}, {"segment", f32Segment},
-                                   {nullptr, nullptr}};
-    static const luaL_Reg f64[] = {{"add", f64Add}, {"sub", f64Sub}, {"mul", f64Mul}, {"div", f64Div}, {"sqrt", f64Sqrt},
-                                   {"fromint", f64FromInt}, {"lt", f64Lt}, {"le", f64Le}, {"eq", f64Eq}, {"tof32", f64ToF32},
-                                   {nullptr, nullptr}};
+    // Bind each Lua name directly to its typed export, without an opcode dispatch.
+#define IEEE_OP(bits, arity, name) {#name, arity<read##bits, nemi_fdg_script_f##bits##_##name>}
+    static const luaL_Reg f32[] = {
+        IEEE_OP(32, binary, add), IEEE_OP(32, binary, sub), IEEE_OP(32, binary, mul), IEEE_OP(32, binary, div),
+        IEEE_OP(32, unary, sqrt), {"dot2", f32Dot2}, {"fromint", unary<intFor32, nemi_fdg_script_f32_fromint>},
+        IEEE_OP(32, compare, lt), IEEE_OP(32, compare, le), IEEE_OP(32, compare, eq), IEEE_OP(32, unary, tof64),
+        {"floorint", f32FloorInt}, {"cellat", f32CellAt}, {"fdot2", f32FiniteDot2}, {"sqdist", f32SqDist},
+        {"atan2", f32Atan2}, {"sincos", f32SinCos}, {"segment", f32Segment}, {nullptr, nullptr}};
+    static const luaL_Reg f64[] = {
+        IEEE_OP(64, binary, add), IEEE_OP(64, binary, sub), IEEE_OP(64, binary, mul), IEEE_OP(64, binary, div),
+        IEEE_OP(64, unary, sqrt), {"fromint", unary<intFor64, nemi_fdg_script_f64_fromint>},
+        IEEE_OP(64, compare, lt), IEEE_OP(64, compare, le), IEEE_OP(64, compare, eq), IEEE_OP(64, unary, tof32),
+        {nullptr, nullptr}};
+#undef IEEE_OP
     luaL_newlib(L, f32);
     lua_setglobal(L, "f32");
     luaL_newlib(L, f64);

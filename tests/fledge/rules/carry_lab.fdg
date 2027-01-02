@@ -43,7 +43,7 @@ fn main() {
 	say("careers")
 	let ladder = carrying.save_careers(g, 1)
 	print("CARRY "+tree.write(ladder))
-	carrying.load_careers(g, 2, ladder)
+	carrying.load_careers(g, 2, ladder)?
 	say("careers 2")
 	let act: fn(commerce.CommerceOp, int, long) = (op, at, value) => _act(g, op, at, value)
 	act(commerce.CommerceOp.Borrow, 0, 500)
@@ -64,7 +64,7 @@ fn main() {
 	print("CARRY "+tree.write(account))
 	commerce.commerce_sell_out(g, 1)
 	say("sold")
-	print($"CARRY {carrying.load_account(g, 77, account) ? 1 : 0}")
+	print($"CARRY {carrying.load_account(g, 77, account)? ? 1 : 0}")
 	say("account")
 	print("CARRY "+tree.write(carrying.save_account(g, 77)))
 }

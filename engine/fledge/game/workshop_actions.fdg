@@ -1,0 +1,99 @@
+// ProjectActions.h. One successful command per increasing (tick, sequence)
+// pair per player. GPU-TWIN and SIMD exempt for serial command admission.
+use archive as ar
+use ecs_world as world
+use game/command
+use game/components as unit
+use game/game
+use game/match_run as run
+use game/num
+use game/persistent_ecs as registry
+use game/pools
+use game/script_commands as cards
+use game/vec
+use world_saves as saves
+
+const MODULE = "project_mechanics"
+const TIME = 1
+const PHYSICS = 2
+const RULES = 3
+
+fn group(id: str) -> int {
+	for prefix in ["chronos_","palimpsest_","fold_","parallax_"] { if starts_with(id,prefix) { return TIME } }
+	for prefix in ["polaris_","resonance_","umbra_"] { if starts_with(id,prefix) { return PHYSICS } }
+	for prefix in ["nexus_","oath_","forensics_","glyph_"] { if starts_with(id,prefix) { return RULES } }
+	return 0
+}
+
+struct Cursor { tick, sequence: long, accepted: bool }
+fn blank() -> Cursor = Cursor { tick:0,sequence:0,accepted:false }
+
+fn part(a: ar.Archive, x: Cursor) -> Cursor {
+	let tick = ar.wide(a,x.tick,4)
+	let sequence = ar.wide(a,x.sequence,4)
+	let flag = ar.wide(a,x.accepted ? 1 : 0,1)
+	if flag>1||flag==0&&(tick!=0||sequence!=0) { a.ok = false }
+	return Cursor { tick,sequence,accepted:flag==1 }
+}
+
+fn install(m: run.Run) -> world.Pool[Cursor] {
+	let w = m.g.world
+	let p: world.Pool[Cursor] = world.member(w)
+	registry.part(m.parts,saves.Part { name:"mechanics.action.cursor",version:1,
+		go:a=>saves.pool(a,w,p,blank(),(e,x)=>part(a,x)) },registry.COMPONENT)
+	if let roster = m.g.player_roster {
+		for seat in roster.by_slot { world.put(p,pools.in_world(seat),blank()) }
+	}
+	return p
+}
+
+fn _owned(g: game.Game, e: pools.Entity, player: int) -> bool {
+	if !pools.alive(g.living,e)||!pools.has(g.owner,e)||pools.get(g.owner,e).player!=player||!pools.has(g.unit,e) { return false }
+	let u = pools.get(g.unit,e)
+	return u.hp>num.zero()&&(u.flags&unit.UNIT_OFF_MAP)==0
+}
+
+fn _sanitize(g: game.Game, d: cards.ScriptCommandDef, wire: command.Command) -> command.Command? {
+	if len(d.args_)>1||len(wire.args_)!=cards.all_slots(d) { return none }
+	let c = command.clone_command(wire)
+	c.target_ = pools.nobody()
+	c.point = vec.new_v3()
+	if len(d.args_)==0 { return c }
+	let arg = d.args_[0]
+	let v = wire.args_[0]
+	if arg.kind==cards.ArgKind.Unit {
+		c.target_ = pools.unpacked(unchecked(u64(v)))
+		if !_owned(g,c.target_,wire.player) { return none }
+		c.args_ = []
+	} else if arg.kind==cards.ArgKind.Point {
+		c.point = cards.point(v,wire.args_[1])
+		c.args_ = []
+	} else if arg.kind==cards.ArgKind.Int {
+		if v<arg.min_||v>arg.max_ { return none }
+	} else { return none }
+	return c
+}
+
+fn admit(g: game.Game, cursors: world.Pool[Cursor], d: cards.ScriptCommandDef, wire: command.Command,
+	handle: fn(str,command.Command)->bool) -> bool {
+	if d.native!=MODULE||wire.type_!=unit.CMD_SCRIPT||wire.tick!=g.tick||wire.player<=0||len(wire.units)!=1 { return false }
+	if let roster = g.player_roster {
+		if wire.player>len(roster.by_slot) { return false }
+		let seat = roster.by_slot[wire.player-1]
+		if !pools.has(g.player_info,seat) { return false }
+		let player = pools.get(g.player_info,seat)
+		if !player.alive||player.slot!=wire.player||player.controller==command.SeatController.Empty { return false }
+		let e = pools.in_world(seat)
+		let i = world.row(cursors,e)
+		if i<0 { return false }
+		let old = cursors.data[i]
+		if old.accepted&&(wire.tick<old.tick||wire.tick==old.tick&&wire.seq<=old.sequence) { return false }
+		if !_owned(g,wire.units[0],wire.player) { return false }
+		if let c = _sanitize(g,d,wire) {
+			if !handle(d.id,c) { return false }
+			world.put(cursors,e,Cursor { tick:wire.tick,sequence:wire.seq,accepted:true })
+			return true
+		}
+	}
+	return false
+}

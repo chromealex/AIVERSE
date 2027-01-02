@@ -1,0 +1,35 @@
+// HeroDuelGame of apps/battle/BattleLoad.cpp. Every client owns its match
+// and keeps the clock and PCG of its virtual controls out of rollback.
+use game/battle_duel as battle
+use game/battle_load as load
+use game/battle_project
+use game/components
+use game/match_letters as letters
+use game/match_run
+use hero_duel
+
+fn _put(out: {u64: battle_project.BattlePosition}, id: u64, x, z: f32) {
+	out[id] = battle_project.BattlePosition { x, z }
+}
+
+fn _seat(text: str, seed: u64, rate, delay: long, payload: letters.Payload?, hands: battle.DuelHands) -> load.Seat! {
+	let d = battle.create(text, seed, rate, delay, payload, match_run.Role.LockstepPeer)?
+	return load.Seat {
+		run: d.match_, result: () => battle.result_blob(d)
+		bot: (slot, now, out) => battle.bot(d, hands, slot, now, out)
+		positions: out => battle.positions(d, (id, x, z) => _put(out, id, x, z))
+		corrupt: slot => battle.corrupt(d, slot)
+	}
+}
+
+fn _prepare(seed: u64) -> load.Factory {
+	let hands = battle.hands(seed)
+	return load.Factory { create: (text, seed, rate, delay, payload) => _seat(text, seed, rate, delay, payload, hands) }
+}
+
+fn host() -> load.Host = load.Host {
+	id: "heroduel", commands: [components.CMD_DIRECT_CONTROL, components.CMD_DIRECT_CONTROL_ABILITY]
+	map_json: (players, ticks) => hero_duel.map(players, unchecked(int(ticks)), 1000000)
+	loadout: p => [(100+p*10)&255, (10+p)&255]
+	prepare: seed => _prepare(seed)
+}

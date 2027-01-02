@@ -1,0 +1,73 @@
+use encoding
+use hashes
+use pack_file as pack
+use pack_reader as packs
+use pack_access as access
+use sealing
+use game/actor_content as actor
+
+fn _wipe(s:access.Scratch) { for i in 0..len(s.bytes) { s.bytes[i]=0 } }
+
+fn _policy(key:[u8],accept:bool) -> access.Access =
+	access.Access {approve:d=>accept&&len(d)==32,open:(out,n,b)=>access.unlock(key,out,n,b),wipe:_wipe}
+
+fn _seal(key,n:[u8],s:str) -> str {
+	let out:[u8]=array(len(s)+16,0)
+	sealing.seal(out,key,n,[],encoding.bytes(s))
+	return str(out)
+}
+
+fn _pack(key:[u8],hidden:bool) -> str {
+	let b=_seal(key,access.entry_nonce(7,0,64),"pilot")
+	let e=pack.PackEntry {offset:64,stored:len(b),size:5,content:unchecked(long(hashes.fnv64("pilot"))),
+		path_at:0,path_size:3,codec:0,chunk:0}
+	let table=str(pack.table(["map"],[e]))
+	let t=hidden ? _seal(key,access.directory_nonce(7),table) : table
+	let h=pack.PackHead {toc_at:64+len(b),toc_stored:len(t),toc_raw:len(table),toc_hash:unchecked(long(hashes.fnv64(table))),
+		content:7,chunk_table:0,version:1,flags:hidden ? 12 : 4,count:1}
+	return str(pack.head(h))+b+t
+}
+
+fn _file(s,path:str) -> actor.Source? {
+	let data=path=="demo/content.rpak" ? s : "loose"
+	return actor.Source {size:len(data),read:(at,n)=>data[int(at)..int(at+n)]}
+}
+
+test "protected actor reader verifies both table formats and never falls back to loose data" {
+	let key:[u8]=array(32,42)
+	for hidden in [false,true] {
+		let s=_pack(key,hidden)
+		let files=actor.Files {local:false,policy:_policy(key,false),open:path=>_file(s,path)}
+		if let _=packs.open(packs.memory(s)) { assert false } else why { assert why==packs.SEALED }
+		let denied=actor.reader(files,"demo")
+		if let _=denied("map") { assert false }
+		else why { assert why=="content does not belong to this build" }
+		files.policy=_policy(key,true)
+		let read=actor.reader(files,"demo")
+		assert read("map")?=="pilot"
+		if let _=read("extra") { assert false }
+		if let _=read("../map") { assert false }
+		let bytes=encoding.bytes(s)
+		bytes[64]=int(bytes[64])^1
+		let corrupt=actor.Files {local:false,policy:files.policy,open:path=>_file(str(bytes),path)}
+		let damaged=actor.reader(corrupt,"demo")
+		if let _=damaged("map") { assert false } else why { assert contains(why,"cannot decrypt") }
+	}
+}
+
+test "protected mount refuses a missing or unencrypted base and a foreign key" {
+	let key:[u8]=array(32,42)
+	let absent=actor.Files {local:false,policy:_policy(key,true),open:path=>none}
+	let missing=actor.reader(absent,"demo")
+	if let _=missing("map") { assert false } else why { assert why=="world: missing protected pack" }
+	let h=pack.PackHead {toc_at:64,toc_stored:0,toc_raw:0,toc_hash:unchecked(long(hashes.fnv64(""))),
+		content:7,chunk_table:0,version:1,flags:0,count:0}
+	let clear=str(pack.head(h))
+	let files=actor.Files {local:false,policy:_policy(key,true),open:path=>_file(clear,path)}
+	let public_=actor.reader(files,"demo")
+	if let _=public_("map") { assert false } else why { assert contains(why,"unencrypted") }
+	let s=_pack(key,true)
+	let other=actor.Files {local:false,policy:_policy(array(32,43),true),open:path=>_file(s,path)}
+	let read=actor.reader(other,"demo")
+	if let _=read("map") { assert false } else why { assert contains(why,"wrong key") }
+}

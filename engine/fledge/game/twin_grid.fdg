@@ -1,0 +1,73 @@
+// ScriptGrid.cpp. Serial Lua value checks and sparse table reads are
+// GPU-TWIN and SIMD exempt. rule_grid owns both navigation queries.
+use game/num
+use game/rule_grid as grid
+use game/twin_tick as vm
+
+fn _validate(name:str,w,h:long,cells:vm.Value) -> ! {
+	if w<1||w>4096||h<1||h>4096||w*h>262144 {
+		fail(name+": dimensions must fit 262144 cells (each axis 1..4096)")
+	}
+	if cells.kind!=vm.RECORD&&cells.kind!=vm.LIST { fail(name+": cells must be a table") }
+}
+
+// lua_rawgeti uses zero-based mask keys and never invokes __index.
+// Do not coerce integers to booleans or fixed values to integer labels.
+fn _mask(h:vm.Hook,cells,label:vm.Value) -> fn(int)->bool {
+	let marked=label.kind!=vm.NIL
+	if cells.kind==vm.LIST {
+		if let row=cells.items { return c=>marked&&c>=1&&c<=len(row.items)&&row.items[c-1]==label.n }
+		return c=>false
+	}
+	let seq=h.records[int(cells.n)].sequence
+	// Missing cells are closed even for label zero. Read each key once.
+	let missing=vm._nil()
+	if marked {
+		let n=label.n
+		return c=>_marked(get(seq,long(c),missing),n)
+	}
+	return c=>_open(get(seq,long(c),missing))
+}
+
+fn _marked(value:vm.Value,label:long) -> bool = value.kind==vm.INTEGER&&value.n==label
+fn _open(value:vm.Value) -> bool {
+	return value.kind==vm.BOOLEAN&&value.n!=0
+}
+
+fn _label(v:vm.Value) -> vm.Value! {
+	if v.kind==vm.NIL||v.kind==vm.INTEGER { return v }
+	return vm._number(vm._lookup_index("label",v)?)
+}
+
+fn call(h:vm.Hook,name:str,a:[vm.Value]) -> vm.Value! {
+	let w=vm._lookup_index("width",vm._at(a,0))?
+	let height=vm._lookup_index("height",vm._at(a,1))?
+	let cells=vm._at(a,2)
+	if name=="game.grid_path" {
+		let start=vm._lookup_index("start",vm._at(a,3))?
+		let goal=vm._lookup_index("goal",vm._at(a,4))?
+		_validate("grid_path",w,height,cells)?
+		let label=_label(vm._at(a,5))?
+		if start<0||goal<0||start>=w*height||goal>=w*height { return vm._nil() }
+		if let path=grid.path(int(w),int(height),int(start),int(goal),_mask(h,cells,label)) {
+			vm._slots(h,len(path))?
+			return vm._list(map(path,c=>long(c)),h.budget,false)
+		}
+		return vm._nil()
+	}
+	let x=vm._coord(a,3,"x")?
+	let z=vm._coord(a,4,"z")?
+	let tx=vm._coord(a,5,"target x")?
+	let tz=vm._coord(a,6,"target z")?
+	let margin=len(a)<=8||a[8].kind==vm.NIL ? num.zero() : vm._coord(a,8,"margin")?
+	_validate("grid_sample_segment",w,height,cells)?
+	let label=_label(vm._at(a,7))?
+	let density=len(a)<=9||a[9].kind==vm.NIL ? long(8) : vm._lookup_index("samples per cell",a[9])?
+	if margin<num.zero()||margin>num.of(4096)||density<1||density>16 {
+		fail("grid_sample_segment: margin must be 0..4096, density 1..16")
+	}
+	if let ok=grid.checked_line(int(w),int(height),x,z,tx,tz,margin,int(density),_mask(h,cells,label)) {
+		return vm._bool(ok)
+	}
+	fail("grid_sample_segment: sample limit exceeded (65536)")
+}

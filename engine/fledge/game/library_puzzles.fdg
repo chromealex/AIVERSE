@@ -1,0 +1,135 @@
+// Startup games in examples/native/libraries/PuzzlesConsumer.cpp.
+// GPU-TWIN and SIMD exempt for serial bot turns and their ordered stream.
+use game/archive as ar
+use game/chance
+use game/digest
+use game/native_fields as saved
+use json
+use puzzle_bot as bot
+use puzzle_boxes as boxes
+use puzzle_levels as levels
+use puzzle_match3 as tiles
+use puzzle_rules as rules
+use puzzles
+use stored_bytes
+
+const LEVELS = "{\"match3\":{\"rows\":[\"......\",\"......\",\"......\",\"......\",\"......\",\"......\"],\"colors\":4,\"specials\":[{\"shape\":\"line4\",\"special\":\"stripe\"},{\"shape\":\"corner\",\"special\":\"bomb\"}],\"goals\":{\"moves\":12,\"score\":200}},\"sokoban\":{\"rows\":[\"######\",\"#@$ .#\",\"######\"]},\"sudoku\":{\"box\":[2,2],\"rows\":[\".2..\",\"3..2\",\"..4.\",\"4..1\"]}}"
+
+fn _record(kind:int) -> ar.Archive {
+	let a = ar.writer()
+	ar.half(a,1)
+	ar.small(a,kind,2)
+	return a
+}
+
+// PuzzlePersistence.h hashes the body, excluding the version and kind.
+fn _hash(a:ar.Archive) -> long {
+	let h = digest.new_hasher()
+	digest.written(h,a.data[6..])
+	return digest.value_of(h)
+}
+
+fn _created(cell,special:int) {}
+
+fn _match3(a:ar.Archive,start:levels.Match3Start,skill:bot.PuzzleSkill,rng:[long]) -> bool {
+	let r = start.rules
+	if let b = tiles.begin(r,start.tiles,rng) {
+		for _ in 0..3 {
+			if b.count.status!=tiles.PLAYING { break }
+			let cmd = bot.match3(r,b,skill,rng)
+			if cmd.from<0||!tiles.play(r,b,b.count.last+1,cmd.from,cmd.to,rng,_created).ok { return false }
+		}
+		if !tiles.valid_board(b) { return false }
+		ar.half(a,len(b.tiles))
+		for t in b.tiles {
+			ar.small(a,t.color,1)
+			ar.small(a,t.special,1)
+		}
+		ar.half(a,len(b.collected))
+		for n in b.collected { ar.half(a,long(n)) }
+		ar.wide(a,b.count.score,8)
+		ar.half(a,b.count.moves)
+		ar.half(a,b.count.last)
+		ar.half(a,b.count.shuffles)
+		ar.half(a,b.count.rounds)
+		ar.small(a,b.count.status,1)
+		return a.ok
+	}
+	return false
+}
+
+struct Position { player:int, crates:[int] }
+
+fn _position(a:ar.Archive,p:Position) {
+	ar.half(a,p.player)
+	ar.half(a,len(p.crates))
+	for cell in p.crates { ar.half(a,cell) }
+}
+
+fn _sokoban(a:ar.Archive,start:levels.BoxesStart,skill:bot.PuzzleSkill,rng:[long]) -> bool {
+	let l = start.level
+	let past:[Position] = []
+	var current = Position {player:start.player,crates:start.boxes}
+	var pushes = 0
+	// This level has a direct solution. The level-2 bot takes only
+	// forward moves and never exhausts the undo capacity.
+	while !boxes.solved(l,current.crates) {
+		let cmd = bot.boxes(l,current.player,current.crates,len(past)>0,skill,rng)
+		if cmd.action!=boxes.GO||len(past)>=start.undo { return false }
+		let next = copy(current.crates)
+		let moved = boxes.step(l,current.player,next,cmd.direction)
+		if moved.player<0 { return false }
+		if moved.box>=0 { pushes++ }
+		push(past,current)
+		current = Position {player:moved.player,crates:next}
+	}
+	_position(a,current)
+	ar.half(a,len(past))
+	for p in past { _position(a,p) }
+	ar.half(a,0) // future
+	ar.half(a,len(past))
+	ar.half(a,pushes)
+	ar.half(a,0) // undos
+	ar.half(a,len(past))
+	ar.flag(a,true)
+	return a.ok
+}
+
+fn _sudoku(a:ar.Archive,l:rules.Level) -> bool {
+	let values:[i8] = array(len(l.allowed),0)
+	let result = rules.solve(l,[],2,20000,0,values)
+	if result.outcome!=puzzles.SOLVED||result.ways!=1||!rules.begin(l,values) { return false }
+	let count = [rules.RulesCount {moves:0,last:0,solved:rules.solved(l,values)}]
+	let hint = rules.hint(l,values,count[0],20000,0)
+	if hint.cell<0||!rules.play(l,values,count,1,hint.cell,hint.value) { return false }
+	ar.half(a,len(values))
+	for n in values { ar.small(a,n,1) }
+	ar.half(a,count[0].moves)
+	ar.half(a,count[0].last)
+	ar.flag(a,count[0].solved)
+	return a.ok
+}
+
+fn _run(x:saved.Projection) -> bool! {
+	let j = json.parse(LEVELS)?
+	let match3 = levels.match3(j["match3"],"match3")?
+	let sokoban = levels.sokoban(j["sokoban"],"sokoban")?
+	let sudoku = levels.sudoku(j["sudoku"],"sudoku")?
+	let skill = bot.PuzzleSkill {nodes:100000,errs:0,simple:0}
+	let rng = chance.make_random(42,1).state
+	let m = _record(112)
+	let b = _record(119)
+	let c = _record(118)
+	if !_match3(m,match3,skill,rng)||!_sokoban(b,sokoban,skill,rng)||!_sudoku(c,sudoku) { return false }
+	let board = stored_bytes.stored(m.data)??[]
+	let session = stored_bytes.stored(b.data)??[]
+	let grid = stored_bytes.stored(c.data)??[]
+	if len(board)==0||len(session)==0||len(grid)==0 { return false }
+	x.fields["mechanics.puzzles_hash"] = unchecked((_hash(m)^(_hash(b)<<1)^(_hash(c)<<2))&9223372036854775807)
+	x.arrays["mechanics.puzzles.match3"] = board
+	x.arrays["mechanics.puzzles.sokoban"] = session
+	x.arrays["mechanics.puzzles.sudoku"] = grid
+	return true
+}
+
+fn fill(x:saved.Projection) -> bool = _run(x)??false

@@ -1,0 +1,53 @@
+use game/headless_paths as paths
+use game/headless_cli as cli
+use game/lockstep_reports as reports
+use game/num
+use game_data as data
+
+test "replay filenames and asset roots use the native path grammar" {
+	let drive = chr(81)+":"
+	assert paths.filename(drive+"sample.rpl",true)=="sample.rpl"
+	assert paths.filename("day/match\\sample.rpl",true)=="sample.rpl"
+	assert paths.filename("day/match\\sample.rpl",false)=="match\\sample.rpl"
+	assert paths.filename("dir/",true)==""
+	assert paths.assets("deck\\rules.json",true)=="deck/"
+	assert paths.assets("deck\\rules.json",false)==""
+	assert paths.assets("deck\\pack/rules.json",false)=="deck\\pack/"
+	assert paths.assets("\\\\share\\demo\\rules.json",true)=="//share/demo/"
+}
+
+fn _read(all: {str: [u8]}, name: str) -> [u8]! {
+	if has(all,name) { return all[name] }
+	fail("missing "+name)
+}
+
+fn _write(all: {str: [u8]}, name: str, raw: [u8]) -> bool {
+	all[name] = raw
+	return true
+}
+
+test "generated maps retain the native template across record replay and offline lockstep reports" {
+	let windows = target.os=="windows"
+	let template = windows ? "maps/base.json" : "maps\\base.json"
+	let all: {str: [u8]} = {}
+	all["p/game.json"] = data.bytes_of("{\"maps\":[{\"file\":"+data.write(data.text_of(template))+"}]}")
+	all["p/rules.json"] = data.bytes_of("{\"types\":{\"hall\":{\"structure\":{\"footprint\":[2,2]},\"health\":{\"max\":500}}}}")
+	all["p/"+template] = data.bytes_of("{\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[20,10],\"owner\":2}]}")
+	let read: fn(str) -> [u8]! = name => _read(all,name)
+	let write: fn(str,[u8]) -> bool = (name,raw) => _write(all,name,raw)
+	let record = "day\\a.rpl"
+	let saved = cli.run(["--generate","field","--record",record,"--seed","7","--max-seconds","1","--workers","0","--gen-params","{\"size\":[36,24]}"],"p","fixture",read,write)
+	if saved.code!=0 { fail(saved.error) }
+	if !num.FLOAT { assert contains(saved.out,"Checksum: a9a0b24d04233d1c") }
+	let doc = data.parse(str(all[record+".map.json"]))?
+	assert data.text_in(data.member(doc,"generate"),"template","")==template
+	for n in ["0","3"] {
+		let replay = cli.run(["--replay",record,"--workers",n],"p","fixture",read,write)
+		if replay.code!=0 { fail(replay.error) }
+		assert contains(replay.out,"Replay OK: 20 ticks, 0 commands, 1 checkpoints")
+		let report = cli.run(["--replay",record,"--workers",n,"--desync-report",n],"p","fixture",read,write)
+		if report.code!=0 { fail(report.error) }
+		assert reports.label(reports.decode(all[n])?)==(windows ? "a.rpl" : record)
+	}
+	assert cli.run(["--desync-diff","0","3"],"p","fixture",read,write).code==0
+}

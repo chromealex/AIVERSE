@@ -1,18 +1,27 @@
 use game/command
-use game/texts
+use game/components
+use match_bytes
 
 const MAX_CHAT_BYTES: int = 256
+
+fn chat_command(text:str) -> command.Command {
+	let c = command.new_command()
+	c.type_ = components.CMD_CHAT
+	if valid_chat_text(text) {
+		c.param = len(text)
+		command.pack_bytes(c.args_,match_bytes.letters(text))
+	}
+	return c
+}
 
 fn chat_text(cmd: command.Command) -> str {
 	if cmd.param<=0||cmd.param>MAX_CHAT_BYTES||len(cmd.args_)!=(int(cmd.param)+7)/8 {
 		return ""
 	}
-	var text = texts.many(int(cmd.param), ' ')
-	var i = 0
-	while i<len(text) {
-		text = texts.with_byte(text, i, int(u64(cmd.args_[i/8])>>u64(8*(i%8))))
-		i += 1
-	}
+	// The unused high bytes of the final word are ignored, as in chatText.
+	let bytes:[u8] = []
+	for i in 0..int(cmd.param) { push(bytes,int((cmd.args_[i/8]>>8*(i%8))&255)) }
+	let text = str(bytes)
 	return valid_chat_text(text) ? text : ""
 }
 
@@ -29,7 +38,7 @@ fn valid_chat_text(text: str) -> bool {
 		if first<32||first==127 {
 			return false
 		}
-		content = (first!=' ' ? 1 : 0)!=0||content
+		content = content||first!=' '
 		if first<128 {
 			continue
 		}

@@ -1,0 +1,132 @@
+use game/command
+use game/components
+use game/game_state
+use game/headless_rules
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_scripts as rules
+use game/script
+use game/tables
+use game_data as data
+
+fn _match(text:str) -> setup.Played! {
+	let name="scripts/guards.lua"
+	let files=data.new_object()
+	data.put(files,name,data.text_of(text))
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[8,8],""owner"":2}]}")
+	w.rules=@"{""types"":{""pawn"":{""health"":{""max"":40},""move"":{""speed"":4}}},
+		""commands"":{""signal"":{""cooldown"":1}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	w.script=headless_rules.make(headless_rules.factory([name],none,files,"headless")?)
+	return setup.begin(w)?
+}
+
+fn _order() -> command.Command {
+	let c=command.new_command()
+	c.player=1
+	c.type_=components.CMD_SCRIPT
+	return c
+}
+
+test "project vetoes recognize only boolean false and preserve reason identity" {
+	let m=_match(@"
+	function before_command(p,c)
+		if c.param==1 then return false,'stop' end
+		if c.param==2 then return false end
+		if c.param==3 then return false,'' end
+		if c.param==4 then return 0,'allow' end
+	end
+	function can_build(p,kind,x,z,builder,extra) return false,'stop' end
+	function can_train(p,kind,producer) return nil end
+	function can_cast(caster,ability,target,x,z) return true end
+	function before_damage(e) return false end
+	function accept(p,id) return id~='locked','stop' end
+	function on_command(p,id,args) return true end")?
+	let g=m.g
+	let s=rules._of(g)
+	assert script.of_rules(s).hooks==31
+	let c=_order()
+	assert rules.may_command(g,s,c)
+	for n in 1..4 {
+		c.param=n
+		assert !rules.may_command(g,s,c)
+	}
+	c.param=4
+	assert rules.may_command(g,s,c)
+	assert !rules.may_build(g,s,1,0,c.point,pools.nobody())
+	assert rules.may_train(g,s,1,0,pools.nobody())
+	assert !rules.may(g,s,"accept",1,"locked")&&rules.may(g,s,"accept",1,"ok")
+	let list=game_state.trigger_state(g).messages
+	assert len(list)==2&&list[0]=="stop"&&list[1]==""
+	assert len(s.said)==0
+}
+
+test "project commands refuse and fail without payment but allow retry and nil success" {
+	let m=_match(@"
+	function on_command(p,id,args)
+		state.n=(state.n or 0)+1
+		if state.n==1 then return false end
+		if state.n==2 then error('retry') end
+		if p~=1 or id~='signal' or #args.units~=0 then error('arguments') end
+	end")?
+	let s=rules._of(m.g)
+	let c=_order()
+	rules.give(m.g,s,c)
+	assert len(s.ready)==0
+	rules.give(m.g,s,c)
+	assert len(s.ready)==0&&len(s.said)==1&&len(s.unknown)==0
+	rules.give(m.g,s,c)
+	assert len(s.ready)==2&&s.ready[0][0]==20
+	rules.give(m.g,s,c)
+	assert tables.whole(s.state,"n")==3
+}
+
+test "project errors disable only the failing hook and rollback restores eligibility" {
+	let m=_match(@"
+	function on_command() end
+	function before_damage(b)
+		state.calls=(state.calls or 0)+1
+		if b.amount==fx(3) then return fx(1,2) end
+		if b.amount==fx(5) then return -1 end
+		error('failed')
+	end")?
+	let s=rules._of(m.g)
+	let b=rules.Blow {unit:m.placed[0],source:m.placed[1],player:2,amount:num.of(3),type_:0}
+	assert rules.damage(m.g,s,b)==num.ratio(1,2)
+	let snap=run.moment(m.run)
+	b.amount=num.of(5)
+	assert rules.damage(m.g,s,b)==num.zero()
+	b.amount=num.of(6)
+	assert rules.damage(m.g,s,b)==num.of(6)
+	assert len(s.unknown)==1&&s.unknown[0]=="before_damage"
+	assert rules.damage(m.g,s,b)==num.of(6)&&tables.whole(s.state,"calls")==3
+	run.go_back(m.run,snap)
+	b.amount=num.of(3)
+	assert rules.damage(m.g,s,b)==num.ratio(1,2)&&tables.whole(s.state,"calls")==2
+}
+
+test "project nested damage uses caller tables without nesting before hooks" {
+	let m=_match(@"
+	function on_command() end
+	function before_damage(b,absent)
+		if absent~=nil then error('argument') end
+		state.count=state.count+1
+		game.data(b.unit).seen=state.count
+		game.damage(b.unit,1)
+		return 1
+	end
+	on('start',function()
+		local u=game.units()[1]
+		local d=game.data(u)
+		state.count=20
+		d.seen=1
+		game.damage(u,5)
+		state.after=d.seen
+	end)")?
+	let s=rules._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.whole(s.state,"count")==21&&tables.whole(s.state,"after")==21
+}

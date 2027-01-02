@@ -1,0 +1,46 @@
+use desync as d
+use game/lockstep_reports as reports
+use match_bytes as bytes
+
+fn row(id,hash:u64,first,count:int) -> d.DesyncPart =
+	d.DesyncPart {id,hash,name:0,size:3,level:0,first,count}
+
+fn report(right:bool) -> reports.Report {
+	let head=d.DesyncHead {checksum:right ? 4 : 3,data_hash:11,seed:12,tick:13,fate:0,
+		detail:2,build:0,build_size:0,label:0,label_size:0,state:0,state_size:0,
+		entries:3,labels:1,values:right ? 2 : 1,has_values:true}
+	let values=[d.DesyncValue {bits:right ? 5 : 6,number:0,label:0,kind:117}]
+	if right { push(values,d.DesyncValue {bits:7,number:0,label:0,kind:117}) }
+	return reports.Report {head,text:bytes.letters(right ? "rowB" : "rowA"),state:[],
+		parts:[row(4,right ? 2 : 1,0,1),row(4,right ? 4 : 3,1,right ? 1 : 0),row(right ? 9 : 8,5,head.values,0)],
+		labels:[d.DesyncLabel {at:3,size:1}],values}
+}
+
+test "shared desync keeps repeated keys and takes the label from the present value" {
+	let a=reports.decode(reports.encode(report(false)))?
+	let b=reports.decode(reports.encode(report(true)))?
+	let diff=reports.diff(a,b)
+	assert diff.comparable&&diff.changed&&len(diff.sections)==4
+	let prefix="4 section(s) differ (in hashing order):\n"
+	let first="  changed   row #4\n            A value 0: 6 vs 5\n"
+	assert reports.format(diff,0)==prefix+"...\n"
+	assert reports.format(diff,1)==prefix+first+"...\n"
+	assert reports.format(diff,4)==prefix+first+"  changed   row #4\n            B value 0: (none) vs 7\n  only in A row #8\n  only in B row #9\n"
+	a.values[0].label=10
+	assert reports.diff(a,b).sections[0].label==""
+	b.head.has_values=false
+	assert !reports.diff(a,b).sections[1].has_value
+}
+
+test "shared desync keeps incompatibility order and states outside the section pass" {
+	let a=report(false)
+	let b=report(false)
+	assert reports.format(reports.diff(a,b),0)=="no difference\n"
+	b.head.checksum=10
+	b.head.seed=2
+	assert reports.format(reports.diff(a,b),5)=="not comparable: reports are for different match seeds\nchecksums differ but no section does (state outside the sectioned pass)\n"
+	b.head.data_hash=7
+	assert reports.diff(a,b).problem=="reports are for different game data"
+	b.head.tick=20
+	assert reports.diff(a,b).problem=="reports are for different ticks"
+}

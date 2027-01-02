@@ -1,0 +1,215 @@
+use cube_sphere as cube
+use planet_sight as sight
+use game/clones
+use game/game_state as state
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/surface
+use game/vision
+
+fn _match(reference:bool) -> setup.Played! {
+	let w = setup._small(@"{""size"":[24,16],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[4,4]},
+			{""type"":""scout"",""owner"":1,""pos"":[17,5]},
+			{""type"":""scout"",""owner"":2,""pos"":[20,12]}]}")
+	w.rules = @"{""types"":{""scout"":{""sight"":3,""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""fogOfWar"":{""mode"":""full"",""lineOfSight"":true,""shareAllies"":false}}"
+	let m = setup.begin(w)?
+	vision.set_vision_reference(m.run.g,reference)
+	return m
+}
+
+fn _compare(fast,reference:setup.Played) {
+	let a = fast.run.g
+	let b = reference.run.g
+	assert clones.same_list_list_int(state.gather_sides2(a,it=>it.cells),state.gather_sides2(b,it=>it.cells))
+	assert clones.same_list_list_u8(state.gather_sides(a,it=>it.cells),state.gather_sides(b,it=>it.cells))
+	assert b.vision_scratch==none
+}
+
+test "match dispatch updates cached and reference vision only on ticks zero and five" {
+	let fast = _match(false)?
+	let reference = _match(true)?
+	let g = fast.run.g
+	let scout = fast.placed[0]
+	assert g.tick==0&&g.vision_scratch==none
+	// Drive the registered sys_vision, including its cadence guard.
+	assert run.step(fast.run)&&run.step(reference.run)
+	_compare(fast,reference)
+	let cache = pairs.the(pairs.the(g.vision_scratch).cache)
+	let token = cache.token
+	assert token!=0&&pools.has(cache.entries,scout)
+	let order = state.gather_sides2(g,it=>it.cells)
+	let fog = state.gather_sides(g,it=>it.cells)
+	let old = 4*24+4
+	let next = 4*24+13
+	assert len(order)==3&&len(order[1])>0&&len(order[2])>0
+	assert fog[1][old]==2&&fog[1][next]==0
+	// Move into partial overlap with the other friendly scout.
+	for m in [fast,reference] {
+		let transforms = m.run.g.transform
+		transforms.data[pools.row(transforms,m.placed[0])].pos.x = num.of(13)
+	}
+	for tick in 1..5 {
+		assert g.tick==tick&&run.step(fast.run)&&run.step(reference.run)
+		_compare(fast,reference)
+		assert pairs.the(pairs.the(g.vision_scratch).cache).token==token
+		assert clones.same_list_list_int(order,state.gather_sides2(g,it=>it.cells))
+		assert clones.same_list_list_u8(fog,state.gather_sides(g,it=>it.cells))
+	}
+	assert g.tick==5&&run.step(fast.run)&&run.step(reference.run)
+	_compare(fast,reference)
+	let refreshed = pairs.the(pairs.the(g.vision_scratch).cache)
+	assert refreshed.token==token+1&&pools.of_index(refreshed.entries,scout.index).cx==13
+	let after = state.gather_sides(g,it=>it.cells)
+	assert after[1][old]==1&&after[1][next]==2
+	assert !clones.same_list_list_int(order,state.gather_sides2(g,it=>it.cells))
+}
+
+fn _planet(id:str,side,height:int) -> str {
+	let row = "\""+join(array(side,"."),"")+"\""
+	let face = "{\"rows\":["+join(array(side,row),",")+"]}"
+	let corners = join(array(6*(side+1)*(side+1),str(height)),",")
+	return "{\"kind\":\"planet\",\"id\":\""+id+"\",\"radius\":"+str(side*2)+",\"faceSize\":"+str(side)+
+		",\"terrain\":{\"faces\":["+join(array(6,face),",")+"],\"corners\":["+corners+"]}}"
+}
+
+fn _planets(reference:bool) -> setup.Played! {
+	let bodies = _planet("p",12,0)+","+_planet("q",8,16)
+	let w = setup._small(@"{""players"":[{""team"":1,""start"":{""body"":""p"",""face"":4,""x"":4,""y"":4}},
+		{""team"":2,""start"":{""body"":""q"",""face"":0,""x"":4,""y"":4}}],
+		""world"":{""start"":""p"",""bodies"":["+bodies+@"]},""entities"":[
+		{""type"":""scout"",""owner"":1,""at"":{""body"":""p"",""face"":4,""x"":6.5,""y"":6.5}},
+		{""type"":""scout"",""owner"":1,""at"":{""body"":""q"",""face"":5,""x"":0.5,""y"":3.5}}]}")
+	w.rules = @"{""types"":{""scout"":{""sight"":6,""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.3}}},
+		""fogOfWar"":{""mode"":""full"",""lineOfSight"":true,""shareAllies"":false}}"
+	let m = setup.begin(w)?
+	vision.set_vision_reference(m.run.g,reference)
+	return m
+}
+
+test "planet vision preserves order across cached overlaps and changing observer lists" {
+	let fast = _planets(false)?
+	let reference = _planets(true)?
+	let g = fast.run.g
+	let s = pairs.the(pairs.the(g.state).grid.surf)
+	let p = surface.grid_cell(s,0,4,6,6)
+	let q = surface.grid_cell(s,1,5,0,3)
+	assert s.bodies[0].corner_base==0&&s.bodies[1].corner_base==6*13*13
+	assert surface.cell_height(s,p)==num.zero()&&surface.cell_height(s,q)==num.of(1)
+	let original: [[int]] = []
+	for turn in 0..8 {
+		for m in [fast,reference] {
+			let tr = m.run.g.transform
+			let owners = m.run.g.owner
+			if turn==0||turn==3||turn==7 {
+				let grid = pairs.the(pairs.the(m.run.g.state).grid.surf)
+				tr.data[pools.row(tr,m.placed[0])].pos = surface.cell_center(grid,turn==3 ? q : p)
+			}
+			if turn==6||turn==7 {
+				for e in m.placed {
+					let row = pools.row(owners,e)
+					if turn==6 { owners.data[row].player = 2 } else { owners.data[row].player = 1 }
+				}
+			}
+			m.run.g.tick = long(turn)*5
+			vision.sys_vision(m.run.g)
+		}
+		_compare(fast,reference)
+		let cache = pairs.the(pairs.the(g.vision_scratch).cache)
+		let moved = pools.of_index(cache.entries,fast.placed[0].index)
+		let still = pools.of_index(cache.entries,fast.placed[1].index)
+		assert moved.state==(turn==0||turn==3||turn==7 ? 1 : 2)
+		assert still.state==(turn==0 ? 1 : 2)
+		// Both vision paths use the same height helper. Check against the surface independently.
+		for c in [p,q] {
+			let centre = surface.cell_center(s,c)
+			assert cache.places[c*3]==centre.x&&cache.places[c*3+1]==centre.y&&cache.places[c*3+2]==centre.z
+		}
+		let order = state.gather_sides2(g,it=>it.cells)
+		let fog = state.gather_sides(g,it=>it.cells)
+		if turn==0 { for row in order { push(original,row) } }
+		if turn<3||turn==7 {
+			assert fog[1][p]==2&&fog[1][q]==2&&len(order[2])==0
+			assert clones.same_list_list_int(original,order)
+		} else {
+			let owner = turn==6 ? 2 : 1
+			assert fog[1][p]==1&&fog[owner][q]==2
+			assert len(order[owner])>0&&len(order[owner])<len(original[1])&&len(order[3-owner])==0
+		}
+	}
+}
+
+// The scalar walk before 8fe5766e75: visit each offset independently,
+// including a second attempt from the displaced row at ambiguous corners.
+fn _square(ball:cube.CubeSphere[num.Num],base,w,c,r:int) -> [int] {
+	let side = ball.side
+	let out:[int] = []
+	if r<0 { return out }
+	if r>=side {
+		for row in 0..6*side {
+			for x in 0..side { push(out,(base+row)*w+x) }
+		}
+		return out
+	}
+	for y in -r..r+1 {
+		let mid = cube.beside(ball,c,0,y)
+		for x in -r..r+1 {
+			var k = cube.beside(ball,c,x,y)
+			if k<0&&mid>=0 { k = cube.beside(ball,mid,x,0) }
+			if k>=0 { push(out,(base+k/side)*w+k%side) }
+		}
+	}
+	return out
+}
+
+test "planet sight walks keep seam and repeated corner cells in offset order" {
+	let z = num.zero()
+	var repeated = false
+	for side in [1,3,6,9] {
+		let ball = cube.sphere(side,z)
+		let w = side+4
+		let base = 17
+		let planet = sight.SightPlanet {w,base,ball,corner_base:0,corner:[],
+			middle:z,radius:num.of(20),size:num.one(),ways:[],places:[],walls:[],squares:[]}
+		for c in 0..6*side*side {
+			for r in [-1,0,1,side/2,side-1,side,side+1] {
+				let expected = _square(ball,base,w,c,r)
+				let actual = sight._around(planet,c,r)
+				assert clones.same_list_int(actual,expected)
+				if c==0&&!repeated {
+					let visited = array((base+6*side)*w,false)
+					for k in expected {
+						if visited[k] { repeated = true }
+						visited[k] = true
+					}
+				}
+			}
+		}
+	}
+	assert repeated
+}
+
+test "planet sight finds the same cell from the observer and the old midpoint" {
+	for side in [1,5,8,31] {
+		let ball = cube.sphere(side,num.zero())
+		for front in [num.of(1),num.ratio(13,4),num.of(241)] {
+			for edge in ball.edges {
+				for step in [-1,0,1] {
+					let off = edge*front+num.from_steps(step)
+					let ratio = off/front
+					var expected = 0
+					for i in 1..side {
+						if ball.edges[i]<=ratio { expected = i }
+					}
+					for start in 0..side {
+						assert sight._walk(ball.edges,side,start,off,front)==expected
+					}
+				}
+			}
+		}
+	}
+}

@@ -170,15 +170,9 @@ fn begin(h: host.Host, s: Standing) -> ! {
 		s.divers_r = array(6*p.count, zero)
 		for k in 1..p.count+1 { actor_people.set_pos(p, k, _carrier(s, 0)) }
 	}
-	let teams: {long: int} = {}
 	for k in 1..p.count+1 {
-		let team = long(actor_people.team(p, k))
-		for v in [long(k), team, 0, 0, 0, 0, 0, 0, 0, 0] { push(s.players, v) }
-		teams[team] = 1
+		if !table.join(s.game,s.players,s.teams,k,actor_people.team(p,k)) { fail("actor.lastStanding: invalid standings") }
 	}
-	let ids = keys(teams)
-	sort(ids)
-	for id in ids { for v in [id, 0, 0] { push(s.teams, v) } }
 	if !table.begin(_table(s), 0) { fail("actor.lastStanding: invalid standings") }
 	h.hurt_by = array(p.count, 0)
 	h.hurt_with = array(p.count, 0)
@@ -399,15 +393,18 @@ fn settle(h: host.Host) {
 			let life = s.players[_place(k)+table.LIFE]
 			let alive = actor_people.health(p, k)>0
 			let down = actor_people.downed(p, k)
-			let t = _table(s)
 			if !alive&&life!=table.OUT {
 				push(outs, k)
 				push(outs, long(h.hurt_by[k-1]))
 			} else if alive&&down&&life==table.STANDS {
+				let t = _table(s)
 				if table.down(t, k, long(h.hurt_by[k-1]), long(h.hurt_with[k-1]), now) { _lines(news, t) }
 			} else if alive&&!down&&life==table.KNOCKED {
 				let by = people_places.helper(places, who, k)
-				if by!=0&&table.help(t, k, by, now) { _lines(news, t) }
+				if by!=0 {
+					let t = _table(s)
+					if table.help(t, k, by, now) { _lines(news, t) }
+				}
 			}
 		}
 		if len(outs)>0 {
@@ -571,8 +568,8 @@ fn bytes(a: archive.Archive, s: Standing, by, with: [u8]) {
 fn blank(s: Standing) -> Standing {
 	let zero = num.zero()
 	return Standing {
-		zone: s.zone, zone_r: s.zone_r, carrier: s.carrier, door: s.door, drop: s.drop, delay: s.delay, fire: s.fire, fire_r: s.fire_r, crate: s.crate, crate_r: s.crate_r,
-		knocks: s.knocks, finish: s.finish, friends: s.friends, lobby: s.lobby,
+		zone: copy(s.zone), zone_r: copy(s.zone_r), carrier: copy(s.carrier), door: s.door, drop: copy(s.drop), delay: s.delay, fire: copy(s.fire), fire_r: copy(s.fire_r), crate: copy(s.crate), crate_r: copy(s.crate_r),
+		knocks: s.knocks, finish: s.finish, friends: s.friends, lobby: copy(s.lobby),
 		circle: array(len(s.circle), 0), circle_r: array(len(s.circle_r), zero), strike: array(len(s.strike), 0), strike_r: array(len(s.strike_r), zero),
 		drops: array(len(s.drops), 0), falling: [], falling_r: [], way: array(len(s.way), zero), flight: array(len(s.flight), 0), divers: [], divers_r: [],
 		game: array(len(s.game), 0), players: [], teams: [], feed: []

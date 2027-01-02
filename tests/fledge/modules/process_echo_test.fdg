@@ -1,0 +1,158 @@
+// Adapted from tests/ecs_echo_acoustics_test.cpp. Each match gets its own
+// ECS. The callback provides the already resolved items of the map pass.
+use archive as ar
+use echo
+use ecs
+use ecs_world as world
+use game/archive as save
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/pools
+use game/process_echo as hearing
+use game/process_map as doc
+use game_data as data
+
+struct Fixture { r:run.Run, s:hearing.Runtime, e:[pools.Entity] }
+
+fn _item(entity:pools.Entity,kind:str,cfg:str,links:{str:pools.Entity})->doc.Item! =
+	doc.Item { entity,kind,config:data.parse(cfg)?,links }
+
+fn _fill(r:run.Run, found:[Fixture])->! {
+	let e = map(range(0,7),i=>game.create(r.g))
+	let items = [
+		_item(e[0],"EchoZone","{\"enabled\":true}",{})?,
+		_item(e[1],"EchoZone","{\"enabled\":true}",{})?,
+		_item(e[2],"EchoZone","{\"enabled\":true}",{})?,
+		_item(e[3],"EchoPortal","{\"enabled\":true,\"bidirectional\":true,\"loss\":25}",{"from":e[0],"to":e[1]})?,
+		_item(e[4],"EchoPortal","{\"enabled\":true,\"bidirectional\":true,\"loss\":20}",{"from":e[1],"to":e[2]})?,
+		_item(e[5],"EchoEmitter","{\"enabled\":true,\"intensity\":100}",{"zone":e[0]})?,
+		_item(e[6],"EchoReceiver","{\"enabled\":true,\"threshold\":30}",{"zone":e[2]})?
+	]
+	let s = hearing.attach(r,items)?
+	push(found,Fixture { r,s,e })
+}
+
+fn _fixture()->Fixture! {
+	let found:[Fixture] = []
+	let rows = join(array(12,"\"............\""),",")
+	let loaded = setup.begin_with(setup.Wish {
+		rules:"{\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed:61,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	},(r,s,rules,map_,placed)=>_fill(r,found))?
+	assert len(loaded.run.project_parts.all)==5
+	return found[0]
+}
+
+test "ECHO matches C++ attenuation, save and shared rollback across a shut door" {
+	let a = _fixture()?
+	let b = _fixture()?
+	assert a.r.systems[len(a.r.systems)-1].name=="echo.propagation"
+	assert !a.s.hearings.data[0].valid&&a.s.hearings.data[0].loudness== -1
+	for _ in 0..4 { assert run.step(a.r)&&run.step(b.r) }
+	let h = a.s.hearings.data[0]
+	assert h.valid&&h.audible&&h.loudness==55&&h.tick==3&&ecs.same(h.source,pools.in_world(a.e[5]))
+	let previous = run.checksum(a.r)
+	assert previous==run.checksum(b.r)
+	let disk = _fixture()?
+	assert run.read(disk.r,run.write(a.r))==""&&previous==run.checksum(disk.r)
+	assert disk.s.hearings.data[0].loudness==55
+	let snap = run.share_moment(b.r)
+	run.before_write(b.r)
+	b.s.portals.data[1].on=false
+	assert run.step(b.r)
+	assert b.s.hearings.data[0].valid&&!b.s.hearings.data[0].audible
+	run.go_back(b.r,snap)
+	assert run.checksum(b.r)==previous&&b.s.portals.data[1].on
+	assert run.step(a.r)&&run.step(b.r)&&run.checksum(a.r)==run.checksum(b.r)
+	let stale = a.e[1]
+	game.destroy(a.r.g,stale)
+	let reused = game.create(a.r.g)
+	assert reused.index==stale.index&&reused.gen!=stale.gen
+	world.put(a.s.zones,pools.in_world(reused),echo.EchoZone { on:true })
+	assert run.step(a.r)
+	assert !a.s.hearings.data[0].audible&&a.s.hearings.data[0].valid
+}
+
+test "ECHO chooses the smallest emitter on ties, rejects zero and clears on overflow" {
+	let f = _fixture()?
+	let s = f.s
+	let source = pools.in_world(f.e[5])
+	let exit = pools.in_world(f.e[2])
+	let second = pools.in_world(game.create(f.r.g))
+	world.put(s.emitters,second,echo.EchoEmitter { zone:exit,loudness:55,on:true })
+	assert run.step(f.r)&&ecs.same(s.hearings.data[0].source,source)
+	s.receivers.data[0].threshold=56
+	assert run.step(f.r)&&!s.hearings.data[0].audible
+	s.receivers.data[0].threshold=0
+	s.emitters.data[1].on=false
+	s.emitters.data[0].loudness=45
+	assert run.step(f.r)&&s.hearings.data[0].valid&&!s.hearings.data[0].audible
+	s.emitters.data[0].zone=exit
+	s.receivers.data[0].zone=pools.in_world(f.e[0])
+	s.portals.data[1].both_ways=false
+	assert run.step(f.r)&&!s.hearings.data[0].audible
+	s.portals.data[1].both_ways=true
+	s.emitters.data[0].loudness=46
+	assert run.step(f.r)&&s.hearings.data[0].loudness==1
+	for _ in 2..257 { world.put(s.emitters,pools.in_world(game.create(f.r.g)),s.emitters.data[0]) }
+	assert !hearing.propagate(s,123)
+	let h = s.hearings.data[0]
+	assert h.tick==123&&!h.valid&&!h.audible&&h.loudness== -1&&ecs.same(h.source,ecs.nobody())
+}
+
+test "ECHO opts in once and preserves the five native archive layouts" {
+	let r = run.new_run(61,20,0,true,run.Role.Offline)
+	let e = game.create(r.g)
+	let other = _item(e,"FractureMember","{\"anchored\":true}",{})?
+	hearing.install(r,[other])?
+	assert len(r.systems)==0&&kept.is_empty(r.parts)
+	let receiver = _item(e,"EchoReceiver","{\"enabled\":false,\"threshold\":1}",{})?
+	hearing.install(r,[other,receiver])?
+	assert len(r.systems)==1
+	let ids = kept.component_ids(r.parts)
+	assert join(ids,",")=="echo.emitter,echo.hearing,echo.portal,echo.receiver,echo.zone"
+	if let _ = hearing.attach(r,[receiver]) { assert false } else why { assert why=="ECHO already installed" }
+	let f = _fixture()?
+	assert run.step(f.r)
+	let sizes = [4+8+17,4+8+22,4+2*(8+26),4+8+17,4+3*(8+1)]
+	for i in 0..5 {
+		let schema = f.r.project_parts.all[i]
+		assert schema.id==ids[i]&&schema.version==1
+		let output = schema.write
+		let bytes = save.writer()
+		output(bytes)
+		assert bytes.ok&&len(bytes.data)==sizes[i]
+	}
+	let h = f.s.hearings.data[0]
+	let bin = ar.writer()
+	hearing._hearing(bin,h)
+	assert len(bin.data)==22&&bin.data[8]==55&&bin.data[20]==1&&bin.data[21]==1
+	for i in 8..16 { bin.data[i]=255 }
+	bin.data[8]=254
+	let bad = ar.reader(bin.data)
+	hearing._hearing(bad,h)
+	assert !bad.ok
+}
+
+test "ECHO hydrates forward links and leaves disabled outputs unavailable" {
+	let r = run.new_run(61,20,0,true,run.Role.Offline)
+	let e = map(range(0,3),i=>game.create(r.g))
+	let m = data.parse("{\"entities\":["+
+		"{\"id\":\"room\",\"components\":{\"EchoZone\":{\"enabled\":true},"+
+		"\"EchoPortal\":{\"from\":\"hall\",\"to\":\"room\",\"loss\":25,\"bidirectional\":true,\"enabled\":true},"+
+		"\"EchoReceiver\":{\"zone\":\"room\",\"threshold\":30,\"enabled\":true}}},"+
+		"{\"id\":\"hall\",\"components\":{\"EchoZone\":{\"enabled\":true},"+
+		"\"EchoEmitter\":{\"zone\":\"hall\",\"intensity\":100,\"enabled\":true}}},"+
+		"{\"components\":{\"EchoReceiver\":{\"zone\":\"\",\"threshold\":1,\"enabled\":false}}}]}")?
+	let plan = doc.prepare(r.g.living,m,data.new_object(),e,(owner,kind)=>false)?
+	let s = hearing.attach(r,plan.items)?
+	assert hearing.propagate(s,10)
+	assert len(s.hearings.data)==2
+	let actual = s.hearings.data[0]
+	assert actual.loudness==75&&actual.audible&&actual.valid&&ecs.same(actual.source,pools.in_world(e[1]))
+	assert !s.hearings.data[1].valid&&s.hearings.data[1].tick==10
+	assert ecs.same(s.receivers.data[1].zone,ecs.nobody())
+}

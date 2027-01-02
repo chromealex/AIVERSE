@@ -1,0 +1,71 @@
+use game/chance
+use game/components as unit
+use game/game
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/rule_api as api
+use game/script_waves as script
+use game/std_rules
+
+fn _match() -> setup.Played! {
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""hall"",""owner"":1,""pos"":[3,3]},{""type"":""scout"",""owner"":1,""pos"":[7,7]}],
+		""waves"":[{""player"":2,""at"":[9,9],""every"":2,""repeats"":3,""spread"":0,""spawn"":[{""type"":""scout"",""count"":2}]}]}")
+	w.rules = @"{""types"":{""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}},""scout"":{""health"":{""max"":40},""move"":{""speed"":3}}}}"
+	return setup.begin(w)?
+}
+
+test "script waves detached definitions and ECS progress" {
+	let g = _match()?.run.g
+	let list = script.waves(g)
+	assert len(list)==1&&list[0].player==2&&list[0].every==40&&list[0].repeats==3
+	list[0].spawn_[0].b = 50
+	assert script.waves(g)[0].spawn_[0].b==2
+	assert script.wave_done(g,0,9)==none&&script.wave_done(g,2,9)==none
+	assert pairs.the(script.wave_done(g,1,1))==1
+	let spawned:[pools.Entity] = []
+	std_rules.send_map_waves(g,spawned,[])
+	assert len(spawned)==0
+	assert pairs.the(script.wave_done(g,1,0))==0
+	std_rules.send_map_waves(g,spawned,[])
+	assert len(spawned)==2&&pairs.the(script.wave_done(g,1,none))==1
+	assert script.wave_clock(g)== -1&&len(script.lane_wave_sources(g))==0
+	assert script.next_wave_tick(g,-1)==4294967295&&script.next_wave_tick(g,none)==4294967295
+}
+
+test "script waves owner, objective, spawn and stale handles" {
+	let p = _match()?
+	let g = p.run.g
+	let kind = api.unit_type(g,"scout")
+	let a = p.placed[0]
+	let at = api.at(num.of(8),num.of(8))
+	let goal = pairs.the(script.wave_objective(g,2,at))
+	let hall = pairs.the(script.pos(g,a))
+	assert goal.x==hall.x&&goal.z==hall.z
+	assert script.free_spot(g,a,kind)!=none&&script.free_spot(g,a,-1)==none
+	assert script.spawn(g,-1,1,at)==none&&script.spawn_on_cell(g,999,1,at,2)==none
+	let e = pairs.the(script.spawn_on_cell(g,kind,258,at,2))
+	assert pairs.the(script.owner(g,e))==2&&script.pos(g,e)!=none&&script.has_orders(g,e)
+	for append in [false,true] {
+		assert script.order(g,e,unit.OrderType.AttackMove,at.x,at.z,7,a,append,true)
+	}
+	let queue = pools.get(g.orders,e).queue
+	assert len(queue)==2&&queue[1].flow&&queue[1].target_==a&&queue[1].param==7
+	game.destroy(g,e)
+	assert script.owner(g,e)==none&&script.pos(g,e)==none&&!script.has_orders(g,e)
+	assert !script.order(g,e,unit.OrderType.Attack,at.x,at.z,0,a,false,false)
+}
+
+test "script waves share the game RNG and narrow event fields" {
+	let p = _match()?
+	let a = p.run.g
+	let b = _match()?.run.g
+	assert script.rng_below(a,4294967303)==chance.below(b.chance,7)
+	assert script.rng_unit(a)==chance.unit(b.chance)
+	let at = api.at(num.one(),num.of(2))
+	script.emit(a,65541,257,p.placed[0],pools.nobody(),-4,at)
+	let ev = a.events[len(a.events)-1]
+	assert ev.type_==5&&ev.player==1&&ev.value_== -4&&ev.a==p.placed[0]&&ev.pos.z==at.z
+}

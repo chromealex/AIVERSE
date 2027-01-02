@@ -1,0 +1,61 @@
+// Script.h keeps these values on the World. The standalone host keeps
+// them on Scripts, outside the pools described by crossing.save.
+use game/crossing as wire
+use game/game
+use game/pairs
+use game/rule_scripts as script
+use game/tables
+
+fn _give(words:[long],t:tables.Table) { wire.give_str(words,tables.as_bytes(t)) }
+fn _take(row:wire.Row) -> tables.Table = tables.table_of(wire.take_str(row))
+
+// Keep the same ownership split as rule_scripts.hash and hash_data.
+// The player clocks exist even when only native commands are present.
+fn keep(g:game.Game,words:[long]) {
+	if let s = script.of(g) {
+		wire.give_list_list_long(words,s.ready)
+		if pairs.the(g.core.script).user {
+			_give(words,s.state)
+			push(words,s.started ? 1 : 0)
+			wire.give_list_int(words,s.disabled)
+			wire.give_list_str(words,s.unknown)
+			push(words,len(s.inside))
+			for list in s.inside { wire.give_list_u64(words,list) }
+			push(words,len(s.timers))
+			for t in s.timers {
+				push(words,t.tick)
+				push(words,t.seq)
+				wire.give_str(words,t.name)
+				wire.give_str(words,t.arg)
+			}
+			push(words,s.next_seq)
+		}
+		wire.give_pool(words,s.data,_give)
+	}
+}
+
+fn restore(g:game.Game,row:wire.Row) {
+	if let s = script.of(g) {
+		s.budget_tick=-1
+		wire.fill_list_list_long(row,s.ready)
+		if pairs.the(g.core.script).user {
+			tables.restore(s.state,_take(row))
+			s.started = wire.next(row)!=0
+			wire.fill_list_int(row,s.disabled)
+			wire.fill_list_str(row,s.unknown)
+			let n = int(wire.next(row))
+			while len(s.inside)>n { pop(s.inside) }
+			while len(s.inside)<n { push(s.inside,[]) }
+			for list in s.inside { wire.fill_list_u64(row,list) }
+			pairs.clear(s.timers)
+			for _ in 0..int(wire.next(row)) {
+				let tick = wire.next(row)
+				let seq = wire.next(row)
+				let name = wire.take_str(row)
+				push(s.timers,script.Timer {tick,seq,name,arg:wire.take_str(row)})
+			}
+			s.next_seq = wire.next(row)
+		}
+		wire.fill_pool(row,s.data,_take,(r,items,i)=>tables.restore(items[i],_take(r)))
+	}
+}

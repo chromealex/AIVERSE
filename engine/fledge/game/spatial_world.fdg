@@ -1,0 +1,184 @@
+// SpatialWorld.h host state. The caller shares one sequence across all its
+// worlds and excludes writers while reading. Queries use world_solids directly.
+use cell_loads as places
+use game/num
+use game/pairs
+use space
+use world_solids as solids
+
+struct Sequence { generations, worlds: atomic }
+struct World {
+	sequence: Sequence
+	identity: long
+	size: int
+	version: u64
+	data: solids.Solids[num.Num]
+}
+struct Collider { id: long, bounds: solids.Sides[num.Num], generation: u64 }
+struct Update { id: long, expected: u64, bounds: solids.Sides[num.Num], rigid_group: u64 }
+
+fn sequence() -> Sequence = Sequence { generations: atomic(0), worlds: atomic(0) }
+
+fn world(s: Sequence, size: int) -> World {
+	let side = size>0 ? size : 32
+	return World { sequence:s, identity:atomic_add(s.worlds,1), size:side, version:0, data:solids.solids(side,num.zero()) }
+}
+
+fn _reserve(w: World, count: int) -> u64 = unchecked(u64(atomic_add(w.sequence.generations,long(count))-long(count)+1))
+fn _id(id: long) -> bool = id>0&&id<=4294967295
+
+fn add(w: World, id: long, b: solids.Sides[num.Num]) -> bool {
+	let generation = _reserve(w,1)
+	if !_id(id)||!solids.put(w.data,id,b,generation) { return false }
+	w.version = generation
+	return true
+}
+
+fn triangle(w: World, id: long, f: solids.Face[num.Num]) -> bool {
+	let generation = _reserve(w,1)
+	if !_id(id)||!solids.put_face(w.data,id,f,generation) { return false }
+	w.version = generation
+	return true
+}
+
+fn erase(w: World, id: long) -> bool {
+	if !solids.erase(w.data,id) { return false }
+	w.version = _reserve(w,1)
+	return true
+}
+
+fn remove_if(w: World, id: long, expected: u64) -> bool =
+	expected!=0&&solids.born(w.data,id)==expected&&erase(w,id)
+
+fn clear(w: World) {
+	w.version = _reserve(w,1)
+	w.data = solids.solids(w.size,num.zero())
+}
+
+// The geometry owner checks all generations, sorts ids and assigns numbers
+// in that order. Rigid group belongs to the caller, never to the world.
+fn apply_boxes(w: World, edits: [Update]) -> bool {
+	let n = len(edits)
+	if n==0 { return true }
+	if n>solids._MOST_MOVES { return false }
+	let first = _reserve(w,n)
+	let ids = array(n,long(0))
+	let expected = array(n,u64(0))
+	let to = array(n*6,num.zero())
+	for i in 0..n {
+		let edit = edits[i]
+		if !_id(edit.id) { return false }
+		ids[i] = edit.id
+		expected[i] = edit.expected
+		let b = edit.bounds
+		let k = i*6
+		to[k] = b.low.x
+		to[k+1] = b.low.y
+		to[k+2] = b.low.z
+		to[k+3] = b.high.x
+		to[k+4] = b.high.y
+		to[k+5] = b.high.z
+	}
+	if !solids.move(w.data,ids,expected,to,first) { return false }
+	w.version = first+u64(n-1)
+	return true
+}
+
+fn copied(w: World) -> World {
+	let out = world(w.sequence,w.size)
+	out.version = w.version
+	let s = w.data
+	for r in 0..len(s.born) {
+		if s.born[r]==0 { continue }
+		let id = s.near.ids[r]
+		if s.face[r] {
+			assert solids.put_face(out.data,id,solids._face(s,r),s.born[r])
+		} else {
+			assert solids.put(out.data,id,solids._of(s,r),s.born[r])
+		}
+	}
+	if len(s.near.row)>0 { out.data.widest = s.widest }
+	return out
+}
+
+fn publish(w, candidate: World, expected: u64) -> bool {
+	if w.identity==candidate.identity||w.version!=expected||w.size!=candidate.size { return false }
+	w.data = candidate.data
+	candidate.data = solids.solids(candidate.size,num.zero())
+	w.version = _reserve(w,1)
+	return true
+}
+
+fn is_box(w: World, id: long) -> bool {
+	let r = solids.row(w.data,id)
+	return r>=0&&!w.data.face[r]
+}
+
+fn _record(s: solids.Solids[num.Num], r: int) -> Collider =
+	Collider { id:s.near.ids[r], bounds:solids._of(s,r), generation:s.born[r] }
+
+fn find(w: World, id: long) -> Collider? {
+	let r = solids.row(w.data,id)
+	return r<0 ? none : _record(w.data,r)
+}
+
+fn at(w: World, id: long) -> Collider! {
+	if let item = find(w,id) { return item }
+	fail("SpatialWorld: no such collider")
+}
+
+fn rows(w: World) -> [Collider] {
+	let result: [Collider] = []
+	for r in 0..len(w.data.born) {
+		if w.data.born[r]!=0 { push(result,_record(w.data,r)) }
+	}
+	pairs.sort_with(result,(a,b)=>a.id<b.id)
+	return result
+}
+
+fn lower(items: [Collider], id: long) -> int = pairs.lower_by(items,id,(entry,key)=>entry.id<key)
+
+fn cell(w: World, p: space.Three[num.Num]) -> places.Place =
+	places.Place { x:int(solids.cell(w.data,num.steps(p.x))), y:int(solids.cell(w.data,num.steps(p.y))), z:int(solids.cell(w.data,num.steps(p.z))) }
+
+fn relative_to(p: space.Three[num.Num], origin: places.Place, size: int) -> space.Three[num.Num] =
+	space.gap(p,solids.point(num.of(long(origin.x)*size),num.of(long(origin.y)*size),num.of(long(origin.z)*size)))
+
+struct Stream { desired, loaded: [places.Place] }
+fn stream() -> Stream = Stream { desired:[], loaded:[] }
+
+fn desire(s: Stream, cells: [places.Place]) {
+	let ordered = cells[..]
+	pairs.sort_with(ordered,places.before)
+	s.desired = []
+	for c in ordered {
+		let n = len(s.desired)
+		if n==0||!places.same(s.desired[n-1],c) { push(s.desired,c) }
+	}
+}
+
+fn _has(cells: [places.Place], c: places.Place) -> bool {
+	let i = pairs.lower_by(cells,c,places.before)
+	return i<len(cells)&&places.same(cells[i],c)
+}
+
+fn resident(s: Stream, c: places.Place) -> bool = _has(s.loaded,c)
+fn ready(s: Stream) -> bool = all(s.desired,c=>resident(s,c))
+
+fn pump(s: Stream, budget: int, load: fn(places.Place)->bool, unload: fn(places.Place)) {
+	var left = budget
+	for c in s.desired {
+		if left<=0 { break }
+		if resident(s,c) { continue }
+		left--
+		if load(c) { insert(s.loaded,pairs.lower_by(s.loaded,c,places.before),c) }
+	}
+	if !ready(s) { return }
+	var i = 0
+	while i<len(s.loaded) {
+		let c = s.loaded[i]
+		if _has(s.desired,c) { i += 1; continue }
+		unload(c)
+		remove(s.loaded,i)
+	}
+}

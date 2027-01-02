@@ -1,0 +1,50 @@
+use fs
+use game/pools
+use game/workshop_fields as fields
+use game_data as data
+use process
+
+test "workshop resolves the shipped 15 bindings in stable entity and field order" {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/mechanics520/maps/workshop.json"
+	let doc = data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+	let placed: [pools.Entity] = []
+	for i in 0..6 { push(placed,pools.Entity { index:20+i,gen:2 }) }
+	let rows = fields.read(doc,placed,e=>e.gen==2)?
+	assert len(rows)==15&&all(rows,b=>fields.valid(b))
+	assert join(map(rows,b=>b.id),",")=="Chronos,Polaris,Nexus,Oath,Forensics,Glyph,Nexus,Forensics,Polaris,Resonance,Umbra,Palimpsest,Parallax,Fold,Polaris"
+	assert rows[0].e==placed[0]&&rows[1].values[0]==-1&&rows[1].values[1]==100&&rows[1].values[2]==600
+	assert rows[5].values[2]==1&&rows[9].values[0]==160&&rows[10].values[3]==500
+	assert rows[11].values[0]==60&&rows[13].values[2]==12&&rows[14].e==placed[3]
+	if let _ = fields.read(doc,placed,e=>e!=placed[3]) { assert false } else why {
+		assert why=="PALIMPSEST requires a live entity at index 3"
+	}
+}
+
+test "workshop fields enforce native integer ranges, defaults and distinct keys" {
+	let specs = fields.specs()
+	assert len(specs)==11
+	for s in specs {
+		let row = fields.values(s,data.new_object())?
+		for i in 0..len(s.fields) {
+			let f = s.fields[i]
+			assert row[i]==f.initial
+			let obj = data.new_object()
+			for n in [f.low,f.high] {
+				data.put(obj,f.key,data.number_of(int(n)))
+				assert fields.values(s,obj)?[i]==n
+			}
+			for n in [f.low-1,f.high+1] {
+				data.put(obj,f.key,data.number_of(int(n)))
+				if let _ = fields.values(s,obj) { assert false } else why { assert why!="" }
+			}
+		}
+	}
+	for text in ["null","true","1.0","1e0","2147483648","\"1\""] {
+		let obj = data.parse("{\"player\":"+text+"}")?
+		if let _ = fields.values(specs[0],obj) { assert false } else why { assert why=="Invalid fields for CHRONOS" }
+	}
+	let duplicate = data.parse("{\"player\":1}")?
+	push(duplicate.names,"player")
+	push(duplicate.items,data.number_of(2))
+	if let _ = fields.values(specs[0],duplicate) { assert false } else why { assert why!="" }
+}

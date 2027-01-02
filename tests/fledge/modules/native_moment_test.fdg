@@ -1,0 +1,129 @@
+use game/archive
+use game/command
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/pairs
+use game/persistent_ecs as ecs
+use game/pools
+
+fn _entry(id: str, fields: {str:long}) -> native.Entry {
+	return native.Entry { id, fields, version:1, command:0, config:"{}", valid:(a,b) => true }
+}
+
+fn _match() -> run.Run! {
+	let wish = setup._small("{\"size\":[12,12],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[]}")
+	let m = setup.begin(wish)?
+	return run.run_of(m.g,1,2,true,run.Role.Offline)
+}
+
+test "native moment restores dynamic scalar keys and vectors in their own namespaces" {
+	let r = _match()?
+	let n = r.g.core.native
+	let fixed = _entry("fixed",{"a":3})
+	let last = _entry("last",{"a":5,"b":6})
+	let old = _entry("one",{"z":-3,"a":123})
+	let empty = _entry("two",{})
+	let arrays: {str:[long]} = {"a":[-1,2,3],"empty":[],"name over eight bytes":[77]}
+	n.legacy["one"] = arrays
+	n.legacy["two"] = {}
+	n.entries = [fixed,old,empty,last]
+	run.finish_setup(r)
+	let original = run.moment(r)
+	let fields = old.fields
+	remove(fields,"z")
+	fields["other"] = 1
+	fields["a"] = 0
+	fixed.fields["a"] = 44
+	last.fields["a"] = 45
+	arrays["a"][1] = -9
+	remove(arrays,"empty")
+	arrays["leaked"] = [0]
+	run.go_back(r,original)
+	assert len(fields)==2&&fields["a"]==123&&has(fields,"z")&&fields["z"]== -3
+	assert len(arrays)==3&&has(arrays,"empty")&&len(arrays["empty"])==0
+	assert arrays["a"][1]==2&&arrays["name over eight bytes"][0]==77
+	assert fixed.fields["a"]==3&&last.fields["a"]==5&&last.fields["b"]==6
+	// A repeated restore must neither alias the snapshot nor mix namespaces.
+	arrays["a"] = [23]
+	pairs.clear_map(fields)
+	pairs.clear_map(arrays)
+	empty.fields["a"] = 111
+	n.legacy["two"]["a"] = [1]
+	let changed = run.moment(r)
+	run.go_back(r,original)
+	assert len(empty.fields)==0&&len(n.legacy["two"])==0
+	assert len(fields)==2&&len(arrays["a"])==3&&arrays["a"][1]==2
+	run.go_back(r,changed)
+	assert len(fields)==0&&len(arrays)==0
+	assert empty.fields["a"]==111&&n.legacy["two"]["a"][0]==1
+}
+
+struct Mark { n: long }
+
+fn _mark(a: archive.Archive, x: Mark) -> Mark {
+	x.n = archive.wide(a,x.n,8)
+	return x
+}
+
+test "native moment shares on first write and aligns a following project pool" {
+	let r = _match()?
+	let n = r.g.core.native
+	let old = _entry("one",{})
+	let arrays: {str:[long]} = {"path":[3]}
+	n.legacy["one"] = arrays
+	n.entries = [old]
+	let entity = game.create(r.g)
+	let extra = pools.pool(() => Mark { n:0 })
+	ecs.component(r.parts,r.g.living,extra,"test.after.native",1,_mark)
+	run.keep_project_parts(r,[])
+	run.finish_setup(r)
+	pools.put(extra,entity,Mark { n:17 })
+	let first = run.share_moment(r)
+	let c = command.new_command()
+	c.player = 1
+	c.tick = 2
+	run.submit(r,c)
+	let second = run.share_moment(r)
+	assert len(first.words)==0&&len(second.words)==0
+	run.before_write(r)
+	old.fields["delta"] = 1
+	push(arrays["path"],4)
+	pools.get(extra,entity).n = 18
+	run.take_moment(r,first)
+	run.go_back(r,second)
+	assert has(r.pending,long(2))&&len(old.fields)==0&&len(arrays["path"])==1
+	assert pools.get(extra,entity).n==17
+	run.go_back(r,first)
+	assert old.fields["delta"]==1&&arrays["path"][1]==4&&pools.get(extra,entity).n==18
+}
+
+test "native moment rolls back a late archive failure after dynamic maps changed shape" {
+	let r = _match()?
+	let n = r.g.core.native
+	let old = _entry("map",{"backup":12})
+	let arrays: {str:[long]} = {"prefix":[4,5],"empty":[]}
+	n.legacy["map"] = arrays
+	n.entries = [old]
+	run.finish_setup(r)
+	let original = run.checksum(r)
+	let bytes = run.write(r)
+	assert len(bytes)>8
+	let fields = old.fields
+	pairs.clear_map(fields)
+	fields["x"] = -1
+	fields["y"] = -2
+	pairs.clear_map(arrays)
+	arrays["new"] = [91]
+	let current = run.checksum(r)
+	assert current!=original
+	let shared = run.share_moment(r)
+	assert run.read(r,bytes[..len(bytes)-1])!=""
+	assert run.checksum(r)==current&&len(fields)==2&&fields["y"]== -2
+	assert len(arrays)==1&&arrays["new"][0]==91
+	assert run.read(r,bytes)==""&&run.checksum(r)==original
+	assert len(fields)==1&&fields["backup"]==12&&len(arrays)==2&&arrays["prefix"][1]==5
+	run.go_back(r,shared)
+	assert run.checksum(r)==current&&fields["x"]== -1&&arrays["new"][0]==91
+}

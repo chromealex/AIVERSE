@@ -2344,3 +2344,15 @@ struct HapticsEffect {
 }
 
 @export(nemi_fdg_video_sound_before) fn video_sound_before(offset: long, rate, scale: long) -> long = video_player.sound_before(offset, rate, scale)
+
+@export(nemi_fdg_desync_read_problem) fn desync_read_problem(fate:int) -> str = desync.read_problem(fate)
+
+@export(nemi_fdg_desync_problem) fn desync_problem(tick_a,tick_b:long,data_a,data_b,seed_a,seed_b:u64) -> str =
+	desync.problem(tick_a,tick_b,data_a,data_b,seed_a,seed_b)
+
+@export(nemi_fdg_desync_changes) fn desync_changes(a_text:[u8],a:[desync.DesyncPart],a_labels:[desync.DesyncLabel],a_values:[desync.DesyncValue],
+	b_text:[u8],b:[desync.DesyncPart],b_labels:[desync.DesyncLabel],b_values:[desync.DesyncValue],values:bool) -> [desync.DesyncChange] =
+	desync.changes(a_text,a,a_labels,a_values,b_text,b,b_labels,b_values,values)
+
+@export(nemi_fdg_desync_format) fn desync_format(comparable:bool,why:str,changed:bool,count,limit:int,line:fn(int)->desync.DesyncLine,name:fn(int,bool)->str) -> str =
+	desync.format_changes(comparable,why,changed,count,limit,line,name)

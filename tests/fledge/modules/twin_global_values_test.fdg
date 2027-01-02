@@ -1,0 +1,59 @@
+// Inputs mirrored by the C++ Income parity runner at seed 37. The extra x
+// field makes the result of each Lua callback visible in its first report.
+use game/twin_tick as twin
+use game/game
+use twin_loop_fixture as fixture
+use game/headless_twins as twins
+use headless_options as cli
+
+test "twin global values keep a snapshot of the callable and its original lexical environment" {
+	let g=game.new_game()
+	for source in [
+		"function tick(s) s.v.x=7 end local old=tick tick=nil tick=old",
+		"function tick(s) s.v.x=7 end local old=tick function tick(s) old(s) end",
+		"tick=function(s) s.v.x=7 end local copy=(tick) function tick(s) copy(s) end",
+		"function tick(s) s.v.x=7 end local a,b=tick,tick function tick(s) if a==b then a(s) end end",
+		"local n=7 function tick(s) s.v.x=n end local n=function() return 0 end local f=tick tick=f",
+		"local command=1 tick=function(s) s.v.x=command end local saved=tick command=7 tick=saved",
+		"function tick(s) s.v.x=7 end local tick=tick command=tick tick=nil command=nil",
+		"function command(s,c) if c==nil then s.v.x=7 end end tick,command=command,nil",
+		"function script_command(s,id,c) if c==nil and id==nil then s.v.x=7 end end tick,script_command=script_command,nil",
+		"function damage(s) s.v.x=7 end local f=damage damage=nil tick=f",
+		"local f=function(s) s.v.x=7 end tick=f local old=tick tick=nil tick=old",
+		"tick,command=function(s) s.v.x=1 end,function(s,c) s.v.x=7 end command,tick=nil,command",
+		"function tick(s) s.v.x=7 end local f=tick local tick=function() error('shadow') end command=tick command=nil",
+		"local still=tick function tick(s) if still==nil then s.v.x=7 end end",
+		"tick=7 local old=tick function tick(s) s.v.x=old end"
+	] {
+		let h=twin.prepare_module(source,"income",{})?
+		if len(h.bodies)!=1||!twin.has_tick(h) { fail(source) }
+		for _ in 0..2 {
+			twin.tick(h,g)
+			if h.errors!=0||get(h.fields,"x",long(0))!=7 { fail(source+" got "+str(get(h.fields,"x",long(0)))+" "+h.last) }
+		}
+	}
+}
+
+test "twin global values validate the final global callbacks" {
+	for row in [
+		["tick=false local a=tick tick=nil tick=a","tick: must be a function"],
+		["function tick(s) end damage=tick tick=nil","damage: this hook is gone since 5.0: write DamageTaken"],
+		["tick=false tick,command=nil,tick","command: must be a function"],
+		["function tick(s) end local a=tick,1//0","top level: income.twin.lua:1: attempt to divide by zero"]
+	] {
+		if let _=twin.prepare_module(row[0],"income",{}) { fail(row[0]) }
+		else why { if why!=row[1] { fail(row[0]+" got "+why) } }
+	}
+}
+
+test "twin global values replay an Income payout after replacing or wrapping the original" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--seed","37","--twin-ticks","2"],"p")?
+	for source in [
+		"function tick(s) if game.tick()==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end end local old=tick function tick(s) old(s) end",
+		"function tick(s) error('bad') end local old=tick tick=nil",
+		"function tick(s) error('bad') end local old=tick function tick(s) if game.tick()==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end end"
+	] {
+		let reply=twins.compare_sources(a,path=>fixture._read(path,source)?,{"income":"income.lua"})?
+		if reply.code!=0||!contains(reply.out,"\"firstDivergence\":-1") { fail(source+" got "+reply.out) }
+	}
+}

@@ -1,4 +1,3 @@
-use game/clones
 use game/game
 use game/num
 use game/pairs
@@ -51,8 +50,7 @@ fn after(g: game.Game, me: vehicle_race.VehicleRace, on: Binding, drive: vehicle
 		}
 	}
 	rs = vehicle_race.vehicle_race_state(g)
-	let c = race_course.clone_race_course(me.course)
-	c.grid = clones.clone_list_race_grid_slot(pairs.the(rs).grid)
+	let c = race_course.RaceCourse { checkpoints: me.course.checkpoints, laps: me.course.laps, grid: pairs.the(rs).grid }
 	let report = race_session.step_race_session(c, me.config, pairs.the(rs).session, tick, samples, requests)
 	if report==none {
 		return
@@ -87,6 +85,7 @@ fn _apply(g: game.Game, rules: vehicles.DriveRules, race_adapter: vehicle_race.V
 }
 
 fn step_vehicles(g: game.Game, on: Binding, rules: vehicles.DriveRules, tick: long, dt: num.Num, frames: pools.Pool[vehicles.VehicleFrame], race_adapter: vehicle_race.VehicleRace?) {
+	let batch = vehicle_step.batch()
 	for e in vehicles.vehicle_entities(g) {
 		var d = vehicles.drive_of(g, e)
 		if d==none||!on.active(e, pairs.the(d)) {
@@ -123,7 +122,7 @@ fn step_vehicles(g: game.Game, on: Binding, rules: vehicles.DriveRules, tick: lo
 			continue
 		}
 		frame.contacts = on.ground(e, pairs.the(d))
-		let res = vehicle_step.advance(pairs.the(vt), pairs.the(d), tick, dt, frame)
+		let res = vehicle_step.advance(batch, pairs.the(vt), pairs.the(d), tick, dt, frame)
 		if res!=none {
 			on.sweep(e, pairs.the(d), pairs.the(res), p1 => _apply(g, rules, race_adapter, e, on, p1))
 			d = vehicles.drive_of(g, e)
@@ -145,21 +144,27 @@ fn step_vehicles(g: game.Game, on: Binding, rules: vehicles.DriveRules, tick: lo
 }
 
 fn own_pedals(g: game.Game, on: Binding, e: pools.Entity, d: vehicles.VehicleDrive) -> vehicle_controllers.VehicleInput {
+	return select_pedals(e,d,on.bot_pedals,on.driver_pedals,on.parked)
+}
+
+fn select_pedals(e: pools.Entity, d: vehicles.VehicleDrive,
+		bot, driver: fn(pools.Entity, vehicles.VehicleDrive, vehicle_controllers.VehicleInput) -> bool,
+		parked: fn(pools.Entity, vehicles.VehicleDrive) -> vehicle_controllers.VehicleInput) -> vehicle_controllers.VehicleInput {
 	let in_ = vehicle_controllers.new_vehicle_input()
 	if !(d.driver.index!=4294967295) {
 		// nobody at the wheel: a host bot (traffic), the autopilot, else parked
-		if on.bot_pedals(e, d, in_) {
+		if bot(e, d, in_) {
 			return in_
 		}
 		if d.autopilot {
 			return vehicle_controllers.clone_vehicle_input(d.pilot)
 		}
-		return on.parked(e, d)
+		return parked(e, d)
 	}
-	if on.driver_pedals(e, d, in_) {
+	if driver(e, d, in_) {
 		return in_
 	}
-	return on.parked(e, d)
+	return parked(e, d)
 }
 
 fn pedals(g: game.Game, me: vehicle_race.VehicleRace, on: Binding, tick: long) -> pools.Pool[vehicles.VehicleFrame] {
@@ -179,8 +184,7 @@ fn pedals(g: game.Game, me: vehicle_race.VehicleRace, on: Binding, tick: long) -
 	let in_: [race_session.RaceSessionInput]? = race_session.race_session_inputs(me.config, me.line!=none ? pairs.the(me.line) : none, pairs.the(rs).session, tick, drivers)
 	if in_!=none {
 		for x in pairs.the(in_) {
-			let frame = vehicles.new_vehicle_frame()
-			frame.input = x.input
+			let frame = vehicles.VehicleFrame { input: x.input, contacts: vehicle_controllers.new_vehicle_contacts() }
 			pools.place(out, pairs.the(rs).racers[int(x.racer-1)], frame)
 		}
 	}
@@ -215,8 +219,7 @@ fn start(g: game.Game, me: vehicle_race.VehicleRace, on: Binding, drive: vehicle
 		push(pairs.the(rs).racers, cars[i])
 		push(racers, race_session.RaceSessionRacer { id: len(pairs.the(rs).racers), bot: bot })
 	}
-	let c = race_course.clone_race_course(me.course)
-	c.grid = clones.clone_list_race_grid_slot(pairs.the(rs).grid)
+	let c = race_course.RaceCourse { checkpoints: me.course.checkpoints, laps: me.course.laps, grid: pairs.the(rs).grid }
 	let session: race_session.RaceSessionState? = race_session.make_race_session(c, me.config, racers, me.line!=none ? pairs.the(me.line) : none, tick)
 	if session==none {
 		pairs.clear(pairs.the(rs).racers)

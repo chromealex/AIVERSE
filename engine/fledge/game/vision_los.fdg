@@ -1,0 +1,9 @@
+// VisionLos.h. The viewer square is centered even on the edge of the map.
+use fog_sight as sight
+use game/fog_sight as viewer
+
+fn cells(occ, base: [long], level: [i8], w, h, e2: int, up: long, eye: viewer.SightEye, mode: int) -> [u8] {
+	if eye.r<0 { return [] }
+	let visible = mode==0 ? sight.seen(occ,base,w,h,eye.x,eye.y,eye.r,e2,eye.height,up) : sight.seen_below(level,w,h,eye.x,eye.y,eye.r,e2,int(eye.height))
+	return sight.square(visible,w,eye.x,eye.y,eye.r)
+}

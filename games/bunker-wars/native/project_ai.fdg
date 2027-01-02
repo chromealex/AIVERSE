@@ -1,0 +1,5 @@
+// The BW controller is available only in the project that installs it.
+use game/ai_controllers
+use game/bw_ai_controller
+
+fn policies() -> [ai_controllers.Policy] = [bw_ai_controller.policy()]

@@ -70,6 +70,11 @@ function(nemi_fledge_add_c target name file)
         target_link_libraries(${target} PUBLIC ${_import})
         return()
     endif()
+    # Static MinGW archives defer their system libraries to the executable.
+    # The DLL branch already links those dependencies above.
+    if(WIN32 AND ARGC GREATER 3)
+        target_link_libraries(${target} PUBLIC ${ARGN})
+    endif()
     target_sources(${target} PRIVATE ${file})
     set(_flags ${NEMI_FLEDGE_FLAGS})
     if(EMSCRIPTEN)
@@ -104,7 +109,11 @@ if(APPLE)
     add_library(nemi_apple STATIC EXCLUDE_FROM_ALL ${_dir}/apple/api.c)
     target_include_directories(nemi_apple PUBLIC ${NEMI_FLEDGE_ROOT})
     nemi_fledge_add_c(nemi_apple nemi_apple_fdg "${_dir}/generated/nemi_apple_fdg.c")
-    target_link_libraries(nemi_apple PUBLIC "-framework Foundation")
+    # Resolve this on the final consumer. A plain release headless process
+    # has no Objective-C calls after dead stripping. Other tools still need
+    # Foundation, including those sharing this archive in the same build.
+    target_link_libraries(nemi_apple PUBLIC
+        "$<$<NOT:$<AND:$<CONFIG:Release>,$<BOOL:$<TARGET_PROPERTY:NEMI_HEADLESS_NO_APPLE_SERVICES>>>>:-framework Foundation>")
 endif()
 
 # An engine that is exported with a game has no tools (tools/nemibuild/fledge/game_sources.fdg).

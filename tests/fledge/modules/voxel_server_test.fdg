@@ -1,0 +1,136 @@
+use game/num
+use game/voxel_server as server
+use game/voxel_session as session
+use game_data as data
+use net_conn as net
+
+fn _read(name:str) -> str! {
+	if name=="voxel/game.json" { return @"{""module"":""voxel"",""maps"":[{""file"":""start.json""},{""file"":""missing.json""}]}" }
+	if name=="voxel/start.json" { return @"{""players"":[{}],""spawn"":[1,1]}" }
+	if name=="voxel/rules.json" {
+		return @"{""include"":[""more.json""],""types"":{""base"":{""abstract"":true,""hp"":8}},
+			""blocks"":[{""name"":""stone""}],""voxelGen"":{""stone"":""stone"",""baseHeight"":3,""heightAmplitude"":0,""octaves"":1,
+			""seaLevel"":0,""caves"":false,""biomes"":[{""surface"":""stone"",""filler"":""stone""}]},
+			""voxelGame"":{""simRadius"":2,""keepRadius"":3,""viewRadius"":2,""snapshotRate"":1,""world"":{""minChunkY"":0,""maxChunkY"":0}}}"
+	}
+	if name=="voxel/more.json" { return @"{""types"":{""unit"":{""extends"":""base""}}}" }
+	fail("file not found")
+}
+
+fn _bad(text:str,name:str) -> str! {
+	if name=="game.json" { return text }
+	if name=="rules.json" { return "{}" }
+	fail("not found")
+}
+
+fn _failure(text:str) -> str {
+	if let p = server.read_project(name=>_bad(text,name)) { return "" } else why { return why }
+}
+
+test "voxel server loads includes, resolves extends and validates content paths" {
+	let p = server.read_project(name=>_read("voxel/"+name))?
+	assert data.write(data.member(p.rules,"types"))==@"{""unit"":{""hp"":8}}"
+	assert data.write(p.map_)==_read("voxel/start.json")?
+	if let other = server.read_project(_read) { assert false } else why { assert why=="voxel project: game.json not found" }
+	assert _failure("{}")=="game.module: expected voxel"
+	for file in ["","../m","x..y","c:m","/abs","a\\\\b"] {
+		assert _failure("{\"module\":\"voxel\",\"maps\":[{\"file\":\""+file+"\"}]}")=="voxel project: invalid relative content path"
+	}
+	assert _failure(@"{""module"":""voxel"",""maps"":[{""file"":""m""}]}")=="voxel project: cannot read m"
+}
+
+test "voxel server arguments follow stoi and stoul prefix and narrowing" {
+	let d = server.parse([],"default")?
+	assert !d.loopback&&d.port==27200&&d.ticks==0&&d.project=="default"
+	let a = server.parse(["--port"," -1x","--ticks","4294967305ticks","--project","v","--loopback"],"default")?
+	assert a.loopback&&a.port==65535&&a.ticks==9&&a.project=="v"
+	for options in [["--bad"],["--project"],["--port","2147483648"],["--ticks","x"]] {
+		if let bad = server.parse(options,"default") { assert false } else why { assert len(why)>0 }
+	}
+}
+
+struct Test {
+	now:long
+	pauses:int
+	log,errors,events:[str]
+	udp,web:[net.Conn]
+}
+
+fn _now(t:Test) -> long {
+	let result = t.now
+	t.now += 500
+	return result
+}
+fn _sleep(t:Test,ms:long) {
+	assert ms==1
+	t.pauses += 1
+}
+fn _poll(t:Test,udp:bool) -> [net.Conn] {
+	push(t.events,udp ? "udp" : "web")
+	return t.pauses==0 ? (udp ? t.udp : t.web) : []
+}
+fn _open(t:Test,p,w:int,local:bool) -> server.Listeners? {
+	assert p==65535&&w==0&&local
+	return server.Listeners {udp:now=>_poll(t,true),web:now=>_poll(t,false),close:()=>push(t.events,"close")}
+}
+fn _host(t:Test) -> server.Host = server.Host {
+	read:_read,listen:(p,w,local)=>_open(t,p,w,local),now:()=>_now(t),sleep:ms=>_sleep(t,ms),
+	out:s=>push(t.log,s),err:s=>push(t.errors,s)
+}
+
+test "voxel server admits UDP first and caps accumulated work at eight ticks" {
+	let udp = net.pair(net.usual_pair())
+	let web = net.pair(net.usual_pair())
+	let t = Test {now:100,pauses:0,log:[],errors:[],events:[],udp:[udp[0]],web:[web[0]]}
+	let h = _host(t)
+	let doc = server.read_project(name=>_read("voxel/"+name))?
+	let player = session.client(doc.rules,doc.map_,udp[1])?
+	session.poll_client(player,0)
+	assert server.run(h,["--ticks","9","--port","65535","--loopback"],"voxel")==0
+	assert len(t.errors)==0&&len(t.log)==2
+	assert t.log[0]=="Voxel authority: UDP 65535, WebSocket 65536; 20 Hz; 8 slots"
+	assert starts_with(t.log[1],"ticks=9 checksum=")&&!ends_with(t.log[1]," sent=0")
+	assert t.pauses==2&&join(t.events," ")=="udp web udp web close"
+	assert web[1].state()==net.ConnState.Closed
+	let answer = net.hear(udp[1])?
+	assert answer[0]=='W'&&answer[1]==1
+	assert server.run(h,["--help"],"voxel")==1&&t.errors[0]==server.USAGE
+	assert server.run(h,[],"absent")==1&&t.errors[1]=="voxel project: game.json not found"
+	h.listen = (p,w,local)=>none
+	assert server.run(h,[],"voxel")==1&&t.errors[2]=="cannot bind voxel listeners"
+}
+
+fn _rules(name,text:str) -> str! {
+	if name=="voxel/rules.json" { return text }
+	return _read(name)?
+}
+
+test "voxel server requires the native voxel host registration predicate" {
+	let t = Test {now:100,pauses:0,log:[],errors:[],events:[],udp:[],web:[]}
+	let h = _host(t)
+	let raw = _read("voxel/rules.json")?
+	for kind in ["null","false","[]","0","\"voxel\""] {
+		let text = replace(raw,"\"voxelGame\":","\"voxelGame\":"+kind+",\"other\":")
+		h.read = name=>_rules(name,text)
+		assert server.run(h,["--ticks","1"],"voxel")==1
+		assert pop(t.errors)=="voxelgame::host: the simulation does not run a voxel world"
+	}
+	h.read = name=>_rules(name,"{}")
+	assert server.run(h,["--ticks","1"],"voxel")==1
+	assert pop(t.errors)=="rules: no types defined"
+	assert len(t.log)==0&&len(t.events)==0
+}
+
+// Outputs of the dedicated C++ server at seed 1. The first checksum has bit 63 set.
+test "voxel server prints unsigned authority checksums and zero unconnected traffic" {
+	let ticks = [1,3,9]
+	let sums = ["16656928447242174231","9218548583861277888","7697005152441651765"]
+	for i in 0..len(ticks) {
+		let t = Test {now:100,pauses:0,log:[],errors:[],events:[],udp:[],web:[]}
+		let count = str(ticks[i])
+		assert server.run(_host(t),["--port","-1","--loopback","--ticks",count+"ticks"],"voxel")==0
+		assert len(t.log)==2&&len(t.errors)==0
+		assert starts_with(t.log[1],"ticks="+count+" checksum=")&&ends_with(t.log[1]," sent=0")
+		if !num.FLOAT { assert t.log[1]=="ticks="+count+" checksum="+sums[i]+" sent=0" }
+	}
+}

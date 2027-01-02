@@ -1,7 +1,6 @@
 // User's preferred UI languages from the OS. Kept out of the platform layer on purpose: it needs no
 // window/app state, so tools and tests can use it too.
 #include "Localization.h"
-#include "engine/fledge/Call.h"
 
 #include <cstdlib>
 #include <sstream>
@@ -42,7 +41,7 @@ EM_JS(char*, nemiBrowserLanguages, (), {
 
 } // namespace
 
-std::vector<std::string> systemLanguages() {
+std::vector<std::string> rawSystemLanguages() {
     std::vector<std::string> out;
     // Explicit override for testing any platform: NEMI_LANG=de or NEMI_LANG=uk,ru
     if (const char* forced = std::getenv("NEMI_LANG"); forced && *forced) addList(out, forced, ',');
@@ -82,8 +81,7 @@ std::vector<std::string> systemLanguages() {
     for (const char* var : {"LC_ALL", "LC_MESSAGES", "LANG"})
         if (const char* l = std::getenv(var); l && *l) { addTag(out, l); break; }
 #endif
-    const fledge::detail::ThreadMemory memory;
-    return fledge::detail::texts(nemi_fdg_language_tags(fledge::detail::GivenTexts(out)));
+    return out;
 }
 
 } // namespace nemi::i18n

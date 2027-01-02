@@ -1,0 +1,77 @@
+use game/actor_host as host
+use actor_project
+use game/actor_regions as regions
+use game/headless_actor as fps
+use game/match_run as run
+use game/pairs
+use game_data as data
+use game/archive
+use game/num
+use game/persistent_ecs
+use hashes
+use match_bytes
+
+fn _match(block: str) -> fps.Match! {
+	let rules = "{\"actor\":{\"tickRate\":20,\"worldLimit\":900,\"mode\":\"deathmatch\",\"weapons\":[{\"damage\":10,\"range\":60}],\"mechanics\":{\"enabled\":true}},\"regionOwnership\":"+block+"}"
+	let p = actor_project.Project { manifest: data.nothing(), rules, map_: regions._MAP, map_file: "map.json" }
+	return fps._open(p, 7, name => "")?
+}
+
+test "plain ownership and residency survive a save, pending move and snapshot" {
+	for block in ["{}", "{\"residency\":{\"radius\":1,\"maxTransitionsPerTick\":1}}"] {
+		let m = _match(block)?
+		let r = pairs.the(m.h.regions)
+		assert len(m.r.parts.all)==(r.radius==0 ? 4 : 8)
+		for i in 0..3 { assert run.step(m.r) }
+		assert len(r.asleep)==(r.radius==0 ? 0 : 2)
+		regions._sent(m.h, 1, 700)?
+		// C++ PersistentEcsRegistry read and re-emitted both fixed archives.
+		let parts = archive.writer()
+		assert persistent_ecs.through(m.r.parts, parts, none)==""
+		if !num.FLOAT {
+			if r.radius==0 { assert len(parts.data)==520&&hashes.fnv64(str(parts.data))==4063043748336020678 }
+			else { assert len(parts.data)==1064&&hashes.fnv64(str(parts.data))==9986067898615461813 }
+		}
+		let sum = run.checksum(m.r)
+		let bytes = run.write(m.r)
+		assert len(bytes)>0
+		let snapshot = run.moment(m.r)
+		let other = _match(block)?
+		assert run.read(other.r, bytes)==""
+		assert run.checksum(other.r)==sum
+		assert match_bytes.same(bytes, run.write(other.r))
+		for i in 0..4 {
+			assert run.step(m.r)&&run.step(other.r)
+			assert run.checksum(other.r)==run.checksum(m.r)
+		}
+		assert r.moved==1
+		run.go_back(m.r, snapshot)
+		assert run.checksum(m.r)==sum
+		assert match_bytes.same(bytes,run.write(m.r))
+		let before = run.write(other.r)
+		let damaged = bytes[..]
+		damaged[len(damaged)-9] = int(damaged[len(damaged)-9])^1
+		assert run.read(other.r, damaged)!=""
+		assert match_bytes.same(before, run.write(other.r))
+	}
+}
+
+test "removed rows use dense swap order when a new entity reuses the handle" {
+	let m = _match("{}")?
+	let r = pairs.the(m.h.regions)
+	let e = m.h.things.owner[0]
+	let old = regions.id_of(r, e)
+	let order = pairs.the(r.layout)
+	let last = order.stable[len(order.stable)-1]
+	host.end_thing(m.h, e)
+	let replacement = host.lying(m.h, 1, 1, host.v3(num.of(3), num.zero(), num.zero()))
+	replacement.id = host.number(m.h)
+	host.lay(m.h, replacement)
+	assert run.step(m.r)
+	assert len(order.stable)==5
+	assert order.stable[3]==last
+	assert regions.id_of(r, m.h.things.owner[1])>old
+	let other = _match("{}")?
+	assert run.read(other.r, run.write(m.r))==""
+	assert run.checksum(other.r)==run.checksum(m.r)
+}

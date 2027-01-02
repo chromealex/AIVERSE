@@ -1,0 +1,164 @@
+use archive as ar
+use circuit
+use ecs_world as world
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/pools
+use game/process_circuit as power
+use game/process_map as doc
+use game_data as data
+use processes
+use process
+use fs
+use support_graph as graph
+
+struct Fixture { m:run.Run,r:power.Runtime,p:[pools.Entity] }
+
+fn _attach(m:run.Run,map_:data.Node,p:[pools.Entity],found:[Fixture])->! {
+	let plan=doc.prepare(m.g.living,map_,data.new_object(),p,(e,k)=>false)?
+	push(found,Fixture {m,r:power.bind(m,plan.items)?,p})
+}
+
+fn _fixture()->Fixture! {
+	let found:[Fixture]=[]
+	let match_=setup.begin_with(setup.Wish {
+		rules:"{\"types\":{\"piece\":{\"hp\":100}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}"
+		map_:"{\"size\":[12,12],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"id\":\"gen\",\"components\":{\"CircuitSwitch\":{\"node\":\"gen\",\"closed\":true,\"enabled\":true},\"CircuitNode\":{\"supply\":10,\"demand\":0,\"drive\":false,\"enabled\":true},\"CircuitWire\":{\"from\":\"gen\",\"to\":\"load\",\"bidirectional\":false,\"enabled\":true}},\"type\":\"piece\",\"owner\":1,\"pos\":[1,1]},"+
+			"{\"id\":\"load\",\"components\":{\"CircuitDevice\":{\"node\":\"load\",\"kind\":1,\"requireSignal\":true,\"enabled\":true},\"CircuitGate\":{\"inputA\":\"gen\",\"inputB\":\"\",\"output\":\"load\",\"op\":3,\"enabled\":true},\"CircuitNode\":{\"supply\":0,\"demand\":3,\"drive\":false,\"enabled\":true},\"CircuitWire\":{\"from\":\"gen\",\"to\":\"remote\",\"bidirectional\":false,\"enabled\":true}},\"type\":\"piece\",\"owner\":1,\"pos\":[2,1]},"+
+			"{\"id\":\"remote\",\"components\":{\"CircuitDevice\":{\"node\":\"remote\",\"kind\":5,\"requireSignal\":false,\"enabled\":true},\"CircuitNode\":{\"supply\":0,\"demand\":3,\"drive\":false,\"enabled\":true}},\"type\":\"piece\",\"owner\":1,\"pos\":[3,1]}]}"
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+		},(m,s,d,map_,p)=>_attach(m,map_,p,found))?
+	assert len(match_.run.project_parts.all)==5
+	return found[0]
+}
+
+test "CIRCUIT runs switches, power and devices in order with the one tick delay of the native planet fixture" {
+	// tests/world_processes_gamecore_native_test.cpp, ticks 7 and 8.
+	let f=_fixture()?
+	let m=f.m
+	let r=f.r
+	m.g.tick=7
+	assert !r.nodes.data[0].drive&&run.step(m)
+	for x in r.nodes.data {assert x.powered&&x.tick==7}
+	assert r.nodes.data[0].signal&&r.nodes.data[1].signal&&!r.nodes.data[2].signal
+	assert r.devices.data[0].active&&r.devices.data[0].sound&&r.devices.data[0].changed==7&&r.devices.data[0].turns==1
+	assert r.devices.data[1].active&&r.devices.data[1].kind==5
+	let base=run.share_moment(m)
+	assert run.step(m)
+	assert !r.devices.data[0].active&&r.devices.data[0].turns==2&&r.devices.data[0].changed==8
+	assert r.counts[graph.VERTICES_AGAIN]==0
+	let sum=run.checksum(m)
+	let saved=run.write(m)
+	let restored=_fixture()?
+	assert run.read(restored.m,saved)==""&&run.checksum(restored.m)==sum
+	assert restored.r.devices.data[0].turns==2&&restored.r.devices.data[0].tick==8
+	run.go_back(m,base)
+	assert r.devices.data[0].active&&r.devices.data[0].turns==1
+	assert run.step(m)&&run.checksum(m)==sum
+	assert power.set_switch(r,f.p[0],false)&&r.nodes.data[0].drive
+	assert run.step(m)&&!r.nodes.data[0].drive&&!r.devices.data[0].active
+	assert run.step(m)&&r.devices.data[0].active&&r.devices.data[0].turns==3
+	assert r.counts[graph.VERTICES_AGAIN]==0
+}
+
+test "CIRCUIT routes finite supply in stable order, handles directed wires and caches delayed feedback" {
+	let f=_fixture()?
+	let r=f.r
+	world.changes(r.nodes,0)
+	r.nodes.data[0].supply=5
+	world.changes(r.gates,0)
+	r.gates.data[0].a=pools.in_world(f.p[1])
+	for i in 1..4 {
+		assert power.advance(r,i)
+		assert r.nodes.data[1].signal==(i!=2)&&!r.nodes.data[2].powered
+		if i>1 { assert r.counts[graph.VERTICES_AGAIN]==0 }
+	}
+	let w=r.wires.data[0]
+	world.put(r.wires,r.wires.owner[0],circuit.CircuitWire {source:w.target,target:w.source,both_ways:false,on:true})
+	assert power.advance(r,4)&&!r.nodes.data[1].powered&&r.nodes.data[2].powered
+	world.changes(r.wires,0)
+	r.wires.data[0].both_ways=true
+	assert power.advance(r,5)&&r.nodes.data[1].powered&&!r.nodes.data[2].powered
+}
+
+test "CIRCUIT refuses conflicting gate and switch owners and device overflow without partial writes" {
+	let f=_fixture()?
+	let r=f.r
+	let extra=pools.in_world(f.p[2])
+	world.put(r.inputs,extra,r.inputs.data[0])
+	assert !power.synchronize(r)&&!r.nodes.data[0].drive
+	world.drop(r.inputs,extra)
+	assert power.synchronize(r)&&r.nodes.data[0].drive
+	world.put(r.gates,extra,r.gates.data[0])
+	assert !power.advance(r,1)
+	for node in r.nodes.data {assert node.tick==processes.NEVER&&!node.signal&&!node.powered}
+	world.drop(r.gates,extra)
+	assert power.advance(r,1)
+	world.changes(r.devices,1)
+	r.devices.data[1].turns=processes.NEVER
+	assert !power.update(r,1)&&r.devices.data[0].tick==processes.NEVER
+	r.devices.data[1].turns=0
+	assert power.update(r,1)&&r.devices.data[0].active
+	assert power.update(r,2)&&!r.devices.data[0].sound&&!r.devices.data[0].active
+}
+
+test "CIRCUIT generation references cannot follow recycled node slots" {
+	let f=_fixture()?
+	let r=f.r
+	let source=pools.in_world(f.p[0])
+	let owner=pools.in_world(f.p[2])
+	world.put(r.inputs,owner,r.inputs.data[0])
+	game.destroy(f.m.g,f.p[0])
+	let fresh=game.create(f.m.g)
+	assert fresh.index==source.index&&fresh.gen!=source.gen
+	world.put(r.nodes,pools.in_world(fresh),circuit.CircuitNode {supply:100,demand:0,drive:true,powered:false,signal:false,on:true,tick:processes.NEVER})
+	assert !power.set_switch(r,f.p[2],false)
+	// Give the load its own supply. A NOT gate with a stale input must
+	// still stay low even though the receiver can draw power.
+	let i=world.row(r.nodes,pools.in_world(f.p[1]))
+	world.changes(r.nodes,i)
+	r.nodes.data[i].supply=5
+	assert run.step(f.m)&&r.nodes.data[i].powered&&!r.nodes.data[i].signal
+	assert r.devices.data[0].sound&&!r.devices.data[0].active
+}
+
+test "CIRCUIT empty suite keeps the five schemas and rejects malformed native records" {
+	let r=run.new_run(1,20,0,false,run.Role.Offline)
+	power.install(r,[])?
+	assert len(r.systems)==3&&len(r.parts.all)==5
+	assert r.systems[0].name=="circuit.switch_inputs"&&r.systems[1].name=="circuit.power_logic"&&r.systems[2].name=="circuit.device_outputs"
+	let names=["circuit.device","circuit.gate","circuit.node","circuit.switch","circuit.wire"]
+	for i in 0..5 {
+		let schema=r.parts.all[i]
+		assert schema.id==names[i]&&schema.version==1&&schema.kind==kept.COMPONENT&&len(kept._chunk(schema).bytes)==4
+	}
+	if let _=power.install(r,[]) {assert false} else why {assert contains(why,"already installed")}
+	let f=_fixture()?
+	let sizes=[4+2*(8+25),4+8+26,4+3*(8+24),4+8+10,4+2*(8+18)]
+	for i in 0..5 {assert len(kept._chunk(f.m.project_parts.all[i]).bytes)==sizes[i]}
+	let gen=ar.reader(array(24,255))
+	power._node(gen,f.r.nodes.data[0])
+	assert !gen.ok
+	let gate=ar.reader(array(26,255))
+	power._gate(gate,f.r.gates.data[0])
+	assert !gate.ok
+	let device=ar.reader(array(25,255))
+	power._device(device,f.r.devices.data[0])
+	assert !device.ok
+}
+
+test "CIRCUIT takes only its three placed components from the original planet map" {
+	let path=(process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/maps/planet.json"
+	let map_=data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+	let m=run.new_run(1,20,0,false,run.Role.Offline)
+	let placed=map(data.member(map_,"entities").items,x=>game.create(m.g))
+	let plan=doc.prepare(m.g.living,map_,data.new_object(),placed,(e,k)=>false)?
+	assert plan.flags["circuit"]
+	let r=power.bind(m,plan.items)?
+	assert len(r.nodes.owner)==2&&len(r.wires.owner)==1&&len(r.gates.owner)==0&&len(r.devices.owner)==0&&len(r.inputs.owner)==0
+	assert power.synchronize(r)&&power.advance(r,0)&&power.update(r,0)
+	assert r.nodes.data[0].supply==200&&r.nodes.data[0].signal
+	assert r.nodes.data[1].demand==30&&r.nodes.data[1].powered&&!r.nodes.data[1].signal
+}

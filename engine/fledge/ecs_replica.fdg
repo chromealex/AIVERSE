@@ -1,0 +1,132 @@
+// EcsReplica.h. Session identity and private reliable delivery are serial
+// (SIMD and GPU-TWIN exempt). Rebind after restoring the authoritative ECS.
+use ecs
+use ecs_world as world
+use encoding
+use replica_authority as server
+use replica_host as wire
+
+value struct Binding { id:int, birth:u64 }
+struct Bridge {
+	server_:server.Server
+	living:world.Entities
+	channel:int
+	bindings:{u64:Binding}
+	objects:{int:u64}
+}
+
+fn bridge(s:server.Server,w:world.World,channel:int) -> Bridge =
+	Bridge {server_:s,living:w.entities,channel,bindings:{},objects:{}}
+
+fn server_tick(b:Bridge) -> long = server.server_tick(b.server_)
+fn _key(e:ecs.Entity) -> u64 = unchecked(u64(e.gen)<<32 | u64(e.index)&4294967295)
+
+fn object(b:Bridge,e:ecs.Entity) -> int {
+	if !world.alive(b.living,e) { return 0 }
+	let link=get(b.bindings,_key(e),Binding {id:0,birth:0})
+	if link.id==0||server.incarnation(b.server_,link.id)!=link.birth { return 0 }
+	return link.id
+}
+
+fn attach(b:Bridge,e:ecs.Entity,id:int) -> bool {
+	let birth=server.incarnation(b.server_,id)
+	if birth==0||!world.alive(b.living,e)||has(b.objects,id) { return false }
+	let key=_key(e)
+	if has(b.bindings,key) { return false }
+	b.bindings[key]=Binding {id,birth}
+	b.objects[id]=key
+	return true
+}
+
+fn bind(b:Bridge,e:ecs.Entity,kind:int) -> int {
+	if !world.alive(b.living,e)||has(b.bindings,_key(e)) { return 0 }
+	let id=server.create(b.server_,kind)
+	if attach(b,e,id) { return id }
+	if id!=0 { server.destroy(b.server_,id) }
+	return 0
+}
+
+fn unbind(b:Bridge,e:ecs.Entity) -> bool {
+	let key=_key(e)
+	if !has(b.bindings,key) { return false }
+	let link=b.bindings[key]
+	remove(b.bindings,key)
+	remove(b.objects,link.id)
+	if server.incarnation(b.server_,link.id)==link.birth { server.destroy(b.server_,link.id) }
+	return true
+}
+
+fn prune(b:Bridge) {
+	// Preserve std::map order for revokes and for the server's free queue.
+	let stale:[u64]=[]
+	for key in keys(b.bindings) {
+		let link=b.bindings[key]
+		let e=ecs.Entity {index:unchecked(int(key)),gen:unchecked(int(key>>32))}
+		if !world.alive(b.living,e)||server.incarnation(b.server_,link.id)!=link.birth { push(stale,key) }
+	}
+	sort(stale)
+	for key in stale { unbind(b,ecs.Entity {index:unchecked(int(key)),gen:unchecked(int(key>>32))}) }
+}
+
+fn set_interest(b:Bridge,e:ecs.Entity,radius,priority:f32,position:int) -> bool {
+	let id=object(b,e)
+	return id!=0&&server.set_interest(b.server_,id,radius,priority,position)
+}
+
+fn set_owner(b:Bridge,e:ecs.Entity,slot:int) -> bool {
+	let id=object(b,e)
+	if id==0||slot!=0&&!contains(server.clients(b.server_),slot) { return false }
+	server.set_owner(b.server_,id,slot)
+	return true
+}
+
+fn lease(b:Bridge,e:ecs.Entity) -> u64 = server.owner_lease(b.server_,object(b,e))
+fn accepts(b:Bridge,e:ecs.Entity,slot:int,token:u64) -> bool {
+	if slot==0||token==0 { return false }
+	let id=object(b,e)
+	return server.owner_of(b.server_,id)==slot&&server.owner_lease(b.server_,id)==token
+}
+
+fn publish(b:Bridge,e:ecs.Entity,fields:[server.Update]) -> bool {
+	let id=object(b,e)
+	if id==0 { return false }
+	server.set_fields(b.server_,id,fields)
+	return true
+}
+fn publish_owner(b:Bridge,e:ecs.Entity,payload:[u8]) -> bool =
+	server.send_owner(b.server_,object(b,e),b.channel,payload)
+
+// A revocation permanently closes its lease, including to a late grant
+// of equal age. Clear on disconnect before reusing a cache.
+struct OwnerState { lease:u64, payload:[u8] }
+struct Entry { state:OwnerState, revoked:bool }
+struct Cache { entries:{long:Entry} }
+fn cache() -> Cache = Cache {entries:{}}
+fn clear(c:Cache) { c.entries={} }
+
+fn state(c:Cache,id:long) -> OwnerState? {
+	if !has(c.entries,id) { return none }
+	let entry=c.entries[id]
+	if entry.revoked { return none }
+	return OwnerState {lease:entry.state.lease,payload:entry.state.payload[..]}
+}
+
+fn receive(c:Cache,message:[u8]) -> bool {
+	let header=wire.PRIVATE_HEAD
+	if len(message)<header { return false }
+	let id=long(encoding.get_le(message,0,4))
+	let token=encoding.get_le(message,4,8)
+	let grant=message[12]
+	if id==0||token==0||grant>1 { return false }
+	if grant==1 {
+		let n=len(message)-header-4
+		if n<0||n>wire.MOST_PRIVATE||encoding.get_le(message,header,4)!=u64(n) { return false }
+	} else if len(message)!=header { return false }
+	if has(c.entries,id) {
+		let prior=c.entries[id]
+		if token<prior.state.lease||token==prior.state.lease&&prior.revoked { return false }
+	}
+	let payload:[u8]=grant==1 ? message[header+4..] : []
+	c.entries[id]=Entry {state:OwnerState {lease:token,payload},revoked:grant==0}
+	return true
+}

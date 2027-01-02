@@ -3,6 +3,7 @@
 // nav_rooms.fdg, the search of nav_path.fdg.
 // GPU-TWIN: engine/compute/shaders/nav_rects.fdg and nav_funnel.fdg. SIMD: exempt, lists of different lengths.
 use game/hash_primitives
+use game/composite_planner
 use nav_path as engine_path
 use game/nav_path
 use nav_rooms as engine_rooms
@@ -58,7 +59,19 @@ struct Query {
 	area_mask: u64
 }
 
+// Derived from one mesh revision. Like NavPath.cpp, the serial query
+// owner reuses its labels. Costs, margins, area masks and links stay per call.
+struct SearchData {
+	crossings: composite_planner.Crossings?
+	rooms: [engine_path.Room]
+	doors: [engine_path.Door[num.Num]]
+	frontier: engine_path.Frontier[num.Num]
+	book: engine_path.Book[num.Num]
+	row, ways: [int]
+}
+
 struct Mesh {
+	prepared: SearchData?
 	cfg: Config
 	tw: int
 	td: int
@@ -178,6 +191,7 @@ fn new_query() -> Query {
 
 fn new_mesh() -> Mesh {
 	return Mesh {
+		prepared: none,
 		cfg: new_config(),
 		tw: 0,
 		td: 0,
@@ -296,6 +310,7 @@ fn refresh(me: Mesh, src: Source, err: [str]) -> bool {
 		}
 	}
 	// what the searches read: rectangles and ways one after the other
+	me.prepared = none
 	me.rooms = []
 	me.doors = []
 	for t in me.tiles {
@@ -481,16 +496,40 @@ fn locate(me: Mesh, p: vec.V3, tolerance: num.Num) -> int {
 	return best<0||t.span_rect[best]==NONE ? -1 : int(me.base[n])+int(t.span_rect[best])
 }
 
-fn _search(me: Mesh, from, to: vec.V3, start, end: int, q: Query, hops: [engine_path.Hop[num.Num]], best: bool, corridor, via: [u32]?, answer: [engine_path.Answer[num.Num]]) -> [engine_path.Stop[num.Num]] {
+fn _prepare(me: Mesh) -> SearchData {
+	if let data = me.prepared { return data }
 	let rooms = map(me.rooms, r => engine_path.Room { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, area: r.area, first: r.first })
 	let doors = map(me.doors, d => engine_path.Door { line: d.line, low: d.low, high: d.high, y: d.y, owner: d.owner, to: d.to, marks: d.marks, push_low: d.push_low, push_high: d.push_high })
+	let marks: [engine_path.Mark[num.Num]] = []
+	let data = SearchData {rooms, doors, crossings:none, frontier:engine_path.Frontier {slots:[],count:0}, book:engine_path.Book {marks, state:[], turn:0}, row:[], ways:[]}
+	me.prepared = data
+	return data
+}
+
+fn _search(me: Mesh, from, to: vec.V3, start, end: int, q: Query, hops: [engine_path.Hop[num.Num]], best: bool, corridor, via: [u32]?, answer: [engine_path.Answer[num.Num]]) -> [engine_path.Stop[num.Num]] {
+	let data = _prepare(me)
+	let rooms = data.rooms
+	let doors = data.doors
 	let prices: [num.Num] = q.area_cost??[]
 	let net = engine_path.Net { rooms: rooms, doors: doors, x: me.cfg.origin_x, z: me.cfg.origin_z, cell: me.cfg.cell, margin: q.margin, prices: prices, areas: q.area_mask }
 	let places = best ? len(doors)*3+1 : len(rooms)
-	let row = array((best ? len(doors) : len(rooms))+1, 0)
-	let ways: [int] = array(len(row), 0)
-	let book = engine_path.Book { marks: array(places, engine_path.Mark { cost: num.zero(), at: real.Flat { x: num.zero(), y: num.zero() }, from: -1, by: -1 }), state: array(places, 0), turn: 1 }
-	let stops = engine_path.find(net, _stop(from), _stop(to), start, end, hops, q.max_visits, best, book, row, ways, answer)
+	let book = data.book
+	if len(book.state)<places||book.turn>=(1<<30)-1 {
+		book.state = array(max(places,len(book.state)),0)
+		book.turn = 0
+	}
+	if len(book.marks)<places {
+		book.marks = array(places, engine_path.Mark { cost: num.zero(), at: real.Flat { x: num.zero(), y: num.zero() }, from: -1, by: -1 })
+	}
+	book.turn++
+	let size = (best ? len(doors) : len(rooms))+1
+	if len(data.row)<size {
+		data.row = array(size,0)
+		data.ways = array(size,0)
+	}
+	let row = data.row
+	let ways = data.ways
+	let stops = engine_path.find_in(net, _stop(from), _stop(to), start, end, hops, q.max_visits, best, book, row, ways, answer,data.frontier)
 	for i in 0..answer[0].rooms {
 		if let c = corridor { push(c, row[i]) }
 		if let v = via { push(v, long(ways[i])&0xFFFFFFFF) }

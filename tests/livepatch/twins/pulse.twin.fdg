@@ -1,0 +1,5 @@
+// PulseModule.cpp tick. The caller retains NativeState, including raw Q16 values.
+fn tick(now,period,amount,pulse:long) -> long {
+	if now%period==0 { return pulse+amount }
+	return pulse
+}

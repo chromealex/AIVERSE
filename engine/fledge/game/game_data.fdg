@@ -9,6 +9,7 @@ use game/progression_data
 use game/projectile_data
 use game/raid_data
 use game/routes_data
+use rules_read
 
 const LAYER_AIR = 2
 const HOSTILE_NEUTRAL: int = 255
@@ -117,6 +118,14 @@ fn fog_mode_of(n: int) -> FogMode {
 }
 
 enum Stat { MaxHp, Armor, Damage, Range, Speed, Sight, GatherRate, AttackSpeed, ProductionSpeed, EnergyRegen, Defense, GarrisonCap, CooldownRate, UpgradeCost, Lifesteal, DamageTaken, Scale, Armor2, Count }
+
+// GameData.cpp parseStat also returns Damage to callers without an ok flag.
+struct ParsedStat { value:Stat, known:bool }
+
+fn parse_stat(name:str) -> ParsedStat {
+	let n = rules_read.stat(name)
+	return ParsedStat {value:n<0 ? Stat.Damage : stat_of(n),known:n>=0}
+}
 
 fn ordinal_stat(x: Stat) -> int {
 	return match x {

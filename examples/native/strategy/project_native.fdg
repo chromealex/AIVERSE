@@ -1,0 +1,14 @@
+// Project registration only. The generic and project runners share the v4 installer.
+use game/match_run as run
+use game/native
+use game/pools
+use game/rule_scripts
+use game/strategy_demo as demo
+use game_data as data
+
+fn handles(id:str) -> bool = id==demo.ID
+
+fn install(r:run.Run,s:rule_scripts.Scripts,id:str,cfg,map_:data.Node,placed:[pools.Entity],command:int) -> native.Entry! {
+	if !handles(id) { fail("no compiled project installer for "+id) }
+	return demo.install(r,cfg,command)?
+}

@@ -1,0 +1,74 @@
+use game/num
+use game/pairs
+use game/race_course as course
+use game/race_session as session
+use game/vehicle_files as files
+use game/vec
+use race
+use real
+use objectives
+
+// The three stable sorts used by RaceCourse.h through raceOrder before this change.
+fn _old(racers:[long],far:[num.Num]) -> [int] {
+	let order = array(len(far),0)
+	for i in 0..len(order) { order[i] = i }
+	sort_by(order,i => racers[objectives.RACER*i+objectives.R_PASSED])
+	sort_by(order,i => real.float(far[i]))
+	sort_by(order,i => objectives.rank(racers,objectives.RACER*i))
+	return order
+}
+
+test "race ranking matches all stable keys across the small grid threshold" {
+	let checks = array(race.CHECK*4,num.zero())
+	for n in [1,2,3,4,8,15,16,17,32] {
+		for seed in 0..24 {
+			let racers = array(n*objectives.RACER,long(0))
+			let last = array(n*3,num.zero())
+			let far = array(n,num.zero())
+			for i in 0..n {
+				let at = i*objectives.RACER
+				racers[at] = 3*i+7
+				racers[at+objectives.R_TEAM] = 1
+				if seed>0 {
+					let k = (n-i)*seed
+					racers[at+objectives.R_PASSED] = k%7
+					if seed>2 { last[3*i] = num.ratio(k%9,3) }
+					if seed>5 { racers[at+objectives.R_LAP] = k%3 }
+					if seed>8 { racers[at+objectives.R_GATE] = k%4 }
+					if seed>12&&i<seed-12&&i<n {
+						racers[at+objectives.R_DONE] = 1
+						racers[at+objectives.R_PLACE] = min(n,seed-12)-i
+					}
+				}
+			}
+			let order = race.standings(checks,racers,last,far)
+			let expected = _old(racers,far)
+			assert len(order)==n
+			for i in 0..n { assert order[i]==expected[i] }
+		}
+	}
+}
+
+test "sparse race rows preserve ID order, report ownership and rejection of mismatched keys" {
+	let track = files.read_track(@"{""checkpoints"":[{""x"":4,""z"":4,""width"":6},{""x"":4,""z"":8,""width"":6}]}","map",num.one())?
+	let cfg = files.read_race(@"{""countdownTicks"":0}","rules",20)?.session
+	let racers = map([long(3),9,109],i => session.RaceSessionRacer { id:i,bot:false })
+	let s = pairs.the(session.make_race_session(track.course,cfg,racers,none,0))
+	let saved = s.race.racers[3]
+	remove(s.race.racers,3)
+	s.race.racers[3] = saved
+	let packed = pairs.the(course.rows(s.race))
+	assert packed.racers[0]==3&&packed.racers[7]==9&&packed.racers[14]==109
+	let stand = course.race_standings(track.course,s.race)
+	assert stand[0].racer==3&&stand[1].racer==9&&stand[2].racer==109
+	let report = pairs.the(session.step_race_session(track.course,cfg,s,1,[],[]))
+	report.race.standings[0].place = 42
+	assert s.standings[0].place==1
+	let old = s.standings
+	assert session.step_race_session(track.course,cfg,s,2,[],[])!=none
+	assert old[0].place==1
+	remove(s.race.racers,3)
+	s.race.racers[1] = saved
+	assert !session.valid2(s)&&!course.valid(s.race)&&course.rows(s.race)==none
+	assert session.step_race_session(track.course,cfg,s,3,[],[])==none&&s.last_tick==2
+}

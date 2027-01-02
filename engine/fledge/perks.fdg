@@ -424,8 +424,10 @@ fn value(effects: [long], base, slot, bearer, low, high: long, order: [int]) -> 
 	return low<=high ? max(low, min(high, v)) : v
 }
 
+fn effect_stage(stage, op: long) -> long = stage>=0 ? stage : op==SET ? 0 : op==ADD ? 1 : 2
+
 fn _rank(effects: [long], e: int) -> long {
-	let stage = effects[e]>=0 ? effects[e] : effects[e+1]==SET ? 0 : effects[e+1]==ADD ? 1 : 2
+	let stage = effect_stage(effects[e], effects[e+1])
 	return 2*stage+(_is(effects[e+4]) ? 0 : 1)
 }
 

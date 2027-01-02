@@ -1,0 +1,101 @@
+// apps/headless/main.cpp: the host supplies file access and setup for the recorded module.
+// GPU-TWIN and SIMD exempt for file orchestration and the serial playback loop.
+use actor_project
+use game/headless_sums as sums
+use game/headless_paths as paths
+use game/live_command
+use game/match_run
+use game/replay
+use game_data as data
+use match_bytes
+use replay_checks as checks
+
+struct Reply { code: int, out, error: str }
+
+// hashGameData hashes composed sources in inclusion order, before resolving the rules.
+fn composed_sum(doc: data.Composed, raw_map: str) -> long {
+	let files: [[u8]] = []
+	for name in doc.files { push(files, match_bytes.letters(doc.texts[name])) }
+	push(files, match_bytes.letters(raw_map))
+	return replay.sum_of_files(files)
+}
+
+fn data_sum(rules, map_file: str, read: fn(str) -> str!) -> long {
+	if let doc = actor_project.composed(paths.generic(rules,target.os=="windows"), read) {
+		return composed_sum(doc, read(map_file)??"")
+	}
+	let raw = match_bytes.letters(read(rules)??"")
+	return replay.sum_of_files([raw, match_bytes.letters(read(map_file)??"")])
+}
+
+fn recording(r: match_run.Run, build, module, rules, map_file: str, read: fn(str) -> str!) -> replay.Replay {
+	let rep = sums.begin(r, build)
+	rep.module = module
+	rep.rules_path = rules
+	rep.map_path = map_file
+	rep.data_sum = data_sum(rules, map_file, read)
+	return rep
+}
+
+fn save(rep: replay.Replay, r: match_run.Run, path: str, write: fn(str, [u8]) -> bool) -> Reply {
+	sums.finish(rep, r)
+	if !write(path, replay.encode(rep)) { return Reply { code: 2, out: "", error: "" } }
+	return Reply { code: 0, out: checks.saved(path), error: "" }
+}
+
+fn _bad(why: str) -> Reply = Reply { code: 2, out: "", error: "replay: "+why }
+
+fn validated(bytes: [u8], build: str, read: fn(str) -> str!) -> replay.Replay! {
+	let decoded = replay.decode(bytes)
+	if let rep = decoded.replay {
+		if data_sum(rep.rules_path, rep.map_path, read)!=rep.data_sum { fail("data files changed") }
+		let why = replay.why_not_here(rep, build)
+		if why!="" { fail(why) }
+		return rep
+	}
+	fail(decoded.why)
+}
+
+// Resolve the initial script against this host before any systems run.
+// The owner caches the validated program for installation at tick zero.
+fn _initial_scripts(r: match_run.Run, rep: replay.Replay) -> str {
+	let pieces = live_command.assembler()
+	for c in rep.commands {
+		if c.tick!=0||c.player!=0||!live_command.is_data(c) { live_command.reset(pieces); continue }
+		if let p = live_command.feed(pieces,c) {
+			if starts_with(p.target,"fledge:") {
+				let why = match_run.check_data(r,p.target,str(p.data))
+				if why!="" { return why }
+			}
+		}
+	}
+	return ""
+}
+
+fn _advance(r: match_run.Run, tick: long) -> checks.ReplayMark {
+	while r.g.tick<tick {
+		if !match_run.step(r) { return checks.ReplayMark { tick:-1, value:0 } }
+	}
+	return checks.ReplayMark { tick:r.g.tick, value:match_run.checksum(r) }
+}
+
+fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay) -> match_run.Run!) -> Reply {
+	if let rep = validated(bytes, build, read) {
+		if let r = setup(rep) {
+			if feature("interpreter") {
+				let why = _initial_scripts(r,rep)
+				if why!="" { return _bad(why) }
+			}
+			if r.role==match_run.Role.Offline {
+				replay.submit_recorded(r,rep)
+			} else {
+				// Explicit replay worlds consume exact frame stamps.
+				for c in rep.commands { match_run.inject(r,c) }
+			}
+			let result = checks.play(r.g.tick,sums.last(rep),len(rep.commands),len(rep.sums),
+				i=>sums.mark(rep.sums[i]),tick=>_advance(r,tick))
+			if result.code==2 { return Reply { code:2, out:"", error:result.line } }
+			return Reply { code:result.code, out:result.line, error:"" }
+		} else error { return Reply { code: 2, out: "", error: "error: "+error } }
+	} else error { return _bad(error) }
+}

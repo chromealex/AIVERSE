@@ -1,0 +1,30 @@
+use replay_checks as checks
+
+fn _mark(t:long) -> checks.ReplayMark = checks.ReplayMark { tick:t, value:-t }
+
+test "replay stops at the first mismatch, stale rows do not reorder the cursor" {
+	let marks = [_mark(2), _mark(2), _mark(4)]
+	let calls:[long]=[]
+	let step:fn(long)->checks.ReplayMark = t=>_visit(calls,t)
+	let normal = checks.play(0,_mark(5),7,len(marks),i=>marks[i],step)
+	assert normal.code==0&&normal.line=="Replay OK: 5 ticks, 7 commands, 1 checkpoints"
+	assert len(calls)==2&&calls[0]==2&&calls[1]==5
+	let bad = checks.play(0,_mark(5),7,3,i=>marks[i],t=>checks.ReplayMark {tick:t,value:0})
+	assert bad.code==1&&bad.line=="DESYNC at tick 2"
+	assert checks.play(2,_mark(5),0,3,i=>marks[i],_mark).line=="Replay OK: 5 ticks, 0 commands, 0 checkpoints"
+	assert checks.play(0,_mark(5),0,3,i=>marks[i],t=>_mark(-1)).code==2
+}
+
+fn _visit(calls:[long],tick:long) -> checks.ReplayMark {
+	push(calls,tick)
+	return _mark(tick)
+}
+
+test "empty recording, final checksum and repeated terminal log row" {
+	assert checks.play(0,_mark(0),0,0,i=>_mark(i),_mark).code==0
+	let last = checks.ReplayMark {tick:1,value:0}
+	let calls:[long]=[]
+	assert checks.play(0,last,1,1,i=>_mark(1),t=>_visit(calls,t)).line=="Replay MISMATCH: 1 ticks, 1 commands, 1 checkpoints"
+	assert len(calls)==1&&calls[0]==1
+	assert checks.log(20,_mark(1),1,i=>_mark(1))=="# tickRate 20\n1 ffffffffffffffff\n1 ffffffffffffffff\n"
+}

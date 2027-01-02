@@ -1,0 +1,118 @@
+// The C++ registry in tests/fledge/ai_policy_parts.cpp writes the following
+// archive. Include schema headers, both entity keys and all weights.
+use digests
+use game/ai_policy_parts as policy
+use game/archive
+use game/digest
+use game/game
+use game/persistent_ecs as kept
+use game/pools
+use relaunch
+
+fn _native() -> str = join([
+	"050000001000000061692e6c6561726e65642e696e70757401010000003d000000010000000100000000000000000000",
+	"0000000000ffffffff010000800118fcffffffffffff0000000001000000020000000300000004000000e80300001100",
+	"000061692e6c6561726e65642e696e74656e740101000000150000000100000001000000000000002a000000ffffffff",
+	"011000000061692e6c6561726e65642e6d6f64656c01010000005c000000010000000000000000000000010000000200",
+	"000002000000c0bdf0ff01000000020000000300000004000000050000000600000040420f00fffffffffffffffffeff",
+	"fffffdfffffffcffffff050000000600000007000000080000001000000061692e736f6369616c2e696e74656e740101",
+	"0000002e0000000200000001000000000000002a000000ffffffffffffffff0100000000000000002b00000000000000",
+	"00000000000f00000061692e736f6369616c2e7175657279010100000014000000010000000100000000000000ffffff",
+	"ff00100000"
+	], "")
+
+struct _State {
+	g: game.Game
+	parts: kept.Registry
+	l: policy.Learned
+	s: policy.Social
+	model, actor: pools.Entity
+}
+
+fn _state() -> _State {
+	let g = game.new_game()
+	let parts = kept.registry()
+	let l = policy.learned(g, parts)
+	let s = policy.social(g, parts)
+	kept.seal(parts)
+	let model = game.create(g)
+	let actor = game.create(g)
+	pools.put(l.models, model, policy.Model { version: 1, actions: [2, -1000000, 1, 2, 3, 4, 5, 6, 1000000, -1, -1, -2, -3, -4, 5, 6, 7, 8] })
+	pools.put(l.inputs, actor, policy.Input { model, features: [-1000, -1, 0, 1, 2, 3, 4, 1000], tick: 4294967295, eligible_mask: 2147483649, ready: true })
+	pools.put(l.intents, actor, policy.Intent { tick: 42, action: 4294967295, accepted: true })
+	pools.put(s.queries, actor, policy.SocialQuery { definition: 4294967295, budget: 4096 })
+	pools.put(s.intents, actor, policy.SocialIntent { tick: 42, action: 18446744073709551615, accepted: true })
+	pools.put(s.intents, model, policy.SocialIntent { tick: 43, action: 0, accepted: false })
+	return _State { g, parts, l, s, model, actor }
+}
+
+test "AI policy parts match native bytes and restore through the persistent registry" {
+	let x = _state()
+	let a = archive.writer()
+	assert kept.through(x.parts, a, none)==""
+	assert str(digests.hex(a.data, false))==_native()
+	pools.empty(x.l.models)
+	pools.empty(x.l.inputs)
+	pools.empty(x.l.intents)
+	pools.empty(x.s.queries)
+	pools.empty(x.s.intents)
+	let b = archive.reader(a.data)
+	assert kept.through(x.parts, b, none)==""&&archive.left(b)==0
+	assert policy.ids(pools.get(x.l.models, x.model))[9]==4294967295
+	assert pools.get(x.l.inputs, x.actor).eligible_mask==2147483649
+	assert pools.get(x.l.intents, x.actor).action==4294967295
+	assert pools.get(x.s.queries, x.actor).budget==4096
+	assert pools.get(x.s.intents, x.actor).action==18446744073709551615
+	let h = digest.new_hasher()
+	kept.hash(x.parts, h)
+	assert relaunch.hex16(digest.value_of(h))=="eb5b6ad708d3cc26"
+	game.destroy(x.g, x.actor)
+	assert len(x.l.inputs.owner)==0&&len(x.l.intents.owner)==0&&len(x.s.queries.owner)==0
+	assert len(x.s.intents.owner)==1&&pools.get(x.s.intents, x.model).tick==43
+}
+
+fn _reject(x: _State, id: str, actor: pools.Entity, at, byte: int) {
+	let c = kept.component_value(x.parts, id, actor)
+	assert c.found==kept.Found.Present
+	c.bytes[at] = byte
+	assert kept.edit(x.parts, x.g.living, kept.Edit.Set, id, actor, c.bytes)!=""
+}
+
+test "AI policy parts reject corrupt rows without replacing good data" {
+	let x = _state()
+	_reject(x, "ai.learned.model", x.model, 0, 2) // wrong policy version
+	_reject(x, "ai.learned.model", x.model, 4, 33) // too many actions
+	_reject(x, "ai.learned.model", x.model, 8, 0) // zero action ID
+	_reject(x, "ai.learned.model", x.model, 12, 191) // weight below -1000000
+	_reject(x, "ai.learned.input", x.actor, 17, 23) // feature below -1000
+	_reject(x, "ai.learned.intent", x.actor, 8, 0)
+	_reject(x, "ai.social.intent", x.actor, 12, 0)
+	_reject(x, "ai.social.query", x.actor, 4, 1) // budget 4097
+	let a = archive.writer()
+	assert kept.through(x.parts, a, none)==""&&str(digests.hex(a.data, false))==_native()
+}
+
+test "AI policy parts reject incomplete model and absent ready target" {
+	let x = _state()
+	let m = pools.get(x.l.models, x.model)
+	pop(m.actions)
+	assert kept.component_value(x.parts, "ai.learned.model", x.model).found==kept.Found.Failed
+	let input = pools.get(x.l.inputs, x.actor)
+	input.model = pools.nobody()
+	assert kept.component_value(x.parts, "ai.learned.input", x.actor).found==kept.Found.Failed
+	input.ready = false
+	assert kept.component_value(x.parts, "ai.learned.input", x.actor).found==kept.Found.Present
+}
+
+test "AI policy parts keep unsigned action widths distinct" {
+	let x = _state()
+	let learned = pools.get(x.l.intents, x.actor)
+	learned.action = 4294967296
+	assert kept.component_value(x.parts, "ai.learned.intent", x.actor).found==kept.Found.Failed
+	let social = pools.get(x.s.intents, x.actor)
+	social.action = 4294967296
+	assert kept.component_value(x.parts, "ai.social.intent", x.actor).found==kept.Found.Present
+	let input = pools.get(x.l.inputs, x.actor)
+	input.eligible_mask = -1
+	assert kept.component_value(x.parts, "ai.learned.input", x.actor).found==kept.Found.Failed
+}

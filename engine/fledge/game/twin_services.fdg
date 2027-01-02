@@ -1,0 +1,176 @@
+// ServicesApi.cpp. Read the match ledger without creating it on a query.
+// Script actions write the same ECS components used by traffic and pilots.
+// Serial VM argument conversion, ordered ledger lookup and sparse component
+// access are SIMD/GPU-TWIN exempt.
+use game/direct_control as direct
+use game/game
+use game/game_core as core
+use game/pools
+use game/service_state as service
+use game/sides
+use game/traffic
+use game/twin_actions as unit
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _optional(e:pools.Entity) -> vm.Value = e.index==pools.NONE ? vm._nil() : units._handle(e)
+
+fn _sign(n:long) -> int = n>0 ? 1 : (n<0 ? -1 : 0)
+
+fn _passenger(g:game.Game,e:pools.Entity) -> int {
+	let i=pools.row(g.service_passenger,e)
+	if i>=0 { return i }
+	return pools.put(g.service_passenger,e,service.new_service_passenger())
+}
+
+fn _citizen(g:game.Game,write:bool,args:[vm.Value],on:bool) -> [vm.Value]! {
+	let id=vm._lookup_index("citizen",vm._at(args,0))?
+	var journey:long=0
+	if write { journey=vm._lookup_index("journey",vm._at(args,3))? }
+	if on&&id>=0 {
+		if let st=traffic.traffic_store(g) {
+			if id<len(st.citizens) {
+				let c=st.citizens[int(id)]
+				if !write { return [vm._bool(c.held),vm._bool(c.off),vm._number(c.journey)] }
+				c.held=vm._truth(vm._at(args,1))
+				c.off=vm._truth(vm._at(args,2))
+				c.journey=int(max(0,min(journey,2)))
+			}
+		}
+	}
+	if write { return [] }
+	return [vm._nil()]
+}
+
+fn _action(g:game.Game,name:str,args:[vm.Value],e:pools.Entity,live:bool) -> ! {
+	let second=vm._at(args,1)
+	if name=="services.claim" {
+		let claim=vm._lookup_index("claim",second)?
+		if live {
+			let i=_passenger(g,e)
+			g.service_passenger.data[i].claim=int(min(max(claim,0),255))
+			if claim<=0 { g.service_passenger.data[i].aboard=false }
+		}
+	} else if name=="services.board" {
+		if live {
+			let i=_passenger(g,e)
+			g.service_passenger.data[i].aboard=vm._truth(second)
+		}
+	} else if name=="services.walk" {
+		let request=vm._lookup_index("request",second)?
+		let x=vm._coord(args,2,"x")?
+		let z=vm._coord(args,3,"z")?
+		if live {
+			let i=_passenger(g,e)
+			g.service_passenger.data[i].walk_request=int(min(max(request,0),2147483647))
+			g.service_passenger.data[i].walk_x=x
+			g.service_passenger.data[i].walk_z=z
+		}
+	} else if name=="services.signals" {
+		let b=vm._lookup_index("beacon",second)?
+		let s=vm._lookup_index("siren",vm._at(args,2))?
+		if live {
+			if b==0&&s==0 { pools.drop(g.vehicle_signals,e) }
+			else { pools.put(g.vehicle_signals,e,service.VehicleSignals {beacon:_sign(b),siren:_sign(s)}) }
+		}
+	} else if name=="services.door" {
+		let side=vm._lookup_index("open",second)?
+		if live { pools.put(g.vehicle_door,e,service.VehicleDoor {open:_sign(side)}) }
+	} else if name=="services.hold" {
+		if live {
+			if !vm._truth(second) { pools.drop(g.service_hold,e) }
+			else if !pools.has(g.service_hold,e) { pools.put(g.service_hold,e,service.new_service_hold()) }
+		}
+	} else { fail("unknown services action") }
+}
+
+fn call(g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let first=vm._at(args,0)
+	// Pilot input belongs to direct control even in a game without traffic.
+	if name=="services.control" {
+		let slot=vm._lookup_index("player",first)?
+		if direct.direct_control_rules(g)!=none&&direct.direct_control_store(g)!=none&&slot>0&&slot<sides.sides_of(g,g.direct_control_pilot) {
+			sides.of(g,g.direct_control_pilot,slot).control_held=vm._truth(vm._at(args,1))
+		}
+		return []
+	}
+	let on=traffic.traffic_data(g)!=none
+	if name=="services.citizen"||name=="services.set_citizen" { return _citizen(g,name=="services.set_citizen",args,on)? }
+	if name=="services.custody" {
+		let slot=vm._lookup_index("player",first)?
+		if on&&g.service_ledger!=none&&slot>0&&slot<256 {
+			if let c=sides.maybe(g,g.custody_player,slot) {
+				return [vm._number(c.phase),_optional(c.car),vm._number(c.deliveries)]
+			}
+		}
+		return [vm._number(0),vm._nil(),vm._number(0)]
+	}
+	if name=="services.totals" {
+		if on {
+			if let l=g.service_ledger {
+				return [vm._number(l.custody_delivered),vm._number(l.carry_delivered),vm._number(l.dispatch_reused)]
+			}
+		}
+		return [vm._number(0),vm._number(0),vm._number(0)]
+	}
+	let e=unit._entity(first)
+	// The last completed carry is keyed by the original handle, even
+	// after the vehicle has been destroyed or its index reused.
+	if name=="services.carried" {
+		if on&&first.kind==vm.INTEGER {
+			if let l=g.service_ledger {
+				var i=len(l.carried)
+				while i>0 {
+					i--
+					let r=l.carried[i]
+					if r.car==e { return [vm._bool(r.delivered),vm._fx(r.exit_x),vm._fx(r.exit_z)] }
+				}
+			}
+		}
+		return [vm._nil()]
+	}
+	let live=on&&pools.alive(g.living,e)
+	if name=="services.held_by" {
+		if live {
+			if let c=pools.find(g.in_custody,e) { return [_optional(c.car)] }
+		}
+		return [vm._nil()]
+	}
+	if name=="services.stand_in" {
+		if live {
+			if let body=pools.find(g.stand_in,e) {
+				let types=core.rules(g).types
+				return [units._handle(body.victim),vm._text(body.original<len(types) ? types[body.original].id : "")]
+			}
+		}
+		return [vm._nil()]
+	}
+	if name=="services.custody_car" {
+		if live {
+			if let c=pools.find(g.custody_car,e) { return [vm._number(c.phase),c.owned ? _optional(c.prisoner) : vm._nil()] }
+		}
+		return [vm._number(0),vm._nil()]
+	}
+	if name=="services.carry" {
+		if live {
+			if let c=pools.find(g.carry_car,e) { return [vm._number(c.phase),_optional(c.patient)] }
+		}
+		return [vm._number(0),vm._nil()]
+	}
+	if name=="services.crossing" {
+		if live {
+			if let wait=pools.find(g.crossing_wait,e) { return [vm._number(wait.reason)] }
+		}
+		return [vm._number(0)]
+	}
+	if name=="services.passenger" {
+		if live {
+			if let p=pools.find(g.service_passenger,e) {
+				return [vm._number(p.claim),vm._bool(p.aboard),vm._number(p.walk_result),vm._number(p.walk_done)]
+			}
+		}
+		return [vm._number(0),vm._bool(false),vm._number(0),vm._number(0)]
+	}
+	_action(g,name,args,e,live)?
+	return []
+}

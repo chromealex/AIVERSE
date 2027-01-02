@@ -1,0 +1,39 @@
+// DirectorDelivery.h delegates to BehaviorGameDirector.h. Both the shared
+// dispatch stamp and the encounter owner's gate must accept the request.
+use ecs_world as world
+use game/ai_policy_parts as policy
+use game/encounters
+use game/events
+use game/game
+use game/pools
+use game/simulation
+use mind_turns as turns
+use tension
+
+const NATIVE = 105 // Components.h kEvNative
+
+fn _deliver(g: game.Game, director: pools.Entity, participant: int, rest_ticks, rest_event, challenge_event: long,
+	cue: int, authorize: fn(pools.Entity, int, int) -> bool) -> bool {
+	if rest_event<=0||challenge_event<=0||rest_event==challenge_event||!authorize(director,participant,cue) { return false }
+	if cue==tension.REST {
+		if !encounters.enc_request_wave_rest(g,participant,rest_ticks) { return false }
+	} else if cue!=tension.CHALLENGE||!encounters.enc_wave_challenge_allowed(g,participant) { return false }
+	events.emit(g,simulation.sim_event_with3(NATIVE,participant,director,pools.nobody(),cue==tension.REST ? rest_event : challenge_event))
+	return true
+}
+
+fn dispatch(g: game.Game, minds: turns.Turns, d: policy.Directors, stamps: world.Pool[turns.MindStamp],
+	director: pools.Entity, participant: int, rest_ticks, rest_event, challenge_event: long,
+	authorize: fn(pools.Entity, int, int) -> bool) -> int {
+	let e = pools.in_world(director)
+	let thinker = turns.seen_now(minds,e,g.tick)
+	let gate = world.row(stamps,e)
+	let i = world.row(d.intents,e)
+	let j = world.row(d.inputs,e)
+	if thinker<0||gate<0||i<0||j<0||!turns.thought(minds,e,g.tick,turns.DIRECTOR) { return turns.STALE }
+	let input = d.inputs.data[j]
+	let out = d.intents.data[i]
+	if !input.ready||input.tick!=g.tick||!out.accepted||out.tick!=g.tick||out.cue<1||out.cue>2 { return turns.STALE }
+	return turns.attempt(stamps,gate,turns.DIRECTOR,u64(out.cue),g.tick,minds.thinkers.data[thinker].revision,
+		() => _deliver(g,director,participant,rest_ticks,rest_event,challenge_event,out.cue,authorize))
+}

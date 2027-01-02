@@ -1,0 +1,40 @@
+use ecs
+use ecs_world as world
+use game/gather_offices as depot
+use game/persistent_ecs as registry
+use mind_turns as turns
+
+test "foreman delegates, loses office and is replaced on a new budget turn" {
+	let w = world.world()
+	let t = turns.new_turns(w)
+	let settings: [u32] = array(21,0)
+	settings[0] = 256
+	settings[1] = 1
+	settings[2+turns.ORGANIZATION] = 256
+	assert turns.share(t,settings)
+	let base = world.create(w.entities)
+	let a = world.create(w.entities)
+	let b = world.create(w.entities)
+	let c = world.create(w.entities)
+	let gates: world.Pool[turns.MindStamp] = world.member(w)
+	world.put(gates,base,turns.no_stamp())
+	world.put(t.thinkers,base,turns.MindThinker { revision:0, seen:turns.NEVER, channels:1<<turns.ORGANIZATION })
+	let parts = registry.registry()
+	let d = depot.install(t,gates,parts,base,[a,b,c])?
+	assert len(parts.all)==3&&!depot.leader(d)
+	let score: fn(ecs.Entity) -> int = e => ecs.same(e,c) ? 800 : ecs.same(e,b) ? 650 : 500
+	depot.sample(d,0,true,e=>true)
+	turns.give(t,0)
+	depot.prepare(d,0,10,e=>true,score)
+	assert depot.leader(d)
+	assert depot.has(d,c,depot.COORDINATE,0)&&depot.has(d,a,depot.COORDINATE,9)
+	assert !depot.has(d,a,depot.COORDINATE,10)&&!depot.has(d,b,depot.COORDINATE,0)
+	assert depot.has(d,b,depot.WORK,0)
+	depot.sample(d,1,true,e=>!ecs.same(e,c))
+	assert !depot.leader(d)&&!depot.has(d,b,depot.WORK,1)
+	turns.give(t,1)
+	depot.prepare(d,1,10,e=>!ecs.same(e,c),score)
+	assert depot.has(d,b,depot.COORDINATE,1)&&!depot.has(d,c,depot.WORK,1)
+	depot.sample(d,2,false,e=>true)
+	assert turns.seen_now(t,base,2)<0
+}

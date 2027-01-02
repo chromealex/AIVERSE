@@ -20,9 +20,7 @@ PARAMS=["period:int=20:1","amount:fixed=1.5:0","unit:type=mushroom"]
 LOGIC={"SETUP":'state.values["pulse"] = 0;\n',
        "TICK":'const int64_t period = state.values.at("cfg.period");\n'
               'if (int64_t(sim.tick()) % period == 0) state.values["pulse"] += state.values.at("cfg.amount");\n'}
-TWIN_TICK=('if game.tick() % s.v["cfg.period"] == 0 then\n'
-           '  s.v.pulse = s.v.pulse + s.v["cfg.amount"]\n'
-           'end\n')
+TWIN_TICK="if now%second==0 { return state+third }\nreturn state\n"
 
 
 def project(tmp,rules='// demo\n{\n  "types": {}\n}\n'):
@@ -43,7 +41,7 @@ class NativeModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=project(tmp)
             changes=native_module.generate(p,"pulse",[native_module.parse_param(x) for x in PARAMS],
-                                           "Pulse (LivePatch Stage 34 golden)",LOGIC)
+                                           "Pulse (LivePatch Stage 34 golden)",LOGIC,fledge=False)
             cpp={rel:new for rel,_,new in changes}["native/pulse/PulseModule.cpp"]
             self.assertEqual(cpp,(ROOT/"tests/livepatch/generated/PulseModule.cpp").read_text())
             self.assertIn("NEMI_NATIVE_MODULE_EXPORT(pulse, 1, createPulseModule)",cpp)   # Stage 35 hot library
@@ -58,6 +56,58 @@ class NativeModuleTests(unittest.TestCase):
             rules={rel:new for rel,_,new in changes}["rules.json"]
             self.assertTrue(rules.startswith("// demo\n{\n  \"nativeModules\": [{\"id\": \"pulse\""))
 
+    def test_default_pulse_is_fledge_and_preserves_edited_twin(self):
+        params = [native_module.parse_param(x) for x in PARAMS]
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp)
+            changes = native_module.generate(p, "pulse", params, twin_tick=TWIN_TICK)
+            for mode in (None, True):
+                self.assertEqual(changes, native_module.generate(p, "pulse", params,
+                                                                 twin_tick=TWIN_TICK, fledge=mode))
+            self.assertEqual({name for name, _, _ in changes}, {
+                "native/project_native.fdg", "native/pulse/pulse.twin.fdg", "rules.json"})
+            write(p, changes)
+            self.assertEqual(native_module.generate(p, "pulse", params), [])
+            twin = p / "native/pulse/pulse.twin.fdg"
+            edited = twin.read_text().replace("state+third", "state+2*third")
+            twin.write_text(edited)
+            updated = native_module.generate(p, "pulse", params)
+            self.assertEqual([name for name, _, _ in updated], ["native/project_native.fdg"])
+            write(p, updated)
+            self.assertEqual(twin.read_text(), edited)
+            self.assertIn("state+2*third", (p / "native/project_native.fdg").read_text())
+            self.assertEqual(native_module.generate(p, "pulse", params), [])
+            for options in ({"fledge": False}, {"logic": LOGIC}):
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p, "pulse", params, **options)
+            self.assertFalse((p / "native/CMakeLists.txt").exists())
+
+    def test_existing_cpp_project_keeps_mode_and_local_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp)
+            write(p, native_module.generate(p, "pulse", [], fledge=False))
+            self.assertEqual(native_module.generate(p, "pulse", []), [])
+            second = native_module.generate(p, "other", [])
+            self.assertEqual(second, native_module.generate(p, "other", [], fledge=False))
+            self.assertIn("native/other/OtherModule.cpp", [name for name, _, _ in second])
+            with self.assertRaises(native_module.GenError):
+                native_module.generate(p, "other", [], fledge=True)
+            projection = p / "native/project_native.fdg"
+            source = "// existing custom projection\n"
+            projection.write_text(source)
+            self.assertEqual(native_module.generate(p, "pulse", []), [])
+            self.assertEqual(native_module.generate(p, "other", []), second)
+            self.assertEqual(projection.read_text(), source)
+            for index, name in enumerate(("PulseModule.cpp", "CMakeLists.txt")):
+                q = project(pathlib.Path(tmp) / str(index))
+                foreign = q / "native/pulse" / name
+                foreign.parent.mkdir(parents=True)
+                foreign.write_text("// private module implementation\n")
+                for mode in (None, True, False):
+                    with self.subTest(name=name, mode=mode), self.assertRaises(native_module.GenError):
+                        native_module.generate(q, "pulse", [], fledge=mode)
+                self.assertEqual(foreign.read_text(), "// private module implementation\n")
+
     def test_numeric_config_uses_q16_in_both_modes(self):
         params = [native_module.parse_param(p) for p in ("offset:int=-2", "rate:fixed=-0.125:-0.5")]
         body = native_module.read_params_body("example", params)
@@ -66,24 +116,63 @@ class NativeModuleTests(unittest.TestCase):
         self.assertIn('out.values["cfg.rate"] = q16(x);', body)
         self.assertNotIn(".raw", body)
 
-    def test_golden_twin_matches_generator(self):
-        # LivePatch Stage 39: the generator writes the Lua twin next to the C++; the goldens are the files that
-        # tests/livepatch/lua_twin.cpp runs against the C++ v1 and v2 modules.
+    def test_generated_fledge_twin_preserves_script_and_cpp_on_regeneration(self):
         with tempfile.TemporaryDirectory() as tmp:
-            params=[native_module.parse_param(x) for x in PARAMS]
             p=project(tmp)
-            twin={rel:new for rel,_,new in native_module.generate(p,"pulse",params,"Pulse (LivePatch Stage 34 golden)",
-                                                                 LOGIC,TWIN_TICK)}["native/pulse/pulse.twin.lua"]
-            self.assertEqual(twin,(ROOT/"tests/livepatch/twins/pulse.twin.lua").read_text())
-            q=project(pathlib.Path(tmp)/"v2")
-            v2={rel:new for rel,_,new in native_module.generate(q,"pulse",params,"Pulse (LivePatch Stage 34 golden)",LOGIC,
-                                                               TWIN_TICK.replace("+ s.v","+ 2 * s.v"))}
-            self.assertEqual(v2["native/pulse/pulse.twin.lua"],(ROOT/"tests/livepatch/twins/pulse_v2.twin.lua").read_text())
-            write(p,native_module.generate(p,"pulse",params,None,LOGIC,TWIN_TICK))
-            again={rel:new for rel,_,new in native_module.generate(p,"pulse",[native_module.parse_param("period:int=10:1")])}
-            self.assertIn('s.v.pulse = s.v.pulse + s.v["cfg.amount"]',again["native/pulse/pulse.twin.lua"])  # kept
+            params=[native_module.parse_param(x) for x in PARAMS]
+            rel="native/pulse/pulse.twin.fdg"
+            changes=native_module.generate(p,"pulse",params,None,LOGIC,TWIN_TICK)
+            write(p,changes)
+            self.assertFalse(list(p.rglob("*.lua")))
+            twin=(p/rel).read_text()
+            self.assertIn("fn tick(now,second,third,state:long) -> long",twin)
+            self.assertIn("if now%second==0 { return state+third }",twin)
+            self.assertEqual(native_module.generate(p,"pulse",params),[])
+            helper="fn hooks() -> long = 1\n"
+            (p/rel).write_text(twin+helper)
+            write(p,native_module.generate(p,"pulse",[native_module.parse_param("period:int=10:1")]))
+            self.assertIn("return state+third",(p/rel).read_text())
+            self.assertIn(helper,(p/rel).read_text())
+            self.assertIn('state.values["pulse"] +=',(p/"native/pulse/PulseModule.cpp").read_text())
+            write(p,native_module.generate(p,"pulse",params,twin_tick=TWIN_TICK.replace("+third","+2*third")))
+            self.assertIn("return state+2*third",(p/rel).read_text())
+            self.assertIn(helper,(p/rel).read_text())
             with self.assertRaises(native_module.GenError):
-                native_module.generate(p,"pulse",params,None,None,"-- LOGIC-TICK-END")
+                native_module.generate(p,"pulse",params,twin_tick="// LOGIC-TICK-END")
+
+    def test_migration_requires_explicit_fledge_and_never_rewrites_lua(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=project(tmp)
+            legacy=p/"native/pulse/pulse.twin.lua"
+            legacy.parent.mkdir(parents=True)
+            original=(ROOT/"tests/livepatch/twins/pulse.twin.lua").read_bytes()
+            legacy.write_bytes(original)
+            for body in [None,"","  "]:
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p,"pulse",[],twin_tick=body)
+            write(p,native_module.generate(p,"pulse",[],twin_tick=TWIN_TICK,fledge=False))
+            self.assertEqual(legacy.read_bytes(),original)
+            self.assertEqual(native_module.generate(p,"pulse",[]),[])
+            twin=legacy.with_suffix(".fdg")
+            self.assertIn("return state+third",twin.read_text())
+            for malformed in ["custom script",twin.read_text()+"// LOGIC-TICK-END\n"]:
+                twin.write_text(malformed)
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p,"pulse",[])
+                self.assertEqual(twin.read_text(),malformed)
+
+    def test_flat_twin_cannot_be_shadowed_by_generated_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=project(tmp)
+            flat=p/"native/pulse.twin.fdg"
+            flat.parent.mkdir()
+            original=(ROOT/"tests/livepatch/twins/pulse.twin.fdg").read_bytes()
+            flat.write_bytes(original)
+            for body in (None,TWIN_TICK):
+                with self.assertRaisesRegex(native_module.GenError,"ambiguous Fledge twin"):
+                    native_module.generate(p,"pulse",[],twin_tick=body)
+            self.assertEqual(flat.read_bytes(),original)
+            self.assertFalse((p/"native/pulse").exists())
 
     def test_regeneration_keeps_logic_and_rules_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,8 +184,105 @@ class NativeModuleTests(unittest.TestCase):
             self.assertIn("default 10",cpp)
             self.assertNotIn("rules.json",[rel for rel,_,_ in again])   # already listed: no duplicate entry
             q=project(pathlib.Path(tmp)/"b",'{\n  "nativeModules": [],\n  "types": {}\n}\n')
-            rules={rel:new for rel,_,new in native_module.generate(q,"a_b",[])}["rules.json"]
+            rules={rel:new for rel,_,new in native_module.generate(q,"a_b",[],fledge=False)}["rules.json"]
             self.assertIn('"nativeModules": [{"id": "a_b", "config": {}}]',rules)
+
+    def test_standalone_predicates_preserve_independent_bodies(self):
+        for mask in (5, 9, 13, 15):
+            with self.subTest(mask=mask), tempfile.TemporaryDirectory() as tmp:
+                p = project(tmp, '{}\n')
+                options = {}
+                if mask & 2:
+                    options.update(command=40000, twin_command="return state+word(2)")
+                if mask & 4:
+                    options["twin_script_command"] = 'return name=="buy"'
+                if mask & 8:
+                    options["twin_filter"] = "return word(1)==2"
+                write(p, native_module.generate(p, "pulse", [], fledge=True, **options))
+                self.assertEqual(native_module.generate(p, "pulse", [], fledge=True), [])
+                twin = p / "native/pulse/pulse.twin.fdg"
+                compiled = p / "native/project_native.fdg"
+                self.assertIn(f"fn hooks() -> long = {mask}\n", twin.read_text())
+                rules = (p / "rules.json").read_text()
+                write(p, native_module.generate(p, "pulse", [], fledge=True, twin_filter="return now>7"))
+                self.assertEqual((p / "rules.json").read_text(), rules)
+                for path in (twin, compiled):
+                    source = path.read_text()
+                    self.assertIn("return now>7", source)
+                    self.assertNotIn("return word(1)==2", source)
+                    if mask & 4:
+                        self.assertIn('return name=="buy"', source)
+                    if mask & 2:
+                        self.assertIn("return state+word(2)", source)
+
+    def test_compiled_tick_binding_survives_twin_edits_and_dispatcher(self):
+        params = [native_module.parse_param(x) for x in PARAMS]
+        symbol = "nemi_project_pulse"
+        declaration = 'extern fn tick(now,second,third,state:long) -> long = "nemi_project_pulse"'
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp, '{}\n')
+
+            def pulse(**options):
+                return native_module.generate(p, "pulse", params, fledge=True, **options)
+
+            write(p, pulse(compiled_tick_symbol=symbol, twin_tick=TWIN_TICK))
+            installer = p / "native/project_native.fdg"
+            source = installer.read_text()
+            twin = p / "native/pulse/pulse.twin.fdg"
+            self.assertEqual(source.splitlines().count(declaration), 1)
+            self.assertNotIn("state+third", source)
+            self.assertNotIn("extern", twin.read_text())
+            self.assertIn("state+third", twin.read_text())
+            self.assertEqual(pulse(), [])
+            self.assertEqual(pulse(compiled_tick_symbol=symbol), [])
+            write(p, pulse(twin_tick=TWIN_TICK.replace("+third", "+2*third")))
+            self.assertIn("state+2*third", twin.read_text())
+            self.assertEqual(installer.read_text(), source)
+            write(p, native_module.generate(p, "other", [], fledge=True))
+            split = p / "fledge/nemi_install_pulse_module.fdg"
+            self.assertEqual(split.read_text(), source)
+            self.assertNotIn(symbol, installer.read_text())
+            self.assertNotIn(symbol, (p / "fledge/nemi_install_other_module.fdg").read_text())
+            self.assertEqual(pulse(), [])
+            with self.assertRaisesRegex(native_module.GenError, "cannot replace"):
+                pulse(compiled_tick_symbol="nemi_project_other", twin_tick=TWIN_TICK)
+            write(p, pulse(twin_tick=TWIN_TICK))
+            self.assertEqual(split.read_text(), source)
+            self.assertIn("state+third", twin.read_text())
+
+    def test_compiled_tick_requires_a_trusted_symbol_and_real_twin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp, '{}\n')
+            symbol = "nemi_project_pulse"
+            with self.assertRaisesRegex(native_module.GenError, "requires --fledge"):
+                native_module.generate(p, "pulse", [], fledge=False, compiled_tick_symbol=symbol, twin_tick=TWIN_TICK)
+            for body in (None, "", "  "):
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p, "pulse", [], fledge=True, compiled_tick_symbol=symbol,
+                                           twin_tick=body)
+            for bad in ("", "tick", "nemi_script_tick", "nemi_project_", "nemi_project_2",
+                        "nemi_project_Pulse", "nemi_project_pulse\n", 'nemi_project_pulse"'):
+                with self.subTest(symbol=bad), self.assertRaisesRegex(native_module.GenError, "must match"):
+                    native_module.generate(p, "pulse", [], fledge=True, compiled_tick_symbol=bad,
+                                           twin_tick=TWIN_TICK)
+            self.assertFalse((p / "native").exists())
+            write(p, native_module.generate(p, "pulse", [], fledge=True, twin_tick=TWIN_TICK))
+            twin = p / "native/pulse/pulse.twin.fdg"
+            old = twin.read_bytes()
+            write(p, native_module.generate(p, "pulse", [], fledge=True, compiled_tick_symbol=symbol))
+            self.assertEqual(twin.read_bytes(), old)
+            self.assertIn('= "nemi_project_pulse"', (p / "native/project_native.fdg").read_text())
+
+    def test_predicates_reject_invalid_bodies_and_native_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp)
+            for key in ("twin_script_command", "twin_filter"):
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p, "pulse", [], fledge=False, **{key: "return true"})
+                for bad in (" ", "// LOGIC-TICK-END", "return true\0", "x"*262145):
+                    with self.assertRaises(native_module.GenError):
+                        native_module.generate(p, "pulse", [], fledge=True, **{key: bad})
+            self.assertFalse((p / "native").exists())
 
     def test_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -141,14 +327,14 @@ class CarryOverTests(unittest.TestCase):
             got=store.get_project_patch(agent,pid)
             self.assertEqual((got["files"],got["status"]),(bundle["files"],"proposed"))
             db=str(pathlib.Path(tmp)/"bridge.sqlite")
-            # The bundle carries the module's Lua twin: without a parity command the build is not "carried".
+            # The bundle carries the module's Fledge twin: without a parity command the build is not "carried".
             with self.assertRaisesRegex(carry_over.CarryError,"parity-cmd"):
                 carry_over.carry(p,"9"*32,bundle,[sys.executable,"-c","pass"])
             subprocess.run(["git","checkout","-q","work"],cwd=p,check=True)
             subprocess.run(["git","branch","-q","-D","livepatch/"+"9"*32],cwd=p,check=True)
             subprocess.run(["git","reset","-q","--hard"],cwd=p,check=True)
             subprocess.run(["git","clean","-qfd"],cwd=p,check=True)
-            parity='print("LUA TWIN PARITY "+__import__("json").dumps({"ok":True,"ticks":1200,"twinned":["pulse"],"firstDivergence":-1}))'
+            parity='print("FLEDGE TWIN PARITY "+__import__("json").dumps({"ok":True,"ticks":1200,"twinned":["pulse"],"firstDivergence":-1}))'
             rc=carry_over.main(["--project",str(p),"--patch-id",pid,"--store",db,
                                 "--token",agent,"--build-cmd",f"{sys.executable} -c pass","--build-id","build-7",
                                 "--parity-cmd",f"{sys.executable} -c '{parity}'"])
@@ -165,11 +351,21 @@ class CarryOverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=self.repo(tmp)
             bundle=native_module.bundle(native_module.generate(p,"pulse",[],None,LOGIC))
-            fail='print("LUA TWIN PARITY "+__import__("json").dumps({"ok":False,"ticks":3,"twinned":["pulse"],"firstDivergence":3})); raise SystemExit(1)'
+            fail='print("FLEDGE TWIN PARITY "+__import__("json").dumps({"ok":False,"ticks":3,"twinned":["pulse"],"firstDivergence":3})); raise SystemExit(1)'
             r=carry_over.carry(p,"8"*32,bundle,[sys.executable,"-c","pass"],parity_cmd=[sys.executable,"-c",fail])
             self.assertEqual((r["status"],r["build"],r["parity"]["firstDivergence"]),("applied","",3))
             self.assertEqual(carry_over.parse_parity("x\nLUA TWIN PARITY {\"ok\":true}\n"),{"ok":True})
             self.assertIsNone(carry_over.parse_parity("LUA TWIN PARITY nope"))
+
+    def test_lua_report_cannot_approve_fledge_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=self.repo(tmp)
+            bundle=native_module.bundle(native_module.generate(p,"pulse",[],None,LOGIC,TWIN_TICK))
+            legacy='LUA TWIN PARITY '+json.dumps({"ok":True,"ticks":1200,"twinned":["pulse"],"firstDivergence":-1})
+            self.assertIsNone(carry_over.parse_parity(legacy,language="FLEDGE"))
+            report=carry_over.carry(p,"6"*32,bundle,[sys.executable,"-c","pass"],
+                                   parity_cmd=[sys.executable,"-c","print("+repr(legacy)+")"])
+            self.assertEqual((report["status"],report["build"]),("applied",""))
 
     def test_failed_build_stays_applied_and_refusals(self):
         with tempfile.TemporaryDirectory() as tmp:

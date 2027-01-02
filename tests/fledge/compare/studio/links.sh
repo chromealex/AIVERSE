@@ -1,0 +1,3 @@
+# links the modules of the engine that these modules of the editor use: links.sh name...
+cd $NEMI_TREE/apps/editor/fledge; E=../../../engine/fledge
+while :; do more=0; for f in *.fdg; do for m in $(sed -n 's/^use \([a-z_0-9]*\).*/\1/p' $f); do if [ ! -e $m.fdg ] && [ -e $E/$m.fdg ]; then ln -s $E/$m.fdg $m.fdg; echo "link $m"; more=1; fi; done; done; [ $more = 0 ] && break; done

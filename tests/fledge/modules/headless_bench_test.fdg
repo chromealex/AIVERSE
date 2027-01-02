@@ -1,0 +1,296 @@
+// Same project and options as the native comparison in fledge-sim-headless-bench.md.
+// The clocks are excluded from comparisons except for the injected path timer.
+use game/calls
+use game/components
+use game/pools
+use game/crossing
+use game/composite_planner as planner
+use game/flow_field
+use game/game_core
+use game/headless_bench as bench
+use game/headless_project as project
+use game/map_grid as grid
+use game/match_run as sim
+use game/nav_mesh as mesh
+use game/pairs
+use game/vec
+use game/num
+use headless_options as options
+
+fn _read(name: str) -> str! {
+	if name=="p/game.json" { return "{\"maps\":[{\"file\":\"map.json\"}]}" }
+	if name=="p/rules.json" { return "{\"victory\":{\"mode\":\"score\",\"seconds\":100000,\"keyLoses\":false},\"types\":{\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4},\"weapons\":[{\"range\":3,\"damage\":12,\"cooldown\":1}]}}}" }
+	if name=="p/map.json" { return "{\"size\":[16,16],\"terrain\":{\"rows\":[\"................\",\".......#........\",\".......#........\",\".......#........\",\"................\",\"................\",\"................\",\".......#........\",\"................\",\".......#........\",\".......#........\",\".......#........\",\".......#........\",\"................\",\"................\",\"................\"]},\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"entities\":[]}" }
+	if name=="p/planet.json" { return "{\"world\":{\"start\":\"p\",\"bodies\":[{\"id\":\"s\",\"kind\":\"star\",\"radius\":10},{\"id\":\"p\",\"kind\":\"planet\",\"radius\":12,\"faceSize\":8}]},\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"entities\":[]}" }
+	fail("missing "+name)
+}
+
+fn _args(mode, flow: str) -> options.Args! = options.parse(["--bench-"+mode, "8", "--seed", "7", "--max-seconds", "2", "--bench-ratio", "0.1", "--bench-clear", "1", "--bench-flow", flow], "p")
+
+test "headless paths reuse the native eight ground pairs in all four passes" {
+	let a = _args("paths", "off")?
+	let p = project.open(a, _read)?
+	let answer = bench.run(p.run, a, false)
+	assert answer.code==0&&answer.error==""
+	let lines = split(answer.out, "\n")
+	assert len(lines)==6&&starts_with(lines[0], "Map 16x16, heightfield=0, clearance pass ")
+	assert ends_with(lines[2], " hpa=0 fallback=0)")
+	for i in [1, 3, 4, 5] {
+		assert contains(lines[i], "8 queries: found=8 ")
+		assert ends_with(lines[i], " waypoints=12 length=75")
+	}
+	assert starts_with(lines[1], "hpa ")&&starts_with(lines[3], "hpa ")
+	assert starts_with(lines[4], "astar ")&&starts_with(lines[5], "a*full ")
+}
+
+test "headless nav compares local paths and restores the original mode" {
+	let a = _args("nav", "off")?
+	let p = project.open(a, _read)?
+	let g = game_core.state(p.run.g).grid
+	grid.set_path_mode(g, grid.PATH_HYBRID)
+	let answer = bench.run(p.run, a, false)
+	assert answer.code==0&&g.path_mode==grid.PATH_HYBRID
+	let lines = split(answer.out, "\n")
+	assert len(lines)==7&&lines[0]=="Map 16x16, 8 queries (ground layer)"
+	assert ends_with(lines[1], "waypoints=12 length=75  (mesh answered 0, fell back 0)")
+	assert ends_with(lines[2], "waypoints=14 length=76  (mesh answered 3, fell back 0)")
+	assert ends_with(lines[3], "waypoints=12 length=75  (mesh answered 3, fell back 0)")
+	assert lines[4]=="         tiles: 1 navmesh, 0 grid (maze, ratio > 0.10), 0 without ground"
+	assert starts_with(lines[6], "  ratio 0.00-0.05:    1 tiles,    12 queries ")
+}
+
+test "headless group applies flow and submits a single move to eight scouts" {
+	for flow in ["off", "on"] {
+		let a = _args("group", flow)?
+		let p = project.open(a, _read)?
+		a.profile = true
+		let answer = bench.run(p.run, a, true)
+		assert answer.code==0&&p.run.g.tick==40
+		assert len(p.run.executed)==1&&len(p.run.executed[0].units)==8
+		assert starts_with(answer.out, "  t=  0s mean distance to goal 11.6\n")
+		assert contains(answer.out, "  dist 110-120: stopped 0 moving 0\n")
+		assert contains(answer.out, "Profile (40 ticks, systems ")
+		assert contains(answer.out, "Group 8 x scout on 16x16: 40 ticks ")
+		if !num.FLOAT {
+			if flow=="off" { assert ends_with(answer.out, "arrived 5/8 (90% at -1 s) | fields peak 0, 0.00 MB | 4cc426f8445c5564") }
+			else { assert ends_with(answer.out, "arrived 7/8 (90% at -1 s) | fields peak 1, 0.00 MB | a7bef940dfee56c1") }
+		}
+	}
+}
+
+fn _clock(t: [long]) -> long {
+	t[0] += 11
+	return t[0]
+}
+
+test "headless grid timing is optional, measured once and independent of simulation state" {
+	let a = _args("paths", "off")?
+	let p = project.open(a, _read)?
+	let g = game_core.state(p.run.g).grid
+	let before = sim.checksum(p.run)
+	let ticks: [long] = [0]
+	g.clock_ns = () => _clock(ticks)
+	let answer = bench.run(p.run, a, false)
+	assert answer.code==0&&g.path_ns==4*8*11
+	assert ticks[0]==2*g.path_ns
+	let j = grid.new_map_path_job()
+	j.from = grid.cell_center(g, 1, 1)
+	j.to = grid.cell_center(g, 3, 1)
+	j.layer = 1
+	assert grid.open_path(g, j)
+	assert grid.begin_path(g, j, none)
+	assert g.path_ns==34*11
+	assert before==sim.checksum(p.run)
+}
+
+test "headless planetary paths select the first surface and reject an absent body or navmesh" {
+	let a = _args("paths", "off")?
+	a.map_file = "planet.json"
+	let p = project.open(a, _read)?
+	for body in [-1, 1] {
+		a.bench_body = body
+		let answer = bench.run(p.run, a, false)
+		assert answer.code==0&&starts_with(answer.out, "Body p: faceSize 8, 384 cells\nMap 8x48")
+		let lines = split(answer.out, "\n")
+		for i in [2, 4, 5, 6] {
+			assert ends_with(lines[i], " waypoints=9 length=157")
+		}
+	}
+	a.bench_body = 3
+	assert bench.run(p.run, a, false).code==2
+	let nav = bench.run(p.run, _args("nav", "off")?, false)
+	assert nav.code==2&&nav.out=="--bench-nav: flat maps only (planets keep the grid / HPA*)"
+	let group = bench.run(p.run, _args("group", "off")?, false)
+	assert group.code==0&&contains(group.out, "Group 8 x scout on 8x48 planet: 40 ticks ")
+	if !num.FLOAT { assert ends_with(group.out, "arrived 0/8 (90% at -1 s) | fields peak 0, 0.00 MB | 2ab52c26aee7c070") }
+}
+
+test "headless native grid call takes the prepared map and reports through the match stream" {
+	for paths in [0,8] {
+		let a = _args("nav","off")?
+		let p = project.open(a,_read)?
+		let input = crossing.Row { w:[long(7),paths,8,-1,1,unchecked(long(num.bits(a.bench_ratio)))],at:0 }
+		let out:[long] = []
+		assert calls.call(p.run.g,29,input,out)==0
+		assert input.at==6
+		let result = crossing.Row {w:out,at:0}
+		let text = crossing.take_str(result)
+		assert result.at==len(out)
+		if paths>0 {
+			assert contains(text,"8 queries: found=8 ")&&contains(text,"waypoints=12 length=75")
+			assert !contains(text,"navmesh")
+		} else {
+			assert contains(text,"waypoints=14 length=76")&&contains(text,"maze, ratio > 0.10")
+			assert contains(text,"1 tiles,    12 queries ")
+		}
+	}
+}
+
+test "headless native grid invalidates search labels on rollover, host transfer and refresh" {
+	let a = _args("nav","off")?
+	let p = project.open(a,_read)?
+	let g = game_core.state(p.run.g).grid
+	let m = grid.nav_for(g,bench.GROUND)
+	let q = mesh.new_query()
+	let path:[vec.V3] = []
+	let left = grid.cell_center(g,2,2)
+	let right = grid.cell_center(g,12,2)
+	assert mesh.find_path(m,left,right,q,path,none,none)
+	let data = pairs.the(m.prepared)
+	assert data.book.turn==1
+	q.best_corridor = true
+	assert mesh.find_path(m,right,left,q,path,none,none)
+	// Switching to door search can grow the workspace and reset its turn.
+	let turn = data.book.turn
+	assert mesh.find_path(m,left,right,q,path,none,none)
+	assert data.book.turn==turn+1
+	data.book.turn = (1<<30)-1
+	q.best_corridor = false
+	assert mesh.find_path(m,left,right,q,path,none,none)
+	assert data.book.turn==1
+	let words:[long] = []
+	crossing.give_nav_mesh_mesh(words,m)
+	crossing.fill_nav_mesh_mesh(crossing.Row {w:words,at:0},m)
+	assert m.prepared==none&&mesh.find_path(m,left,right,q,path,none,none)
+	for y in 0..g.h { g.flags[y*g.w+7] = 0 }
+	mesh.mark_all_dirty(m)
+	let rebuilt = grid.nav_for(g,bench.GROUND)
+	assert rebuilt.prepared==none
+	assert !mesh.find_path(rebuilt,left,right,q,path,none,none)
+}
+
+test "headless native grid cache distinguishes signed coordinates and clears only the selected region" {
+	let c = planner.new_composite_leg_cache()
+	let a = vec.V2 {x:num.of(-1), y:num.zero()}
+	let b = vec.V2 {x:num.zero(), y:num.of(1)}
+	for region in [0,1,256,257] {
+		c.map_[planner.key(region,a,b)] = planner.new_entry()
+		c.map_[planner.key(region,b,a)] = planner.new_entry()
+	}
+	assert len(c.map_)==8
+	planner.mark_dirty(c,1)
+	assert len(c.map_)==6&&!has(c.map_,planner.key(1,a,b))
+	assert has(c.map_,planner.key(257,a,b))&&has(c.map_,planner.key(0,b,a))
+}
+
+test "headless native grid reuses only completed synchronous jobs" {
+	let a = _args("paths","off")?
+	let p = project.open(a,_read)?
+	let g = game_core.state(p.run.g).grid
+	let job = grid.new_map_path_job()
+	let path:[vec.V3] = []
+	let left = grid.cell_center(g,2,2)
+	let right = grid.cell_center(g,12,2)
+	job.aside = true
+	job.hpa = 1
+	job.route = 9
+	job.route_hpa = true
+	let before = g.hpa_stats[0]
+	assert grid.find_with_job(g,job,left,right,bench.GROUND,path,40000,0,false)
+	assert !job.aside&&job.hpa<0&&job.route<0&&!job.route_hpa
+	assert g.hpa_stats[0]==before&&len(path)>1
+	assert grid.find_with_job(g,job,right,right,bench.GROUND,path,40000,0,false)
+	assert len(path)==1
+}
+
+test "headless group match call rejects a full map before spawning and emits one move" {
+	let a = _args("group","off")?
+	let p = project.open(a,_read)?
+	let g = p.run.g
+	let before = sim.checksum(p.run)
+	let error:[long] = []
+	assert calls.call(g,30,crossing.Row {w:[long(500)],at:0},error)==-1
+	assert crossing.take_str(crossing.Row {w:error,at:0})=="no room for 500 units"
+	assert sim.checksum(p.run)==before
+	let words:[long] = []
+	let kind = calls.call(g,30,crossing.Row {w:[long(8)],at:0},words)
+	assert kind>=0&&game_core.rules(g).types[kind].id=="scout"
+	assert len(words)==18&&words[0]==1&&words[2]==components.CMD_MOVE
+	assert words[8]==8&&words[17]==0
+	for i in 9..17 {
+		assert pools.alive(g.living,pools.unpacked(unchecked(u64(words[i]))))
+		for j in 9..i { assert words[j]!=words[i] }
+	}
+}
+
+test "headless group sampling uses original radius and handles empty and clamped bins" {
+	let s = bench.sample(100,true,true)
+	let lines:[str] = []
+	bench.describe(s,400,20,lines)
+	assert starts_with(lines[0],"  t= 20s mean distance to goal 0.0")&&len(lines)==13
+	var v = vec.new_v3()
+	v.x = num.of(11)
+	bench.observe(s,v,false)
+	v.x = num.of(12)
+	bench.observe(s,v,true)
+	v.x = num.of(250)
+	bench.observe(s,v,true)
+	assert s.near==1&&s.alive==3
+	assert s.hist[2]==1&&s.hist[3]==1&&s.hist[23]==1
+}
+
+test "headless group charges full and tiled flow headers at the budget boundary" {
+	let g = grid.new_map_grid()
+	let f = grid.new_flow_field()
+	assert grid.bytes(f)==376
+	f.value_ = array(3072,u32(0))
+	f.dir = array(3072,0)
+	f.seeds = [1]
+	assert grid.bytes(f)==15740
+	push(f.block_val,[u32(8),u32(9)])
+	push(f.block_dir,[2,1])
+	assert grid.bytes(f)==15798
+	push(g.flows,f)
+	g.flow_max_fields = 1
+	g.flow_budget_bytes = 15798
+	flow_field.flow_housekeeping(g)
+	assert len(g.flows)==1
+	g.flow_budget_bytes -= 1
+	f.refs = 1
+	flow_field.flow_housekeeping(g)
+	assert len(g.flows)==1
+	f.refs = 0
+	flow_field.flow_housekeeping(g)
+	assert len(g.flows)==0
+}
+
+test "headless native report preserves quiet mode, winner, slot counts, events and dump" {
+	let a = _args("paths", "off")?
+	let p = project.open(a, _read)?
+	let g = p.run.g
+	let before = sim.checksum(p.run)
+	let words: [long] = []
+	let r = crossing.Row { w:[long(0),1,2,7,0,3,0,2,5,1,components.EV_SPAWNED,9,1], at:0 }
+	assert calls.call(g,31,r,words)==0&&r.at==len(r.w)
+	let text = crossing.take_str(crossing.Row {w:words,at:0})
+	assert starts_with(text,"Result: winner=B  0 game-s  commands=7  sim=0 ms (0x realtime)")
+	assert contains(text,"Player: slot=1 name=A team=1 alive=1 commands=2")
+	assert contains(text,"Player: slot=2 name=B team=2 alive=1 commands=5")
+	assert contains(text,"Events: spawned=9 died=0 attacks=0 trained=0 built=0 gathered=0 captured=0")
+	assert contains(text,"  A:\n    income:")
+	let tick: [long] = []
+	assert calls.call(g,31,crossing.Row {w:[long(1),0],at:0},tick)==0
+	let status = crossing.take_str(crossing.Row {w:tick,at:0})
+	assert starts_with(status,"  t=   0s | A")&&!contains(status,"Result:")
+	assert sim.checksum(p.run)==before
+}

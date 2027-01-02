@@ -1,0 +1,117 @@
+use game/components
+use game/events
+use game/game_core as core
+use game/game_data as kinds
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/rule_api as api
+use game/rule_scripts as rules
+use game/simulation
+use game/tables
+use game/wizard_bonus as bonus
+use game/wizard_data as wizard
+use game_data as data
+
+test "wizard bonus reads the data emitted by wizard_kit.lua" {
+	let cfg = wizard.parse("-- Example\r\nreturn { a = {1, 2}, [\"b c\"] = \"x\\\"\", d = {\n    { e = true },\n  }, f = {} }\r\n")?
+	assert data.write(cfg)==@"{""a"":[1,2],""b c"":""x\"""",""d"":[{""e"":true}],""f"":{}}"
+	let x = wizard.parse("return {false, nil, -9223372036854775808, \"пример\\n\\\\\"}")?
+	assert x.items[0].text=="false"&&x.items[1].kind==data.NOTHING
+	assert x.items[2].text=="-9223372036854775808"&&x.items[3].text=="пример\n\\"
+}
+
+test "wizard bonus refuses code and malformed or unbounded tables" {
+	for s in ["{}", "return require('m')", "return {1} foo()", "return {a=1,a=2}", "return {b=1,3}",
+		"return {1,b=2}", "return {1.5}", "return {true or false}", "return {x=02}", "return {end=1}",
+		"return { [1]=true }", "return {\"\\t\"}", "return {", "return 9223372036854775808",
+		"return "+join(array(50,"{"),"")+join(array(50,"}"),"")] {
+		if let _ = wizard.parse(s) { fail($"accepted {s}") } else _ {}
+	}
+}
+
+const META = @"return { player = 1, upgrades = {
+    { stat = ""maxHp"", percent = 10, id = ""hp"" },
+    { stat = ""armor"", add = 3, id = ""arm"" },
+    { resource = ""gold"", id = ""start"" },
+  } }"
+
+fn _match(vars:str) -> setup.Played! {
+	let s = rules.scripts()
+	let cfg = wizard.parse(META)?
+	assert bonus.valid(cfg)
+	bonus.register(s,cfg)
+	let w = setup._small(@"{""size"":[12,12],""players"":[{},{}],""initialVars"":"+vars+@",
+		""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},
+		{""type"":""pawn"",""owner"":2,""pos"":[9,9]}]}")
+	w.rules = @"{""resources"":{""gold"":{""kind"":""stock"",""start"":7}},
+		""types"":{""pawn"":{""health"":{""max"":100}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	w.script = s
+	return setup.begin(w)
+}
+
+test "wizard bonus validates config before binding" {
+	assert bonus.valid(wizard.parse("return { upgrades = {} }")?)
+	for source in ["{}", "{player=256,upgrades={}}","{upgrades={1}}","{upgrades={{id=\"hp\",stat=\"bad\"}}}",
+		"{upgrades={{resource=\"gold\"}}}","{upgrades={{id=\"gold\",resource=\"gold\",amount=true}}}",
+		"{upgrades={},steps={}}","{upgrades={{id=\"x\",stat=\"armor\",amount=2}}}"] {
+		assert !bonus.valid(wizard.parse("return "+source)?)
+	}
+}
+
+test "wizard bonus keeps old matches untouched and resource purchases separate" {
+	for level in [0,2] {
+		let p = _match(level==0 ? "{}" : @"{""wiz_up_start"":2}")?
+		assert run.step(p.run)
+		assert api.stock(p.g,1,0)==num.of(7+50*level)&&api.stock(p.g,2,0)==num.of(7)
+		assert !tables.holds(rules.state(p.g),"wiz_meta")
+		assert !rules.has_data(p.g,p.placed[0],"wiz_b")
+	}
+}
+
+test "wizard bonus ten percent follows fx division without rounding up" {
+	let p = _match(@"{""wiz_up_hp"":1}")?
+	assert run.step(p.run)
+	let hp = core.stat(p.g,p.placed[0],kinds.Stat.MaxHp)
+	if num.FLOAT { assert hp==num.of(100)*(num.of(110)/num.of(100)) }
+	else { assert hp==num.from_steps(7208900) }
+}
+
+test "wizard bonus scales wounded units and marks a new unit once across delivery and restore" {
+	let p = _match(@"{""wiz_up_hp"":5,""wiz_up_arm"":2,""wiz_up_start"":1}")?
+	let g = p.g
+	let pawn = p.placed[0]
+	let other = p.placed[1]
+	assert api.set_hp(g,pawn,num.of(32))&&run.step(p.run)
+	assert api.stock(g,1,0)==num.of(57)
+	assert core.stat(g,pawn,kinds.Stat.MaxHp)==num.of(150)&&pools.get(g.unit,pawn).hp==num.of(48)
+	assert core.stat(g,pawn,kinds.Stat.Armor)==num.of(6)
+	assert rules.has_data(g,pawn,"wiz_b")&&!rules.has_data(g,other,"wiz_b")
+	let s = pairs.the(rules.of(g))
+	let e = core.spawn_(g,0,1,api.at(num.of(4),num.of(4)),false)
+	events.emit(g,simulation.sim_event_with3(components.EV_TRAIN_DONE,1,e,pawn,0))
+	events.emit(g,simulation.sim_event_with3(components.EV_BUILD_DONE,1,e,pawn,0))
+	rules.tick(g,s)
+	assert rules.has_data(g,e,"wiz_b")&&len(pools.get(g.buffs,e).list)==2
+	let bytes = run.write(p.run)
+	rules.clear_data(g,e)
+	assert run.read(p.run,bytes)==""&&rules.has_data(g,e,"wiz_b")
+	events.emit(g,simulation.sim_event_with3(components.EV_SPAWNED,1,e,pawn,0))
+	rules.tick(g,pairs.the(rules.of(g)))
+	assert len(pools.get(g.buffs,e).list)==2&&api.stock(g,1,0)==num.of(57)
+}
+
+test "wizard bonus each creation event applies the upgrades independently" {
+	let p = _match(@"{""wiz_up_hp"":5}")?
+	assert run.step(p.run)
+	let g = p.g
+	for kind in [components.EV_SPAWNED,components.EV_TRAIN_DONE,components.EV_BUILD_DONE] {
+		let e = core.spawn_(g,0,1,api.at(num.of(6),num.of(5)),false)
+		g.events = []
+		events.emit(g,simulation.sim_event_with3(kind,1,e,p.placed[0],0))
+		rules.tick(g,pairs.the(rules.of(g)))
+		assert rules.has_data(g,e,"wiz_b")&&core.stat(g,e,kinds.Stat.MaxHp)==num.of(150)
+	}
+}

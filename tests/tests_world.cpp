@@ -1795,8 +1795,7 @@ TEST(terrain_detail_codec_roundtrip) {
     CHECK(e.k == 2 && e.hgt == d.hgt && splat.empty());
 }
 
-// Lua lab (docs/lua-coverage.md): prototypes of mechanics the C++ core doesn't have, written with the
-// public Lua API only (fire spread, attrition, unit programs, rewind, bounty flags).
+// Lab uses compiled Fledge rules. Keep the fixture and test IDs stable for checksum history.
 static std::unique_ptr<Simulation> luaLabGame(uint64_t seed) {
     const std::string dir = std::string(NEMI_SOURCE_DIR) + "/tests/checksums/games/lua_lab";
     Json rules = Json::parseFile(dir + "/rules.json");
@@ -1823,7 +1822,8 @@ TEST(lua_lab_prototypes) {
     };
     auto sim = luaLabGame(3);
     auto& m = mod(*sim);
-    CHECK(m.scripts() && m.scripts()->hasUserScripts());
+    CHECK(m.scripts() && m.scripts()->hasUserScripts() && !m.scripts()->hasSimulationVm());
+    CHECK(m.scripts()->fledgeRules() == "fledge:lab");
     // rewind: units come back to where they were 10 s ago
     for (int i = 0; i < 20 * 12; ++i) sim->step();
     Entity p = findType(*sim, "peasant", 1);

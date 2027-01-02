@@ -1,0 +1,129 @@
+use ecs_world as world
+use fs
+use game/components as unit
+use game/gather_lab as lab
+use game/gather_presentation as view
+use game/match_run as run
+use game/match_setup as setup
+use game/pools
+use game/sides
+use strategies
+use game/project_modules as projects
+use game_data as data
+use keyed
+use process
+use society
+
+fn _read(name:str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _open() -> lab.Lab! {
+	let sessions:[lab.Lab] = []
+	let wish = setup.Wish {
+		rules:_read("rules.json")?,map_:_read("maps/gather.json")?,seed:29,rate:20,ways:-1,
+		host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+	setup.begin_with(wish,(r,s,defs,map_,placed)=>projects.attach_with(r,s,defs,map_,placed,l=>lab.bind(l,sessions)))?
+	return sessions[0]
+}
+
+test "Gather spectator sees the authored cast but no private evidence" {
+	let l = _open()?
+	let r = l.c.l.m
+	assert run.step(r)&&run.step(r)
+	let before = run.checksum(r)
+	let out = view.view_snapshot(l,1)
+	assert out.kind==data.OBJECT&&data.member(out,"tick").text=="2"
+	assert data.member(out,"deliveryTarget").text=="12"
+	let workers = data.member(out,"workers").items
+	assert len(workers)==3&&len(data.member(out,"contacts").items)==6
+	for i in 0..3 {
+		let row = workers[i]
+		assert data.member(row,"entity").text==str(pools.packed(l.c.l.placed[2+i]))
+		assert len(data.member(row,"affect").items)==4
+		for key in row.names {
+			assert contains(["entity","definition","delivered","accepted","action","node","role","affect","genome","generation","speech"],key)
+		}
+	}
+	assert len(data.member(out,"genomes").items)==3
+	assert data.member(out,"sceneActive").kind==data.TRUTH
+	assert run.checksum(r)==before
+	assert data.write(view.view_snapshot(l,1))==data.write(out)
+}
+
+test "Gather spectator hides all totals if one participant is missing or hidden" {
+	let l = _open()?
+	let g = l.c.l.m.g
+	assert run.step(l.c.l.m)
+	assert view.view_snapshot(none,1).kind==data.NOTHING
+	for viewer in [0,2,3] { assert view.view_snapshot(l,viewer).kind==data.NOTHING }
+	for i in 1..7 {
+		let k = pools.row(g.unit,l.c.l.placed[i])
+		let flags = g.unit.data[k].flags
+		g.unit.data[k].flags |= unit.UNIT_IN_CARGO
+		assert view.view_snapshot(l,1).kind==data.NOTHING
+		g.unit.data[k].flags = flags
+	}
+	assert view.view_snapshot(l,1).kind==data.OBJECT
+	world.drop(l.c.l.progress,pools.in_world(l.c.l.placed[3]))
+	assert view.view_snapshot(l,1).kind==data.NOTHING
+}
+
+test "Gather spectator selects strongest directed contact and merges six recent events stably" {
+	let l = _open()?
+	let g = l.c.l.m.g
+	assert run.step(l.c.l.m)
+	let c = l.c
+	let a = pools.in_world(c.l.placed[2])
+	let b = pools.in_world(c.l.placed[3])
+	world.put(c.s.contacts,world.create(g.living),society.SocietyContact {source:a,target:b,trust:920,on:true})
+	world.put(c.s.contacts,world.create(g.living),society.SocietyContact {source:a,target:b,trust:999,on:false})
+	world.put(c.s.contacts,world.create(g.living),society.SocietyContact {source:a,target:c.d.base,trust:999,on:true})
+	let j = c.narrative.journals.data[0]
+	j.notes = []
+	for i in 0..7 { for n in [long(1),1,1,1,i,2] { push(j.notes,n) } }
+	j.scene.tick = 1
+	j.scene.started = true
+	keyed.put(j.scene.taken,1,2,1)
+	g.tick = 81
+	let out = view.view_snapshot(l,1)
+	let contacts = data.member(out,"contacts").items
+	assert len(contacts)==6&&data.member(contacts[0],"trust").text=="920"
+	let events = data.member(out,"journal").items
+	assert len(events)==6&&data.member(events[0],"value").text=="2"&&data.member(events[5],"kind").text=="9"
+	let workers = data.member(out,"workers").items
+	assert data.member(workers[0],"speech").text=="Node 1 has a successful delivery history."
+	assert !data.has_name(workers[1],"speech")
+	g.tick++
+	assert !data.has_name(data.member(view.view_snapshot(l,1),"workers").items[0],"speech")
+}
+
+test "Gather spectator checks cell visibility, scene validity and committed fitness" {
+	let l = _open()?
+	let g = l.c.l.m.g
+	assert run.step(l.c.l.m)
+	let vision = sides.of(g,g.side_vision,1)
+	let visible = copy(vision.cells)
+	for i in 0..len(vision.cells) { vision.cells[i] = 0 }
+	assert view.view_snapshot(l,1).kind==data.NOTHING
+	vision.cells = visible
+	let j = l.c.narrative.journals.data[0]
+	let scene = j.scene
+	scene.started = true
+	scene.inside = true
+	scene.scene = 1
+	scene.node = 1
+	scene.begun = 1
+	let p = l.e.populations.data[0]
+	assert strategies.record(p.small,p.mid,p.big,p.before,p.ids,p.genes,p.sums,0,1,0,1,-101,1)
+	assert strategies.record(p.small,p.mid,p.big,p.before,p.ids,p.genes,p.sums,1,2,0,1,6,1)
+	let out = view.view_snapshot(l,1)
+	assert data.member(out,"sceneActive").text=="true"&&data.member(out,"scenesStarted").text=="1"
+	assert data.member(data.member(out,"workers").items[0],"speech").text=="How should we review the deliveries?"
+	let rows = data.member(out,"genomes").items
+	assert data.member(rows[0],"fitness").text=="-47"&&!data.has_name(rows[1],"fitness")
+	scene.node = 0
+	assert view.view_snapshot(l,1).kind==data.NOTHING
+}

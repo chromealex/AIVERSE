@@ -1,0 +1,33 @@
+use ecs
+use ecs_world as world
+use game/archive
+use game/gather_society as lab
+use game/persistent_ecs as registry
+
+test "gather disclosure advances one hop and preserves the previous tick on refusal" {
+	let w = world.world()
+	let a = world.create(w.entities)
+	let b = world.create(w.entities)
+	let c = world.create(w.entities)
+	let parts = registry.registry()
+	let r = lab.install(w,parts,[a,b,c],2)?
+	assert len(parts.all)==4&&len(r.contacts.data)==6
+	assert lab.trust(r,a,c)==800
+	r.contacts.data[1].on = false
+	assert lab.trust(r,a,c)==-1&&lab.trust(r,c,a)==800
+	r.scopes.data[1].takes = 1
+	lab.delivered(r,ecs.Entity { index:a.index,gen:a.gen+1 },1)
+	assert r.messages.data[0].topics==0
+	lab.delivered(r,a,1)
+	lab.delivered(r,a,2)
+	assert lab.advance(r,0)
+	assert r.people.data[0].knowledge==3&&r.people.data[1].knowledge==1&&r.people.data[2].knowledge==0
+	assert lab.advance(r,0)&&r.people.data[2].knowledge==0
+	let saved = archive.writer()
+	assert registry.through(parts,saved,none)==""
+	r.contacts.data[5].trust = 1001
+	assert !lab.advance(r,1)
+	assert r.people.data[2].tick==0&&r.people.data[2].knowledge==0
+	assert registry.through(parts,archive.reader(saved.data),none)==""
+	assert lab.advance(r,1)&&r.people.data[2].knowledge==1
+}

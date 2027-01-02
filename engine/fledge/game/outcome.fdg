@@ -1,0 +1,33 @@
+// Fixed-width hosted battle report. The native and standalone views supply
+// the same slot-ordered rows. No numeric-mode-specific fields cross the ABI.
+@c value struct OutcomeRow {
+	slot,team,alive:int
+	units,structures,score:long
+}
+
+const HEADER = 8
+const ROW = 15
+
+fn _le(out:[u8],at,size:int,value:long) {
+	for i in 0..size { out[at+i] = int(value>>(8*i)&255) }
+}
+
+fn write(result:int,tick:long,rows:[OutcomeRow],out:[u8]) -> bool {
+	if long(len(out))!=HEADER+long(len(rows))*ROW { return false }
+	out[0] = 'O'
+	out[1] = 1
+	out[2] = result&255
+	_le(out,3,4,tick)
+	out[7] = len(rows)&255
+	for i in 0..len(rows) {
+		let p = rows[i]
+		let at = HEADER+i*ROW
+		out[at] = p.slot
+		out[at+1] = p.team
+		out[at+2] = p.alive
+		_le(out,at+3,2,min(p.units,65535))
+		_le(out,at+5,2,min(p.structures,65535))
+		_le(out,at+7,8,p.score)
+	}
+	return true
+}

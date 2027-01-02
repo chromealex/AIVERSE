@@ -1,0 +1,134 @@
+use game/live_command
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game_data as data
+
+const TARGET = "lua:sample"
+
+fn _fold(state, source: str) -> str! {
+	if source!="static"&&source!="tested" { fail("unknown source") }
+	return source
+}
+
+fn _match(modded: bool) -> run.Run! {
+	let wish = setup._small("{\"size\":[12,12],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[]}")
+	let m = setup.begin(wish)?
+	let r = run.run_of(m.g,1,2,true,run.Role.Offline)
+	let me = r.g.core.native
+	let e = native.Entry { id:"sample",command:0,version:1,config:"{}",fields:{"amount":5},valid:(a,b)=>a["amount"]==b["amount"] }
+	me.entries = [e]
+	me.legacy_ticks[e.id] = true
+	native.prepare_legacy(me,e,modded)
+	assert run.own(r,run.Owner {
+		target:TARGET,most:12,save:()=>modded ? "tested" : "static",fold:_fold,
+		install:(source,live)=>(source!="static"&&!modded)||has(e.fields,"amount")
+	})
+	run.finish_setup(r)
+	return r
+}
+
+fn _change(r: run.Run, source: str) {
+	assert run.apply_data(r,TARGET,data.bytes_of(source))==run.EditResult.Ok
+}
+
+test "legacy load validates ordinary saves against setup and clears a previous twin in place" {
+	let plain = _match(false)?
+	let dest = _match(false)?
+	let me = dest.g.core.native
+	let f = me.entries[0].fields
+	let v = me.legacy["sample"]
+	_change(dest,"tested")
+	remove(f,"amount")
+	f["other"] = 3
+	v["old"] = [5]
+	let before = run.checksum(dest)
+	let original = run.write(plain)
+	let old = plain.g.core.native.entries[0].fields
+	old["amount"] = 6
+	assert run.read(dest,run.write(plain))=="corrupt module state"
+	assert run.checksum(dest)==before&&v["old"][0]==5
+	old["amount"] = 5
+	plain.g.core.native.legacy["sample"]["extra"] = []
+	_change(plain,"static")
+	assert run.read(dest,run.write(plain))=="corrupt module state"
+	assert run.checksum(dest)==before
+	assert run.read(dest,original)==""
+	assert len(v)==0&&len(f)==1&&f["amount"]==5
+	assert run.data_state(dest,TARGET)=="static"
+}
+
+test "legacy load retains additions through source then static and rejects unusable restored static fields" {
+	let source = _match(false)?
+	let dest = _match(false)?
+	let me = source.g.core.native
+	_change(source,"tested")
+	me.entries[0].fields["count"] = 7
+	me.legacy["sample"]["values"] = [1,-2]
+	_change(source,"static")
+	assert run.read(dest,run.write(source))==""
+	assert run.checksum(dest)==run.checksum(source)
+	assert dest.g.core.native.legacy["sample"]["values"][1] == -2
+	assert len(dest.g.core.native.twin_history)==0
+	let before = run.checksum(dest)
+	remove(me.entries[0].fields,"amount")
+	assert run.read(dest,run.write(source))!=""
+	assert run.checksum(dest)==before
+}
+
+test "legacy load permits initial mod maps but validates every recorded source before restoration" {
+	let r = _match(true)?
+	let dest = _match(true)?
+	r.g.core.native.legacy["sample"]["custom"] = [2]
+	assert run.read(dest,run.write(r))==""
+	let before = run.checksum(dest)
+	remove(r.g.core.native.entries[0].fields,"amount")
+	assert run.read(dest,run.write(r))!=""
+	assert run.checksum(dest)==before
+	r.g.core.native.entries[0].fields["amount"] = 5
+	for bad in ["untested","over the limit"] {
+		r.executed = live_command.pieces(TARGET,data.bytes_of(bad))
+		_change(r,"static")
+		assert run.read(dest,run.write(r))=="invalid native configuration record"
+		assert run.checksum(dest)==before
+	}
+}
+
+// Like the Pulse project installer, this config owner validates exactly its
+// projected settings and counter. The twin may introduce its own counters.
+fn _pulse() -> run.Run! {
+	let wish = setup._small("{\"size\":[12,12],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[]}")
+	let m = setup.begin(wish)?
+	let r = run.run_of(m.g,1,2,true,run.Role.Offline)
+	let me = r.g.core.native
+	let e = native.Entry { id:"pulse",command:0,version:1,config:"{}",fields:{"cfg.amount":5,"pulse":7},valid:(a,b)=>false }
+	me.entries = [e]
+	native.prepare_legacy(me,e,false)
+	assert run.own(r,run.Owner {target:"native:pulse",most:64,save:()=>"{}",fold:_fold,install:(s,live)=>true})
+	assert run.own(r,run.Owner {target:"lua:pulse",most:64,save:()=>"static",fold:_fold,install:(s,live)=>true})
+	me.reload["native:pulse"] = (config,f)=>config=="{}"&&len(f)==2&&has(f,"pulse")&&has(f,"cfg.amount")&&f["cfg.amount"]==5
+	run.finish_setup(r)
+	return r
+}
+
+test "legacy load keeps twin counters outside the mandatory reload projection" {
+	let src = _pulse()?
+	let dest = _pulse()?
+	assert run.apply_data(src,"lua:pulse",data.bytes_of("tested"))==run.EditResult.Ok
+	let fields = src.g.core.native.entries[0].fields
+	fields["extra"] = 42
+	src.g.core.native.legacy["pulse"]["added"] = [3]
+	assert run.read(dest,run.write(src))==""
+	assert dest.g.core.native.entries[0].fields["extra"]==42
+	assert dest.g.core.native.legacy["pulse"]["added"][0]==3
+	let before = run.checksum(dest)
+	fields["cfg.amount"] = 8
+	assert run.read(dest,run.write(src))=="corrupt module state"
+	fields["cfg.amount"] = 5
+	fields["cfg.unknown"] = 4
+	assert run.read(dest,run.write(src))=="corrupt module state"
+	remove(fields,"cfg.unknown")
+	remove(fields,"pulse")
+	assert run.read(dest,run.write(src))=="corrupt module state"
+	assert run.checksum(dest)==before
+}

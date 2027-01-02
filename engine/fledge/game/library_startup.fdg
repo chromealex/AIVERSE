@@ -1,0 +1,69 @@
+// Startup composition for examples/native/libraries. Only the installer
+// staged for this project may register the version 8 native module.
+use game/library_demo as demo
+use game/library_bots
+use game/library_spawn
+use game/library_combat
+use game/library_objectives
+use game/library_senses
+use game/library_action_bots
+use game/library_progression
+use game/library_narrative
+use game/library_interaction
+use game/library_cinematic
+use game/library_puzzles
+use game/library_cards_turns
+use game/library_vehicles
+use game/library_production_survival
+use game/library_weapons
+use game/library_encounter
+use game/match_run as run
+use game/native
+use game/native_fields as saved
+use game/native_system as system
+use game/system_access as access
+use game_data as data
+use game/library_settings as settings
+
+const ID = "library_demo"
+
+fn _actions(x:saved.Projection,parsed:settings.Config) -> ! {
+	library_bots.initialize(x.arrays)?
+	library_spawn.apply(x,parsed)?
+	library_combat.apply(x,parsed)?
+	library_objectives.apply(x,parsed)?
+	library_senses.apply(x,parsed)?
+	library_action_bots.apply(x,parsed)?
+	library_progression.apply(x,parsed)?
+	library_narrative.apply(x,parsed)?
+	library_interaction.apply(x,parsed)?
+	library_cinematic.apply(x,parsed)?
+	if !library_puzzles.fill(x) { fail("puzzle initialization failed") }
+	library_cards_turns.apply(x,parsed)?
+	library_vehicles.apply(x,parsed)?
+	library_production_survival.apply(x,parsed)?
+	library_weapons.apply(x,parsed)?
+}
+
+fn create(cfg:data.Node) -> demo.State! {
+	if let parsed = settings.project(cfg) { return _create(parsed)? }
+	else why { fail("library_demo: "+why) }
+}
+
+fn _create(parsed:settings.Config) -> demo.State! {
+	let x = saved.empty()
+	if let _ = _actions(x,parsed) {
+		if !library_encounter.fill(x) { fail("boss encounter initialization failed") }
+		return demo.configured(parsed,x.fields,x.arrays)?
+	} else _ { fail("action bots initialization failed") }
+}
+
+fn install(r:run.Run,cfg:data.Node,command:int) -> native.Entry! {
+	let initial = create(cfg)?
+	let slot = system.encoded(r,ID,"native."+ID+".State",initial,demo.clone,demo.encode,demo.decode,(s,h)=>demo.hash(h,s))?
+	let declaration = access.named("")
+	declaration.ordered = true
+	system.step(slot,declaration,(g,s)=>demo.tick(g,s))
+	system.bind_commands(slot,access.named(""),none,none)?
+	return native.Entry {id:ID,config:data.write(cfg),version:8,command,fields:{},valid:(a,b)=>len(b)==0}
+}

@@ -1,0 +1,55 @@
+// mapWithProcesses in tests/world_processes_gamecore_native_test.cpp
+// on a small two-player map without the external template dependency.
+use game/archive as ar
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/num
+
+fn _play(enable: bool) -> setup.Played! {
+	let rows = join(array(12,"\"............\""),",")
+	let mods = enable ? "\"nativeModules\":[{\"id\":\"world_processes\"}]," : ""
+	let first = "{\"EchoZone\":{\"enabled\":true},\"FractureMember\":{\"anchored\":true},\"EchoEmitter\":{\"zone\":\"a\",\"intensity\":100,\"enabled\":true}}"
+	let second = "{\"EchoZone\":{\"enabled\":true},\"AetherGasCell\":{\"smoke\":250,\"toxin\":50,\"oxygen\":500,\"enabled\":true},\"EchoPortal\":{\"from\":\"a\",\"to\":\"b\",\"loss\":25,\"bidirectional\":true,\"enabled\":true},\"EchoReceiver\":{\"zone\":\"b\",\"threshold\":30,\"enabled\":true}}"
+	return setup.begin(setup.Wish {
+		rules:"{"+mods+"\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"id\":\"a\",\"type\":\"hall\",\"pos\":[3,3],\"owner\":1,\"components\":"+first+"},{\"id\":\"b\",\"type\":\"hall\",\"pos\":[8,8],\"owner\":2,\"components\":"+second+"}]}"
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+}
+
+fn _row(r: run.Run,id: str) -> ar.Archive {
+	let out = ar.writer()
+	let index = kept._find(r.project_parts,id)
+	assert index>=0
+	let write = r.project_parts.all[index].write
+	write(out)
+	let a = ar.reader(out.data)
+	assert out.ok&&ar.half(a,0)==1
+	ar.wide(a,0,8)
+	return a
+}
+
+test "world processes installs only opted in pools and restores a joint match" {
+	let plain = _play(false)?.run
+	assert len(plain.project_parts.all)==0&&run.write(plain)[4]==(num.FLOAT ? 15 : 9)
+	let r = _play(true)?.run
+	let peer = _play(true)?.run
+	assert len(r.project_parts.all)==11
+	let gas = _row(r,"aether.gas_cell")
+	assert ar.wide(gas,0,8)==250&&ar.wide(gas,0,8)==50&&ar.wide(gas,0,8)==500
+	for i in 0..5 {
+		assert run.step(r)&&run.step(peer)
+		assert run.checksum(r)==run.checksum(peer)
+	}
+	let heard = _row(r,"echo.hearing")
+	ar.wide(heard,0,8)
+	assert ar.wide(heard,0,8)==75
+	ar.half(heard,0)
+	assert ar.flag(heard,false)&&heard.ok
+	let bytes = run.write(r)
+	assert bytes[4]==(num.FLOAT ? 15 : 10)
+	let loaded = _play(true)?.run
+	assert run.read(loaded,bytes)==""&&run.checksum(loaded)==run.checksum(r)
+	assert run.step(loaded)&&run.step(r)&&run.checksum(loaded)==run.checksum(r)
+}

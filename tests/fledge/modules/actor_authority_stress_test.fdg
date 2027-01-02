@@ -1,0 +1,54 @@
+// tests/actor/tests.cpp::stress. Real replicas, delayed local connections
+// and the same 16 km world. Run through tools/fledge/module_tests.py.
+use game/actor_authority as auth
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game_data as data
+use net_conn as net
+
+test "authority sends sparse deltas to 100 clients over 300 ticks" {
+	let rules = data.parse(read_file("authority_rules.json"))?
+	data.put(data.member(rules,"actor"),"mode",data.text_of("deathmatch"))
+	let map_ = read_file("authority_map.json")
+	let doc = data.parse(map_)?
+	let content = wire.content(rules,doc)
+	let w = setup.Wish {rules:data.write(rules),map_,seed:1,rate:30,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+	let m = arena.arena(w,doc,name=>"")?
+	let s = auth.server(m.r,m.h,content)
+	let clients:[auth.Client] = []
+	w.role = run.Role.ReplicaClient
+	for slot in 1..101 {
+		let pair = net.pair(net.PairSetup {delay:20,uneven:5,seed:u64(slot),datagrams:true,loss:0})
+		assert auth.attach(s,slot,pair[0])
+		let local = arena.arena(w,doc,name=>"")?
+		push(clients,auth.replica(pair[1],content,local)?)
+	}
+	for tick in 0..300 {
+		let now = long(tick)*34
+		for c in clients {
+			auth.update(c,now)
+			auth.submit(c,[tick<150 ? 1000 : 0,0,0,0,0,0,0,0])
+		}
+		auth.poll(s,now)
+		assert auth.step(s)
+	}
+	for c in clients {
+		assert c.ready
+		let v = pairs.the(c.latest)
+		assert v.ack>200&&v.characters.count<10
+	}
+	let stats = s.stats
+	assert stats.packets>1000&&stats.bytes*2<stats.full_bytes&&stats.full_packets<stats.packets/10
+	// Original deterministic Session.cpp on the same documents.
+	if !num.FLOAT {
+		assert stats.packets==10000&&stats.full_packets==100
+		assert stats.full_bytes==3570000
+		assert stats.bytes==488910
+	}
+	assert len(m.r.executed)==0
+	auth.close(s)
+}

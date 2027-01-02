@@ -1,0 +1,75 @@
+use city
+use game/city_bots as bots
+use game/city_load_run as load
+use game/city_server as srv
+use game/city_client as client
+use game_data
+use net_conn as net
+
+fn _read(name:str) -> str! {
+	if name=="game.json" { return @"{""maps"":[{""file"":""arena.json""}]}" }
+	if name=="rules.json" { return @"{""types"":{""hero"":{}},""directControl"":{""heroes"":[""hero""]}}" }
+	return @"{""players"":[{""team"":1}],""entities"":[{""type"":""hero"",""owner"":1,""pos"":[3,3]}]}"
+}
+
+struct Clock { ms:long, frames,opens:int, peer:net.Conn }
+
+fn _connect(x:Clock,name:str,port:int) -> net.Conn? {
+	assert name=="::1"&&port==65535
+	x.opens++
+	if x.opens>1 { return none }
+	let wire=net.pair(net.usual_pair())
+	x.peer=wire[0]
+	return wire[1]
+}
+
+fn _advance(x:Clock,n:int) { x.ms+=n }
+fn _update(x:Clock,c:client.Client,seconds:f64) {
+	assert seconds==(x.frames==0 ? 0.0 : 0.005)&&client.ready(c)
+	x.frames++
+}
+
+fn _view(x:Clock,p:load.Prepared,c:client.Client,seed:u64) -> bots.Mirror! {
+	assert seed==27&&len(game_data.member(p.world,"players").items)==1
+	net.say(x.peer,srv.small(city.WELCOME,[long(3),42,40,30,1250]))
+	return bots.Mirror {update:seconds=>_update(x,c,seconds),report:()=>"mirror"}
+}
+
+test "city bots fail before dialing without a port and close partially connected peers" {
+	let x=Clock {ms:0,frames:0,opens:0,peer:net.pair(net.usual_pair())[0]}
+	let h=bots.Host {connect:(name,port)=>_connect(x,name,port),now:()=>x.ms,unix:()=>1700000000,
+		sleep:n=>_advance(x,n),mirror:none}
+	let a=load.defaults()
+	a.players=2
+	a.seconds=1
+	let bad=bots.bots(a,"missing","",_read,none,h)?
+	assert bad.code==1&&bad.error=="--connect HOST:PORT"&&x.opens==0
+	let partial=bots.bots(a,"::1: -1x","",_read,none,h)?
+	assert partial.code==1&&partial.error=="cannot connect"
+	assert x.peer.state()==net.ConnState.Closed
+	x.opens=0
+	a.players=1
+	let alone=bots.bots(a,"::1:65535","",_read,none,h)?
+	assert alone.code==2&&x.ms==1005&&contains(alone.out,"\"ready\": 0")
+	x.opens=0
+	a.seed=27
+	h.mirror=(p,c,seed)=>_view(x,p,c,seed)
+	let view=bots.bots(a,"::1:65535","",_read,none,h)?
+	assert view.code==0&&contains(view.out,"\nmirror")&&x.frames==201&&x.ms==2010
+}
+
+fn _reject(p:load.Prepared,c:client.Client,seed:u64) -> bots.Mirror! {
+	fail("invalid local mirror")
+}
+
+test "city bots release clients on mirror setup failure" {
+	let x=Clock {ms:0,frames:0,opens:0,peer:net.pair(net.usual_pair())[0]}
+	let h=bots.Host {connect:(name,port)=>_connect(x,name,port),now:()=>x.ms,unix:()=>1700000000,
+		sleep:n=>_advance(x,n),mirror:_reject}
+	let a=load.defaults()
+	a.players=1
+	if let _=bots.bots(a,"::1:65535","",_read,none,h) { assert false } else why {
+		assert why=="invalid local mirror"
+	}
+	assert x.ms==0&&x.peer.state()==net.ConnState.Closed
+}

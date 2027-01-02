@@ -1,0 +1,24 @@
+use game/match_run as run
+use game/match_setup as setup
+use game_data as data
+use project_native
+
+test "project native distinguishes regular and planet installers" {
+	let rows = join(array(12,"\"............\""),",")
+	let w = setup.Wish {
+		rules:"{\"nativeModules\":[{\"id\":\"world_processes\"}],\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+	if project_native.handles("world_processes") {
+		if let _ = setup.begin(w) { assert false } else why { assert contains(why,"requires Surface and authored PHYSIS") }
+	} else {
+		let p = setup.begin(w)?
+		assert len(p.g.core.native.entries)==1&&p.g.core.native.entries[0].id=="world_processes"
+		assert len(p.run.project_parts.all)==0&&run.step(p.run)
+	}
+	let rules = data.parse(w.rules)?
+	data.put(data.member(rules,"nativeModules").items[0],"id",data.text_of("no_such_module"))
+	w.rules = data.write(rules)
+	if let _ = setup.begin(w) { assert false } else why { assert contains(why,"not compiled into this build") }
+}

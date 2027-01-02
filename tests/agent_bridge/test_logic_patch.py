@@ -1,4 +1,6 @@
 import base64
+import contextlib
+import io
 import json
 import pathlib
 import sys
@@ -27,6 +29,43 @@ class LogicPatchTests(unittest.TestCase):
         self.assertEqual(json.loads(pack_logic.build("native:mod",config_text='{"rate": 2}')),{"rate":2})
         with self.assertRaises(pack_logic.PackError): pack_logic.build("native:mod",config_text="[1]")
         with self.assertRaises(pack_logic.PackError): pack_logic.build("graph/../x",config_text="{}")
+
+    def test_fledge_file_roundtrip(self):
+        with tempfile.TemporaryDirectory() as work:
+            path=pathlib.Path(work)/"test module.twin.fdg"
+            source="// Доход\r\nfn tick(now,rate,resource,amount:long) -> long = amount\r\n".encode()
+            for payload in (source,b"static"):
+                path.write_bytes(payload)
+                output=io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(pack_logic.main(["fledge:sample-1.v2","--script",str(path)]),0)
+                self.assertEqual(json.loads(output.getvalue()),{
+                    "kind":"Logic","target":"fledge:sample-1.v2",
+                    "payload_base64":base64.b64encode(payload).decode()})
+            for args in (["fledge:x"],["rules","--script",str(path)],
+                         ["native:x","--script",str(path)],["fledge:x","--config",str(path)],
+                         ["fledge:x","--script",str(path),"--set","x:sight=1"],
+                         ["fledge:x","--script",str(path),"--config",str(path)]):
+                out,err=io.StringIO(),io.StringIO()
+                with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):
+                    self.assertEqual(pack_logic.main(args),2)
+                self.assertEqual(out.getvalue(),"")
+                self.assertNotIn(str(path),err.getvalue())
+
+    def test_fledge_envelope_limits(self):
+        target="fledge:"+"a"*57
+        header=b"fn tick(now,rate,resource,amount:long) -> long = amount\n//"
+        full=header+b"x"*(262144-len(header))
+        self.assertEqual(pack_logic.build(target,script=full),full)
+        for payload in (None,b"",b"\t\r\n",b"static\n",b" static",b"\x00",header+b"\xff",full+b"x"):
+            with self.assertRaises(pack_logic.PackError):
+                pack_logic.build(target,script=payload)
+        for name in ("","..",".","a..b","a.","a:b","a/b","a\\b","é","a"*58):
+            with self.assertRaises(pack_logic.PackError):
+                pack_logic.build("fledge:"+name,script=header)
+        for name in ("lua:x","rules","native:x"):
+            with self.assertRaises(pack_logic.PackError):
+                pack_logic.build(name,script=header)
 
     def test_store_accepts_logic_kind_and_carries_rules_diff(self):
         with tempfile.TemporaryDirectory() as tmp:

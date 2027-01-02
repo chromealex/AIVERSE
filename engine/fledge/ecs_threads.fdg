@@ -1,0 +1,84 @@
+// Desktop ECS host. Only this module needs operating-system thread IDs.
+// A worker may use the owner's token even though spawn copies ordinary data.
+use ecs_registry as reg
+use ecs_world as world
+
+struct Owner { id: long }
+if target.os=="macos"||target.os=="ios" {
+	extern fn pthread_self() -> ptr
+	extern fn pthread_mach_thread_np(thread: ptr) -> u32
+	fn _id() -> long = long(pthread_mach_thread_np(pthread_self()))
+} else if target.os=="windows" {
+	extern fn GetCurrentThreadId() -> u32
+	fn _id() -> long = long(GetCurrentThreadId())
+} else if target.os=="linux"||target.os=="android" {
+	extern fn gettid() -> int
+	fn _id() -> long = long(gettid())
+}
+
+fn owner() -> Owner = Owner { id: _id() }
+
+fn audit(thread: Owner) -> world.Audit {
+	let a = world.audit()
+	a.on_owner = () => _id()==thread.id
+	return a
+}
+
+// Registries and snapshots contain closures, which cannot cross spawn or
+// mutex. Workers share only reply channels. The owner drains pending
+// requests between ticks and keeps each actual snapshot until release.
+struct Reply { ticket: long, error: str }
+struct Queue { pending: mutex[[chan[Reply]]] }
+struct Store {
+	live: reg.Registry
+	queue: Queue
+	last: long
+	saved: {long: reg.Snapshot}
+}
+
+fn store(live: reg.Registry) -> Store {
+	let pending: mutex[[chan[Reply]]] = mutex([])
+	return Store { live, queue: Queue { pending }, last: 0, saved: {} }
+}
+
+fn request(q: Queue) -> chan[Reply] {
+	let reply: chan[Reply] = channel(1)
+	lock q.pending as waiting { push(waiting,reply) }
+	return reply
+}
+
+fn _next(q: Queue) -> [chan[Reply]] {
+	lock q.pending as waiting {
+		let ready = copy(waiting)
+		waiting = []
+		return ready
+	}
+	return []
+}
+
+fn drain(s: Store) -> int {
+	let pending = _next(s.queue)
+	for reply in pending {
+		if let k = reg.keep(s.live) {
+			s.last += 1
+			s.saved[s.last] = k
+			send(reply,Reply {ticket: s.last, error: ""})
+		} else why {
+			send(reply,Reply {ticket: 0, error: why})
+		}
+		close(reply)
+	}
+	return len(pending)
+}
+
+fn restore(s: Store, ticket: long) -> ! {
+	if !has(s.saved, ticket) { fail("ECS snapshot already released") }
+	reg.restore(s.saved[ticket])?
+}
+
+fn release(s: Store, ticket: long) {
+	if has(s.saved, ticket) {
+		reg.release(s.saved[ticket])
+		remove(s.saved, ticket)
+	}
+}

@@ -1,0 +1,39 @@
+// Native startup records from ActionBotsConsumer.cpp, fixed and float.
+use encoding
+use game/library_weapons as sample
+use game/native_fields as saved
+
+
+fn _bytes(x:[long]) -> str {
+	let out:[u8] = []
+	for v in x { push(out,int(v)) }
+	return encoding.hex(str(out))
+}
+
+fn _run(s:saved.Projection,d:str) -> bool! {
+	sample.initialize(s,d)?
+	return true
+}
+
+test "library weapons match native startup records" {
+	let docs = ["{\"schemaVersion\":1}",
+		"{\"schemaVersion\":1,\"ammoFeed\":{\"capacity\":7}}",
+		"{\"schemaVersion\":1,\"ammoFeed\":{\"kind\":1}}"]
+	for i in 0..len(docs) {
+		let s = saved.empty()
+		assert _run(s,docs[i])?
+		assert _bytes(s.arrays["mechanics.weapon.charge"])=="010100000011000000000000000000000000"
+		assert _bytes(s.arrays["mechanics.weapon.feed"])==["010100000010001e000000000000000000000000000000000000000000000000000000000000",
+			"0101000000100007000000000000000000000000000000000000000000000000000000000000",
+			"0101000000100000000000000000000000000000000000000000000000000000000000000000"][i]
+		assert _bytes(s.arrays["mechanics.weapon.loadout"])=="010100000012000100000001000000000000000a00000000000000"
+	}
+}
+
+test "library weapons reject invalid startup without publishing" {
+	let s = saved.empty()
+	for d in ["{\"schemaVersion\":1,\"ammoFeed\":{\"capacity\":0}}",
+		"{\"schemaVersion\":1,\"charge\":{\"minTicks\":50,\"maxTicks\":50,\"tiers\":2}}"] {
+		assert !(_run(s,d)??false)&&saved.same(s,saved.empty())
+	}
+}

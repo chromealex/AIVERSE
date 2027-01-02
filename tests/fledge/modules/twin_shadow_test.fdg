@@ -1,0 +1,56 @@
+use game/command
+use game/game
+use game/twin_tick as twin
+
+test "twin shadow keeps the final binding and counts every parameter position" {
+	let sources = [
+		"function tick(s) end function command(s,s) if s.param~=3 then error('command') end end function filter_command(_,_) return _.param==3 end function script_command(_,_,c) return c.param==3 end",
+		"function tick(s,s) if s~=nil then error('state') end end function command(s,c,c) if c==nil then s.v.direct=7 end end function filter_command(s,c,c) return c~=nil end function script_command(s,id,id) s.v.card=id.args[1] return id.param==3 end",
+		"function tick(s,x,x,...) if x==nil then s.v.tick=select('#',...)+11 end end function command(s,c,s) if s~=nil or c.param~=3 then error('wrong') end end function filter_command(c,c,...) return c.param==3 and select('#',...)==0 end function script_command(id,id,...) local c=... return id=='buy' and c.param==3 end",
+		"local function last(x,x) return x end function tick(s) s.v.tick=last(4,5) end function command(s,c) s.v.direct=last(c.param,13) end function filter_command(s,c) s.v.filters=last(3,10) return false end function script_command(s,x,x,x) if x==nil then s.v.card=81 end return x==nil end",
+		"function tick(s) end function command(s,c) end function filter_command(_,_) return _.param==4 end function script_command(x,x,x) return x.args[1]==1 end",
+		"local id=9 function tick(s) end function command(s,c) c.param=5 end function filter_command(s,c) return true end function script_command(s,x,x) s.v.card=id+x.param return true end",
+		"local function last(_,_) return _ end function tick(s) s.v.tick=last(4,17) end function command(s,c) s.v.direct=last(c.param,13) end function filter_command(s,c) return false end function script_command(s,x,x,...) s.v.card=last(1,x.args[1])+select('#',...) return true end"
+	]
+	// Native meter probe in both modes. Four state fields followed
+	// by filter, script command and error count.
+	let expected:[[long]] = [
+		[0,0,0,0,1,1,0],
+		[0,7,0,1,0,1,0],
+		[11,0,0,0,1,1,0],
+		[5,13,10,81,0,1,0],
+		[0,0,0,0,0,1,0],
+		[0,0,0,12,1,1,0],
+		[17,13,0,1,0,1,0]
+	]
+	let g = game.new_game()
+	let c = command.new_command()
+	c.param = 3
+	c.args_ = [1]
+	for i in 0..len(sources) {
+		let h = twin.prepare_module(sources[i],"meter",{})?
+		twin.tick(h,g)
+		twin.invoke(h,g,"command","",c)
+		let allow = twin.invoke(h,g,"filter_command","",c)
+		let accept = twin.invoke(h,g,"script_command","buy",c)
+		let row = expected[i]
+		let fields = ["tick","direct","filters","card"]
+		for k in 0..4 {
+			if get(h.fields,fields[k],long(0))!=row[k] { fail(str(i)+" "+fields[k]+" "+h.last) }
+		}
+		assert allow==(row[4]==1)&&accept==(row[5]==1)&&h.errors==row[6]
+		assert len(h.extra)==0&&len(h.locals)==0
+	}
+}
+
+test "twin shadow keeps hidden definition IDs out of the lexical scope" {
+	let h = twin.prepare_module(@"local id=9
+		function script_command(s,x,x)
+			s.v.last=id+x.param
+			return true
+		end","meter",{})?
+	let c = command.new_command()
+	c.param=4
+	assert twin.invoke(h,game.new_game(),"script_command","buy",c)
+	assert h.fields["last"]==13&&h.errors==0
+}

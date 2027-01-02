@@ -1,0 +1,63 @@
+use game/num
+use game/battle_map
+use game/tiles
+use game/tile_layers as layers
+use game_data as data
+
+fn _file(path:str) -> str! {
+	if path!="desert" { fail("missing file") }
+	return @"{""atlas"":""a.png"",""tileSize"":[16,24],""terrains"":[
+		{""id"":""sand"",""tiles"":[{""tile"":3,""weight"":0.5}]},
+		{""id"":""water"",""cell"":""~"",""under"":""sand"",""level"":2,""depleted"":""sand"",
+		""field"":{""resource"":""ore"",""density"":7},""autotile"":{""type"":""mask16"",""first"":16}}]}"
+}
+
+test "tile layer reads the atlas, clips rows and retains unsigned seeds" {
+	let t = layers.read(_file("desert")?)?
+	assert t.tile_w==16&&t.tile_h==24&&t.columns==8&&t.nearest
+	assert tiles.tileset_find(t,"water")==1&&tiles.find_char(t,'?')==-1
+	assert t.terrains[0].tiles[0].weight==500
+	let water = t.terrains[1]
+	assert water.under==0&&water.depleted==0&&water.same[0]==1
+	assert water.auto_tiles[15]==31&&water.field_resource=="ore"
+	let raw = data.parse(@"{""tileset"":""desert"",""seed"":-1,""rows"":[""w?w""],""fixed"":[[0,0,9],[7,2,8],[0,0,6]]}")?
+	let l = layers.load(raw,t.table,2,2)?
+	let saved = layers.save(l)
+	assert data.member(saved,"seed").text=="4294967295"
+	assert data.member(saved,"rows").items[0].text=="ws"
+	assert data.member(saved,"rows").items[1].text=="ss"
+	assert len(data.member(saved,"fixed").items)==1
+	let again = layers.load(saved,t.table,2,2)?
+	assert data.write(layers.save(again))==data.write(saved)
+	let all = layers.resolve(again,0,0,2,2)
+	assert all[0].under==3&&all[0].top==6&&all[1].under==-1&&all[1].top==3
+	assert layers.resolve(l,1,1,2,1)[0].top==-1
+	l.grid.fixed[0] = -1
+	assert layers.cell(l,0,0).top==25
+}
+
+test "tile layer bakes resources and levels exactly once" {
+	let text = @"{""size"":[2,1],""terrain"":{""levels"":[""45""]},""fields"":[{""rows"":[""99""]}],
+	""tiles"":{""tileset"":""desert"",""rows"":[""ws""]}}"
+	let m = battle_map.prepare(text,_file)?
+	let terrain = data.member(m,"terrain")
+	assert data.member(terrain,"levels").items[0].text=="25"
+	assert data.member(terrain,"rows").items[0].text=="~."
+	let fields = data.member(m,"fields")
+	assert data.member(fields.items[0],"rows").items[0].text=="09"
+	assert data.member(fields.items[1],"rows").items[0].text=="70"
+	assert data.write(battle_map.prepare(data.write(m),_file)?)==data.write(m)
+}
+
+test "tile layer validates seed during headless preparation" {
+	let text = @"{""size"":[1,1],""tiles"":{""tileset"":""desert"",""seed"":1e2}}"
+	if let map_ = battle_map.prepare(text,_file) { assert false }
+	else why { assert contains(why,"exponents") }
+}
+
+test "tile layer ignores object fields and reads dimensions through Real" {
+	let text = @"{""size"":[1.999999,1],""fields"":{""x"":{""rows"":[""82""]}},""tiles"":{""tileset"":""desert""}}"
+	let m = battle_map.prepare(text,_file)?
+	assert len(data.member(m,"fields").items)==1
+	assert data.member(data.member(m,"terrain"),"rows").items[0].text==(num.FLOAT ? "." : "..")
+}

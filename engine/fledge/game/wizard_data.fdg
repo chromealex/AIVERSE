@@ -1,0 +1,128 @@
+// The data-only return statement written by wizard_kit.lua(data).
+// No function calls, interpolation, expressions or general Lua parser.
+use game_data as data
+
+struct _Reader { s:str, i,nodes:int }
+
+fn _c(r:_Reader) -> int = r.i<len(r.s) ? int(r.s[r.i]) : -1
+fn _digit(c:int) -> bool = c>='0'&&c<='9'
+fn _letter(c:int) -> bool = c=='_'||c>='a'&&c<='z'||c>='A'&&c<='Z'
+fn _space(r:_Reader) {
+	while _c(r)==' '||_c(r)=='\t'||_c(r)=='\n'||_c(r)=='\r' { r.i++ }
+}
+
+fn _take(r:_Reader,c:int) -> bool {
+	_space(r)
+	if _c(r)!=c { return false }
+	r.i++
+	return true
+}
+fn _need(r:_Reader,c:int) -> ! {
+	if !_take(r,c) { fail($"wizard data: expected delimiter at byte {r.i}") }
+}
+
+fn _name(r:_Reader) -> str {
+	let at = r.i
+	if _letter(_c(r)) {
+		r.i++
+		while _letter(_c(r))||_digit(_c(r)) { r.i++ }
+	}
+	return r.s[at..r.i]
+}
+
+fn _string(r:_Reader) -> str! {
+	_need(r,'"')?
+	let out:[u8] = []
+	while r.i<len(r.s) {
+		let c = r.s[r.i]
+		r.i++
+		if c=='"' { return str(out) }
+		if c=='\n'||c=='\r'||c==0 { fail("wizard data: invalid string") }
+		if c!='\\' { push(out,c); continue }
+		let escape = _c(r)
+		if escape=='n' { push(out,'\n') }
+		else if escape=='\\'||escape=='"' { push(out,escape) }
+		else { fail("wizard data: invalid escape") }
+		r.i++
+	}
+	fail("wizard data: unterminated string")
+}
+
+fn _integer(r:_Reader) -> data.Node! {
+	let at = r.i
+	let negative = _c(r)=='-'
+	if negative { r.i++ }
+	let first = r.i
+	while _digit(_c(r)) { r.i++ }
+	let digits = r.s[first..r.i]
+	let limit = negative ? "9223372036854775808" : "9223372036854775807"
+	if len(digits)==0||digits[0]=='0'&&(negative||len(digits)>1)||
+		len(digits)>19||len(digits)==19&&digits>limit { fail("wizard data: invalid integer") }
+	return data.Node {kind:data.NUMBER,text:r.s[at..r.i],names:[],items:[]}
+}
+
+struct _Field { name:str? }
+fn _key(r:_Reader) -> _Field! {
+	if _take(r,'[') {
+		let key = _string(r)?
+		_need(r,']')?
+		_need(r,'=')?
+		return _Field {name:key}
+	}
+	let at = r.i
+	let key = _name(r)
+	if key!=""&&_take(r,'=') {
+		if contains(["and","break","do","else","elseif","end","false","for","function","goto","if","in","local",
+			"nil","not","or","repeat","return","then","true","until","while"],key) { fail("wizard data: reserved key") }
+		return _Field {name:key}
+	}
+	r.i = at
+	return _Field {name:none}
+}
+
+fn _value(r:_Reader,depth:int) -> data.Node! {
+	r.nodes++
+	if depth>48||r.nodes>65536 { fail("wizard data: table limit exceeded") }
+	_space(r)
+	if _c(r)=='"' { return data.text_of(_string(r)?) }
+	if _digit(_c(r))||_c(r)=='-' { return _integer(r) }
+	if !_take(r,'{') {
+		let word = _name(r)
+		if word=="nil" { return data.nothing() }
+		if word=="true"||word=="false" { return data.Node {kind:data.TRUTH,text:word,names:[],items:[]} }
+		fail($"wizard data: expected literal at byte {r.i}")
+	}
+	let result = data.new_object()
+	if _take(r,'}') { return result }
+	let seen:{str:bool} = {}
+	while true {
+		if let key = _key(r)?.name {
+			if result.kind!=data.OBJECT||has(seen,key) { fail("wizard data: mixed or duplicate keys") }
+			seen[key] = true
+			push(result.names,key)
+		} else {
+			if len(result.names)!=0 { fail("wizard data: mixed table") }
+			result.kind = data.LIST
+		}
+		push(result.items,_value(r,depth+1)?)
+		if _take(r,'}') { return result }
+		_need(r,',')?
+		if _take(r,'}') { return result }
+	}
+}
+
+fn parse(source:str) -> data.Node! {
+	if len(source)>1048576 { fail("wizard data: source too large") }
+	let r = _Reader {s:source,i:0,nodes:0}
+	_space(r)
+	// Tutorial output has separate description and translation comments.
+	while _c(r)=='-'&&r.i+2<len(source)&&source[r.i+1]=='-'&&source[r.i+2]==' ' {
+		while _c(r)>=0&&_c(r)!='\n'&&_c(r)!='\r' { r.i++ }
+		_space(r)
+	}
+	if _name(r)!="return" { fail("wizard data: expected return") }
+	let result = _value(r,0)?
+	_space(r)
+	if r.i!=len(source) { fail("wizard data: trailing input") }
+	return result
+}

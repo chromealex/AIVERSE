@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """How much of the engine is in Fledge: python3 tools/fledge/progress.py [REVISION]
+python3 tools/fledge/progress.py --left [REVISION]: which files have neither moved nor a Fledge module that waits for the switch.
 
 Counts the lines of C, C++, Objective-C and Lua that are left, against the same files of `6.0.0` without the port, at the
 commit that REVISION (HEAD) last took from there. Shaders in GLSL and MSL stand in raw strings and files of their own
@@ -59,34 +60,73 @@ def ready_names(rev):
     return out
 
 
-def count(rev, marked=()):
+def files(rev):
     names = [n for n in subprocess.check_output(["git", "ls-tree", "-r", "--name-only", rev], text=True).split("\n")
              if CODE.search(n) and not SKIP.search(n)]
     data = subprocess.run(["git", "cat-file", "--batch"], input="".join(f"{rev}:{n}\n" for n in names).encode(),
                           stdout=subprocess.PIPE, check=True).stdout
-    code, shaders, ready, at = {}, 0, 0, 0
-    for pattern in marked:
-        if not fnmatch.filter(names, pattern):
-            print(f"{pattern}: no such file any more, take it off the list", file=sys.stderr)
+    at, out = 0, []
     for name in names:
         end = data.index(b"\n", at)
         size = int(data[at:end].split()[-1])
-        text = data[end + 1:end + 1 + size].decode("utf-8", "replace")
+        out.append((name, data[end + 1:end + 1 + size].decode("utf-8", "replace")))
         at = end + size + 2
-        total = lines(text)
-        glsl = total if re.search(r"\.(glsl|metal|vert|frag|comp)$", name) else sum(
-            lines(m[2]) for m in RAW.finditer(text) if SHADER.search(m[2]))
+    return out
+
+
+def shader_lines(name, text):
+    if re.search(r"\.(glsl|metal|vert|frag|comp)$", name):
+        return lines(text)
+    return sum(lines(m[2]) for m in RAW.finditer(text) if SHADER.search(m[2]))
+
+
+def waits(name, marked):
+    return "/fledge/" in name or any(fnmatch.fnmatch(name, x) for x in marked)
+
+
+def count(rev, marked=()):
+    all_files = files(rev)
+    code, shaders, ready = {}, 0, 0
+    for pattern in marked:
+        if not fnmatch.filter([n for n, _ in all_files], pattern):
+            print(f"{pattern}: no such file any more, take it off the list", file=sys.stderr)
+    for name, text in all_files:
+        total, glsl = lines(text), shader_lines(name, text)
         shaders += glsl
         a = area(name)
         code[a] = code.get(a, 0) + total - glsl
-        if "/fledge/" in name or any(fnmatch.fnmatch(name, x) for x in marked):
+        if waits(name, marked):
             ready += total - glsl
     return code, shaders, ready
 
 
+def left(rev):
+    """The C, C++ and Lua that nobody has written in Fledge yet, by area and folder. Glue that goes with its callers stands here too."""
+    marked = ready_names(rev)
+    folders = {}
+    for name, text in files(rev):
+        if not waits(name, marked):
+            folder, _, short = name.rpartition("/")
+            folders.setdefault((area(name), folder), []).append((lines(text) - shader_lines(name, text), short))
+    for (a, folder), found in sorted(folders.items()):
+        print(f"{a:8} {folder} ({sum(x for x, _ in found)})")
+        print("         " + ", ".join(f"{n} {x}" for x, n in sorted(found, reverse=True)))
+
+
+# Last release tip before the port joined 6.0.0. A moving remote would
+# compare every published revision with itself.
+UNPORTED = "dc60b7a993bb333af4788739247ddb0ecffa360f"
+
+
+def baseline(rev):
+    return subprocess.check_output(["git", "merge-base", rev, UNPORTED], text=True).strip()
+
+
 def main():
+    if sys.argv[1:2] == ["--left"]:
+        return left(sys.argv[2] if len(sys.argv) > 2 else "HEAD")
     rev = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
-    base = subprocess.check_output(["git", "merge-base", rev, "origin/6.0.0"], text=True).strip()
+    base = baseline(rev)
     (old, old_shaders, _), (new, new_shaders, ready) = count(base), count(rev, ready_names(rev))
 
     def row(name, before, after):

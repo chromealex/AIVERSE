@@ -1,0 +1,199 @@
+// CommerceApi.cpp simulation table. ECS remains the only ledger.
+// Serial Lua argument conversion and table allocation are SIMD/GPU-TWIN exempt.
+use game/commerce as shop
+use game/game
+use game/game_core as core
+use game/num
+use game/pairs
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _key(value:vm.Value) -> str = split(value.text,"\0")[0]
+
+fn _index(g:game.Game,v:vm.Value) -> int! {
+	if v.kind==vm.STRING { return shop.commerce_premise(g,_key(v)) }
+	let n=vm._lookup_index("premises",v)?
+	return unchecked(int(n)-1)
+}
+
+fn _seat(g:game.Game,record:int) -> int {
+	if record==0 { return 0 }
+	let s=shop.commerce_slot_of(g,record)
+	return s==0 ? 255 : s
+}
+
+fn _premise(h:vm.Hook,g:game.Game,r:shop.CommerceRules,args:[vm.Value]) -> vm.Value! {
+	let i=_index(g,vm._at(args,0))?
+	let store=pairs.the(shop.commerce_store(g))
+	if i<0||i>=len(store.premises) { return vm._nil() }
+	let p=store.premises[i]
+	let fields={"index":vm._number(i+1),"id":vm._text(p.id),"kind":vm._text(p.kind),
+		"x":vm._fx(p.at.x),"z":vm._fx(p.at.z),"price":vm._fx(p.price),"rent":vm._fx(p.rent_week),
+		"traffic":vm._fx(p.traffic),"owner":vm._number(_seat(g,p.owner)),"tenant":vm._number(_seat(g,p.tenant)),
+		"owner_account":vm._number(unchecked(long(store.accounts[p.owner].id))),
+		"tenant_account":vm._number(unchecked(long(store.accounts[p.tenant].id))),
+		"staff":vm._number(p.staff),"attendance":vm._fx(p.attendance),"manager":vm._bool(p.manager),
+		"visited":vm._bool(p.visited),"public":vm._bool(p.is_public),"served":vm._fx(p.served),
+		"last_net":vm._fx(p.last_net),"total":vm._fx(p.total)}
+	if p.business>=0 {
+		let b=r.businesses[p.business]
+		fields["business"]=vm._text(b.id)
+		fields["staff_need"]=vm._number(b.staff)
+		fields["expected"]=vm._fx(shop.commerce_expected_today(g,p))
+	}
+	let player=vm._at(args,1)
+	let record=shop.run_by(p)
+	if player.kind==vm.INTEGER&&record!=0&&player.n==_seat(g,record) {
+		let ammo=vm._record(h,{})
+		for count in p.stash_ammo {
+			vm._spend(h)?
+			units.append(h,ammo,vm._number(count))
+		}
+		fields["stash_cash"]=vm._fx(p.stash_cash)
+		fields["stash_ammo"]=ammo
+	}
+	return vm._record(h,fields)
+}
+
+fn _account(h:vm.Hook,g:game.Game,s:long) -> vm.Value {
+	if s<=0||s>=256 { return vm._nil() }
+	let slot=int(s)
+	if let a=shop.commerce_account(g,slot) {
+		return vm._record(h,{"id":vm._number(unchecked(long(a.id))),"cash":vm._fx(shop.commerce_cash(g,slot)),
+			"debt":vm._fx(a.debt),"limit":vm._fx(shop.commerce_credit_limit(g,slot)),"missed":vm._number(a.missed),
+			"day_net":vm._fx(a.day_net),"week_net":vm._fx(a.week_net),"last_week_net":vm._fx(a.last_week_net),
+			"last_rent":vm._fx(a.last_rent),"last_loan_payment":vm._fx(a.last_loan_payment),
+			"last_wages":vm._fx(a.last_wages),"cars":vm._number(len(a.cars))})
+	}
+	return vm._nil()
+}
+
+fn _kinds(h:vm.Hook,kinds:[str]) -> vm.Value! {
+	let list=vm._record(h,{})
+	for key in kinds {
+		vm._spend(h)?
+		units.append(h,list,vm._text(key))
+	}
+	return list
+}
+
+fn _catalog(h:vm.Hook,g:game.Game,r:shop.CommerceRules,offers:bool) -> vm.Value! {
+	let list=vm._record(h,{})
+	if offers {
+		for item in r.offers {
+			vm._spend(h)?
+			let fields={"id":vm._text(item.id),"name":vm._text(item.name),"price":vm._fx(item.price),"kinds":_kinds(h,item.kinds)?}
+			if item.weapon!="" {
+				fields["weapon"]=vm._text(item.weapon)
+				fields["ammo"]=vm._number(item.ammo)
+			}
+			if item.vehicle>=0 { fields["vehicle"]=vm._text(core.rules(g).types[item.vehicle].id) }
+			units.append(h,list,vm._record(h,fields))
+		}
+	} else {
+		for b in r.businesses {
+			vm._spend(h)?
+			units.append(h,list,vm._record(h,{"id":vm._text(b.id),"name":vm._text(b.name),
+				"setup":vm._fx(b.setup),"income":vm._fx(b.income_day),"cost":vm._fx(b.cost_day),
+				"staff":vm._number(b.staff),"wage":vm._fx(b.wage_week),"ticket":vm._fx(b.ticket),"kinds":_kinds(h,b.kinds)?}))
+		}
+	}
+	return list
+}
+
+// Same positions as CommerceOp. Borrow and repay take no premises argument.
+fn _op(key:str) -> int {
+	if key=="rent" { return 1 }
+	if key=="leave" { return 2 }
+	if key=="buy" { return 3 }
+	if key=="sell" { return 4 }
+	if key=="open" { return 5 }
+	if key=="close" { return 6 }
+	if key=="borrow" { return 7 }
+	if key=="repay" { return 8 }
+	if key=="hire" { return 9 }
+	if key=="fire" { return 10 }
+	if key=="manager" { return 11 }
+	if key=="purchase" { return 12 }
+	if key=="stash" { return 13 }
+	if key=="unstash" { return 14 }
+	if key=="stash_weapons" { return 15 }
+	if key=="take_weapons" { return 16 }
+	return 0
+}
+
+fn _deal(g:game.Game,name:str,args:[vm.Value],slot:int) -> [vm.Value]! {
+	let start=name=="commerce.param" ? 0 : 1
+	let key=vm._at(args,start)
+	let code=key.kind==vm.STRING ? _op(_key(key)) : 0
+	if code==0 { fail("commerce: unknown deal (rent, leave, buy, sell, open, close, borrow, repay, hire, fire, manager, purchase)") }
+	let op=shop.commerce_op_of(code)
+	let bank=op==shop.CommerceOp.Borrow||op==shop.CommerceOp.Repay
+	var premise=0
+	if !bank { premise=_index(g,vm._at(args,start+1))? }
+	let v=vm._at(args,start+(bank ? 1 : 2))
+	var value:long=0
+	if op==shop.CommerceOp.Open {
+		if v.kind!=vm.STRING { fail("commerce: business id (string) expected") }
+		value=shop.commerce_business(g,_key(v))
+	} else if op==shop.CommerceOp.Purchase {
+		if v.kind!=vm.STRING { fail("commerce: offer id (string) expected") }
+		value=shop.commerce_offer(g,_key(v))
+	} else if bank||op==shop.CommerceOp.Stash||op==shop.CommerceOp.Unstash {
+		value=vm._lookup_index("amount",v)?
+	}
+	if name=="commerce.param" {
+		if premise<0||value<0 { return [vm._number(-1)] }
+		return [vm._number(unchecked(long(code)|(long(premise&65535)<<8)|(value<<24)))]
+	}
+	if name=="commerce.can" {
+		let why=shop.commerce_refusal(g,slot,op,premise,value)
+		if why!="" { return [vm._bool(false),vm._text(why)] }
+		return [vm._bool(true)]
+	}
+	return [vm._bool(shop.commerce_act(g,slot,op,premise,value))]
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let rules=shop.commerce_rules(g)
+	if name=="commerce.active" { return [vm._bool(rules!=none)] }
+	let first=vm._at(args,0)
+	if name=="commerce.account" { return [_account(h,g,vm._lookup_index("player",first)?)] }
+	if rules==none {
+		if name=="commerce.clock"||name=="commerce.premise" { return [vm._nil()] }
+		if name=="commerce.count" { return [vm._number(0)] }
+		if name=="commerce.businesses"||name=="commerce.offers" { return [vm._record(h,{})] }
+		fail("the game has no commerce (rules \"commerce\")")
+	}
+	let r=pairs.the(rules)
+	if name=="commerce.clock" {
+		let day=shop.commerce_day(g)
+		return [vm._record(h,{"day":vm._number(day+1),"week":vm._number(day/r.week_days+1),
+			"weekday":vm._number(day%r.week_days+1),"time":vm._fx(num.part(num.of(g.tick%r.day_ticks),r.day_ticks))})]
+	}
+	if name=="commerce.count" { return [vm._number(len(pairs.the(shop.commerce_store(g)).premises))] }
+	if name=="commerce.premise" { return [_premise(h,g,r,args)?] }
+	if name=="commerce.offers"||name=="commerce.businesses" { return [_catalog(h,g,r,name=="commerce.offers")?] }
+	if name=="commerce.visit" { return [vm._bool(shop.commerce_visit(g,_index(g,first)?))] }
+	if name=="commerce.bind"||name=="commerce.unbind" {
+		let s=vm._lookup_index("slot",first)?
+		if name=="commerce.bind" {
+			let id=vm._lookup_index("account",vm._at(args,1))?
+			return [vm._bool(s>0&&s<256&&id>0&&shop.commerce_bind(g,int(s),u64(id)))]
+		}
+		if s>0&&s<256 { shop.commerce_unbind(g,int(s)) }
+		return []
+	}
+	if name=="commerce.sell_out" {
+		let id=vm._lookup_index("account",first)?
+		return [vm._bool(id>0&&shop.commerce_sell_out(g,u64(id)))]
+	}
+	if name=="commerce.param" { return _deal(g,name,args,0)? }
+	let slot=int(min(max(vm._lookup_index("player",first)?,0),255))
+	if name=="commerce.fine" {
+		shop.commerce_fine(g,slot,vm._coord(args,1,"amount")?)
+		return []
+	}
+	if name=="commerce.can"||name=="commerce.act" { return _deal(g,name,args,slot)? }
+	fail("unknown commerce query")
+}

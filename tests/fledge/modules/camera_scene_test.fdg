@@ -1,0 +1,138 @@
+use camera_order as order
+use ecs
+use ecs_world as world
+use fs
+use game/camera_scene as lens
+use game/pairs
+use game/scene_hierarchy as tree
+use game_data as data
+use world_cameras as cam
+
+fn _scene() -> lens.Scene = lens.scene(tree.hierarchy(world.world()))
+
+fn _pair() -> data.Node! = data.parse(@"{""version"":1,""cameras"":[
+	{""id"":5,""name"":""Overview"",""position"":[1,2,3],""camera"":{},""output"":{""kind"":""texture"",""key"":42,""width"":256,""height"":256},
+	""rig"":{""mode"":3,""enabled"":false,""distance"":12},""lens"":{""physicalFov"":true,""focalLengthMm"":85},""stack"":{""overlay"":true}},
+	{""id"":6,""camera"":{},""output"":{""kind"":""texture"",""key"":43,""width"":256,""height"":256}}
+]}")?
+
+// tests/render/camera_scene_asset.cpp
+test "camera scene project file, ECS presentation and authored round trip" {
+	let folder = fs.temp_dir()?
+	let s = _scene()
+	let ids: [ecs.Entity] = []
+	if let _ = lens.load_project(s,folder,ids) { assert false } else why { assert starts_with(why,"Camera asset not found: ") }
+	let file = fs.join(folder,"cameras.json")
+	fs.write(file,data.write(_pair()?))?
+	lens.load_project(s,folder,ids)?
+	fs.remove(folder)?
+	assert len(ids)==2&&s.names.data[0].name=="Overview"
+	let eyes = cam.sights(s.c,cam._at(0.0,0.0,0.0))
+	assert len(eyes)==2&&eyes[0].shot.place.x==1.0&&s.c.outputs.data[0].texture==42
+	assert s.c.rigs.data[0].mode==3&&!s.c.rigs.data[0].on&&s.c.rigs.data[0].distance==12.0
+	assert s.c.glasses.data[0].real_fov&&s.c.glasses.data[0].focal==85.0&&s.c.stacks.data[0].overlay
+	let saved = data.write(lens.to_json(s))
+	let next = _scene()
+	lens.load(next,data.parse(saved)?,[],2*256*256)?
+	assert data.write(lens.to_json(next))==saved
+	assert lens.dependencies(s,ids[0],[43])&&!lens.dependencies(s,ids[0],array(9,0))
+	let reads: [u64] = []
+	let first = pairs.the(lens.wish(s,ids[0],reads))
+	let last = pairs.the(lens.wish(s,ids[1],reads))
+	assert len(reads)==16&&first.layered&&first.mode==order.EVERY_FRAME&&last.rate==30
+	assert order._same(order.plan([first,last],reads,[],1,0.0),[2,1,0])
+	assert data.write(lens.to_json(s))==saved
+}
+
+fn _reject(j: data.Node,reason: str) -> ! {
+	let s = _scene()
+	if let _ = lens.load(s,j,[],lens.MAX_PIXELS) { assert false } else why { assert why==reason }
+	assert len(s.c.eyes.owner)==0&&len(s.h.w.entities.gens)==0
+	return
+}
+
+test "camera scene rejects duplicate IDs and invalid texture outputs before allocation" {
+	let j = _pair()?
+	let second = data.member(j,"cameras").items[1]
+	let o = data.member(second,"output")
+	lens._whole(second,"id",5)
+	_reject(j,"Duplicate/invalid camera id")?
+	lens._whole(second,"id",6)
+	lens._whole(o,"key",42)
+	_reject(j,"Duplicate camera texture output key")?
+	lens._whole(o,"key",43)
+	lens._whole(o,"height",0)
+	_reject(j,"Camera output width and height must both be set or both be 0")?
+	lens._whole(o,"width",0)
+	lens.load(_scene(),j,[],256*256)?
+	let s = _scene()
+	if let _ = lens.load(s,_pair()?,[],256*256+1) { assert false } else why { assert why=="Camera texture outputs exceed the total pixel budget" }
+	assert len(s.c.eyes.owner)==0&&len(s.h.w.entities.gens)==0
+	lens.load(s,_pair()?,[],2*256*256)?
+	assert len(s.c.eyes.owner)==2
+}
+
+test "camera scene rejected second attachment leaves no partial scene" {
+	let s = _scene()
+	let stale = world.create(s.h.w.entities)
+	let clean = world.create(s.h.w.entities)
+	assert tree.attach(s.h,stale,tree.identity())
+	world.destroy(s.h.w,stale)
+	world.destroy(s.h.w,clean)
+	let made = [ecs.nobody()]
+	if let _ = lens.load(s,_pair()?,made,lens.MAX_PIXELS) { assert false } else why { assert why=="Scene hierarchy rejected camera entity" }
+	assert len(made)==1&&len(s.c.eyes.owner)==0&&len(s.h.local.rows.owner)==0
+	let retry = world.create(s.h.w.entities)
+	assert retry.index==clean.index&&tree.attach(s.h,retry,tree.identity())
+}
+
+test "camera scene follow presets shoulder rail shake and exposure" {
+	let j = data.parse(@"{""version"":1,""cameras"":[{""id"":1,""camera"":{""visibleMask"":-1,""priority"":20000},
+		""update"":{""mode"":99,""rateHz"":0,""everyNFrames"":99999},""viewport"":{""enabled"":true},
+		""follow"":{""preset"":""follow-speed"",""distance"":25,""bounds"":[-5,0,20,30]},
+		""shoulder"":{""radius"":0.5,""returnWhileMoving"":true},
+		""lens"":{""driveExposure"":true,""driveDepthOfField"":true,""exposureCompensation"":2,""circleOfConfusionMm"":0.125},
+		""rail"":{""points"":[[0,0,0],[1,2,3]],""interpolation"":""catmullRom"",""ease"":""inOut"",""constantSpeed"":true},
+		""shake"":{""style"":""noise"",""seed"":4294967295}}]}")?
+	let s = _scene()
+	lens.load(s,j,[],lens.MAX_PIXELS)?
+	assert s.c.eyes.data[0].seen==4294967295&&s.c.eyes.data[0].priority==10000
+	let u = s.updates.data[0]
+	assert u.mode==4&&u.rate==1&&u.every==65535
+	let f = s.c.follows.data[0]
+	assert f.pitch==90.0&&f.speed_to==18.0&&f.distance==25.0&&f.bounds&&f.least_x==-5.0
+	assert s.c.shoulders.data[0].rests_moving&&s.c.shakes.data[0].seed==4294967295
+	let text = data.write(lens.to_json(s))
+	let restored = _scene()
+	lens.load(restored,data.parse(text)?,[],lens.MAX_PIXELS)?
+	assert restored.drives.data[0].exposure&&restored.drives.data[0].depth&&restored.drives.data[0].circle==0.125
+	assert restored.c.rails.data[0].even&&restored.c.rails.data[0].points[1].z==3.0
+	assert data.write(lens.to_json(restored))==text
+	let item = data.member(j,"cameras").items[0]
+	lens._word(data.member(item,"follow"),"preset","unknown")
+	_reject(j,"camera: unknown preset 'unknown'")?
+	data.put(item,"follow",data.parse(@"{""bounds"":[2,0,1,1]}")?)
+	_reject(j,"Invalid camera follow bounds")?
+	data.put(item,"follow",data.nothing())
+	lens._whole(data.member(item,"shoulder"),"fov",179)
+	_reject(j,"Invalid camera shoulder values")?
+	data.put(item,"shoulder",data.nothing())
+	lens._whole(data.member(item,"rail"),"duration",0)
+	_reject(j,"Camera rail duration must be positive")?
+	data.put(item,"rail",data.nothing())
+	lens._whole(data.member(item,"shake"),"seed",-1)
+	_reject(j,"Invalid camera shake seed")?
+}
+
+test "camera scene count clip and lens limits" {
+	let j = _pair()?
+	let list = data.member(j,"cameras")
+	let item = list.items[1]
+	data.put(item,"camera",data.parse(@"{""near"":4,""far"":4}")?)
+	_reject(j,"Invalid camera clip/projection")?
+	data.put(item,"camera",data.new_object())
+	data.put(item,"lens",data.parse(@"{""circleOfConfusionMm"":-1}")?)
+	_reject(j,"Invalid lens circle of confusion")?
+	list.items = map(range(0,257),i=>item)
+	_reject(j,"Invalid Nemi camera scene version/count")?
+}

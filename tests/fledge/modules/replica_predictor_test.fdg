@@ -1,0 +1,159 @@
+// Adapted from tests/replica/replica_tests.cpp, predictor_reconciles_with_toy_step.
+use encoding
+use net_conn as net
+use replica_authority as server
+use replica_guest as client
+use replica_layout as wire
+use replica_predictor as pred
+use replica_schema as schema
+
+fn _player() -> schema.Schema! {
+	let defs=schema.schema()
+	let d=schema.definition("player")
+	d.position=0; d.priority=4.0
+	var pos=schema.field_def(wire.OF_VEC3)
+	pos.low= -2048.0; pos.high=2048.0; pos.smooth=true
+	var turn=schema.field_def(wire.OF_QUAT)
+	turn.precision=0.0; turn.smooth=true
+	var hp=schema.field_def(wire.OF_INT)
+	hp.high=100.0
+	d.names=["pos","rot","hp","name"]
+	d.fields=[pos,turn,hp,schema.field_def(wire.OF_STRING)]
+	let kind=schema.add(defs,d)?
+	assert kind==0
+	return defs
+}
+
+fn _join(s:server.Server,mine:[int],slot:int) {
+	mine[0]=server.create(s,0)
+	server.set_owner(s,mine[0],slot)
+}
+
+fn _step(v:wire.ReplicaValue,x:f32) -> wire.ReplicaValue {
+	var after=v
+	after.x+=x
+	return after
+}
+
+fn _apply(s:server.Server,id:int,b:[u8]) {
+	if len(b)!=4 { return }
+	let x=f32(encoding.f32_from_bits(encoding.get_le(b,0,4)))
+	server.set(s,id,0,schema.number(_step(server.value_of(s,id,0).number,x)))
+}
+
+fn _frame(s:server.Server,g:client.Client,ticks:int) {
+	let now=1000+ticks*1000/60
+	server.poll(s,now)
+	server.tick(s)
+	server.broadcast(s,now)
+	client.poll(g,now)
+}
+
+fn _correction(a,b:wire.ReplicaValue) -> f32 = abs(a.x-b.x)
+
+test "replica predictor reconciles a server teleport and queued inputs" {
+	let defs=_player()?
+	let s=server.server(defs,server.defaults())
+	let link=net.usual_pair()
+	link.delay=50
+	link.uneven=10
+	let pair=net.pair(link)
+	assert server.attach(s,pair[0],1000)==1
+	let g=client.client(defs,pair[1],client.defaults())
+	let mine=[0]
+	s.join=slot=>_join(s,mine,slot)
+	s.input=(slot,seq,b)=>_apply(s,mine[0],b)
+	for t in 1..21 { _frame(s,g,t) }
+	let id=mine[0]
+	assert client.ready(g)&&client.exists(g,id)&&client.owner_of(g,id)==client.slot(g)
+	let p=pred.begin(client.latest(g,id,0).number,_step)
+	var seen=client.latest_tick(g)
+	var worst=f32(0.0)
+	var teleport=f32(0.0)
+	var total=f32(0.0)
+	let b:[u8]=array(4,0)
+	for f in 0..400 {
+		let x=(f/50)%2==1 ? f32(0.25) : f32(-0.1)
+		encoding.put_le(b,0,encoding.f32_bits(f64(x)),4)
+		pred.local(p,client.send_input(g,b),x)
+		total+=x
+		if f==300 {
+			server.set(s,id,0,schema.number(_step(server.value_of(s,id,0).number,5.0)))
+		}
+		_frame(s,g,21+f)
+		if client.latest_tick(g)!=seen {
+			seen=client.latest_tick(g)
+			let d=pred.reconcile(p,client.latest(g,id,0).number,client.last_applied_input(g),_correction)
+			if f<300 { worst=max(worst,d) } else { teleport=max(teleport,d) }
+		}
+	}
+	assert worst<0.011
+	assert teleport>4.9&&teleport<5.1
+	assert abs(pred.state(p).x-(total+5.0))<0.05
+	assert pred.pending(p)<16
+	client.close(g)
+	server.close(s)
+}
+
+fn _digit(n,d:int) -> int = n*10+d
+fn _delta(a,b:int) -> int = a-b
+
+test "replica predictor drops only the acknowledged prefix across sequence wrap" {
+	let p=pred.begin(0,_digit)
+	pred.local(p,4294967294,1)
+	pred.local(p,4294967295,2)
+	pred.local(p,0,3)
+	pred.local(p,1,4)
+	assert pred.state(p)==1234
+	assert pred.reconcile(p,5,4294967294,_delta)==1234-5234
+	assert pred.pending(p)==3
+	assert pred.reconcile(p,6,0,_delta)==5234-64
+	assert pred.pending(p)==1
+	assert pred.reconcile(p,6,0,_delta)==0
+	assert pred.reconcile(p,7,1,_delta)==64-7
+	assert pred.pending(p)==0
+	pred.local(p,0x80000000,1)
+	assert pred.reconcile(p,8,0,_delta)==71-8&&pred.pending(p)==0
+	pred.local(p,5,1)
+	pred.local(p,3,2)
+	assert pred.reconcile(p,0,3,_delta)==812-12&&pred.pending(p)==2
+	pred.reset(p,9)
+	assert pred.state(p)==9&&pred.pending(p)==0
+}
+
+fn _add(s,b:[int]) -> [int] {
+	s[0]+=b[0]
+	return s
+}
+
+fn _copy(a:[int]) -> [int] = a[..]
+fn _same(a,b:[int]) -> bool = a[0]==b[0]
+
+test "replica predictor owns mutable snapshots and input copies" {
+	let source=[5]
+	let action=[2]
+	let p=pred.owned(source,_add,_copy,_copy)
+	pred.local(p,1,action)
+	action[0]=9
+	assert source[0]==5&&pred.state(p)[0]==7
+	assert pred.reconcile(p,source,0,_same)
+	assert source[0]==5&&pred.state(p)[0]==7
+	pred.reset(p,source)
+	source[0]=42
+	assert pred.state(p)[0]==5&&pred.pending(p)==0
+}
+
+fn _sum(n,d:int) -> int = n+d
+
+test "replica predictor compacts replayed inputs without losing an unacknowledged tail" {
+	let p=pred.begin(0,_sum)
+	for i in 1..8193 {
+		pred.local(p,i,i%2)
+		if i>12 {
+			assert pred.reconcile(p,(i-12+1)/2,i-12,_delta)==0
+			assert pred.pending(p)==12&&len(p.inputs)<24&&len(p.seq)==len(p.inputs)
+		}
+	}
+	assert pred.state(p)==4096
+	assert pred.reconcile(p,4096,8192,_delta)==0&&pred.pending(p)==0
+}

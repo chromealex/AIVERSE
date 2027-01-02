@@ -1,0 +1,39 @@
+// Vehicles.cpp returns an independent snapshot sorted by entity index.
+// ActorVehicles.cpp resolves contacts in that same order before damage.
+use game/game
+use game/num
+use game/pools
+use game/vehicles
+use people_places
+
+test "vehicle snapshot survives removal and index reuse without reordering packed rows" {
+	let g = game.new_game()
+	assert len(vehicles.vehicle_entities(g))==0
+	for i in 0..5 { pools.place(g.vehicle_drive,pools.Entity {index:i,gen:1},vehicles.new_vehicle_drive()) }
+	let initial = vehicles.vehicle_entities(g)
+	pools.drop(g.vehicle_drive,initial[1])
+	pools.place(g.vehicle_drive,pools.Entity {index:1,gen:2},vehicles.new_vehicle_drive())
+	let live = vehicles.borrowed_entities(g)
+	let snapshot = vehicles.vehicle_entities(g)
+	for i in 0..5 {
+		assert initial[i].index==i&&initial[i].gen==1
+		assert live[i]==snapshot[i]&&live[i].index==i
+		assert live[i].gen==(i==1 ? 2 : 1)
+	}
+	assert g.vehicle_drive.owner[1].index==4
+	assert g.vehicle_drive.owner[4].index==1
+	pools.drop(g.vehicle_drive,snapshot[0])
+	assert snapshot[0].index==0&&len(snapshot)==5
+}
+
+test "three-circle contact separates coincident cars and ignores ramps and touching edges" {
+	let z = num.zero()
+	let one = num.one()
+	let out = array(3,z)
+	assert people_places.car_contact(out,z,z,z,z,one,one,z,z,z,z,one,one)
+	assert out[0]==z&&out[1]== -one&&out[2]==num.of(2)
+	assert !people_places.car_contact(out,z,z,z,z,one,one,z,num.of(3),z,z,one,one)
+	assert !people_places.car_contact(out,z,z,z,z,one,one,num.of(2),z,z,z,one,one)
+	assert people_places.car_contact(out,z,z,z,z,one,one,one,num.of(2),z,z,one,one)
+	assert out[0]== -one&&out[1]==z&&out[2]==one
+}

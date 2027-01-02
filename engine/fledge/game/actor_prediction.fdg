@@ -1,0 +1,124 @@
+// Session.cpp Client::syncGridColliders and predict. The replica never runs
+// an authority tick. Only the local seat and its collision world are advanced.
+use archive as io
+use game/actor_host as host
+use game/actor_land as land
+use game/actor_modes as modes
+use game/actor_people as people
+use game/actor_play as play
+use game/actor_wire as wire
+use game/num
+use game/shared_match as shared
+use match_people as m
+use snapshot_delta as delta
+use world_solids
+
+struct Input { seq:long, args:[long] }
+struct State { h:host.Host, buildings:[long], pending:[Input] }
+
+fn begin(h:host.Host) -> State = State { h, buildings:[], pending:[] }
+
+fn prepare(p:State,latest:wire.Snapshot?) {
+	let h = p.h
+	if h.land==none { return }
+	if let v = latest {
+		for k in 1..v.characters.count+1 {
+			if v.characters.id1[(k-1)*m.ID1]==v.slot {
+				land.prepare_client(h,people.pos(h.people,v.slot),people.pos(v.characters,k))
+				return
+			}
+		}
+	}
+	let spawn = people.three(h.spawns,0)
+	land.prepare_client(h,spawn,spawn)
+}
+
+// Both lists are sorted by entity index. Retire missing ids before new
+// inserts so a removed building cannot obstruct the next predicted step.
+fn sync(p:State,grid:[shared.GridObject]) {
+	let now:[long] = []
+	for o in grid {
+		if o.flags&shared.SOLID!=0&&o.body.structure { push(now,host.BUILDINGS+o.entity.index) }
+	}
+	let h = p.h
+	var i = 0
+	for id in p.buildings {
+		while i<len(now)&&now[i]<id { i+=1 }
+		if i>=len(now)||now[i]!=id { world_solids.erase(h.solids,id) }
+	}
+	for o in grid {
+		if o.flags&shared.SOLID==0||!o.body.structure { continue }
+		let id = host.BUILDINGS+o.entity.index
+		let at = 6*world_solids.row(h.solids,id)
+		if at>=0 {
+			if people.three(h.solids.sides,at)==o.body.min_&&people.three(h.solids.sides,at+3)==o.body.max_ { continue }
+			world_solids.erase(h.solids,id)
+		}
+		assert host.put_box(h,id,o.body.min_,o.body.max_)
+	}
+	p.buildings = now
+}
+
+fn _predict(h:host.Host,v:wire.Snapshot,args:[long]) {
+	if h.land!=none {
+		let radius = h.rules.motor.sprint/num.of(h.rules.rate)+num.of(8)
+		if !land.covers_around(h,people.pos(h.people,v.slot),radius) { return }
+	}
+	if let s = v.standing { if s.dive!=3 { return } }
+	let k = v.slot
+	let c = h.people
+	if people.vehicle(c,k)!=0 { return }
+	c.keys[(k-1)*m.KEYS+m.I_YAW] = num.from_steps(args[2])
+	c.keys[(k-1)*m.KEYS+m.I_PITCH] = num.from_steps(args[3])
+	play.motor(h,k,int(args[0]),int(args[1]),int(args[4]),int(args[6]))
+	if people.health(c,k)<=0 { return }
+	let height = host.tall(h,k)
+	let pos = [people.pos(c,k)]
+	for o in v.grid {
+		if o.flags&shared.SOLID!=0 { play.out_of(h,pos,o.body,height) }
+	}
+	people.set_pos(c,k,pos[0])
+}
+
+fn submit(p:State,v:wire.Snapshot,seq:long,args:[long]) {
+	push(p.pending,Input {seq,args})
+	_predict(p.h,v,args)
+}
+
+fn _record(r:delta.Records,key:long) -> io.Archive {
+	let i = delta.place(r,key)
+	return io.reader(r.bytes[delta.start(r,i)..r.ends[i]])
+}
+
+// Read the validated record into private storage. Sparse character order in
+// the view may differ from the actual slot. Never mutate the confirmed view.
+fn reconcile(p:State,v:wire.Snapshot,r:delta.Records) {
+	sync(p,v.grid)
+	let k = v.slot
+	people.person(_record(r,wire.CHAR+k),p.h.people,k)
+	if let s = p.h.modes {
+		let fresh = modes.new_ways()
+		if v.locomotion!=none { modes.bytes(_record(r,wire.MOVEMENT),fresh) }
+		else { fresh.life = people.life(p.h.people,k) }
+		s.who[k-1] = fresh
+	}
+	var n = 0
+	while n<len(p.pending)&&p.pending[n].seq<=v.ack { n+=1 }
+	if n>0 { p.pending = p.pending[n..] }
+	for input in p.pending { _predict(p.h,v,input.args) }
+}
+
+// Session.cpp drops all speculation on disconnect. Restore the confirmed
+// character by visible slot, which need not be the packed row number.
+fn discard(p:State,latest:wire.Snapshot?) {
+	p.pending=[]
+	if let v=latest {
+		for i in 0..v.characters.count {
+			if v.characters.id1[i*m.ID1]!=v.slot { continue }
+			let a=io.writer()
+			people.person(a,v.characters,i+1)
+			people.person(io.reader(a.data),p.h.people,v.slot)
+			return
+		}
+	}
+}

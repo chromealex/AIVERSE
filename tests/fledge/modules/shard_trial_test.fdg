@@ -1,0 +1,73 @@
+use ecs
+use ecs_world as ew
+use game/num
+use game/vec
+use game/pairs
+use game/shard_trial as trial
+use game/world_shard as w
+
+fn _tick(ids:[u64]) -> w.Tick[trial.Crowd] {
+	let r=trial.rules(trial.crowd())
+	let c=r.world()
+	let seen=r.world()
+	let owned:{u64:ecs.Entity}={}
+	let list:[w.Neighbour]=[]
+	let zero=vec.new_v3()
+	for id in ids {
+		let e=ew.create(c.ecs.entities)
+		let copy=ew.create(seen.ecs.entities)
+		owned[id]=e
+		let actor=trial.Walker {at:zero,speed:zero,goal:zero,stage:3,leaving:id==2 ? 3 : 0}
+		ew.put(c.walkers,e,actor)
+		ew.put(seen.walkers,copy,actor)
+		ew.put(c.purses,e,trial.Purse {coins:11,given:0,got:0})
+		push(list,w.Neighbour {id,at:zero,entity:copy})
+	}
+	return w.begin(0,c,seen,c.ecs.entities,owned,ids,list,r.halo)
+}
+
+test "Shard trial preserves component boundaries and ghost privacy" {
+	let r=trial.rules(trial.crowd())
+	let t=_tick([1])
+	assert r.components[0].visible&&!r.components[1].visible
+	let e=t.owned[1]
+	for part in r.components {
+		let b=pairs.the(part.write(t.world,e))
+		let copy=ew.create(t.world.ecs.entities)
+		assert !part.read(t.world,copy,b[0..len(b)-1])
+		assert part.write(t.world,copy)==none
+		assert part.read(t.world,copy,b)
+		push(b,0)
+		assert !part.read(t.world,copy,b)
+		assert len(pairs.the(part.write(t.world,copy)))==len(b)-1
+	}
+}
+
+test "Shard trial departure transfers all coins to first eligible neighbour" {
+	let r=trial.rules(trial.crowd())
+	let t=_tick([1,2])
+	r.step(t)
+	assert t.fault==""&&len(t.removed)==1&&t.removed[0]==2
+	assert t.world.walkers.data[0].speed.x==num.ratio(1,5)
+	assert t.world.walkers.data[1].speed.x== -num.ratio(1,5)
+	assert t.seen.walkers.data[1].leaving==3
+	for effect in t.effects {
+		assert effect.target==1&&effect.source==2
+		r.apply(t,1,t.owned[1],effect)
+	}
+	let p=t.world.purses.data[0]
+	assert p.coins==22&&p.got==11
+}
+
+test "Shard trial birth splits an odd purse without losing the parent" {
+	let r=trial.rules(trial.crowd())
+	let t=_tick([3013])
+	r.step(t)
+	assert t.fault==""&&len(t.fresh)==1
+	let child=t.fresh[keys(t.fresh)[0]]
+	assert t.world.purses.data[ew.row(t.world.purses,child)].coins==5
+	assert t.world.purses.data[0].coins==6
+	assert trial._at(t.world,child).stage==0
+	assert trial._at(t.world,child).at.x==num.one()
+	assert t.world.walkers.data[0].stage==4
+}

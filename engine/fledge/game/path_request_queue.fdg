@@ -1,5 +1,6 @@
 use game/game
 use game/map_grid
+use game/map_ways
 use game/pairs
 use game/vec
 
@@ -56,6 +57,8 @@ struct PathRequestQueue2 {
 	cfg: PathQueueConfig
 	pending: [Request2]
 	active: [Active2]
+	cache: [SavedPath]
+	spare: [map_ways.MapRows]
 	next_id: long
 	clock: u64
 }
@@ -67,7 +70,7 @@ struct Active {
 	work: long
 }
 
-struct Request2 {
+value struct Request2 {
 	id: long
 	key: map_grid.MapPathKey
 	priority: int
@@ -130,6 +133,7 @@ fn become_request(x, from: Request) {
 
 fn new_path_request_queue2() -> PathRequestQueue2 {
 	return PathRequestQueue2 {
+		cache: [], spare: [],
 		hits: 0,
 		misses: 0,
 		evictions: 0,
@@ -141,6 +145,8 @@ fn new_path_request_queue2() -> PathRequestQueue2 {
 		clock: 0
 	}
 }
+
+struct SavedPath { key: map_grid.MapPathKey, answer: Entry }
 
 struct PathRequestQueueEntry {
 	found: bool
@@ -242,8 +248,7 @@ fn configure(me: PathRequestQueue, cfg: PathQueueConfig) {
 	trim_(me)
 }
 
-fn clear_cache(me: PathRequestQueue2) {
-}
+fn clear_cache(me: PathRequestQueue2) { pairs.clear(me.cache) }
 
 fn path_request_queue_make_path_request_queue(cfg: PathQueueConfig) -> PathRequestQueue2 {
 	let me = new_path_request_queue2()
@@ -263,6 +268,7 @@ fn path_request_queue_configure(me: PathRequestQueue2, cfg: PathQueueConfig) {
 		me.cfg.max_active = 1
 	}
 	path_request_queue_trim(me)
+	while len(me.spare)>me.cfg.max_active { pop(me.spare) }
 }
 
 // deep
@@ -276,8 +282,14 @@ fn trim_(me: PathRequestQueue) {
 		me.evictions += 1
 	}
 }
-// Ways over the map grid keep no answers here.
-fn path_request_queue_trim(me: PathRequestQueue2) {}
+fn path_request_queue_trim(me: PathRequestQueue2) {
+	while len(me.cache)>me.cfg.cache_entries {
+		var victim = 0
+		for k in 1..len(me.cache) { if me.cache[k].answer.last_use<me.cache[victim].answer.last_use { victim = k } }
+		remove(me.cache, victim)
+		me.evictions += 1
+	}
+}
 fn path_request_queue_find(me: PathRequestQueue, k: long, version: u64) -> Entry? {
 	if me.cfg.cache_entries==0 { return none }
 	if !has(me.cache, k)||me.cache[k].version!=version {
@@ -292,4 +304,264 @@ fn path_request_queue_find(me: PathRequestQueue, k: long, version: u64) -> Entry
 	me.clock += 1
 	me.cache[k].last_use = me.clock
 	return me.cache[k]
+}
+
+// MapGrid jobs use exact Q16 endpoints, clearance and the soft overlay.
+// navigation/queue uses pairs of cell indices and cannot address these jobs.
+enum Status { Unknown, Pending, Running }
+
+fn status(q: PathRequestQueue2, id: long) -> Status {
+	for r in q.pending { if r.id==id { return Status.Pending } }
+	for a in q.active { if a.req.id==id { return Status.Running } }
+	return Status.Unknown
+}
+
+fn cancel(q: PathRequestQueue2, id: long) -> bool {
+	for i in 0..len(q.pending) {
+		if q.pending[i].id==id { remove(q.pending,i); return true }
+	}
+	for i in 0..len(q.active) {
+		if q.active[i].req.id==id { remove(q.active,i); return true }
+	}
+	return false
+}
+
+fn set_priority(q: PathRequestQueue2, id: long, priority: int) -> bool {
+	for i in 0..len(q.pending) { if q.pending[i].id==id { q.pending[i].priority = priority; return true } }
+	for a in q.active { if a.req.id==id { a.req.priority = priority; return true } }
+	return false
+}
+
+fn clear(q: PathRequestQueue2) {
+	pairs.clear(q.pending)
+	pairs.clear(q.active)
+	pairs.clear(q.spare)
+	clear_cache(q)
+}
+
+fn submit_path(q: PathRequestQueue2, key: map_grid.MapPathKey, priority: int, tick: u64) -> long {
+	let id = q.next_id
+	q.next_id = (id+1)&4294967295
+	push(q.pending, Request2 {id,key,priority,submit_tick:tick,cacheable:key.soft==0})
+	return id
+}
+
+fn copy_queue(q: PathRequestQueue2) -> PathRequestQueue2 {
+	let other = path_request_queue_make_path_request_queue(q.cfg)
+	other.hits = q.hits
+	other.misses = q.misses
+	other.evictions = q.evictions
+	other.stale = q.stale
+	other.next_id = q.next_id
+	other.clock = q.clock
+	for r in q.pending { push(other.pending,r) }
+	for a in q.active { push(other.pending,a.req) }
+	for c in q.cache {
+		let e = c.answer
+		push(other.cache,SavedPath {key:c.key,answer:Entry {result:e.result[..],found:e.found,version:e.version,last_use:e.last_use}})
+	}
+	return other
+}
+
+fn _same(a,b: map_grid.MapPathKey) -> bool =
+	a.from.x==b.from.x&&a.from.z==b.from.z&&a.to.x==b.to.x&&a.to.z==b.to.z&&
+	a.from.y==b.from.y&&a.to.y==b.to.y&&a.max_nodes==b.max_nodes&&
+	a.layer==b.layer&&a.clearance==b.clearance&&a.soft==b.soft
+
+fn _aged(r: Request2, tick: u64, aging: long) -> long {
+	if aging==0||tick<=r.submit_tick { return long(r.priority) }
+	return unchecked(long(r.priority)+long((tick-r.submit_tick)/u64(aging)))
+}
+
+fn _earlier(a,b: Request2, tick: u64, aging: long) -> bool {
+	let x = _aged(a,tick,aging)
+	let y = _aged(b,tick,aging)
+	if x!=y { return x>y }
+	if a.submit_tick!=b.submit_tick { return a.submit_tick<b.submit_tick }
+	return a.id<b.id
+}
+
+// A caller that consumes each batch before the next tick can retain
+// its output storage. Answers never alias the queue's cached waypoints.
+struct Batch {
+	answers: [Completion]
+	used: int
+}
+
+fn _hit(q: PathRequestQueue2,r: Request2,e: Entry,tick: u64,out: Batch) {
+	q.hits += 1
+	let i = out.used
+	out.used += 1
+	if i==len(out.answers) {
+		push(out.answers,Completion {id:r.id,result:e.result[..],found:e.found,submit_tick:r.submit_tick,done_tick:tick,work:0,cached:true})
+		return
+	}
+	let c = out.answers[i]
+	c.id = r.id
+	c.found = e.found
+	c.submit_tick = r.submit_tick
+	c.done_tick = tick
+	c.work = 0
+	c.cached = true
+	if len(c.result)!=len(e.result) { c.result = e.result[..] }
+	else { for k in 0..len(c.result) { c.result[k] = e.result[k] } }
+}
+
+fn _lookup(q: PathRequestQueue2,r: Request2,version,tick: u64,out: Batch) -> bool {
+	if !r.cacheable||q.cfg.cache_entries==0 { return false }
+	for k in 0..len(q.cache) {
+		let c = q.cache[k]
+		if !_same(c.key,r.key) { continue }
+		let e = c.answer
+		if e.version==version {
+			// Keep recurring agent batches in submission order without
+			// changing LRU ages. No ordering is exposed by this cache.
+			let slot = out.used
+			if slot<len(q.cache)&&slot!=k {
+				q.cache[k] = q.cache[slot]
+				q.cache[slot] = c
+			}
+			q.clock += 1
+			e.last_use = q.clock
+			_hit(q,r,e,tick,out)
+			return true
+		}
+		remove(q.cache,k)
+		q.stale += 1
+		break
+	}
+	q.misses += 1
+	return false
+}
+
+// The completing request is already out of the active list. Match the
+// native order for duplicates, including work already spent on a sibling.
+fn _complete(q: PathRequestQueue2,a: Active2,tick: u64,out: Batch) {
+	let r = a.req
+	let job = pairs.the(a.job)
+	_recycle(q,job)
+	let answer = Completion {id:r.id,result:job.out,found:job.found,submit_tick:r.submit_tick,done_tick:tick,work:max(a.work,1),cached:false}
+	if out.used<len(out.answers) { out.answers[out.used] = answer }
+	else { push(out.answers,answer) }
+	out.used += 1
+	if !r.cacheable||q.cfg.cache_entries==0 { return }
+	q.clock += 1
+	let e = Entry {result:job.out[..],found:job.found,version:a.version,last_use:q.clock}
+	push(q.cache,SavedPath {key:r.key,answer:e})
+	path_request_queue_trim(q)
+	var i = 0
+	while i<len(q.active) {
+		let other = q.active[i].req
+		if other.cacheable&&_same(other.key,r.key) {
+			_hit(q,other,e,tick,out)
+			remove(q.active,i)
+		} else { i++ }
+	}
+	i = 0
+	while i<len(q.pending) {
+		let other = q.pending[i]
+		if other.cacheable&&_same(other.key,r.key) {
+			_hit(q,other,e,tick,out)
+			remove(q.pending,i)
+		} else { i++ }
+	}
+}
+
+// A completed job no longer owns any cell marks. A new search advances
+// the round before reading them. Keep at most one row set per lane.
+fn _recycle(q: PathRequestQueue2,j: map_grid.MapPathJob) {
+	if len(j.own_rows.cost)>0&&len(q.spare)<q.cfg.max_active&&j.own_rows.now<4294967295 {
+		push(q.spare,j.own_rows)
+	}
+}
+
+fn _start(g: map_grid.MapGrid,a: Active2,version: u64,budget: [long]) -> bool {
+	let j = map_grid.path_job_of(a.req.key)
+	let q = g.path_requests
+	if let prev = a.job { _recycle(q,prev) }
+	if len(q.spare)>0 {
+		j.own_rows = q.spare[len(q.spare)-1]
+		pop(q.spare)
+	}
+	a.job = j
+	a.version = version
+	var done = map_grid.begin_path(g,j,none)
+	var spent: long = 1
+	if !done&&j.soft {
+		map_grid.step_path(g,j,2147483647)
+		spent += j.q.looked
+		done = true
+	}
+	a.work = (a.work+spent)&4294967295
+	budget[0] = max(long(0),budget[0]-spent)
+	return done
+}
+
+fn tick_jobs(g: map_grid.MapGrid,tick,version: u64,out: Batch) {
+	let q = g.path_requests
+	out.used = 0
+	if len(q.pending)==0&&len(q.active)==0 { return }
+	if len(q.active)==0 {
+		// No restart can populate the cache before this pass.
+		_pending(q,tick,version,out)
+		if len(q.pending)==0 { return }
+	}
+	let budget = [q.cfg.budget_per_tick]
+	let restart = len(q.active)>0
+	var i = 0
+	while i<len(q.active) {
+		let a = q.active[i]
+		if a.version!=version&&_start(g,a,version,budget) {
+			remove(q.active,i)
+			_complete(q,a,tick,out)
+		} else { i++ }
+	}
+	if restart { _pending(q,tick,version,out) }
+	let aging = q.cfg.aging_ticks
+	pairs.sort_with(q.pending,(a,b)=>_earlier(a,b,tick,aging))
+	while budget[0]>0 {
+		while len(q.active)<q.cfg.max_active&&len(q.pending)>0&&budget[0]>0 {
+			let r = q.pending[0]
+			remove(q.pending,0)
+			if _lookup(q,r,version,tick,out) { continue }
+			let a = Active2 {req:r,job:none,version,work:0}
+			if _start(g,a,version,budget) { _complete(q,a,tick,out) }
+			else { push(q.active,a) }
+		}
+		if len(q.active)==0||budget[0]==0 { break }
+		pairs.sort_with(q.active,(a,b)=>_earlier(a.req,b.req,tick,aging))
+		let a = q.active[0]
+		let j = pairs.the(a.job)
+		let before_ = j.q.looked
+		let done = map_grid.step_path(g,j,int(min(budget[0],2147483647)))
+		let spent = long(j.q.looked-before_)
+		a.work = (a.work+spent)&4294967295
+		if !done { break }
+		budget[0] = max(long(0),budget[0]-spent)
+		remove(q.active,0)
+		_complete(q,a,tick,out)
+	}
+}
+
+fn _pending(q: PathRequestQueue2,tick,version: u64,out: Batch) {
+	var keep = 0
+	for k in 0..len(q.pending) {
+		let r = q.pending[k]
+		// The same agent order often comes back on subsequent ticks.
+		// An exact key and world version are still required.
+		if k<len(q.cache)&&r.cacheable&&q.cfg.cache_entries>0 {
+			let c = q.cache[k]
+			if c.answer.version==version&&_same(c.key,r.key) {
+				q.clock += 1
+				c.answer.last_use = q.clock
+				_hit(q,r,c.answer,tick,out)
+				continue
+			}
+		}
+		if !_lookup(q,r,version,tick,out) {
+			if k!=keep { q.pending[keep] = r }
+			keep++
+		}
+	}
+	while len(q.pending)>keep { pop(q.pending) }
 }

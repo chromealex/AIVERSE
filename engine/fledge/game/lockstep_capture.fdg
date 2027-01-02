@@ -1,0 +1,40 @@
+// Live match access stays outside the offline report codec.
+use game/digest
+use game/hash_sections
+use game/match_run as sim
+use game/replay
+use game/lockstep_reports as reports
+
+fn capture(r:sim.Run,build,name:str,detail:int,keep,with_values:bool) -> reports.Report {
+	let raw=digest.new_hasher()
+	raw.by_parts=true
+	sim.hash(r,raw,true)
+	let names:[u8]=[]
+	let rows=hash_sections.collect(raw.said,detail,with_values,names)
+	let state:[u8]=keep ? sim.write(r) : []
+	let checksum = len(state)>=8 ? reports.snapshot_sum(state) : unchecked(u64(sim.checksum(r)))
+	return reports.assemble(r.g.tick,checksum,0,r.seed,detail,build,name,
+		names,state,rows.parts,rows.labels,rows.values,with_values)
+}
+
+fn identify(r:reports.Report,rep:replay.Replay) {
+	r.head.data_hash=unchecked(u64(rep.data_sum))
+	r.head.seed=rep.seed
+}
+
+// Desync.cpp submits input to the offline simulation. TimeTravel.cpp
+// instead injects recorded frames with their original sequence and tick.
+fn from_replay(rep:replay.Replay,build:str,at:long,make:fn(replay.Replay)->sim.Run!,detail:int,keep,with_values:bool) -> reports.Report! =
+	from_named_replay(rep,build,"",at,make,detail,keep,with_values)
+
+fn from_named_replay(rep:replay.Replay,build,name:str,at:long,make:fn(replay.Replay)->sim.Run!,detail:int,keep,with_values:bool) -> reports.Report! {
+	let why=replay.why_not_here(rep,build)
+	if why!="" { fail(why) }
+	let r=make(rep)?
+	if !r.ready { fail("cannot build the simulation for this replay") }
+	replay.submit_recorded(r,rep)
+	while r.g.tick<min(at,rep.end) { if !sim.step(r) { fail("cannot step match") } }
+	let report=capture(r,build,name,detail,keep,with_values)
+	identify(report,rep)
+	return report
+}

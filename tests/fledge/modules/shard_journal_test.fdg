@@ -1,0 +1,69 @@
+use fs
+use shard_journal as store
+use world_wal as wal
+
+test "shard owner fencing and a crash on either side of each memory write" {
+	for saved in [false,true] {
+		let j=store.memory()
+		let first=store.take(j)?
+		let second=store.take(j)?
+		assert !store.append(j,first.lease,[])&&!store.replace(j,first.lease,[])&&j.writes==0
+		let input:[u8]=[1,2]
+		assert store.replace(j,second.lease,input)
+		input[0]=99
+		store.stop_at(j,2,saved)
+		assert !store.append(j,second.lease,[[3,4],[]])&&j.writes==2
+		let after=store.take(j)?
+		assert len(after.records)==(saved ? 2 : 0)&&after.snapshot[0]==1
+		after.snapshot[0]=11
+		if saved { after.records[0][0]=42 }
+		let again=store.take(j)?
+		assert again.snapshot[0]==1&&(!saved||again.records[0][0]==3)
+		store.stop_at(j,3,saved)
+		assert !store.replace(j,again.lease,[5])
+		assert store.bytes(j)==(saved ? 1 : 2)
+	}
+}
+
+test "shard file crash tail recovery, lock exclusion, stale generation and refusal" {
+	let dir=fs.temp_dir()?
+	let a=store.file(dir)
+	let b=store.file(dir)
+	let first=store.take(a)?
+	if let _=store.take(b) { assert false } else e { assert e==store.BUSY }
+	assert store.replace(a,first.lease,[1,0,255])
+	assert store.append(a,first.lease,[[0],[],[255,0,254]])
+	store.close(a)
+	assert !store.append(a,first.lease,[])
+	let path=fs.join(dir,"world.1.wal")
+	let size=fs.info(path)?.size
+	fs.append(path,"WAL1")?
+	fs.write(fs.join(dir,"world.2.snapshot.new"),"stale")?
+	let ready=store.take(b)?
+	assert ready.snapshot[2]==255&&len(ready.records)==3&&len(ready.records[1])==0&&ready.records[2][2]==254
+	assert fs.info(path)?.size==size&&!fs.exists(fs.join(dir,"world.2.snapshot.new"))
+	let again=store.take(b)?
+	assert !store.append(b,ready.lease,[])&&store.replace(b,again.lease,[])
+	assert !fs.exists(path)&&fs.info(fs.join(dir,"world.2.snapshot"))?.size==wal.HEAD
+	store.close(b)
+	fs.append(fs.join(dir,"world.2.wal"),str(wal.frame(1,[2,0,0,0,1])))?
+	if let _=store.take(a) { assert false } else e { assert e==store.DAMAGED }
+	store.close(a)
+	fs.write(fs.join(dir,"world.2.snapshot"),"bad")?
+	if let _=store.take(a) { assert false } else e { assert e==store.BAD_SNAPSHOT }
+	store.close(a)
+}
+
+test "shard staging never truncates an existing file or allows more writes after failure" {
+	let dir=fs.temp_dir()?
+	let j=store.file(dir)
+	let lease=store.take(j)?.lease
+	assert store.append(j,lease,[[0,42]])
+	let tmp=fs.join(dir,"world.1.snapshot.new")
+	fs.write(tmp,"taken")?
+	assert !store.replace(j,lease,[9])&&!store.append(j,lease,[])
+	assert fs.read(tmp,0,5)?=="taken"
+	let recovered=store.take(j)?
+	assert recovered.records[0][1]==42&&len(recovered.snapshot)==0
+	store.close(j)
+}

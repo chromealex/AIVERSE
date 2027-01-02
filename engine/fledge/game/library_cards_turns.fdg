@@ -1,0 +1,234 @@
+// CardsTurnsConsumer.cpp. One ordered stream for two short bot matches.
+// GPU-TWIN and SIMD exempt for serial setup and versioned records.
+use archive as ar
+use card_library as lib
+use card_bot
+use card_game as cards
+use game/chance
+use game/native_fields as saved
+use game/library_settings as settings
+use json
+use json_fields
+use json_values
+use state_saves as records
+use stored_bytes
+use tactics_board as board
+use tactics_bot
+use tactics_files as files
+use tactics_turns as turns
+
+const CARDS = "{\"rules\":{\"mulligan\":\"none\",\"deck\":[6,30]},\"cards\":[{\"id\":1,\"name\":\"card.bolt\",\"kind\":\"instant\",\"cost\":1,\"target\":\"character\",\"side\":\"enemy\",\"effects\":[{\"op\":\"damage\",\"amount\":2}]},{\"id\":2,\"name\":\"card.squire\",\"kind\":\"unit\",\"cost\":1,\"power\":1,\"health\":2,\"guard\":true}],\"decks\":[[1,1,1,2,2,2],[2,2,2,1,1,1]]}"
+const TACTICS = "{\"grid\":{\"shape\":\"hex\",\"rows\":[\"..h..\",\"..H..\",\".....\"]},\"unitTypes\":[{\"id\":1,\"name\":\"unit.rifleman\",\"hp\":6,\"mobility\":2,\"range\":[3,5],\"sight\":6}],\"units\":[{\"id\":1,\"type\":1,\"team\":1,\"at\":[0,1]},{\"id\":2,\"type\":1,\"team\":2,\"at\":[4,1]}]}"
+const MASK:u64 = 9223372036854775807
+
+fn _row(a:ar.Archive,v:[int]) { for n in v { ar.wide(a,n,4) } }
+fn _id(a:ar.Archive,k:long) { ar.wide(a,k,8) }
+fn _byte(a:ar.Archive,k:int) { ar.wide(a,k,1) }
+
+fn _library(l:lib.Library,names:[json.Value]) -> long {
+	let a = ar.writer()
+	let r = l.r
+	_row(a,[r.seats,r.starting_hand,r.max_hand,r.starting_health,r.energy_start,r.energy_gain,r.energy_max,
+		r.draw_per_turn,r.board_limit,r.turn_limit,r.mulligan_penalty,r.deck_min,r.deck_max])
+	for b in [r.first_skips_draw,r.fatigue,r.separate_combat,r.attack_at_once] { ar.flag(a,b) }
+	_byte(a,r.mulligan)
+	ar.wide(a,len(l.cards),4)
+	for i in 0..len(l.cards) {
+		let d = l.cards[i]
+		_id(a,d.id)
+		_id(a,d.id)
+		ar.text(a,json_values.text(names[i]["name"],""))
+		_byte(a,d.kind)
+		_row(a,[d.cost,d.power,d.health])
+		_byte(a,d.target)
+		_byte(a,d.side)
+		ar.flag(a,d.guard)
+		ar.flag(a,d.rush)
+		ar.wide(a,d.effects,4)
+		for j in d.from..d.from+d.effects {
+			let w = l.works[j]
+			_byte(a,w.op)
+			ar.wide(a,w.amount,4)
+			_byte(a,w.to)
+		}
+	}
+	return long(records.sealed(a.data)&MASK)
+}
+
+fn _save_game(g:cards.Game) -> [u8] {
+	let a = ar.writer()
+	ar.wide(a,1,4)
+	ar.wide(a,96,2)
+	ar.wide(a,len(g.seats),4)
+	for i in 0..len(g.seats) {
+		let s = g.seats[i]
+		_row(a,[s.health,s.energy,s.most_energy,s.fatigue,s.turns])
+		ar.flag(a,s.out)
+		ar.flag(a,s.exchanged)
+		for z in 0..cards.LISTS {
+			let list = g.lists[i*cards.LISTS+z]
+			ar.wide(a,len(list),4)
+			for index in list { ar.wide(a,g.cards[index].id,4) }
+		}
+	}
+	ar.wide(a,len(g.cards),4)
+	for c in g.cards {
+		ar.wide(a,c.id,4)
+		ar.wide(a,c.id,4)
+		_id(a,c.def)
+		ar.wide(a,c.owner,4)
+		_byte(a,c.zone)
+		_byte(a,c.known)
+		_row(a,[c.damage,c.bonus])
+		ar.flag(a,c.tired)
+	}
+	ar.wide(a,len(g.stack),4)
+	for item in g.stack {
+		ar.wide(a,item.id,4)
+		ar.flag(a,item.attack)
+		ar.wide(a,g.cards[item.card].id,4)
+		ar.wide(a,item.seat,4)
+		_byte(a,item.to)
+		ar.wide(a,item.target,4)
+	}
+	_byte(a,g.phase)
+	ar.wide(a,g.turn,4)
+	ar.wide(a,g.next,4)
+	_row(a,[g.active,g.priority,g.passes,g.winner])
+	_id(a,g.last)
+	return a.data
+}
+
+fn _scenario(start:files.Start) -> long {
+	let a = ar.writer()
+	let s = start.s
+	ar.flag(a,s.b.hex)
+	_row(a,[s.b.width,s.b.height,len(s.b.cells)])
+	for c in s.b.cells {
+		_byte(a,c.cost)
+		_byte(a,c.cover)
+		ar.flag(a,c.blocks)
+	}
+	let f = s.laws.fire
+	_row(a,[f.half,f.full,f.flank,f.range,f.overwatch,f.least,f.most,f.cone,s.laws.rounds])
+	ar.flag(a,s.laws.attack_ends)
+	ar.wide(a,len(s.kinds),4)
+	for i in 0..len(s.kinds) {
+		let k = s.kinds[i]
+		_id(a,k.id)
+		_id(a,k.id)
+		ar.text(a,start.names[i])
+		_row(a,[k.health,k.points,k.reach,k.aim,k.damage,k.flank_damage,k.best_range,k.most_range,k.sight,k.initiative])
+	}
+	return long(records.sealed(a.data)&MASK)
+}
+
+fn _save_fight(f:turns.Fight) -> [u8] {
+	let a = ar.writer()
+	ar.wide(a,1,4)
+	ar.wide(a,98,2)
+	ar.wide(a,len(f.units),4)
+	for u in f.units {
+		_id(a,u.id)
+		_id(a,u.id)
+		_id(a,u.def)
+		_row(a,[u.team,u.cell,u.health,u.points])
+		ar.flag(a,u.alive)
+		ar.flag(a,u.delayed)
+		ar.wide(a,u.speeds,4)
+		for j in u.first..u.first+u.speeds {
+			let speed = f.speeds[j]
+			_id(a,speed.tag)
+			ar.wide(a,speed.delta,4)
+			ar.wide(a,speed.until,4)
+		}
+	}
+	ar.wide(a,len(f.order),4)
+	for index in f.order { _id(a,f.units[index].id) }
+	ar.wide(a,f.p.cursor,4)
+	ar.wide(a,f.p.round,4)
+	ar.wide(a,len(f.guards),4)
+	for index in f.guards { _id(a,f.units[index].id); ar.flag(a,f.spent[index]) }
+	ar.wide(a,f.p.winner,4)
+	_id(a,f.p.last)
+	return a.data
+}
+
+fn _play(x:saved.Projection,p:{str:long},rng:[long]) -> [u8]! {
+	let j = json.parse(CARDS)?
+	let r = lib.CardVariant {
+		seats:2,starting_hand:int(p["startingHand"]),max_hand:int(p["maxHand"]),starting_health:int(p["startingHealth"]),
+		turn_limit:int(p["turnLimit"]),energy_start:1,energy_gain:1,energy_max:10,draw_per_turn:1,board_limit:6,
+		mulligan_penalty:0,deck_min:1,deck_max:60,mulligan:1,first_skips_draw:true,fatigue:true,separate_combat:false,attack_at_once:false
+	}
+	let l = lib.read(j,r)?
+	let w = card_bot.CardWeights {nodes:p["botNodeBudget"],depth:int(p["botDepth"]),health:10,power:6,toughness:4,hand:3,dear:3}
+	let input = lib.decks(j,l)?
+	let numbers:[long] = []
+	let sizes:[int] = []
+	var at = 0
+	for _ in 0..l.r.seats {
+		let n = int(input[at])
+		push(sizes,n)
+		for i in 0..n { push(numbers,input[at+1+i]) }
+		at += n+1
+	}
+	let decks = cards.decks_of(l,numbers,sizes)
+	if len(decks)!=l.r.seats { fail("cards: invalid deck") }
+	let g = cards.begin(l,decks,0,rng)
+	for seq in 1..7 {
+		if g.phase==cards.OVER { break }
+		let seat = g.priority
+		let v = cards.view(l,g,seat)
+		if let choice = card_bot.choose(l,v,w) {
+			if !cards.may(l,g,seat,choice.action) { fail("cards: illegal bot action") }
+			cards.act(l,g,seat,choice.action,rng)
+			g.last = seq
+		} else { fail("cards: no bot action") }
+	}
+	if !cards.sound(g) { fail("cards: invalid game") }
+	x.fields["mechanics.cards.library"] = _library(l,json_fields.items(j["cards"])??[])
+	return _save_game(g)
+}
+
+fn _fight(x:saved.Projection,p:{str:long},rng:[long]) -> [u8]! {
+	let fire = board.TacticsFire {half:int(p["halfCoverMilli"]),full:int(p["fullCoverMilli"]),flank:int(p["flankBonusMilli"]),
+		range:int(p["rangePenaltyMilli"]),overwatch:int(p["overwatchPenaltyMilli"]),least:int(p["minHitMilli"]),
+		most:int(p["maxHitMilli"]),cone:int(p["coverCosMilli"])}
+	let start = files.read(json.parse(TACTICS)?,turns.TacticsLaws {fire,rounds:int(p["roundLimit"]),attack_ends:true})?
+	let s = start.s
+	let n = len(start.units)
+	let f = turns.Fight {units:start.units,speeds:[],order:[],guards:[],spent:array(n,false),news:[],chances:rng,
+		p:turns.TacticsPlace {last:0,round:1,cursor:0,orders:0,guards:0,winner:turns.NOBODY}}
+	if !turns.begin(s,f)||turns.active(f)<0 { fail("tactics: no active unit") }
+	let u = f.units[turns.active(f)]
+	let blank = turns.TacticsSight {id:0,def:0,team:0,cell:0,health:0,points:0,overwatch:false}
+	let units = array(n,blank)
+	let v = turns.view(s,f,u.team,units,array(n,long(0)))
+	let w = tactics_bot.TacticsWeights {most:p["botSearchBudget"],damage:100,kill:300,threat:60,cover:40,advance:10,overwatch:60}
+	let plan = tactics_bot.choose(s,units[..v.units],u.team,v.active,f.p.winner,2*s.b.width+2,w)
+	let deed = turns.TacticsDeed {kind:plan.kind,cell:plan.cell,target:plan.target}
+	if plan.looks<0||!turns.act(s,f,u.team,u.id,deed,1)||!turns.fits(s,f) { fail("tactics: illegal bot action") }
+	x.fields["mechanics.tactics.scenario"] = _scenario(start)
+	return _save_fight(f)
+}
+
+fn initialize(x:saved.Projection,document:str) -> ! {
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let c = settings.section(parsed,"cardGame")
+	let t = settings.section(parsed,"tactics")
+	let rng = chance.make_random(0x51ed270b,0xda3e39cb94b95bdb).state
+	let staged = saved.empty()
+	let a = _play(staged,c,rng)?
+	let b = _fight(staged,t,rng)?
+	let game = stored_bytes.stored(a)??[]
+	let fight = stored_bytes.stored(b)??[]
+	if len(game)==0||len(fight)==0 { fail("cards and turns: invalid record") }
+	for k in keys(staged.fields) { x.fields[k] = staged.fields[k] }
+	x.fields["mechanics.cards_turns_hash"] = long((records.sealed(a[6..])^records.sealed(b[6..]))&MASK)
+	x.arrays["mechanics.cards.state"] = game
+	x.arrays["mechanics.tactics.state"] = fight
+}

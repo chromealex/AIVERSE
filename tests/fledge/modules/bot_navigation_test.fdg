@@ -1,0 +1,80 @@
+use game/bot_navigation as nav
+use game/num
+use game/vec
+use game/pairs
+use world_solids as world
+
+fn at(x,y,z: long) -> vec.V3 = vec.V3 {x:num.of(x),y:num.of(y),z:num.of(z)}
+fn box(a,b: vec.V3) -> world.Sides[num.Num] =
+	world.Sides {low:world.point(a.x,a.y,a.z),high:world.point(b.x,b.y,b.z)}
+
+test "bot navigation follows authored points around a wall and rechecks the world" {
+	// tests/libraries/bots/combatant_tests.cpp, navigation()
+	let w = world.solids(32,num.zero())
+	let radius = num.ratio(3,10)
+	let height = num.ratio(18,10)
+	let start = at(0,0,0)
+	let goal = at(0,0,10)
+	let nodes = [nav.Waypoint {point:at(5,0,2),cover:false,links:[1]},
+		nav.Waypoint {point:at(5,0,8),cover:true,links:[0]}]
+	let p = pairs.the(nav.prepare(nodes))
+	assert p.cover[0]==0&&p.cover[1]==1&&p.offsets[2]==2
+	assert world.put(w,2,box(at(-10,-1,-10),at(10,0,20)),1)
+	assert nav.clear_path(w,start,goal,radius,height)
+	assert pairs.the(nav.step(w,p,start,goal,radius,height,1))==goal
+	assert world.put(w,1,box(at(-2,0,3),at(2,4,7)),2)
+	assert !nav.clear_path(w,start,goal,radius,height)
+	assert nav.waypoint_step(w,[],start,goal,radius,height,nav.DEFAULT_BUDGET)==none
+	assert pairs.the(nav.waypoint_step(w,nodes,start,goal,radius,height,nav.DEFAULT_BUDGET))==nodes[0].point
+	assert nav.step(w,p,start,goal,radius,height,5)==none
+	assert pairs.the(nav.step(w,p,start,goal,radius,height,6))==nodes[0].point
+	assert pairs.the(nav.step(w,p,start,goal,radius,height,2147483648))==nodes[0].point
+}
+
+test "bot navigation rejects invalid graphs but allows a budgeted direct path" {
+	let w = world.solids(32,num.zero())
+	let radius = num.ratio(3,10)
+	let height = num.ratio(18,10)
+	let start = at(0,0,0)
+	let goal = at(0,0,10)
+	let node = nav.Waypoint {point:at(100000,-100000,100000),cover:true,links:[]}
+	assert nav.valid([])&&nav.valid(map(range(0,512),i=>node))&&!nav.valid(map(range(0,513),i=>node))
+	assert !nav.valid([nav.Waypoint {point:at(0,100001,0),cover:false,links:[]}])
+	node.links=array(4096,0)
+	assert nav.valid([node])
+	push(node.links,0)
+	assert !nav.valid([node])
+	node.links=[-1]
+	assert !nav.valid([node])
+	node.links=[1]
+	assert !nav.valid([node])
+	assert nav.waypoint_step(w,[node],start,goal,radius,height,0)==none
+	assert pairs.the(nav.waypoint_step(w,[node],start,goal,radius,height,1))==goal
+	assert world.put(w,1,box(at(-2,0,3),at(2,4,7)),1)
+	assert nav.waypoint_step(w,[node],start,goal,radius,height,nav.DEFAULT_BUDGET)==none
+}
+
+test "bot navigation any hit preserves nearest and tie order for both broad phases" {
+	for count in [0,32] {
+		let w = world.solids(32,num.zero())
+		let far = box(at(-1,0,9),at(1,2,10))
+		let near = box(at(-1,0,3),at(1,2,4))
+		assert world.put(w,1,far,1)
+		assert world.put(w,8,near,2)
+		assert world.put(w,6,near,3)
+		for i in 0..count {
+			let x = 20+long(i)
+			assert world.put(w,10+long(i),box(at(x,0,3),at(x+1,2,4)),10+u64(i))
+		}
+		let half = world.point(num.zero(),num.zero(),num.zero())
+		let from = world.point(num.zero(),num.one(),num.zero())
+		let forward = world.point(num.zero(),num.zero(),num.of(12))
+		let back = world.point(num.zero(),num.zero(),num.of(-12))
+		assert world.any_hit(w,from,forward,half)
+		assert pairs.the(world.cast(w,from,forward,half)).id==6
+		assert !world.any_hit(w,from,back,half)&&world.cast(w,from,back,half)==none
+		let end = world.point(num.zero(),num.one(),num.of(12))
+		assert world.any_hit(w,end,back,half)
+		assert pairs.the(world.cast(w,end,back,half)).id==1
+	}
+}

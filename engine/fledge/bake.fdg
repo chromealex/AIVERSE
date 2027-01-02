@@ -660,6 +660,14 @@ fn _sum(o: _Hash, b: Baked) {
 	_text(o, stats_text(b.stats))
 }
 
+// Baker.cpp before 895efa9cf4 already uses light_bake for integration.
+// Native references and kernel differences: docs/agent-handoffs/fledge-core-presentation-sums-mac.md.
+if target.os=="macos"&&target.arch=="arm64" {
+	const _SCENE_SUM: u64 = 9817177140396811421
+} else {
+	const _SCENE_SUM: u64 = 5108410135199155285
+}
+
 test "random scenes" {
 	let d = _Dice { s: 5 }
 	let o = _Hash { h: 1469598103934665603 }
@@ -667,7 +675,7 @@ test "random scenes" {
 		let s = _some_scene(d)
 		_sum(o, bake(s, _small_settings(d), (stage, part) => true, none)?)
 	}
-	assert(o.h==5108410135199155285) // the baker in C++ made the same
+	assert(o.h==_SCENE_SUM) // the baker in C++ made the same
 }
 
 fn _why(s: BakeScene, st: [f64], goes: fn(str, f32) -> bool) -> str {

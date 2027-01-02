@@ -1,0 +1,205 @@
+use dead_wood as wood
+use forest
+use game/game
+use game/num
+use game/pairs
+use game/process_consequences as physical
+use game/process_deadwood as ledger
+use game/process_ecology as ecology
+use game/process_forest_authority as auth
+use game/process_forest_config as policy
+use game/process_forest_falls as falls
+use game/process_roots as roots
+use game/surface
+use game/vec
+use game_data as data
+use nature_falls as terra
+use plant_soil as soil
+
+struct Fixture { c:ledger.Context, v:ledger.Resource, eco:ecology.State, cfg:policy.Config }
+
+// checkPlanetNaturalFalls in tests/world_processes_gamecore_native_test.cpp.
+fn _fixture() -> Fixture! {
+	let body = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let s = surface.Surface { bodies:[body],start_body:0,w:0,h:0,corners:[],tab:none }
+	surface.surface_build(s)
+	var tree = auth.fresh()
+	tree.id = soil.PlantId { key:19,species:1 }
+	let land = terra.Land { plants:[tree],revision:0,ground:0 }
+	let planted = surface.cell_center(s,surface.grid_cell(s,0,0,3,3))
+	let b = roots.Binding { id:tree.id,body_id:"terra",planted }
+	let delivery = roots.fresh()
+	assert roots.set_bindings(delivery,land,s,[b])
+	let eco = ecology.fresh()
+	var history = forest._new_life(tree.id,0)
+	history.dead = true
+	push(eco.plants,history)
+	let c = ledger.Context { g:game.new_game(),s,land,delivery,lives:eco.plants,tick:2 }
+	let v = pairs.the(ledger.init(s,500))
+	assert ledger.seed(v,s,tree,b,1)
+	let cfg = policy.parse(data.parse("{\"species\":[{\"id\":1}],\"naturalFallPermille\":500,\"plants\":[]}")?,data.new_object())?
+	return Fixture { c,v,eco,cfg }
+}
+
+fn _reduce(f:Fixture, left:u64) {
+	let log = f.v.logs[0]
+	f.v.book[wood.AIR] += log.left-left
+	f.v.logs[0].left = left
+}
+
+fn _half(f:Fixture) {
+	_reduce(f,f.v.logs[0].first/2)
+	f.c.tick = 3
+}
+
+test "planet falls wait for the mortality threshold and emit exactly one receipt" {
+	let f = _fixture()?
+	let c = f.c
+	assert len(pairs.the(falls.reconcile(c,f.eco,f.v,500)).falls)==0
+	_half(f)
+	assert len(pairs.the(falls.reconcile(c,f.eco,f.v,0)).falls)==0
+	let before = c.land.plants
+	let result = pairs.the(falls.reconcile(c,f.eco,f.v,500))
+	assert len(result.falls)==1&&len(result.changed)==1&&result.authority_revision==1
+	assert !before[0].fallen&&c.land.plants[0].fallen&&c.land.plants[0].hold.falls
+	let event = result.falls[0]
+	assert event.tick==3&&event.revision==1&&event.holds==0&&vec.square(event.tangent)>num.zero()
+	assert falls.current(c,event)&&!falls.complete(c,f.v,event)
+	c.tick = 4
+	assert len(pairs.the(falls.reconcile(c,f.eco,f.v,500)).falls)==0&&c.land.revision==1
+	_reduce(f,0)
+	f.v.logs[0].seen = 5
+	assert falls.step(c,f.eco,f.v,f.cfg)&&len(roots.pending(c.delivery))==1
+	c.tick = 5
+	assert falls.step(c,f.eco,f.v,f.cfg)&&len(roots.pending(c.delivery))==0
+	assert c.delivery.events[0].acknowledged&&!falls.current(c,event)&&!falls.complete(c,f.v,event)
+	assert ledger.valid(f.v,c.s)&&len(f.v.logs)==1&&f.v.logs[0].left==0
+}
+
+test "planet falls refuse stale placements, superseded events and duplicate receipts without partial changes" {
+	let f = _fixture()?
+	let c = f.c
+	_half(f)
+	let events = c.delivery.events
+	let before = c.land.plants
+	let fall = pairs.the(falls.reconcile(c,f.eco,f.v,500)).falls[0]
+	let other = roots._clone(fall)
+	other.tick = 4
+	assert roots.append(c.delivery,[other])&&!falls.current(c,fall)&&falls.current(c,other)
+	assert roots.commit(c.delivery,other,4,x=>true)&&!falls.current(c,fall)
+	other.body_id = "another"
+	assert !falls.current(c,other)
+	c.land.plants = before
+	c.land.revision = 0
+	assert falls.reconcile(c,f.eco,f.v,500)==none&&!c.land.plants[0].fallen&&c.land.revision==0
+	c.delivery.events = events
+	c.land.revision = ledger.FULL
+	assert falls.reconcile(c,f.eco,f.v,500)==none&&len(c.delivery.events)==0
+	c.land.revision = 0
+	assert len(pairs.the(falls.reconcile(c,f.eco,f.v,500)).falls)==1
+}
+
+test "planet falls ignore living plants and grass and do not invent a physical owner" {
+	let f = _fixture()?
+	let c = f.c
+	_half(f)
+	f.eco.plants[0].dead = false
+	assert falls.step(c,f.eco,f.v,f.cfg)&&!c.land.plants[0].fallen
+	f.eco.plants[0].dead = true
+	c.land.plants[0].roots = auth.profile(soil.GRASS)?
+	assert falls.step(c,f.eco,f.v,f.cfg)&&!c.land.plants[0].fallen
+	c.land.plants[0].roots = auth.profile(soil.TREE)?
+	f.cfg.bodies[1] = policy.Capsule { radius:num.ratio(15,100),half_height:num.of(2),density:num.of(600),friction:num.ratio(1,2) }
+	assert !falls.step(c,f.eco,f.v,f.cfg)&&!c.land.plants[0].fallen&&len(c.delivery.events)==0
+}
+
+test "planet falls retire only acknowledged spent plants at the matching address" {
+	let f = _fixture()?
+	let c = f.c
+	_half(f)
+	assert falls.step(c,f.eco,f.v,f.cfg)
+	let fall = roots.pending(c.delivery)[0]
+	let tree = physical.blank()
+	tree.key = physical.key(fall)
+	tree.body = "terra"
+	tree.motion.position = fall.planted
+	let other = physical.blank()
+	other.key = physical.Key { kind:physical.STRUCTURE,source:123,event:1,revision:0,species:0,tick:3 }
+	other.body = "terra"
+	other.motion.position = fall.planted
+	let bodies = [other,tree]
+	c.tick = 4
+	assert roots.commit(c.delivery,fall,4,x=>true)
+	assert len(pairs.the(falls.retire(c,f.v,bodies)))==0
+	_reduce(f,0)
+	f.v.logs[0].seen = 5
+	assert len(pairs.the(falls.retire(c,f.v,bodies)))==0
+	c.tick = 5
+	let removed = pairs.the(falls.retire(c,f.v,bodies))
+	assert len(removed)==1&&removed[0]==1
+	tree.last=6
+	assert len(pairs.the(falls.retire(c,f.v,bodies)))==0
+	tree.last=5
+	tree.density=num.zero()
+	assert falls.retire(c,f.v,bodies)==none
+	assert c.delivery.events[0].acknowledged&&ledger.valid(f.v,c.s)
+}
+
+fn _capsule() -> policy.Capsule =
+	policy.Capsule { radius:num.ratio(15,100),half_height:num.of(2),density:num.of(600),friction:num.ratio(1,2) }
+
+test "planet falls deliver a pending capsule once and retire it without erasing a structure or receipt" {
+	let f = _fixture()?
+	let c = f.c
+	_half(f)
+	assert falls.step(c,f.eco,f.v,f.cfg)
+	let fall = roots.pending(c.delivery)[0]
+	let x = physical.fresh()
+	let other = physical.blank()
+	other.key = physical.Key { kind:physical.STRUCTURE,source:123,event:1,revision:0,species:0,tick:3 }
+	other.body = "terra"
+	other.motion.position = fall.planted
+	assert physical.stage(x,c.s,other)
+	c.tick = 4
+	f.cfg.natural_fall = 0
+	var invalid = _capsule()
+	invalid.radius = num.zero()
+	f.cfg.bodies[1] = invalid
+	assert !falls.step_with(c,f.eco,f.v,f.cfg,x)
+	assert len(x.bodies)==1&&len(roots.pending(c.delivery))==1
+	f.cfg.bodies[1] = _capsule()
+	assert falls.step_with(c,f.eco,f.v,f.cfg,x)
+	assert len(x.bodies)==2&&physical.has_body(x,physical.key(fall))&&len(roots.pending(c.delivery))==0
+	assert falls.step_with(c,f.eco,f.v,f.cfg,x)&&len(x.bodies)==2
+	_reduce(f,0)
+	f.v.logs[0].seen = 5
+	let before = physical.clone(x)
+	assert falls.step_with(c,f.eco,f.v,f.cfg,x)&&len(x.bodies)==2
+	c.tick = 5
+	assert falls.step_with(c,f.eco,f.v,f.cfg,x)&&len(x.bodies)==1
+	assert physical.same(x.bodies[0].key,other.key)&&c.delivery.events[0].acknowledged
+	assert len(before.bodies)==2&&falls.step_with(c,f.eco,f.v,f.cfg,before)&&len(before.bodies)==1
+}
+
+test "planet falls resolve ARBOR scale and reject a spent source with a conflicting body atomically" {
+	let f = _fixture()?
+	let c = f.c
+	_half(f)
+	let x = physical.fresh()
+	f.cfg.bodies[1] = _capsule()
+	f.cfg.trunks[1] = policy.Trunk { species:1,height:1200,radius:36 }
+	assert !falls.step_with(c,f.eco,f.v,f.cfg,x)
+	assert len(x.bodies)==0&&len(c.delivery.events)==0&&!c.land.plants[0].fallen
+	f.cfg.scales["terra"] = num.one()
+	assert falls.step_with(c,f.eco,f.v,f.cfg,x)
+	assert len(x.bodies)==1&&x.bodies[0].shape==physical.CAPSULE&&x.bodies[0].dimensions.x>num.ratio(15,100)
+	assert x.bodies[0].dimensions.x+x.bodies[0].dimensions.y==num.of(6)
+	_reduce(f,0)
+	c.delivery.events[0].acknowledged=false
+	assert !falls.step_with(c,f.eco,f.v,f.cfg,x)
+	assert len(x.bodies)==1&&!c.delivery.events[0].acknowledged
+}

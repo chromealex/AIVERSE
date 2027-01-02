@@ -1,0 +1,140 @@
+// ScriptApi.cpp gCommands, gCommandCooldown, gPlayerAbilities and gModes.
+// Serial Lua record copies are SIMD/GPU-TWIN exempt. Cooldowns, definitions
+// and availability come from the normal gameplay and script owners.
+use game/dungeon
+use game/game
+use game/game_core as core
+use game/num
+use game/pools
+use game/rule_scripts as scripts
+use game/script_commands as commands
+use game/sides
+use game/skills
+use game/twin_orders as orders
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _kind(k:commands.ArgKind) -> str = match k {
+	Int => "int"
+	Enum => "enum"
+	Bool => "bool"
+	Point => "point"
+	Unit => "unit"
+	Entity => "entity"
+}
+
+fn _arg(h:vm.Hook,a:commands.ScriptArgDef) -> vm.Value! {
+	vm._slots(h,5+len(a.values))?
+	let f = {"name":vm._text(a.name),"type":vm._text(_kind(a.kind))}
+	if a.kind==commands.ArgKind.Int {
+		f["min"] = vm._number(a.min_)
+		f["max"] = vm._number(a.max_)
+		f["default"] = vm._number(a.other)
+	} else if a.kind==commands.ArgKind.Enum {
+		let list = vm._record(h,{})
+		for v in a.values { units.append(h,list,vm._text(split(v,"\0")[0])) }
+		f["values"] = list
+	}
+	return vm._record(h,f)
+}
+
+fn _commands(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let list = vm._record(h,{})
+	if let s = scripts.of(g) {
+		let resources = core.rules(g).resources
+		for d in s.commands {
+			vm._slots(h,8+len(d.cost))?
+			let cost:{str:vm.Value} = {}
+			for item in d.cost { cost[resources[item.a].id] = vm._fx(item.b) }
+			let args = vm._record(h,{})
+			for a in d.args_ { units.append(h,args,_arg(h,a)?) }
+			units.append(h,list,vm._record(h,{"id":vm._text(d.id),"label":vm._text(d.label),"icon":vm._text(d.icon),
+				"hotkey":vm._text(d.hotkey),"tip":vm._text(d.tip),"cooldown":vm._fx(d.cooldown),
+				"cost":vm._record(h,cost),"args":args}))
+		}
+	}
+	return list
+}
+
+fn _abilities(h:vm.Hook,g:game.Game,player:int) -> vm.Value! {
+	let list = vm._record(h,{})
+	if player>=sides.sides_of(g,g.side_abilities) { return list }
+	let states = sides.of(g,g.side_abilities,player).list
+	let r = core.rules(g)
+	for i in 0..min(len(states),len(r.player_abilities)) {
+		let s = states[i]
+		let base = r.player_abilities[i]
+		let d = r.advanced_effects ? skills.ability_definition(g,player,i) : base
+		vm._slots(h,10+len(d.cost))?
+		let cost:{str:vm.Value} = {}
+		for item in d.cost {
+			if item.res>=0&&item.res<len(r.resources) { cost[r.resources[item.res].id] = vm._fx(item.value_) }
+		}
+		let ready = s.ready_at>g.tick ? num.ratio(s.ready_at-g.tick,max(1,g.tick_rate)) : num.zero()
+		units.append(h,list,vm._record(h,{"id":vm._text(split(base.id,"\0")[0]),"index":vm._number(i),"owned":vm._bool(s.owned),
+			"automatic":vm._bool(d.passive||d.auto_every>num.zero()),"level":vm._number(s.level),"charges":vm._number(s.charges),
+			"cooldown":vm._fx(d.cooldown),"ready_in":vm._fx(ready),"usable":vm._bool(dungeon.ability_available(g,g.tick,player,i)),
+			"cost":vm._record(h,cost)}))
+	}
+	return list
+}
+
+// Mode arrays are keyed by actual slot or team, including zero. Only
+// points, command lists and ability cards use Lua's one-based indexing.
+fn _modes(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let r = core.modes_rules(g)
+	if !r.any_ { return vm._nil() }
+	let s = core.state(g).modes
+	let slots = sides.sides_of(g,g.side_match)
+	vm._slots(h,10+slots)?
+	let f = {"real_time":vm._fx(s.real_time),"speed":vm._fx(s.speed)}
+	if r.time_limit { f["time_left"] = vm._fx(s.time_left) }
+	if r.sudden_death {
+		f["sudden_death_at"] = vm._fx(r.sd_at)
+		f["sudden_death"] = vm._number(s.sd_phase)
+		f["sd_counter"] = vm._bool(s.sd_counter)
+	}
+	if r.koh {
+		vm._slots(h,len(s.koh_score))?
+		let koh = vm._record(h,{})
+		for i in 0..len(s.koh_score) { h.records[int(koh.n)].sequence[long(i)] = vm._fx(s.koh_score[i]) }
+		f["koh"] = koh
+	}
+	let points = vm._record(h,{})
+	for p in s.points {
+		vm._slots(h,3)?
+		let item = {"kind":vm._text(p.kind==1 ? "domination" : "koh"),"hold":vm._fx(p.hold)}
+		if pools.alive(g.living,p.e) { item["unit"] = units._handle(p.e) }
+		units.append(h,points,vm._record(h,item))
+	}
+	f["points"] = points
+	let levels:{str:vm.Value} = {}
+	let resources = core.rules(g).resources
+	let count = slots>0 ? len(sides.of(g,g.side_match,0).level) : 0
+	for i in 0..min(count,len(r.levels)) {
+		let res = r.levels[i].res
+		if res<0||res>=len(resources) { continue }
+		vm._slots(h,1+slots)?
+		let row = vm._record(h,{})
+		for p in 0..slots { h.records[int(row.n)].sequence[long(p)] = vm._number(sides.of(g,g.side_match,p).level[i]) }
+		levels[resources[res].id] = row
+	}
+	f["levels"] = vm._record(h,levels)
+	let outcome = vm._record(h,{})
+	for p in 0..slots { h.records[int(outcome.n)].sequence[long(p)] = vm._number(sides.of(g,g.side_match,p).outcome) }
+	f["outcome"] = outcome
+	return vm._record(h,f)
+}
+
+fn read(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> vm.Value! {
+	if name=="game.commands" { return _commands(h,g)? }
+	if name=="game.modes" { return _modes(h,g)? }
+	let player = orders._player(g,vm._at(args,0))?
+	if name=="game.player_abilities" { return _abilities(h,g,player)? }
+	let id = units._name(vm._at(args,1),"command")?
+	if let s = scripts.of(g) {
+		let i = commands.index_of(s.commands,id)
+		if i>=0 { return vm._fx(g.tick_rate==0 ? num.zero() : scripts.cooldown(g,player,i)) }
+	}
+	fail("unknown command '"+id+"'")
+}

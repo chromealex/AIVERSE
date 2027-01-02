@@ -1,0 +1,41 @@
+// Whole native match steps from tools/fledge/compare_match/old_match.cpp.
+// The inline setup tests also cover the initial state and the isolated systems.
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+
+fn _compare(w: setup.Wish, fixed, floating: [u64]) -> ! {
+	let m = setup.begin(w)?
+	let expected = num.FLOAT ? floating : fixed
+	for sum in expected {
+		assert run.step(m.run)
+		assert unchecked(u64(run.checksum(m.run)))==sum
+	}
+	let bytes = run.write(m.run)
+	let resumed = setup.begin(w)?
+	assert run.read(resumed.run, bytes)==""
+	for i in 0..3 {
+		assert run.step(m.run)&&run.step(resumed.run)
+		assert run.checksum(m.run)==run.checksum(resumed.run)
+	}
+}
+
+test "native heat, soft ground and nature ticks in the selected numeric mode" {
+	_compare(setup._matter_fixture(), [
+		5828861463181340598, 14418902050423840944, 1839506044696772094, 14187525344071086037, 5827519830392089083,
+		13823488836741048138, 11118774212535566111, 978774438675983361, 1335109868691488421, 1971444745684316677
+		], [
+			1796082732529264439, 14872187303561868169, 15994538947478760511, 6094358238601251130, 18341813404123433212,
+			9919480480065715792, 7715323868256142975, 2131259488196829166, 13624612435489862627, 12636577790501302298
+	])?
+}
+
+test "native liquid, terrain and flood ticks in the selected numeric mode" {
+	_compare(setup._liquid_fixture(), [
+		817907860867306194, 1856613645078965144, 136097615120152499, 18432153086510287061, 1528234932754726725,
+		17149237504708013981, 10469481110216357545, 10775714735660554685, 14940019813265122118, 12354244003666135821
+		], [
+			9855873875044418144, 2825338472878113890, 12026781641776287774, 11683669466685102817, 6391356565581624487,
+			487481185326664565, 17338792031698016092, 16273723373240043034, 12872600359533814234, 12912992574323119064
+	])?
+}

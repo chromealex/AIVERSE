@@ -1,0 +1,25 @@
+use gpu
+use magnets
+use mechanic_gpu
+use real
+use space
+
+fn _lab[T: real.Real](v: [T], poles: [int], exact: bool, words: [u32]) -> int {
+	let w: [u32] = []
+	let kind = poles[0]
+	var ok = true
+	if kind==0 { ok = mechanic_gpu.add_shadow(w, v, exact) }
+	if kind==1 { ok = mechanic_gpu.add_support(w, v, exact) }
+	if kind==2 { ok = mechanic_gpu.add_tone(w, v, exact) }
+	if kind==3 { ok = mechanic_gpu.add_joint(w, v[0], v[1], v[2], poles[1], exact) }
+	if kind==4 {
+		let a = magnets.Magnet { answer: v[0], reach: v[1], strongest: v[2], pole: poles[1] }
+		let b = magnets.Magnet { answer: v[3], reach: v[4], strongest: v[5], pole: poles[2] }
+		mechanic_gpu.add_pair(w, a, b, space.Three { x: v[6], y: v[7], z: v[8] }, exact)
+	}
+	for i in 0..len(w) { words[i] = w[i] }
+	return ok ? len(w) : -1
+}
+@export(nemi_fdg_lab_add) fn lab_add(v: [real.Fix], poles: [int], exact: bool, words: [u32]) -> int = _lab(v, poles, exact, words)
+@export(nemi_fdg_lab_add_float) fn lab_add_float(v: [real.Float], poles: [int], exact: bool, words: [u32]) -> int = _lab(v, poles, exact, words)
+@export(nemi_fdg_lab_run) fn lab_run(door: ptr, what, kernel: int, count: long, given, result: int, exact: bool) -> bool = mechanic_gpu.run(gpu.Gpu { door }, [mechanic_gpu.Work.Shadows, mechanic_gpu.Work.Supports, mechanic_gpu.Work.Tones, mechanic_gpu.Work.Joints, mechanic_gpu.Work.Pairs][what], kernel, count, given, result, exact)

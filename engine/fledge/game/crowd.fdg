@@ -1,14 +1,14 @@
 use game/num
 use game/vec
 
-struct CrowdOther {
+value struct CrowdOther {
 	place: vec.V2
 	velocity: vec.V2
 	radius: num.Num
 	share: num.Num
 }
 
-struct CrowdBody {
+value struct CrowdBody {
 	place: vec.V2
 	velocity: vec.V2
 	wish: vec.V2

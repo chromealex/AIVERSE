@@ -28,21 +28,13 @@ namespace nemi::playtest {
 using namespace fledge::detail;
 
 const char* incidentKindName(IncidentKind k) {
-    switch (k) {
-        case IncidentKind::Crash: return "crash";
-        case IncidentKind::ScriptError: return "script-error";
-        case IncidentKind::Stuck: return "stuck";
-        case IncidentKind::DeadEnd: return "dead-end";
-        case IncidentKind::Idle: return "idle";
-        case IncidentKind::Frozen: return "frozen";
-        case IncidentKind::Timeout: return "timeout";
-        case IncidentKind::Nondeterministic: return "nondeterministic";
-    }
-    return "?";
+    // Keep the C strings alive independently of Fledge thread memory.
+    static const auto names = [] { const ThreadMemory memory; return texts(nemi_fdg_playtest_kind_names()); }();
+    return size_t(k) < names.size() ? names[size_t(k)].c_str() : "?";
 }
 
 bool incidentIsFailure(IncidentKind k) {
-    return k == IncidentKind::Crash || k == IncidentKind::ScriptError || k == IncidentKind::Nondeterministic;
+    return nemi_fdg_playtest_failure(int32_t(k));
 }
 
 std::vector<uint8_t> encodePng(int w, int h, const std::vector<uint8_t>& rgba) {
@@ -134,14 +126,9 @@ void Observer::sample(Simulation& sim) {
         if (w.found & 2) tell(sim, IncidentKind::Idle, s.slot, text(nemi_fdg_playtest_idle_text(given(s.name), double(tick - w.command) / tickRate_)));
     }
     if (intent_) sampleStuck(sim);   // needs the module's intent source
-    if (sim.result() == 0) {         // the whole world froze
-        const double quiet = double(tick - lastActivityTick_) / tickRate_;
-        if (quiet < cfg_.frozenSeconds) frozenReported_ = false;
-        else if (!frozenReported_) {
-            tell(sim, IncidentKind::Frozen, 0, text(nemi_fdg_playtest_frozen_text(quiet)));
-            frozenReported_ = true;
-        }
-    }
+    const auto freeze = nemi_fdg_playtest_freeze(tick, lastActivityTick_, tickRate_, cfg_.frozenSeconds, frozenReported_, sim.result() != 0);
+    frozenReported_ = freeze.reported;
+    if (freeze.tell) tell(sim, IncidentKind::Frozen, 0, text(nemi_fdg_playtest_frozen_text(freeze.quiet)));
 }
 
 void Observer::sampleStuck(Simulation& sim) {
@@ -159,32 +146,28 @@ void Observer::sampleStuck(Simulation& sim) {
     const auto now = nemi_fdg_playtest_follow(items(std::span(movers_)), items(std::span(ids)), items(std::span(rows)), sim.tick(), limits, items(std::span(stuck)));
     static_assert(sizeof(Mover) == sizeof(PlaytestMover));
     movers_ = copiedAs<Mover>(now);
-    std::vector<size_t> hits;
-    std::vector<double> spots;
-    for (size_t i = 0; i < ids.size(); ++i)
-        if (stuck[i]) { hits.push_back(i); spots.insert(spots.end(), {rows[4 * i], rows[4 * i + 1]}); }
-    if (hits.empty()) return;
+    static_assert(sizeof(Cell) == sizeof(PlaytestCell));
+    const auto groups = nemi_fdg_playtest_episodes(items(std::span(ids)), items(std::span(rows)), items(std::span(stuck)),
+                                                   cfg_.stuckClusterCell, items(std::span(stuckCells_)));
     const World& world = static_cast<const Simulation&>(sim).world();
-    for (const PlaytestStuck& group : copiedAs<PlaytestStuck>(nemi_fdg_playtest_groups(items(std::span(spots)), std::max(1.0, cfg_.stuckClusterCell)))) {   // one incident per cluster cell
-        const std::pair key{group.cell_x, group.cell_z};
+    for (const auto& g : copiedAs<PlaytestEpisode>(groups)) {
         const auto detail = [&](const Incident& st) { return text(nemi_fdg_playtest_stuck_text(st.count, st.repeats, st.x, st.z, cfg_.stuckSeconds, st.goalX, st.goalZ)); };
-        if (auto seen = stuckCells_.find(key); seen != stuckCells_.end() && seen->second < incidents_.size()) {   // same spot again
-            Incident& st = incidents_[seen->second];
-            st.count += uint32_t(group.count);
+        if (g.incident >= 0) {
+            Incident& st = incidents_[size_t(g.incident)];
+            st.count += uint32_t(g.count);
             st.repeats += 1;
             st.detail = detail(st);
             continue;
         }
-        const size_t first = hits[size_t(group.first)];
-        Incident st; st.kind = IncidentKind::Stuck;
-        st.entity = uint64_t(ids[first]); st.count = uint32_t(group.count);
+        Incident st;
+        st.kind = IncidentKind::Stuck; st.entity = uint64_t(g.entity); st.count = uint32_t(g.count);
         if (const auto* o = world.tryGetConst<Owner>(Entity::fromPacked(st.entity))) st.player = o->player;
-        st.x = group.x; st.z = group.z; st.hasPos = true;
-        st.goalX = rows[4 * first + 2]; st.goalZ = rows[4 * first + 3]; st.hasGoal = true;
+        st.x = g.x; st.z = g.z; st.hasPos = true;
+        st.goalX = g.goal_x; st.goalZ = g.goal_z; st.hasGoal = true;
         st.detail = detail(st);
         const size_t before = incidents_.size();
-        addIncident(sim, st);
-        if (incidents_.size() > before) stuckCells_[key] = before;
+        addIncident(sim, std::move(st));
+        if (incidents_.size() > before) stuckCells_.push_back({g.cell_x, g.cell_z, int64_t(before)});
     }
 }
 
@@ -253,64 +236,33 @@ int Observer::captureFrame(Simulation& sim, const std::string& label, const Inci
 }
 
 Json Observer::toJson(const Simulation& sim, const std::string& framePrefix) const {
-    Json r = Json::object();
-    r.set("schema", Json::string("aiverse.playtest.run/1"));
-    const uint32_t end = finished_ ? endTick_ : sim.tick();
-    r.set("ticks", Json::number(int64_t(end)));
-    r.set("tickRate", Json::number(int64_t(tickRate_)));
-    r.set("seconds", Json::number(double(end) / tickRate_, 1));
-    r.set("result", Json::number(int64_t(result_)));
-    r.set("stuckDetection", Json::fromBool(bool(intent_)));
-    Json ps = Json::array();
-    for (auto& s : players_) {
-        Json p = Json::object();
-        p.set("slot", Json::number(int64_t(s.slot)));
-        p.set("name", Json::string(s.name));
-        p.set("team", Json::number(int64_t(s.team)));
-        p.set("alive", Json::fromBool(s.alive));
-        p.set("passive", Json::fromBool(s.passive));
-        p.set("won", Json::fromBool(result_ > 0 && s.team == result_));
-        p.set("commands", Json::number(int64_t(s.commands)));
-        p.set("events", Json::number(int64_t(s.events)));
-        p.set("objectsPeak", Json::number(int64_t(s.objectsPeak)));
-        p.set("objectsFinal", Json::number(int64_t(s.objectsFinal)));
-        if (!s.counters.empty()) {
-            Json c = Json::object();
-            for (auto& [k, v] : s.counters) c.set(k, Json::number(v));
-            p.set("counters", c);
+    std::vector<PlaytestSeat> seats;
+    std::vector<PlaytestFinding> issues;
+    std::vector<int64_t> counts, ticks;
+    GivenTexts names, keys, kinds, details, labels;
+    for (const auto& p : players_) {
+        seats.push_back({int64_t(p.commands), int64_t(p.events), p.objectsPeak, p.objectsFinal,
+                         p.slot, p.team, int32_t(p.counters.size()), p.alive, p.passive});
+        names.list.push_back(given(p.name));
+        for (const auto& [key, count] : p.counters) {
+            keys.list.push_back(given(key));
+            counts.push_back(count);
         }
-        ps.push(p);
     }
-    r.set("players", ps);
-    Json inc = Json::array();
-    for (auto& i : incidents_) {
-        Json j = Json::object();
-        j.set("kind", Json::string(incidentKindName(i.kind)));
-        j.set("failure", Json::fromBool(incidentIsFailure(i.kind)));
-        j.set("tick", Json::number(int64_t(i.tick)));
-        j.set("second", Json::number(double(i.tick) / tickRate_, 1));
-        if (i.player) j.set("player", Json::number(int64_t(i.player)));
-        if (i.entity) j.set("entity", Json::number(int64_t(i.entity)));
-        if (i.count > 1) j.set("count", Json::number(int64_t(i.count)));
-        if (i.repeats > 1) j.set("repeats", Json::number(int64_t(i.repeats)));
-        if (i.hasPos) { Json p = Json::array(); p.push(Json::number(i.x, 2)); p.push(Json::number(i.z, 2)); j.set("pos", p); }
-        if (i.hasGoal) { Json g = Json::array(); g.push(Json::number(i.goalX, 2)); g.push(Json::number(i.goalZ, 2)); j.set("goal", g); }
-        j.set("detail", Json::string(i.detail));
-        if (i.frame >= 0 && size_t(i.frame) < frames_.size()) j.set("frame", Json::string(framePrefix + frames_[size_t(i.frame)].label + ".png"));
-        inc.push(j);
+    for (const auto& i : incidents_) {
+        issues.push_back({i.tick, int64_t(i.entity), i.count, i.repeats, i.x, i.z, i.goalX, i.goalZ,
+                          i.player, i.frame, i.hasPos, i.hasGoal, incidentIsFailure(i.kind)});
+        kinds.list.push_back(given(incidentKindName(i.kind)));
+        details.list.push_back(given(i.detail));
     }
-    r.set("incidents", inc);
-    if (dropped_) r.set("droppedIncidents", Json::number(int64_t(dropped_)));
-    Json fr = Json::array();
-    for (auto& f : frames_) {
-        Json j = Json::object();
-        j.set("label", Json::string(f.label));
-        j.set("tick", Json::number(int64_t(f.tick)));
-        j.set("path", Json::string(framePrefix + f.label + ".png"));
-        fr.push(j);
+    for (const auto& f : frames_) {
+        labels.list.push_back(given(f.label));
+        ticks.push_back(f.tick);
     }
-    r.set("frames", fr);
-    return r;
+    const ThreadMemory memory;
+    return Json::parse(text(nemi_fdg_playtest_run(finished_ ? endTick_ : sim.tick(), tickRate_, int64_t(dropped_),
+        result_, bool(intent_), given(framePrefix), items(std::span(seats)), names, keys, items(std::span(counts)),
+        items(std::span(issues)), kinds, details, items(std::span(ticks)), labels)));
 }
 
 } // namespace nemi::playtest

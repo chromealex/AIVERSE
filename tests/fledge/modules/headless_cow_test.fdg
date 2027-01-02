@@ -1,0 +1,112 @@
+use game/common_components as common
+use game/game
+use game/num
+use game/pools
+use game/vec
+use game/command
+use game/computer_player_host as host
+use game/headless_restore as check
+use game/match_run as run
+use game/match_setup as setup
+use headless_options as options
+
+fn _match() -> run.Run! {
+	let rows = join(array(12, "\"............\""), ",")
+	let m = setup.begin(setup.Wish {
+		rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":100000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_: "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+	})?
+	return m.run
+}
+
+test "two moments share a world up to one write and keep distinct queues" {
+	let r = _match()?
+	let start = run.checksum(r)
+	let a = run.share_moment(r)
+	let edit = command.new_command()
+	edit.player = 1
+	edit.tick = 2
+	run.submit(r, edit)
+	let b = run.share_moment(r)
+	assert len(a.words)==0&&len(b.words)==0
+	assert !has(a.pending, long(2))&&has(b.pending, long(2))
+	assert run.checksum(r)==start
+	assert run.step(r)
+	assert r.sharing==none&&len(a.words)>0&&len(b.words)==len(a.words)
+	let after = run.checksum(r)
+	run.take_moment(r, a)
+	run.go_back(r, b)
+	assert run.checksum(r)==start&&has(r.pending, long(2))
+	run.go_back(r, a)
+	assert run.checksum(r)==after
+}
+
+test "a shared world is frozen before bot memory changes, edits, loads or another rollback" {
+	let r = _match()?
+	let start = run.checksum(r)
+	let bytes = run.write(r)
+	let first = run.share_moment(r)
+	run.before_write(r)
+	assert len(first.words)>0
+	let n = len(first.words)
+	run.before_write(r)
+	assert len(first.words)==n
+	for p in run.seats(r) { host.computer_player_update(r.g, p.slot, long(r.seed)) }
+	assert run.step(r)
+	let next = run.checksum(r)
+	let second = run.share_moment(r)
+	assert run.read(r, bytes)==""
+	assert len(second.words)>0
+	assert run.checksum(r)==start
+	let third = run.share_moment(r)
+	run.go_back(r, second)
+	assert len(third.words)>0&&run.checksum(r)==next
+	run.go_back(r, first)
+	assert run.checksum(r)==start
+	assert len(r.g.computer_player_state.data)==0
+}
+
+test "headless copy-on-write verifies all three continuations with two bots" {
+	let a = options.parse(["--cow-snapshots","--verify-restore-at","0","--verify-restore-ticks","20"], "game")?
+	let r = _match()?
+	let c = check.begin(a, r, () => _match())?
+	let lines: [str] = []
+	for i in 0..21 {
+		check.before(c, r)?
+		if i==0 { assert c.snapshot.shared&&len(c.snapshot.words)==0 }
+		run.before_write(r)
+		for p in run.seats(r) { host.computer_player_update(r.g, p.slot, long(r.seed)) }
+		assert run.step(r)
+		assert check.after(c, r, lines)
+	}
+	assert len(lines)==3&&check.finish(c, r).code==0
+	assert r.g.tick==21
+}
+
+fn _position(x: int) -> common.Transform = common.Transform {
+	pos: vec.V3 { x: num.of(x), y: num.zero(), z: num.zero() }, prev_pos: vec.new_v3(), yaw: num.zero()
+}
+
+test "the 800-entity C++ snapshot scenario restores changed rows and a recycled index" {
+	let r = run.new_run(1, 20, 0, false, run.Role.Offline)
+	let g = r.g
+	let all: [pools.Entity] = []
+	for i in 0..800 {
+		let e = game.create(g)
+		push(all, e)
+		pools.put(g.transform, e, _position(i))
+	}
+	let snap = run.share_moment(r)
+	run.before_write(r)
+	pools.put(g.transform, all[10], _position(999))
+	pools.put(g.transform, all[511], _position(888))
+	game.destroy(g, all[300])
+	let reused = game.create(g)
+	assert reused.index==all[300].index&&reused.gen==all[300].gen+1
+	pools.put(g.transform, reused, _position(123456))
+	assert pools.get(g.transform, reused).pos.x==num.of(123456)
+	run.go_back(r, snap)
+	assert pools.alive(g.living, all[300])&&!pools.alive(g.living, reused)
+	for i in [10, 300, 511] { assert pools.get(g.transform, all[i]).pos.x==num.of(i) }
+}

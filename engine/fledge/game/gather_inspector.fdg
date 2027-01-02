@@ -1,0 +1,326 @@
+// CommunityInspector.h. Read-only local developer inspection, independent of
+// the viewer-filtered presentation. GPU-TWIN and SIMD exempt for JSON output.
+use ecs
+use ecs_world as world
+use game/gather_creativity as creative
+use game/gather_journal as journal
+use game/gather_lab as lab
+use game/gather_llm_strategy as strategy
+use game/gather_module as gather
+use game/gather_reports as reports
+use game/gather_slots as slots
+use game/pools
+use game_data as data
+use mind_groups as groups
+use mind_turns as turns
+use quests
+
+fn _num(n:long) -> data.Node = data._plain(data.NUMBER,str(n))
+fn _flag(b:bool) -> data.Node = data._plain(data.TRUTH,b ? "true" : "false")
+fn _exact(v:u64) -> data.Node = data.text_of(str(v))
+fn _ref(l:gather.Lab,e:pools.Entity) -> data.Node {
+	if !pools.alive(l.m.g.living,e) { return _exact(pools.packed(e)) }
+	let v = data.new_object()
+	data.put(v,"$entityRef",_exact(pools.packed(e)+1))
+	return v
+}
+fn _publish(components,schemas:data.Node,id,title:str,v:data.Node) {
+	let fields = data.new_object()
+	for key in v.names {
+		let f = data.new_object()
+		data.put(f,"title",data.text_of(key))
+		data.put(f,"editable",_flag(false))
+		data.put(fields,key,f)
+	}
+	let schema = data.new_object()
+	data.put(schema,"title",data.text_of(title))
+	data.put(schema,"fields",fields)
+	data.put(components,id,v)
+	data.put(schemas,id,schema)
+}
+fn _topics(mask:u64) -> data.Node {
+	let rows = data.new_list()
+	for i in 0..64 { if mask&(u64(1)<<i)!=0 { push(rows.items,_num(i+1)) } }
+	return rows
+}
+fn _get[T](p:world.Pool[T],e:ecs.Entity) -> T? {
+	let i = world.row(p,e)
+	if i<0 { return none }
+	return p.data[i]
+}
+fn _progress(l:gather.Lab,state:lab.Lab?,e:ecs.Entity,p:gather.Progress) -> data.Node {
+	let v = data.new_object()
+	data.put(v,"accepted",_num(p.accepted))
+	data.put(v,"delivered",_num(p.delivered))
+	data.put(v,"inFlight",_flag(p.in_flight))
+	data.put(v,"revision",_exact(p.revision))
+	data.put(v,"retryAt",_num(p.retry_at))
+	if p.candidate_tick!=turns.NEVER { data.put(v,"candidateTick",_num(p.candidate_tick)) }
+	if p.object.index!=pools.NONE {
+		data.put(v,"node",_num(p.key))
+		data.put(v,"target",_ref(l,p.object))
+	}
+	if let a = state {
+		let g = a.c.d.group
+		if let board = _get(g.links,e) {
+			if groups.is_member(g,board,e) { data.put(v,"depot",_ref(l,pools.of_world(board))) }
+		}
+	}
+	if let scope = l.access.scope {
+		if slots._valid(scope) {
+			let leases = data.new_list()
+			for x in scope.leases {
+				if !ecs.same(pools.in_world(x.actor),e) { continue }
+				let row = data.new_object()
+				data.put(row,"ticket",data.text_of(str(x.ticket)))
+				data.put(row,"node",_num(x.key))
+				data.put(row,"expiresAt",_num(x.expires))
+				push(leases.items,row)
+			}
+			data.put(v,"leases",leases)
+		}
+	}
+	return v
+}
+fn _society(a:lab.Lab,e:ecs.Entity,components,schemas:data.Node) {
+	let l = a.c.l
+	let s = a.c.s
+	if let p = _get(s.people,e) {
+		let v = data.new_object()
+		data.put(v,"enabled",_flag(p.on))
+		data.put(v,"valid",_flag(p.credibility<=1000&&p.acceptance<=1000000))
+		data.put(v,"credibility",_num(p.credibility))
+		data.put(v,"acceptance",_num(p.acceptance))
+		if p.tick!=turns.NEVER { data.put(v,"sampledTick",_num(p.tick)) }
+		data.put(v,"knownTopics",_topics(p.knowledge))
+		if let scope = _get(s.scopes,e) {
+			data.put(v,"shareTopics",_topics(scope.shares))
+			data.put(v,"receiveTopics",_topics(scope.takes))
+		}
+		let contacts = data.new_list()
+		let w = l.m.g.living
+		if len(s.contacts.data)<=32768 {
+			let rows:[int] = []
+			for i in 0..len(s.contacts.data) {
+				let t = s.contacts.data[i]
+				if world.alive(w,s.contacts.owner[i])&&(ecs.same(t.source,e)||ecs.same(t.target,e)) { push(rows,i) }
+			}
+			sort_by(rows,i=>turns.packed(s.contacts.owner[i]))
+			data.put(v,"contactCount",_num(len(rows)))
+			for i in rows {
+				if len(contacts.items)>=64 { break }
+				let t = s.contacts.data[i]
+				let row = data.new_object()
+				data.put(row,"source",_ref(l,pools.of_world(t.source)))
+				data.put(row,"target",_ref(l,pools.of_world(t.target)))
+				data.put(row,"outgoing",_flag(ecs.same(t.source,e)))
+				data.put(row,"trust",_num(t.trust))
+				data.put(row,"enabled",_flag(t.on))
+				data.put(row,"valid",_flag(t.trust<=1000))
+				data.put(row,"endpointsAlive",_flag(world.alive(w,t.source)&&world.alive(w,t.target)))
+				push(contacts.items,row)
+			}
+		} else { data.put(v,"contactsUnavailable",_flag(true)) }
+		data.put(v,"contacts",contacts)
+		_publish(components,schemas,"CommunitySociety","SOCIETY knowledge and contacts",v)
+	}
+	if let c = _get(a.c.intel.intel,e) {
+		let v = data.new_object()
+		let ok = reports.valid(c)
+		data.put(v,"valid",_flag(ok))
+		let rows = data.new_list()
+		if ok {
+			for x in c.reports {
+				let row = data.new_object()
+				data.put(row,"root",_exact(x.root))
+				data.put(row,"receipt",_exact(x.receipt))
+				data.put(row,"sourceHistorical",_exact(x.source))
+				data.put(row,"claim",_exact(x.claim))
+				data.put(row,"observedTick",_num(x.seen))
+				data.put(row,"receivedTick",_num(x.heard))
+				data.put(row,"confidence",_num(x.confidence))
+				data.put(row,"credibility",_num(x.credibility))
+				data.put(row,"firsthand",_flag(x.source==turns.packed(e)))
+				data.put(row,"polarity",_num(x.against))
+				push(rows.items,row)
+			}
+		}
+		data.put(v,"evidence",rows)
+		_publish(components,schemas,"CommunityEvidence","Intelligence evidence provenance",v)
+	}
+}
+fn _history(a:lab.Lab,e:ecs.Entity,components,schemas:data.Node) {
+	if let q = a.choices {
+		if let c = _get(q.choices,e) {
+			let v = data.new_object()
+			let ok = creative.valid(c)
+			data.put(v,"valid",_flag(ok))
+			let rows = data.new_list()
+			if ok {
+				let h = c.history
+				for i in 0..len(h.rows)/6 {
+					let row = data.new_object()
+					data.put(row,"receipt",_exact(h.rows[6*i+2]))
+					data.put(row,"visits",_num(long(h.rows[6*i+3])))
+					let actions = data.new_list()
+					for id in creative._ids(h,6*i) { push(actions.items,_num(id)) }
+					data.put(row,"actions",actions)
+					push(rows.items,row)
+				}
+			}
+			data.put(v,"completedSequences",rows)
+			if let t = _get(q.trips,e) {
+				if creative._valid_trip(t)&&t.active {
+					data.put(v,"acceptedAction",_num(t.action))
+					data.put(v,"acceptedTick",_num(t.accepted_at))
+					data.put(v,"acceptedTarget",_ref(a.c.l,t.target))
+				}
+			}
+			_publish(components,schemas,"CommunityCreativeHistory","Confirmed creative sequence history",v)
+		}
+	}
+	if let s = a.advice {
+		if let c = _get(s.cache,e) {
+			let v = data.new_object()
+			data.put(v,"valid",_flag(strategy.valid(c)))
+			data.put(v,"lastTrip",_num(c.last_trip))
+			data.put(v,"cached",_flag(c.choice!=0))
+			if c.choice!=0 {
+				data.put(v,"preferredNode",_num(c.choice))
+				data.put(v,"expiresTick",_num(c.expires))
+			}
+			_publish(components,schemas,"CommunityLlmStrategy","Cached strategy advice (not an order)",v)
+		}
+	}
+}
+fn _members(a:lab.Lab,e:ecs.Entity,v:data.Node) {
+	let l = a.c.l
+	let g = a.c.d.group
+	let members = data.new_list()
+	if len(g.links.data)<=4096 {
+		let ids:[ecs.Entity] = []
+		for who in g.links.owner {
+			if groups.is_member(g,e,who)&&world.has(l.progress,who) { push(ids,who) }
+		}
+		sort_by(ids,x=>turns.packed(x))
+		data.put(v,"memberCount",_num(len(ids)))
+		for who in ids {
+			if len(members.items)>=16 { break }
+			let p = l.progress.data[world.row(l.progress,who)]
+			let row = data.new_object()
+			data.put(row,"actor",_ref(l,pools.of_world(who)))
+			data.put(row,"accepted",_num(p.accepted))
+			data.put(row,"delivered",_num(p.delivered))
+			data.put(row,"inFlight",_flag(p.in_flight))
+			push(members.items,row)
+		}
+	} else { data.put(v,"membersUnavailable",_flag(true)) }
+	data.put(v,"members",members)
+}
+fn _quests(j:journal.Journal,b:quests.Book,v,rows,notes:data.Node) {
+	let q = j.log.quests
+	for k in 0..len(q)/quests.PROGRESS {
+		let i = k*quests.PROGRESS
+		let def = quests._find(b.quests,quests.QUEST,q[i])
+		if def<0 { continue }
+		let row = data.new_object()
+		data.put(row,"id",_num(q[i]))
+		data.put(row,"status",_num(q[i+1]))
+		data.put(row,"stage",_num(q[i+2]))
+		data.put(row,"stageStart",_num(q[i+4]))
+		let objectives = data.new_list()
+		let stage = quests.stage(b,def,q[i+2])
+		if stage>=0 {
+			let offset = stage*quests.STAGE
+			for r in int(b.stages[offset+1])..int(b.stages[offset+2]) {
+				let obj = data.new_object()
+				let id = b.goals[r*quests.GOAL]
+				data.put(obj,"id",_num(id))
+				data.put(obj,"target",_num(b.goals[r*quests.GOAL+2]))
+				data.put(obj,"count",_num(quests._count(j.log,i,id)))
+				push(objectives.items,obj)
+			}
+		}
+		data.put(row,"objectives",objectives)
+		push(rows.items,row)
+	}
+	let n = len(j.notes)/6
+	data.put(v,"journalCount",_num(n))
+	for i in (n>64 ? n-64 : 0)..n {
+		let row = data.new_object()
+		data.put(row,"tick",_num(j.notes[6*i]))
+		data.put(row,"quest",_num(j.notes[6*i+1]))
+		data.put(row,"stage",_num(j.notes[6*i+2]))
+		data.put(row,"kind",_num(j.notes[6*i+5]))
+		data.put(row,"objective",_num(j.notes[6*i+3]))
+		data.put(row,"value",_num(j.notes[6*i+4]))
+		push(notes.items,row)
+	}
+}
+fn _lines(j:journal.Journal,v,lines:data.Node) {
+	let s = j.scene
+	data.put(v,"inScene",_flag(s.inside))
+	data.put(v,"scene",_num(s.scene))
+	data.put(v,"node",_num(s.node))
+	data.put(v,"scenesStarted",_num(s.begun))
+	data.put(v,"lastCommand",_exact(s.command))
+	data.put(v,"lastTick",_num(s.tick))
+	let n = len(s.backlog)
+	data.put(v,"lineCount",_num(n))
+	for i in (n>64 ? n-64 : 0)..n {
+		let b = s.backlog[i]
+		let row = data.new_object()
+		data.put(row,"tick",_num(b.tick))
+		data.put(row,"speaker",_num(b.speaker))
+		data.put(row,"scene",_num(b.scene))
+		data.put(row,"node",_num(b.node))
+		data.put(row,"choice",_num(b.choice))
+		if b.node==1 {
+			data.put(row,"lineKey",data.text_of("community.delivery.review.prompt"))
+			if b.choice>=1&&b.choice<=3 {
+				let suffix = ["acknowledge","node1","node2"]
+				data.put(row,"choiceKey",data.text_of("community.delivery.review."+suffix[int(b.choice)-1]))
+			}
+		}
+		push(lines.items,row)
+	}
+	let taken = data.new_list()
+	data.put(v,"takenCount",_num(len(s.taken.a)))
+	for i in 0..len(s.taken.a) {
+		if i>=64 { break }
+		let row = data.new_object()
+		data.put(row,"node",_num(s.taken.a[i]))
+		data.put(row,"choice",_num(s.taken.b[i]))
+		data.put(row,"tick",_num(s.taken.v[i]))
+		push(taken.items,row)
+	}
+	data.put(v,"taken",taken)
+}
+fn append(l:gather.Lab,state:lab.Lab?,actor:pools.Entity,components,schemas:data.Node) {
+	if !pools.alive(l.m.g.living,actor) { return }
+	let e = pools.in_world(actor)
+	if let p = _get(l.progress,e) {
+		_publish(components,schemas,"GatherProgress","Gather progress (owner state)",_progress(l,state,e,p))
+	}
+	if let a = state {
+		_society(a,e,components,schemas)
+		_history(a,e,components,schemas)
+		if let j = _get(a.c.narrative.journals,e) {
+			let v = data.new_object()
+			let ok = journal.valid(j)
+			data.put(v,"valid",_flag(ok))
+			let rows = data.new_list()
+			let notes = data.new_list()
+			let lines = data.new_list()
+			_members(a,e,v)
+			if ok {
+				_quests(j,a.c.narrative.defs.book,v,rows,notes)
+				_lines(j,v,lines)
+			}
+			data.put(v,"quests",rows)
+			data.put(v,"journal",notes)
+			data.put(v,"lines",lines)
+			_publish(components,schemas,"CommunityStory","Committed quest and narrative state",v)
+		}
+	}
+}

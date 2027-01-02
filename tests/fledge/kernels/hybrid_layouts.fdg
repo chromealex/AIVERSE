@@ -1,0 +1,40 @@
+// Buffers of the old LumaWeaveHybrid headers in tests/render/luma_hybrid_layouts.py.
+// Run all three kernels on the CPU and record their exact words for the GPU.
+use field_trace as field
+use mixed_rays as rays
+use record
+
+test "a brick hit needs refinement before it can occlude hybrid lighting" {
+	let origin = vec4(0.0, 0.0, 0.0, 1.0)
+	let ray = field.Ray { from: origin, way: vec4(1.0, 0.0, 0.0, 0.25) }
+	let params = field.Volume { origin, settings: vec4(1.0, 0.0, 1.0, 0.0), counts: uvec4(3, 1, 0, 1), limits: uvec4(8, 14, 0, 0) }
+	let words: [u32] = array(14, 0)
+	let zero = uvec4(0)
+	let hits = [field.Hit { place: vec4(0.0), status: zero }]
+	field.trace_volume(uvec3(0), words, [ray], hits, params)
+	assert hits[0].status.x==1&&hits[0].status.y==1&&hits[0].status.z==0
+	record.numbers("brick", words)
+	record.buffer("rays", [record.bits(ray.from), record.bits(ray.way)])
+	record.buffer("hits", [zero, zero])
+	record.run("field_trace traceVolume", 1, [record.bits(origin), record.bits(params.settings), params.counts, params.limits], "brick rays hits")
+	record.check("hits", [record.bits(hits[0].place), hits[0].status])
+
+	let answers = [field.Answer { place: vec4(0.0), validity: zero }]
+	let count = uvec4(1, 0, 0, 0)
+	field.answers(uvec3(0), hits, answers, field.Counts { count })
+	let a = answers[0]
+	assert a.validity.x==0&&a.validity.y==0
+	record.buffer("evidence", [uvec4(1), uvec4(1)])
+	record.run("field_trace answers", 1, [count], "hits evidence")
+	record.check("evidence", [record.bits(a.place), a.validity])
+
+	let src = rays.Lit { screen: vec4(1.0), cache: vec4(0.25, 0.5, 0.75, 1.0), sky: vec4(0.5), known: zero }
+	let distances = [rays.Answer { range: a.place, flags: a.validity }]
+	let out = [rays.LitOut { light: vec4(0.0), state: zero }]
+	rays.light_of(uvec3(0), [src], distances, out, rays.Counts { counts: count })
+	assert out[0].state.x==0&&out[0].state.z==2&&out[0].light.y==0.5
+	record.buffer("sources", [record.bits(src.screen), record.bits(src.cache), record.bits(src.sky), src.known])
+	record.buffer("result", [zero, zero])
+	record.run("mixed_rays lightOf", 1, [count], "sources evidence result")
+	record.check("result", [record.bits(out[0].light), out[0].state])
+}

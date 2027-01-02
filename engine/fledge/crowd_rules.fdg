@@ -8,20 +8,9 @@ struct Two[T] {
 	x, y: T
 }
 
-fn _plus[T: real.Real](a, b: Two[T]) -> Two[T] = Two { x: a.x+b.x, y: a.y+b.y }
-fn _gap[T: real.Real](a, b: Two[T]) -> Two[T] = Two { x: a.x-b.x, y: a.y-b.y }
-fn _times[T: real.Real](a: Two[T], k: T) -> Two[T] = Two { x: a.x*k, y: a.y*k }
-fn _over[T: real.Real](a: Two[T], k: T) -> Two[T] = Two { x: a.x/k, y: a.y/k }
 fn _dot[T: real.Real](a, b: Two[T]) -> T = a.x*b.x+a.y*b.y
 fn _turn[T: real.Real](a, b: Two[T]) -> T = a.x*b.y-a.y*b.x
-fn _length[T: real.Real](a: Two[T]) -> T = real.root(_dot(a, a))
-
-fn _unit[T: real.Real](a: Two[T]) -> Two[T] {
-	let l = _length(a)
-	let zero = real.whole(l, 0)
-	if zero<l { return _over(a, l) }
-	return Two { x: zero, y: zero }
-}
+fn _offset[T: real.Real](dir, a, b: Two[T]) -> T = dir.x*(a.y-b.y)-dir.y*(a.x-b.x)
 
 // ---- Around each other: optimal reciprocal collision avoidance (van den Berg and others, 2011) ----
 
@@ -32,33 +21,57 @@ struct Line[T] {
 
 // The velocities of one body with which it does not touch another for the time 1/ahead, or parts from it within 1/step if they
 // overlap. `share` is the part of the change that the first one makes.
-fn _line[T: real.Real](place, velocity, other, other_velocity: Two[T], r, ahead, step, share: T) -> Line[T] {
+// p = other position - position, v = velocity - other velocity, r = combined radius.
+fn empty_line[T: real.Real](zero:T) -> Line[T] =
+	Line { point: Two { x:zero, y:zero }, along: Two { x:zero, y:zero } }
+
+// Each lane owns its constraints. Write both vectors in place so the
+// number of temporary allocations does not grow with the number of pairs.
+fn boundary_into[T: real.Real](line:Line[T], x,y,px,py,vx,vy,r,ahead,step,share:T) {
 	let zero = real.whole(r, 0)
-	let p = _gap(other, place)
-	let v = _gap(velocity, other_velocity)
-	let square = _dot(p, p)
-	if !(r*r<square) { return _away(velocity, _gap(v, _times(p, step)), r*step, share) }
-	let w = _gap(v, _times(p, ahead))
-	let far = _dot(w, w)
-	let d = _dot(w, p)
-	if d<zero&&r*r*far<d*d { return _away(velocity, w, r*ahead, share) }
+	let square = px*px+py*py
+	if !(r*r<square) {
+		_away(line,x,y,vx-px*step,vy-py*step,r*step,share)
+		return
+	}
+	let wx = vx-px*ahead
+	let wy = vy-py*ahead
+	let far = wx*wx+wy*wy
+	let d = wx*px+wy*py
+	if d<zero&&r*r*far<d*d {
+		_away(line,x,y,wx,wy,r*ahead,share)
+		return
+	}
 	let leg = real.root(square-r*r)
-	var along = Two { x: p.x*leg-p.y*r, y: p.x*r+p.y*leg }
-	if !(zero<_turn(p, w)) { along = Two { x: real.minus(p.x*leg+p.y*r), y: real.minus(real.minus(p.x)*r+p.y*leg) } }
-	along = _over(along, square)
-	return Line { point: _plus(velocity, _times(_gap(_times(along, _dot(v, along)), v), share)), along: along }
+	var ax = px*leg-py*r
+	var ay = px*r+py*leg
+	if !(zero<px*wy-py*wx) {
+		ax = real.minus(px*leg+py*r)
+		ay = real.minus(real.minus(px)*r+py*leg)
+	}
+	ax = ax/square
+	ay = ay/square
+	let projection = vx*ax+vy*ay
+	line.point.x = x+(ax*projection-vx)*share
+	line.point.y = y+(ay*projection-vy)*share
+	line.along.x = ax
+	line.along.y = ay
 }
 
-fn _away[T: real.Real](velocity, w: Two[T], r, share: T) -> Line[T] {
+fn _away[T: real.Real](line:Line[T],x,y,wx,wy,r,share:T) {
 	let zero = real.whole(r, 0)
-	let l = _length(w)
-	var out = Two { x: real.whole(r, 1), y: zero }
-	if zero<l { out = _over(w, l) }
-	return Line { point: _plus(velocity, _times(_times(out, r-l), share)), along: Two { x: out.y, y: real.minus(out.x) } }
+	let l = real.root(wx*wx+wy*wy)
+	var ax = real.whole(r, 1)
+	var ay = zero
+	if zero<l { ax = wx/l; ay = wy/l }
+	line.point.x = x+ax*(r-l)*share
+	line.point.y = y+ay*(r-l)*share
+	line.along.x = ay
+	line.along.y = real.minus(ax)
 }
 
 // Goes on in `out` along line i to the best velocity that the lines before it allow; false if there is none.
-fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wish: Two[T], farthest: bool, out: [Two[T]]) -> bool {
+fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wx, wy: T, farthest: bool, out: Two[T]) -> bool {
 	let zero = real.whole(speed, 0)
 	let l = lines[i]
 	let middle = _dot(l.point, l.along)
@@ -69,7 +82,7 @@ fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wish: Two[T], fart
 	var high = real.minus(middle)+root
 	for j in 0..i {
 		let turn = _turn(l.along, lines[j].along)
-		let off = _turn(lines[j].along, _gap(l.point, lines[j].point))
+		let off = _offset(lines[j].along, l.point, lines[j].point)
 		if _flat(turn) {
 			if off<zero { return false }
 			continue
@@ -84,12 +97,13 @@ fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wish: Two[T], fart
 	}
 	var t = low
 	if farthest {
-		if zero<_dot(wish, l.along) { t = high }
+		if zero<wx*l.along.x+wy*l.along.y { t = high }
 	} else {
-		t = _dot(l.along, _gap(wish, l.point))
+		t = l.along.x*(wx-l.point.x)+l.along.y*(wy-l.point.y)
 		if t<low { t = low } else if high<t { t = high }
 	}
-	out[0] = _plus(l.point, _times(l.along, t))
+	out.x = l.point.x+l.along.x*t
+	out.y = l.point.y+l.along.y*t
 	return true
 }
 
@@ -98,41 +112,91 @@ fn _flat[T: real.Real](turn: T) -> bool {
 	return !(few<turn)&&!(turn<real.minus(few))
 }
 
-// The velocity in out[0] nearest to `wish`, or the farthest in its direction, on the allowed side of the lines. The first line for which
+// The velocity in out nearest to `wish`, or the farthest in its direction, on the allowed side of the lines. The first line for which
 // there is none, or how many there are.
-fn _solve[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], farthest: bool, out: [Two[T]]) -> int {
-	out[0] = wish
-	if farthest { out[0] = _times(wish, speed) } else if speed*speed<_dot(wish, wish) { out[0] = _times(_unit(wish), speed) }
+fn _solve[T: real.Real](lines: [Line[T]], count_:int, speed: T, wx, wy: T, farthest: bool, out: Two[T]) -> int {
 	let zero = real.whole(speed, 0)
-	for i in 0..len(lines) {
-		if zero<_turn(lines[i].along, _gap(lines[i].point, out[0]))&&!_on_line(lines, i, speed, wish, farthest, out) { return i }
+	if farthest {
+		out.x = wx*speed
+		out.y = wy*speed
+	} else {
+		let square = wx*wx+wy*wy
+		if speed*speed<square {
+			let length = real.root(square)
+			out.x = (zero<length ? wx/length : zero)*speed
+			out.y = (zero<length ? wy/length : zero)*speed
+		} else {
+			out.x = wx
+			out.y = wy
+		}
 	}
-	return len(lines)
+	for i in 0..count_ {
+		if zero<_offset(lines[i].along, lines[i].point, out)&&!_on_line(lines, i, speed, wx, wy, farthest, out) { return i }
+	}
+	return count_
 }
 
 // If no velocity is allowed: that which breaks the lines from `first` on least.
-fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: [Two[T]]) {
-	var broken = real.whole(speed, 0)
+// A lane keeps the projected lines from its largest conflict. Each
+// projection writes the active prefix before _solve examines it. Keep both coordinates
+// of the previous answer in case a projected solve is infeasible.
+fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: Two[T], projected:[Line[T]]) {
+	let zero = real.whole(speed,0)
+	let half = real.ratio(speed,1,2)
+	var broken = zero
 	for i in first..len(lines) {
 		let a = lines[i]
-		if !(broken<_turn(a.along, _gap(a.point, out[0]))) { continue }
-		let others: [Line[T]] = []
+		if !(broken<_offset(a.along, a.point, out)) { continue }
+		var count_ = 0
 		for j in 0..i {
 			let b = lines[j]
 			let turn = _turn(a.along, b.along)
-			var p = _times(_plus(a.point, b.point), real.ratio(speed, 1, 2))
-			if _flat(turn) {
-				if real.whole(speed, 0)<_dot(a.along, b.along) { continue }
+			let flat = _flat(turn)
+			if flat&&zero<_dot(a.along,b.along) { continue }
+			if count_==len(projected) { push(projected,empty_line(zero)) }
+			let line = projected[count_]
+			if flat {
+				line.point.x = (a.point.x+b.point.x)*half
+				line.point.y = (a.point.y+b.point.y)*half
 			} else {
-				p = _plus(a.point, _times(a.along, _turn(b.along, _gap(a.point, b.point))/turn))
+				let t = _offset(b.along,a.point,b.point)/turn
+				line.point.x = a.point.x+a.along.x*t
+				line.point.y = a.point.y+a.along.y*t
 			}
-			push(others, Line { point: p, along: _unit(_gap(b.along, a.along)) })
+			let dx = b.along.x-a.along.x
+			let dy = b.along.y-a.along.y
+			let size = real.root(dx*dx+dy*dy)
+			line.along.x = zero<size ? dx/size : zero
+			line.along.y = zero<size ? dy/size : zero
+			count_ += 1
 		}
-		let old = out[0]
-		if _solve(others, speed, Two { x: real.minus(a.along.y), y: a.along.x }, true, out)<len(others) { out[0] = old }
-		broken = _turn(a.along, _gap(a.point, out[0]))
+		let old_x = out.x
+		let old_y = out.y
+		if _solve(projected,count_,speed,real.minus(a.along.y),a.along.x,true,out)<count_ {
+			out.x = old_x
+			out.y = old_y
+		}
+		broken = _offset(a.along, a.point, out)
 	}
 }
+
+// The lane owns its answer. A projected solve may overwrite it but never
+// the desired velocity, which is passed by value.
+fn nearest_slot[T: real.Real](lines:[Line[T]], speed,wx,wy:T, out:Two[T], projected:[Line[T]]) {
+	let failed = _solve(lines,len(lines),speed,wx,wy,false,out)
+	if failed<len(lines) { _least(lines,failed,speed,out,projected) }
+}
+
+// A caller may retain the previous answer or supply the wish in out[0].
+fn nearest_into[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]], projected:[Line[T]]) -> Two[T] {
+	let answer = Two {x:wish.x,y:wish.y}
+	nearest_slot(lines,speed,wish.x,wish.y,answer,projected)
+	out[0] = answer
+	return answer
+}
+
+fn nearest_velocity[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]]) -> Two[T] =
+	nearest_into(lines,speed,wish,out,[])
 
 fn _two[T: real.Real](row: [T], i: int) -> Two[T] = Two { x: row[i], y: row[i+1] }
 
@@ -142,13 +206,15 @@ fn avoid[T: real.Real](me, others: [T], ahead, step: T) {
 	let lines: [Line[T]] = []
 	for i in 0..len(others)/6 {
 		let o = i*6
-		push(lines, _line(_two(me, 0), _two(me, 2), _two(others, o), _two(others, o+2), me[6]+others[o+4], ahead, step, others[o+5]))
+		let line = empty_line(real.whole(step,0))
+		boundary_into(line,me[2],me[3],others[o]-me[0],others[o+1]-me[1],
+			me[2]-others[o+2],me[3]-others[o+3],me[6]+others[o+4],ahead,step,others[o+5])
+		push(lines,line)
 	}
-	let out = [_two(me, 4)]
-	let failed = _solve(lines, me[7], _two(me, 4), false, out)
-	if failed<len(lines) { _least(lines, failed, me[7], out) }
-	me[8] = out[0].x
-	me[9] = out[0].y
+	let wish = _two(me, 4)
+	let answer = nearest_velocity(lines, me[7], wish, [wish])
+	me[8] = answer.x
+	me[9] = answer.y
 }
 
 // ---- Flocks ----

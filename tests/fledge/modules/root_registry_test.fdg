@@ -1,0 +1,164 @@
+// Reference tests/fledge/compare/old_sums/root_registry.cpp. Length and
+// digest include every changed support (wire fields only) and fall.
+use game/archive as ar
+use game/pairs
+use game/process_forest_authority as auth
+use game/root_registry as roots
+use hashes
+use nature_falls as terra
+use plant_soil as soil
+use time
+
+fn _population() -> roots.Registry {
+	let r=roots.empty()
+	for k in 0..500 {
+		let i=499-k
+		var p=auth.fresh()
+		p.id=soil.PlantId {key:u64(i+1),species:u32(1+i%3)}
+		p.x=i*100
+		p.planted=30
+		assert roots.upsert(r,p)
+	}
+	return r
+}
+fn _ground(x,z:long)->int = x%700<350 ? -470 : 30
+fn _sum(batch:roots.Update,n,m,size:int,hash:u64) {
+	assert len(batch.changed)==n&&len(batch.fell)==m
+	let a=ar.writer()
+	for c in batch.changed {
+		ar.half(a,c.id.species)
+		ar.unsigned(a,c.id.key)
+		let s=c.state
+		ar.unsigned(a,s.id.key)
+		ar.half(a,s.id.species)
+		ar.small(a,s.kind,1)
+		ar.half(a,s.hold.lost)
+		ar.half(a,s.hold.holds)
+		ar.flag(a,s.hold.shown)
+		ar.flag(a,s.hold.falls)
+		ar.signed(a,s.hold.x,4)
+		ar.signed(a,s.hold.z,4)
+		ar.flag(a,c.fallen)
+	}
+	for f in batch.fell {
+		ar.half(a,f.id.species)
+		ar.unsigned(a,f.id.key)
+		ar.small(a,f.kind,1)
+		ar.wide(a,f.x,8)
+		ar.wide(a,f.z,8)
+		ar.signed(a,f.height,4)
+		ar.signed(a,f.dx,4)
+		ar.signed(a,f.dz,4)
+		ar.half(a,f.holds)
+		ar.half(a,f.exposed)
+		ar.unsigned(a,f.revision)
+		ar.unsigned(a,f.tick)
+	}
+	assert a.ok&&len(a.data)==size&&hashes.fnv64_bytes(hashes.FNV64,a.data)==hash
+}
+
+fn _invalid(p:terra.Rooted) -> roots.Support? {
+	var h=p.hold
+	h.holds=p.id.key==499 ? 1001 : 101
+	return roots.state(p,h)
+}
+
+test "root registry native trace, dirty bounds, atomic corrections and transient height" {
+	let r=_population()
+	let first=pairs.the(roots.initialize(r,_ground,3,4))
+	_sum(first,500,74,26810,9306163857155536111)
+	let retry=pairs.the(roots.initialize(r,_ground,4,5))
+	assert len(retry.changed)==0&&len(retry.fell)==0
+	let id=soil.PlantId {species:1,key:1}
+	let plant=pairs.the(roots.find(r,id))
+	assert plant.fallen&&roots.upsert(r,plant)&&pairs.the(roots.find(r,id)).fallen
+	assert roots.reset_fall(r,id)
+	let dirty=roots.Dirty {x0:180,z0: -1,x1:420,z1:1}
+	assert len(pairs.the(roots.ground_change(r,(x,z)=> -500,dirty,0,7,8)).changed)==0
+	let batch=pairs.the(roots.ground_change(r,(x,z)=> -500,dirty,1,7,8))
+	_sum(batch,5,4,480,17761099434872812823)
+	let before=roots.snapshot(r)
+	assert roots.selected(r,_invalid,9,10)==none
+	assert pairs.the(roots.find(r,id)).hold.holds==before[0].hold.holds
+	let corrections=copy(first.changed)
+	push(corrections,first.changed[0])
+	assert !roots.receive(r,corrections)
+	assert roots.receive(r,first.changed)
+	assert len(pairs.the(roots.initialize(r,_ground,10,11)).changed)==0
+	let out=ar.writer()
+	for p in r.plants { auth.rooted_io(out,p) }
+	let input=ar.reader(out.data)
+	let loaded:[terra.Rooted]=[]
+	for _ in r.plants { push(loaded,auth.rooted_io(input,auth.fresh())) }
+	assert input.ok&&ar.left(input)==0&&loaded[0].hold_height==0
+	assert roots.restore(r,loaded,false)
+	_sum(pairs.the(roots.initialize(r,_ground,12,13)),500,0,22000,2985343986353195278)
+	assert loaded[0].hold_height==0&&r.plants[0].hold_height==30
+}
+
+test "root registry excludes grass falls, refuses bad edits and exchanges snapshots" {
+	let r=roots.empty()
+	var p=auth.fresh()
+	p.id=soil.PlantId {species:2,key:3}
+	let tree=p
+	p.roots=auth.profile(soil.GRASS)?
+	assert !roots.restore(r,[p],false)&&roots.restore(r,[p],true)
+	assert len(pairs.the(roots.initialize(r,(x,z)=> -500,1,1)).changed)==0
+	assert !roots.restore(r,[tree,tree],true)&&r.plants[0].roots.kind==soil.GRASS
+	let other=roots.empty()
+	roots.exchange(r,other)
+	assert len(r.plants)==0&&roots.erase(other,p.id)&&!roots.erase(other,p.id)
+	assert roots.upsert(r,tree)
+	var care=tree.care
+	care.age=23
+	assert roots.environment(r,p.id,care)
+	care.water=1001
+	assert !roots.environment(r,p.id,care)&&r.plants[0].care.water==1000
+	var c=roots.Change {id:p.id,state:roots.state(tree,tree.hold),fallen:true}
+	c.state.hold.x=1001
+	assert !roots.receive(r,[c])&&!r.plants[0].fallen
+	c.state.hold.x=0
+	c.state.height=909
+	assert roots.receive(r,[c])&&r.plants[0].hold_height==909
+	assert roots.selected(r,x=>c.state,2,2)==none
+	assert len(pairs.the(roots.initialize(r,(x,z)=> -500,3,3)).fell)==0
+}
+
+fn _pass(r:roots.Registry,i:int)->int {
+	let level=i%2==1 ? 30 : -500
+	let out=pairs.the(roots.initialize(r,(x,z)=>level,u64(i+1),u64(14+i)))
+	return len(out.changed)
+}
+test "root registry timing sequence on the native population" {
+	let r=_population()
+	assert len(pairs.the(roots.initialize(r,_ground,12,13)).changed)==500
+	let elapsed:[long]=[]
+	var count=0
+	for k in 0..8 {
+		let start=time.monotonic()
+		for i in 0..32 { count+=_pass(r,i) }
+		let dt=time.monotonic()-start
+		if k>0 { push(elapsed,dt) }
+	}
+	sort(elapsed)
+	assert count==127998
+	print($"32 passes {elapsed[3]} ns")
+	var live=roots.snapshot(r)
+	pairs.clear(elapsed)
+	count=0
+	for k in 0..8 {
+		let start=time.monotonic()
+		for i in 0..32 {
+			let staged=roots.empty()
+			assert roots.restore(staged,live,true)
+			let changed=_pass(staged,i)
+			count+=changed
+			if changed>0 { live=staged.plants }
+		}
+		let dt=time.monotonic()-start
+		if k>0 { push(elapsed,dt) }
+	}
+	sort(elapsed)
+	assert count==128000&&len(live)==500
+	print($"32 staged {elapsed[3]} ns")
+}

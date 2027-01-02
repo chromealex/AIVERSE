@@ -90,6 +90,13 @@ struct VehicleDamage {
 	owner: int
 }
 
+fn new_vehicle_type() -> VehicleType = VehicleType {
+	type_: 0, length: num.one(), width: num.ratio(1,2), def: vehicle_controllers.usual_vehicle(),
+	seats: vehicle_seats.VehicleSeatsDef { seats: [], max_enter_speed: num.of(2), max_exit_speed: num.of(3) }
+}
+
+fn new_vehicle_hit() -> VehicleHit = VehicleHit { kind: CRASH, victim: pools.nobody(), speed: num.zero() }
+
 fn new_vehicle_sweep() -> VehicleSweep {
 	return VehicleSweep {
 		hit: false,
@@ -197,7 +204,7 @@ fn drive_of(g: game.Game, e: pools.Entity) -> VehicleDrive? {
 
 fn vehicle_of(g: game.Game, driver: pools.Entity) -> pools.Entity {
 	let o = pools.row(g.vehicle_occupant, driver)
-	return o>=0 ? g.vehicle_occupant.data[o].vehicle : pools.nobody()
+	return o>=0 ? pools.look_at(g.vehicle_occupant, o).vehicle : pools.nobody()
 }
 
 fn stick_pedals(r: DriveRules, s: vehicle_drive.DriveScreenStick, car: vehicle_controllers.VehicleState) -> vehicle_controllers.VehicleInput {
@@ -231,15 +238,29 @@ fn add_vehicle(g: game.Game, e: pools.Entity, t: VehicleType, position: vec.V3, 
 	return pools.place(g.vehicle_drive, e, d)
 }
 
-fn vehicle_entities(g: game.Game) -> [pools.Entity] {
-	let out: [pools.Entity] = []
-	for i in 0..len(g.vehicle_drive.owner) {
-		if i>=len(g.vehicle_drive.owner) { break }
-		let e = g.vehicle_drive.owner[i]
-		push(out, e)
-	}
+// The owner column is usually already ordered. A swap removal or
+// restore may break that order. Never reorder the ECS column itself.
+fn _ordered(owner:[pools.Entity]) -> bool {
+	for i in 1..len(owner) { if owner[i].index<owner[i-1].index { return false } }
+	return true
+}
+
+fn _sorted_copy(owner:[pools.Entity]) -> [pools.Entity] {
+	let out = owner[..]
 	pairs.sort_with(out, (a, b) => a.index<b.index)
 	return out
+}
+
+// Only for read-only traversals without a structural change or callback.
+fn borrowed_entities(g:game.Game) -> [pools.Entity] {
+	let owner = g.vehicle_drive.owner
+	return _ordered(owner) ? owner : _sorted_copy(owner)
+}
+
+// A step may remove another vehicle. Keep the original iteration snapshot.
+fn vehicle_entities(g: game.Game) -> [pools.Entity] {
+	let owner = g.vehicle_drive.owner
+	return _ordered(owner) ? owner[..] : _sorted_copy(owner)
 }
 
 fn speed_of(g: game.Game, e: pools.Entity) -> num.Num {
@@ -276,16 +297,19 @@ fn set_autopilot(g: game.Game, e: pools.Entity, input: vehicle_controllers.Vehic
 	return true
 }
 
+fn occupant(car: pools.Entity, d: VehicleDrive) -> VehicleOccupant {
+	return VehicleOccupant {
+		vehicle: car, type_: d.type_, position: d.controller.position, yaw: d.controller.yaw,
+		speed: vehicle_controllers.vehicle_forward_speed(d.controller), deck: d.deck
+	}
+}
+
 fn seat_driver(g: game.Game, vehicle_: pools.Entity, d: VehicleDrive, driver: pools.Entity, player: int, door_until: long) {
 	d.driver = driver
 	d.player = player
 	d.door_until = door_until
 	if pools.alive(g.living, driver) {
-		let o = VehicleOccupant {
-			vehicle: vehicle_, type_: d.type_, position: d.controller.position, yaw: d.controller.yaw, speed: vehicle_controllers.vehicle_forward_speed(d.controller), deck: d.deck
-		}
-		let old = pools.row(g.vehicle_occupant, driver)
-		if old>=0 { g.vehicle_occupant.data[old] = o } else { pools.put(g.vehicle_occupant, driver, o) }
+		pools.put(g.vehicle_occupant, driver, occupant(vehicle_, d))
 	}
 }
 

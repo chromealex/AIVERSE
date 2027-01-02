@@ -1,0 +1,187 @@
+use game/command
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/num
+use game/sides
+use game/twin_hook
+use game/twin_profile as profile
+use game_data as data
+
+fn _match(source:str) -> run.Run! {
+	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""health"":{""max"":40}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""income"",""command"":40000}]}")?
+	if source!="" { data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source)) }
+	let m = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+fn _edit(r:run.Run,text:str) -> run.EditResult = run.apply_data(r,"lua:income",data.bytes_of(text))
+
+test "live twin returns to compiled logic and restores original overlay on rollback" {
+	let mod = "function tick(s) s.v.last=game.tick() end"
+	let r = _match(mod)?
+	assert run.data_state(r,"lua:income")==mod
+	let before = run.moment(r)
+	let original = run.checksum(r)
+	let source = "function command(s,c) s.a.args=c.args end"
+	assert _edit(r,source)==run.EditResult.Ok
+	let c = command.new_command()
+	c.type_ = 40000
+	c.args_ = [54]
+	native.command(r.g.core.native,c)
+	assert run.step(r)
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(22)
+	let me = r.g.core.native
+	assert !has(me.entries[0].fields,"last")&&me.legacy["income"]["args"][0]==54
+	assert _edit(r,"static")==run.EditResult.Ok
+	assert twin_hook.status(r.g,"income")==none&&!has(me.commands,"income")
+	let fresh = _match(mod)?
+	assert run.read(fresh,run.write(r))==""&&run.checksum(fresh)==run.checksum(r)
+	assert fresh.g.core.native.legacy["income"]["args"][0]==54
+	run.go_back(r,before)
+	assert run.checksum(r)==original&&run.data_state(r,"lua:income")==mod
+	assert run.step(r)&&me.entries[0].fields["last"]==0&&len(me.legacy["income"])==0
+}
+
+test "live twin rejects invalid compiled state without recording the swap" {
+	let r = _match("")?
+	let source = "function tick(s) s.v.resource = nil end"
+	assert _edit(r,source)==run.EditResult.Ok&&run.step(r)
+	let count = len(r.executed)
+	let before = run.checksum(r)
+	assert _edit(r,"static")==run.EditResult.Refused
+	assert run.checksum(r)==before&&len(r.executed)==count&&run.data_state(r,"lua:income")==source
+	assert _edit(r,"function tick(s) s.v.resource=0 end")==run.EditResult.Ok
+	assert run.step(r)&&_edit(r,"static")==run.EditResult.Ok
+}
+
+test "live twin assignments use local scope and freeze undeclared names" {
+	let r = _match("")?
+	let source = "function tick(s) local count=0 count=count+2 s.v.before=count counter=1 s.v.after=1 end"
+	assert _edit(r,source)==run.EditResult.Ok
+	for _ in 0..3 { assert run.step(r) }
+	if let h = twin_hook.status(r.g,"income") {
+		assert h.errors==3&&contains(h.last,"keeps no state")
+		assert h.fields["before"]==2&&!has(h.fields,"after")
+	} else { assert false }
+}
+
+test "live twin invalid command edits cannot index compiled income stock" {
+	let r = _match("function command(s,c) s.v.resource = c.param end")?
+	let c = command.new_command()
+	c.type_ = 40000
+	c.param = 9000
+	native.command(r.g.core.native,c)
+	assert run.step(r)
+	if let h = twin_hook.status(r.g,"income") { assert h.errors==1 } else { assert false }
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(17)
+	assert _edit(r,"static")==run.EditResult.Refused
+	c.param = 0
+	native.command(r.g.core.native,c)
+	assert _edit(r,"static")==run.EditResult.Ok
+}
+
+test "live twin type lookup and lazy conditions follow the Lua hook" {
+	let r = _match("")?
+	let source = "function tick(s) "+
+		"if twin.type_name(-1) then error('negative') "+
+		"elseif twin.type_name(4294967296) then error('large') "+
+		"elseif not s.v.count and twin.type_name(0)=='pawn' then s.v.count=0 "+
+		"else s.v.count=(s.v.count or error('zero'))+1 end "+
+		"s.v.total=false and error('lazy') or s.v.count + -2*3 "+
+		"s.v.value=not false and 0 or 9 end"
+	assert _edit(r,source)==run.EditResult.Ok
+	let fields = r.g.core.native.entries[0].fields
+	for i in 0..3 {
+		assert run.step(r)
+		assert fields["count"]==i&&fields["total"]==i-6&&fields["value"]==0
+	}
+	if let h = twin_hook.status(r.g,"income") { assert h.errors==0 } else { assert false }
+}
+
+test "live twin rejects malformed and excessive conditional chains" {
+	let r = _match("")?
+	for bad in ["if true then else elseif true then end","if true then elseif end","if not then end",
+		"s.v.x=1 and","s.v.x="+join(array(50,"not "),"")+"true",
+		"if false then "+join(array(50,"elseif false then "),"")+"end"] {
+		assert _edit(r,"function tick(s) "+bad+" end")==run.EditResult.Refused
+	}
+}
+
+test "live twins reset their work limit per hook and preserve distinct diagnostics" {
+	let r=_match(@"function tick(s)
+		if game.tick()<2 then while true do end end
+		s.v.ok=game.tick()
+	end
+	function command(s,c)
+		local n=0
+		for i=1,25000 do n=n+i end
+		s.v.sum=n
+	end")?
+	let lines:[str]=[]
+	twin_hook.diagnostics(r,line=>push(lines,line))
+	let c=command.new_command()
+	c.type_=40000
+	for i in 0..2 {
+		assert run.step(r)
+		native.command(r.g.core.native,c)
+	}
+	let fields=r.g.core.native.entries[0].fields
+	assert fields["sum"]==312512500&&len(lines)==1
+	assert lines[0]=="[lua:income] tick: instruction budget exceeded (1000000 per tick): endless loop?\n"
+	assert run.step(r)&&fields["ok"]==2
+	if let h=twin_hook.status(r.g,"income") {
+		assert h.errors==2&&!h.exhausted&&len(h.locals)==0&&h.cmd==none
+	} else { assert false }
+}
+
+test "live integer reductions preserve signed strides, shadowing and wrapping" {
+	let r=_match(@"function tick(s)
+		local n=7
+		for i=9,-4,-3 do n=n-i end
+		assert(n==-8)
+		for i=3,-1 do n=n+i end
+		assert(n==-8)
+		do
+			local n=1
+			for i=math.maxinteger-1,math.maxinteger do n=i+n end
+			assert(n==-2)
+		end
+		local m=0
+		for i=0,math.mininteger,math.mininteger do m=m+i end
+		assert(m==math.mininteger)
+		for n=1,5 do n=n+n end
+		assert(n==-8)
+		s.v.n=n
+	end")?
+	assert run.step(r)
+	if let h=twin_hook.status(r.g,"income") {
+		if h.errors!=0 { fail(h.last) }
+		assert h.fields["n"]== -8
+	} else { assert false }
+}
+
+test "live integer reductions cost the same steps as profiled execution" {
+	let source=@"function tick(s)
+		local n=1
+		for i=9,-4,-3 do n=n-i end
+		for i=2,10,3 do n=n+i end
+		s.v.n=n
+	end"
+	let plain=_match(source)?
+	let measured=_match(source)?
+	let rows:[str]=[]
+	if let p=profile.open(k=>k=="NEMI_LUA_PROFILE" ? "test" : none,()=>long(0),()=>long(0),(k,v)=>push(rows,v)) {
+		twin_hook.profiling(measured,p)
+	} else { assert false }
+	assert run.step(plain)&&run.step(measured)
+	if let a=twin_hook.status(plain.g,"income") {
+		if let b=twin_hook.status(measured.g,"income") {
+			assert a.errors==0&&b.errors==0&&a.fields["n"]==1&&b.fields["n"]==1
+			assert a.budget==b.budget&&a.budget<1000000
+		} else { assert false }
+	} else { assert false }
+}

@@ -1,0 +1,200 @@
+// BehaviorLlmHost.h and BehaviorLlmHostPump.h. The application invokes
+// pump after a completed tick. No worker reads or writes the simulation.
+// GPU-TWIN and SIMD exempt for bounded JSON and ordered host callbacks.
+use game/ai_llm_bridge as llm
+use game/command
+use game/pools
+use game_data as data
+use mind_turns as turns
+
+const MAX_REQUEST = 16384
+const MAX_REPLY = 1024
+const LABEL_BYTES = 128
+const LIMIT = 32
+
+struct Reply { request, fingerprint: u64, choice: long }
+struct Job { session: u64, actor: pools.Entity, request: llm.Request, payload: str }
+struct Completion { job: Job, reply: str }
+struct Transport { enqueue: fn(Job) -> bool, poll: fn() -> Completion?, cancel: fn(u64) }
+struct Report { exported, queued, completed, submitted, dropped: int }
+struct Seen { id, fingerprint: u64, finished: bool }
+struct Pump {
+	transport: Transport
+	session: u64
+	last_tick: long
+	sampled, closed: bool
+	scope: [pools.Entity]
+	seen: {u64:Seen}
+}
+
+fn valid_label(text: str) -> bool {
+	if len(text)==0||len(text)>LABEL_BYTES { return false }
+	for c in text { if c<32||c==127 { return false } }
+	return true
+}
+fn _number(n: long) -> data.Node = data.Node { kind:data.NUMBER,text:str(n),names:[],items:[] }
+fn _row(field: str, key: long, label: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out,field,_number(key))
+	data.put(out,"label",data.text_of(label))
+	return out
+}
+fn write(q: llm.Request, describe: fn(u64,bool,long) -> str?) -> str? {
+	if !llm.valid(q) { return none }
+	let out = data.new_object()
+	data.put(out,"schema",data.number_of(1))
+	data.put(out,"request",data.text_of(str(q.id)))
+	data.put(out,"fingerprint",data.text_of(str(llm.fingerprint(q))))
+	data.put(out,"purpose",data.text_of(q.purpose==llm.GOAL ? "goal" : q.purpose==llm.DIALOGUE ? "dialogue" : "strategy"))
+	let facts = data.new_list()
+	for f in q.facts {
+		if let label = describe(q.catalog,false,f.key) {
+			if !valid_label(label) { return none }
+			let row = _row("key",f.key,label)
+			data.put(row,"value",data.number_of(f.value))
+			push(facts.items,row)
+		} else { return none }
+	}
+	let options = data.new_list()
+	for id in q.options {
+		if let label = describe(q.catalog,true,id) {
+			if !valid_label(label) { return none }
+			push(options.items,_row("id",id,label))
+		} else { return none }
+	}
+	data.put(out,"facts",facts)
+	data.put(out,"options",options)
+	data.put(out,"allowAbstain",data.Node { kind:data.TRUTH,text:"true",names:[],items:[] })
+	let text = data.write(out)
+	if len(text)>MAX_REQUEST { return none }
+	return text
+}
+
+// All four fields are required. The exact member count also excludes
+// duplicates. Compare canonical decimal text before any numeric conversion.
+fn read(q: llm.Request, text: str) -> Reply? {
+	if !llm.valid(q)||len(text)==0||len(text)>MAX_REPLY { return none }
+	if let obj = data.parse(text) {
+		if obj.kind!=data.OBJECT||len(obj.names)!=4 { return none }
+		let schema = data.member(obj,"schema")
+		let choice = data.member(obj,"choice")
+		if schema.kind!=data.NUMBER||schema.text!="1"||choice.kind!=data.NUMBER { return none }
+		let fingerprint = llm.fingerprint(q)
+		if data.text_in(obj,"request","")!=str(q.id)||data.text_in(obj,"fingerprint","")!=str(fingerprint) { return none }
+		if choice.text=="0" { return Reply { request:q.id,fingerprint,choice:0 } }
+		for option in q.options {
+			if choice.text==str(option) { return Reply { request:q.id,fingerprint,choice:option } }
+		}
+	}
+	return none
+}
+
+fn job(r: llm.Runtime, actor: pools.Entity, session: u64, authorize: fn(pools.Entity,llm.Request) -> bool,
+	describe: fn(u64,bool,long) -> str?) -> Job? {
+	if session==0 { return none }
+	if let q = llm.exported(r,actor,x=>authorize(actor,x)) {
+		if let payload = write(q,describe) { return Job { session,actor,request:q,payload } }
+	}
+	return none
+}
+fn _same(a,b: llm.Request) -> bool =
+	a.id==b.id&&a.revision==b.revision&&a.issued==b.issued&&a.expires==b.expires&&llm.matches(a,b)
+
+fn route(r: llm.Runtime, done: Completion, session: u64, reply_type: int, execution_tick: long,
+	authorize: fn(pools.Entity,llm.Request) -> bool) -> command.Command? {
+	let task = done.job
+	if session==0||task.session!=session||execution_tick<=r.m.g.tick||execution_tick>=task.request.expires { return none }
+	if let current = llm.exported(r,task.actor,x=>authorize(task.actor,x)) {
+		if !_same(current,task.request) { return none }
+		if let reply = read(current,done.reply) {
+			return llm.reply(reply_type,task.actor,reply.request,reply.fingerprint,reply.choice,execution_tick)
+		}
+	}
+	return none
+}
+
+fn create(t: Transport) -> Pump = Pump { transport:t,session:0,last_tick:0,sampled:false,closed:false,scope:[],seen:{} }
+fn _cancel(p: Pump) {
+	let cancel = p.transport.cancel
+	if p.session!=0 { cancel(p.session) }
+	p.seen = {}
+	p.scope = []
+}
+
+// The Fledge host calls close explicitly in place of the C++ destructor.
+fn close(p: Pump) {
+	if p.closed { return }
+	p.closed = true
+	_cancel(p)
+}
+fn reset(p: Pump, session: u64) -> bool {
+	if p.closed||session<=p.session { return false }
+	_cancel(p)
+	p.session = session
+	p.sampled = false
+	p.last_tick = 0
+	return true
+}
+fn _same_scope(a,b: [pools.Entity]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+fn _allowed(p: Pump, actor: pools.Entity, q: llm.Request, authorize: fn(pools.Entity,llm.Request) -> bool) -> bool =
+	any(p.scope,e=>e==actor)&&authorize(actor,q)
+
+fn _finish(p: Pump, task: Job) -> bool {
+	let key = pools.packed(task.actor)
+	if task.session!=p.session||!has(p.seen,key) { return false }
+	let seen = p.seen[key]
+	if seen.finished||seen.id!=task.request.id||!llm.valid(task.request)||seen.fingerprint!=llm.fingerprint(task.request) { return false }
+	seen.finished = true
+	return true
+}
+fn pump(p: Pump, r: llm.Runtime, actors: [pools.Entity], reply_type: int, execution_tick: long, authoritative,replay: bool,
+	authorize: fn(pools.Entity,llm.Request) -> bool, describe: fn(u64,bool,long) -> str?, submit: fn(command.Command) -> bool) -> Report {
+	let out = Report { exported:0,queued:0,completed:0,submitted:0,dropped:0 }
+	if p.closed||p.session==0 { return out }
+	let now = r.m.g.tick
+	if !authoritative||replay||p.sampled&&now<p.last_tick {
+		_cancel(p)
+		p.sampled = true
+		p.last_tick = turns.NEVER
+		return out
+	}
+	if p.sampled&&p.last_tick==turns.NEVER { return out }
+	if reply_type<=0||reply_type>65535||reply_type==command.SET_SEAT_CONTROLLER||execution_tick<=now||execution_tick>turns.NEVER||len(actors)>LIMIT { return out }
+	for i in 0..len(actors) {
+		if actors[i].index==pools.NONE||i>0&&pools.packed(actors[i-1])>=pools.packed(actors[i]) { return out }
+	}
+	if p.sampled&&!_same_scope(p.scope,actors) {
+		_cancel(p)
+		p.last_tick = turns.NEVER
+		return out
+	}
+	if !p.sampled { p.scope = actors[..] }
+	p.sampled = true
+	p.last_tick = now
+	let poll = p.transport.poll
+	for _ in 0..LIMIT {
+		if let completion = poll() {
+			out.completed++
+			if !_finish(p,completion.job) { out.dropped += 1; continue }
+			if let c = route(r,completion,p.session,reply_type,execution_tick,(actor,q)=>_allowed(p,actor,q,authorize)) {
+				if submit(c) { out.submitted += 1; continue }
+			}
+			out.dropped++
+		} else { break }
+	}
+	let enqueue = p.transport.enqueue
+	for actor in actors {
+		if let task = job(r,actor,p.session,(a,q)=>_allowed(p,a,q,authorize),describe) {
+			out.exported++
+			let key = pools.packed(actor)
+			if has(p.seen,key)&&task.request.id<=p.seen[key].id { continue }
+			p.seen[key] = Seen { id:task.request.id,fingerprint:llm.fingerprint(task.request),finished:false }
+			if enqueue(task) { out.queued++ } else { out.dropped++ }
+		}
+	}
+	return out
+}

@@ -1,0 +1,23 @@
+use game/archive
+use game/match_setup as setup
+use game/native
+use project_native
+
+test "bw installer accepts the explicit version one module only in its project" {
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[]}")
+	w.rules = @"{""nativeModules"":[{""id"":""bw_ai"",""config"":{""level"":7}}],""types"":{""man"":{""health"":{""max"":4}}}}"
+	if !project_native.handles("bw_ai") {
+		if let _ = setup.begin(w) { assert false } else why { assert contains(why,"not compiled into this build") }
+		return
+	}
+	let m = setup.begin(w)?
+	let mods = m.g.core.native
+	assert len(mods.entries)==1
+	let e = mods.entries[0]
+	assert e.id=="bw_ai"&&e.version==1&&e.config=="{\"level\":7}"&&len(e.fields)==0
+	assert !e.valid({},{"unexpected":1})
+	let writer = archive.writer()
+	assert native.transfer(mods,writer)
+	let reader = archive.reader(writer.data)
+	assert native.transfer(mods,reader)&&reader.at==len(writer.data)
+}

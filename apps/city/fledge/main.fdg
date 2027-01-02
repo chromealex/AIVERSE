@@ -1,0 +1,73 @@
+// apps/city/main.cpp. GPU-TWIN and SIMD exempt for clocks, files and UDP.
+use c
+use cli
+use fs
+use game/city_cli as app
+use game/city_serve as server
+use headless_binding
+use net_conn
+use net_udp
+use net_ways
+use time
+
+link "SocketHost.c"
+link "NativeCall.c"
+link "AppleCalls.c"
+
+extern fn _stderr(text:str) = "fdg_cli_eprint"
+extern fn _flush(stream:ptr)->int = "fflush"
+
+fn _emit(line:str) {
+	print(line)
+	_flush(c.null())
+}
+
+fn _content(project,file:str) -> str! {
+	let root=fs.real(project)?
+	let path=fs.real(fs.join(root,file))?
+	if !starts_with(path,ends_with(root,"/") ? root : root+"/") { fail("file outside project") }
+	let info=fs.info(path)?
+	if !info.is_file { fail("expected a file") }
+	return fs.read(path,0,info.size)?
+}
+
+fn _reader(project:str) -> fn(str)->str! = file=>_content(project,file)
+
+fn _rss() -> f64 {
+	if target.os=="linux" {
+		if let lines=fs.lines("/proc/self/status") {
+			while true {
+				if let line=fs.next(lines) {
+					if starts_with(line,"VmRSS:") {
+						fs.stop(lines)
+						return app.memory_mb(line)
+					}
+				} else { break }
+			}
+		}
+	}
+	return 0.0
+}
+
+fn _poll(d:net_udp.Door,now:long) -> [net_conn.Conn] {
+	let all:[net_conn.Conn]=[]
+	for guest in net_udp.poll(d,now,0) { push(all,guest.conn) }
+	return all
+}
+
+fn _listen(port:int) -> server.Listener? {
+	// UdpListener::open(port, true) listens only on loopback.
+	let socket=net_ways.udp_port(port,true)?
+	let d=net_ways.udp_door(socket)
+	return server.Listener {port:socket.number,poll:now=>_poll(d,now),close:()=>net_udp.close(d)}
+}
+
+fn main() {
+	let h=app.Host {content:_reader,binding:headless_binding.compiled(),connect:net_ways.connect_udp,
+		server:server.Host {listen:_listen,now:()=>time.monotonic()/1_000_000,sleep:ms=>time.sleep(long(ms)),
+			emit:_emit,rss_mb:_rss},unix:()=>time.now()/1000}
+	let reply=app.run(args(),h)
+	if reply.error!="" { _stderr(reply.error+"\n") }
+	if reply.out!="" { _emit(reply.out) }
+	exit(reply.code)
+}

@@ -1,0 +1,15 @@
+# Multiple interpreted modules in standalone headless
+
+Plan 6b5703ca3c, implementation 258a3389e9, loop and copy-on-write regression beeae6ab78. Release base afabf173d7. Progress 31.4% switched and 59.8% written.
+
+The previous interpreter refused the second --fledge-twin. Specify each module ID once. Selection is explicit and the native registration list determines the order of tick-zero DATA edits. Each module keeps its own projection and helper namespace. Startup failures leave no generated map request, export, recording or save. The interpreter build advertises Fledge options and excludes the legacy twin comparison dispatch. Other Lua-related project import paths are still present.
+
+Mac arm64 Release, compiler 7e23e18aa9
+
+- Run tests/tools/fledge_interpreted_live.py against a Pulse v1 deterministic interpreter build. Pulse v2 spans two commands and Income adds a third. The actual counter doubled and both players received 60 instead of 20 gold. Both CLI orders and shared snapshots gave identical save bytes, replay bytes and logs. All three restore passes, source-free load and replay, generated map staging, duplicate, malformed and missing scripts and a tick-zero trap passed.
+- Run tests/tools/fledge_interpreted_bindings.py RUNNER --plain CONTROL with matching numeric modes. Deterministic C++ and float C both passed. The initial float run incorrectly compared the unused provider to a deterministic control. Rechecked with the float executable and the plain interpreter library alongside it. The unextended host rejected missing helpers on load and replay. Pulse helpers remained private even with both modules active.
+- CTest passed interpreted commands, live, twins and pulse. tools/fledge/module_tests.py passed headless_options, headless_cli, headless_replay, headless_generate, headless_generation_guard, headless_twins, headless_load, headless_restore, headless_cow, headless_save, headless_restore_log, headless_workers and headless_clock.
+- Linked the original 257968fad3 runner with both original C++ factories. Unmodified Pulse plus Income ended at db083dc31e3b4996 on both compiled runners. With interpreted replacements, checked the saved counter and both balances because source edits change the state hash. For 1200 ticks, seed 5 and one worker, 23 alternating pairs including startup and save gave 18.13 to 10.16 ms for Pulse and 17.97 to 10.42 ms for both.
+- An early comparison with the previous interpreter lost 212.5 to 215.5 ms on 200000 ticks. Removed the redundant write barrier before bot updates, reused the slots captured by restore setup and skipped disabled checks. At 20000 ticks both loops took 21 ms. At 200000 ticks the first 18 pairs gave 209.5 and 210 ms with p95 1 us each. A separate 48 alternating pairs without tick timing gave 212 ms on both, paired median difference 0 ms and identical logs ending in 7818ae0422454727. The original C++ Pulse loop took 376.5 ms over 12 samples.
+
+Next extend project startup selection and interpreter availability in source kits. Custom native simulation factories and protected projects still need their own host. No Windows, Linux or universal interpreter test here.

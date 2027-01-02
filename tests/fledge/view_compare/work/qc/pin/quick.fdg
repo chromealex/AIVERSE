@@ -1,0 +1,3 @@
+@export fn one(x: f32) -> f32 = x*x
+@export fn six(a, b, c, d, e, f: [f32], dt: f32) { a[0] = b[0]+c[0]+d[0]+e[0]+f[0]+dt }
+@export fn row(n: int) -> [f32] = array(n, f32(0.5))

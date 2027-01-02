@@ -1,0 +1,175 @@
+// ProgressionApi.cpp for ordinary simulation scripts. Expose copies of
+// the live ECS records. The shared progression, perk and summon owners
+// perform every simulation operation. Serial Lua projections and argument
+// checks are SIMD/GPU-TWIN exempt.
+use game/game
+use game/game_core as core
+use game/num
+use game/pairs
+use game/perks
+use game/pools
+use game/progression as prog
+use game/progression_data as defs
+use game/rule_api as api
+use game/rule_heroes as heroes
+use game/twin_tick as vm
+use game/twin_units as units
+use rule_perks
+
+fn _optional(args:[vm.Value],i:int,key:str,default_:long) -> long! {
+	let value=vm._at(args,i)
+	if value.kind==vm.NIL { return default_ }
+	return vm._lookup_index(key,value)?
+}
+
+fn _perk(d:defs.ProgressionRules,value:vm.Value) -> long! {
+	if value.kind==vm.STRING {
+		let key=split(value.text,"\0")[0]
+		for id in pairs.in_order_of_keys(d.defs.perks) {
+			if d.defs.perks[id].key==key { return id }
+		}
+		fail("unknown perk '"+key+"'")
+	}
+	let id=vm._lookup_index("perk",value)?
+	if !has(d.defs.perks,id) { fail("unknown perk "+str(id)) }
+	return id
+}
+
+fn _player(h:vm.Hook,g:game.Game,d:defs.ProgressionRules,slot:int,p:perks.PlayerProgress) -> vm.Value! {
+	let owned=vm._record(h,{})
+	for m in p.mods {
+		vm._spend(h)?
+		units.append(h,owned,vm._record(h,{"id":vm._number(m.perk),"key":vm._text(heroes.perk_key(g,m.perk)),
+			"slot":vm._number(m.slot),"initial":vm._bool(m.initial)}))
+	}
+	let recruits=vm._record(h,{})
+	for index in pairs.in_order_of_keys(p.recruits) {
+		vm._put(h,recruits,vm._number(index),vm._number(p.recruits[index]))?
+	}
+	let fields={"level":vm._number(p.level),"xp":vm._number(p.xp),
+		"progress":vm._fx(num.ratio(perks.level_progress_milli(d.defs,d.perk,p),1000)),
+		"levels":vm._number(perks.available_levels(d.defs,d.perk,p)),
+		"kills":vm._number(heroes.kills(g,slot)),"offer_open":vm._bool(p.offer.open),
+		"perks":owned,"recruits":recruits}
+	if let need=perks.xp_to_next(d.defs,d.perk,p.level) { fields["xp_to_next"]=vm._number(need) }
+	let hero=prog.progression_hero_of(g,slot)
+	if hero.index!=pools.NONE { fields["hero"]=units._handle(hero) }
+	return vm._record(h,fields)
+}
+
+fn _offer(h:vm.Hook,g:game.Game,d:defs.ProgressionRules,p:perks.PlayerProgress) -> vm.Value! {
+	if !p.offer.open { return vm._nil() }
+	let cards=vm._record(h,{})
+	for item in p.offer.items {
+		vm._spend(h)?
+		let recruit=item.type_==perks.OfferVariant.Recruit
+		let letter=recruit ? "R" : (item.slot<0 ? "G" : (item.slot==0 ? "H" : "P"))
+		let card={"kind":vm._text(recruit ? "recruit" : "perk"),"letter":vm._text(letter),"slot":vm._number(item.slot)}
+		if let deck=perks.deck_slot(p,item.slot) {
+			card["unit"]=vm._text(has(d.unit_type,deck.unit) ? core.rules(g).types[d.unit_type[deck.unit]].id : "")
+		}
+		if !recruit {
+			let def=d.defs.perks[item.perk]
+			card["id"]=vm._number(item.perk)
+			card["perk"]=vm._text(heroes.perk_key(g,item.perk))
+			card["hook"]=vm._text(def.hook)
+			card["scope"]=vm._text(def.scope==perks.PerkScope.Slot ? "slot" : "player")
+		}
+		units.append(h,cards,vm._record(h,card))
+	}
+	return vm._record(h,{"revision":vm._number(p.offer.revision),"level":vm._number(p.offer.level),
+		"rerolls":vm._number(p.offer.rerolls_left),"cards":cards})
+}
+
+fn _list(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> vm.Value! {
+	let list=vm._record(h,{})
+	if let s=prog.progression_store(g) {
+		if name=="progression.players" {
+			for id in pairs.in_order_of_keys(s.perks.players) { units.append(h,list,vm._number(id)) }
+		} else if name=="progression.orbs" {
+			for o in s.pickups.orbs {
+				vm._spend(h)?
+				units.append(h,list,vm._record(h,{"id":vm._number(o.id),"x":vm._fx(o.position.x),"z":vm._fx(o.position.z),
+					"value":vm._number(o.value_),"owner":vm._number(o.owner),"ready":vm._bool((g.tick+1&4294967295)>=o.ready_at)}))
+			}
+		} else {
+			let player=_optional(args,0,"player",0)?
+			let points=pairs.the(prog.progression_config(g)).points
+			let names=["ready","progress","used","cooldown","squad_full","blocked","pending"]
+			for i in 0..len(points) {
+				vm._spend(h)?
+				let d=points[i]
+				let view=heroes.circle(g,player,i)
+				units.append(h,list,vm._record(h,{"id":vm._number(d.id),"x":vm._fx(d.position.x),"z":vm._fx(d.position.z),
+					"radius":vm._fx(d.radius),"state":vm._text(names[min(view.a,6)]),"progress":vm._fx(num.ratio(view.b,1000))}))
+			}
+		}
+	}
+	return list
+}
+
+fn _stat(value:vm.Value) -> long! {
+	if value.kind!=vm.STRING { return vm._lookup_index("stat",value)? }
+	let key=split(value.text,"\0")[0]
+	let index=heroes._at(rule_perks.stat_names(),s=>s==key)
+	if index<0 { fail("stat: unknown stat '"+key+"'") }
+	return long(index+1)
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let active=prog.progression_store(g)!=none
+	if name=="progression.active" { return [vm._bool(active)] }
+	if name=="progression.players"||name=="progression.orbs"||name=="progression.points" { return [_list(h,g,name,args)?] }
+	let first=vm._at(args,0)
+	if name=="progression.unit" {
+		if active&&first.kind==vm.INTEGER {
+			if let u=pools.look(g.prog_unit,pools.unpacked(unchecked(u64(first.n)))) {
+				return [vm._record(h,{"player":vm._number(u.player),"slot":vm._number(u.slot),
+					"bearer":vm._text(u.bearer==defs.PROG_BEARER_HERO ? "hero" : "ally")})]
+			}
+		}
+		return [vm._nil()]
+	}
+	if !active { fail("the game has no progression (rules \"progression\")") }
+	let second=vm._at(args,1)
+	let third=vm._at(args,2)
+	if name=="progression.stat" {
+		let e=pools.unpacked(unchecked(u64(first.n)))
+		if first.kind!=vm.INTEGER||!pools.alive(g.living,e) { fail("progression.stat: unit expected") }
+		let stat=_stat(second)?
+		return [vm._number(prog.progression_stat_of(g,e,stat,_optional(args,2,"base",0)?))]
+	}
+	if name=="progression.spawn_orb" {
+		let at=api.at(vm._coord(args,0,"x")?,vm._coord(args,1,"z")?)
+		let xp=vm._lookup_index("xp",third)?
+		let owner=_optional(args,3,"owner",0)?
+		if owner<0||owner>255||!heroes.spawn_orb(g,at,xp,int(owner)) { fail("progression.spawn_orb: xp 1.., owner 0..255") }
+		return []
+	}
+	let raw=vm._lookup_index("player",first)?
+	if raw<1||raw>255||prog.progression_progress(g,int(raw))==none { fail("player "+str(raw)+" has no progression") }
+	let slot=int(raw)
+	let p=pairs.the(prog.progression_progress(g,slot))
+	let d=pairs.the(prog.progression_rules(g))
+	if name=="progression.player" { return [_player(h,g,d,slot,p)?] }
+	if name=="progression.offer" { return [_offer(h,g,d,p)?] }
+	if name=="progression.grant_xp" { return [vm._bool(prog.progression_grant_xp(g,slot,vm._lookup_index("xp",second)?,vm._truth(third)))] }
+	if name=="progression.grant_perk" {
+		let id=_perk(d,second)?
+		return [vm._bool(prog.progression_grant_perk(g,slot,id,unchecked(int(_optional(args,2,"slot",-1)?))))]
+	}
+	if name=="progression.clear_perks" {
+		let target=unchecked(int(_optional(args,1,"slot",-2)?))
+		return [vm._number(heroes.clear_perks(g,slot,target,third.kind!=vm.BOOLEAN||vm._truth(third)))]
+	}
+	if name=="progression.choose" {
+		let index=vm._lookup_index("index",second)?
+		let revision=_optional(args,2,"revision",p.offer.revision)?&4294967295
+		return [vm._bool(index>=1&&prog.progression_choose(g,slot,revision,unchecked(int(index-1))))]
+	}
+	if name=="progression.reroll" { return [vm._bool(prog.progression_reroll(g,slot,p.offer.revision))] }
+	if name=="progression.open" { return [vm._bool(prog.progression_open(g,slot))] }
+	if name=="progression.close" { return [vm._bool(prog.progression_close(g,slot))] }
+	if name=="progression.magnet" { heroes.magnet(g,slot); return [] }
+	fail("unknown progression call")
+}

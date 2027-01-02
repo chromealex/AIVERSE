@@ -1,0 +1,301 @@
+// tests/shared_match_test.cpp arena and crowdOnWorkers.
+use game/actor_wire as wire
+use shared_arena_fixture as scene
+use match_people as keys
+use game/actor_people as people
+use game/command
+use game/components
+use game/game_core
+use game/game_data as kinds
+use game/headless_actor as fps
+use game/match_run as run
+use game/match_audit
+use game/actor_audit
+use game/num
+use game/pools
+use game/shared_match
+use game/vec
+use game_data as data
+use game/pairs
+
+fn _missing(name:str) -> str! { fail(name) }
+
+fn _extra(text:str) -> data.Node! {
+	let rules = data.parse(scene.RULES)?
+	let more = data.parse(text)?
+	for i in 0..len(more.names) { data.put(data.member(rules,"actor"),more.names[i],more.items[i]) }
+	return rules
+}
+
+fn _arena(text:str) -> fps.Match! = fps._shared(_extra(text)?,data.parse(scene.MAP)?,7,20,-1,_missing)?
+
+fn _at(x,z:int) -> vec.V3 = vec.V3 {x:num.of(x),y:num.zero(),z:num.of(z)}
+fn _ahead(z:int) -> vec.V3 = vec.V3 {x:num.ratio(17,2),y:num.zero(),z:num.of(z)}
+fn _place(a:fps.Match,id:str,seat:int,at:vec.V3) -> pools.Entity {
+	let g = a.r.g
+	return game_core.spawn_(g,kinds.find_type(pairs.the(g.core.rules),id),seat,at,false)
+}
+
+fn _move(a:fps.Match,seat:int,e:pools.Entity,to:vec.V3) -> command.Command {
+	let c = command.new_command()
+	c.player = seat
+	c.type_ = components.CMD_MOVE
+	c.units = [e]
+	c.point = to
+	c.tick = a.r.g.tick
+	c.seq = 100000+c.tick
+	return c
+}
+
+fn _input(a:fps.Match,seat,ahead:int,yaw:num.Num,buttons,action:int) {
+	let t = a.r.g.tick
+	let c = wire.keys(seat,t+1,[long(ahead),0,num.steps(yaw),0,long(buttons),t,long(action),0])
+	c.tick = t
+	run.inject(a.r,c)
+}
+
+fn _crowd(workers:int,changing:bool) -> [long]! {
+	let rules = _extra(@"{""respawnTicks"":10}")?
+	let doc = data.parse(scene.MAP)?
+	data.put(doc,"size",data.parse("[64,64]")?)
+	data.put(doc,"spawns",data.parse("[[24.5,0.01,32.5],[40.5,0.01,32.5]]")?)
+	push(data.member(doc,"colliders").items,data.parse(@"{""id"":2,""min"":[28,0,24],""max"":[36,4,25]}")?)
+	let rows = data.new_list()
+	for y in 0..64 {
+		var row = ""
+		for x in 0..64 { row+=x>17&&x<46&&y%4==1&&(x+y)%9<6&&(y<28||y>36) ? "#" : "." }
+		push(rows.items,data.text_of(row))
+	}
+	let terrain = data.parse("{}")?
+	data.put(terrain,"rows",rows)
+	data.put(doc,"terrain",terrain)
+	let a = fps._shared(rules,doc,7,20,-1,_missing)?
+	let r = a.r
+	run.set_path_workers(r,workers)
+	let orders:[command.Command] = []
+	for i in 0..240 {
+		let seat = 1+i%2
+		let col = i/2%8
+		let row = i/16
+		let e = _place(a,"guard",seat,_at(seat==1 ? 6+col : 57-col,12+row*2))
+		let go = _move(a,seat,e,_at(seat==1 ? 52 : 12,12+(row*7)%40))
+		go.type_ = components.CMD_ATTACK
+		go.seq = 1+i
+		push(orders,go)
+	}
+	for c in orders { run.inject(r,c) }
+	let sums:[long] = []
+	var died = 0
+	var fell:long = 0
+	var widest = 0
+	var peak = 0
+	for t in 0..240 {
+		if changing { run.set_path_workers(r,t/30%2==1 ? 0 : workers) }
+		if t==120 {
+			let snap = run.moment(r)
+			for _ in 0..10 { assert run.step(r) }
+			run.go_back(r,snap)
+			assert run.checksum(r)==sums[119]
+		}
+		let fire = t%8==0 ? 1 : 0
+		_input(a,1,t%20<12 ? 700 : 0,num.ratio(1,4),fire,0)
+		_input(a,2,t%24<12 ? 700 : 0,num.ratio(3,4),fire,0)
+		assert run.step(r)
+		push(sums,run.checksum(r))
+		widest = max(widest,len(r.g.core.path_batch.lanes))
+		if feature("path_workers") {
+			for lane in r.g.core.path_batch.lanes { peak=max(peak,pairs.the(lane).peak_overlap) }
+		}
+		for ev in r.g.events { if ev.type_==components.EV_DIED { died+=1 } }
+		fell = max(fell,people.life(a.h.people,1))
+	}
+	assert died>=10&&fell>1
+	if workers==0 { assert r.g.core.path_batch.solved==0 }
+	else {
+		assert r.g.core.path_batch.solved>100
+		assert widest==workers+1
+		if feature("path_workers") {
+			print($"shared crowd workers {workers} concurrent solves {peak}")
+			assert peak>=1&&peak<=widest
+		}
+	}
+	if !num.FLOAT {
+		assert died==13&&fell==4
+		assert unchecked(u64(sums[0]))==13650318714999313375
+		assert unchecked(u64(sums[119]))==15515234171089155887
+		assert unchecked(u64(sums[239]))==2417169867294656737
+	}
+	return sums
+}
+
+test "shared crowd path workers keep all 240 ticks across rollback and changing lanes" {
+	let serial = _crowd(0,false)?
+	for workers in [1,3,7,-3] {
+		let sums = _crowd(workers<0 ? 3 : workers,workers<0)?
+		for i in 0..240 { assert sums[i]==serial[i] }
+	}
+}
+
+fn _hp(a:fps.Match,e:pools.Entity) -> num.Num = pools.alive(a.r.g.living,e) ? pools.get(a.r.g.unit,e).hp : num.zero()
+
+fn _actor_access(a:fps.Match) {
+	for s in a.r.systems {
+		if s.name!="actor" { continue }
+		let decl = pairs.the(s.access)
+		assert decl.ordered&&decl.structural
+		for name in ["CharacterBody","CharacterHealth","CharacterMelee","CharacterWeapons","Projectile"] {
+			assert contains(decl.writes,name)
+		}
+		assert contains(decl.world_writes,"GridHits")&&contains(decl.world_writes,"State")
+		match_audit.check(a.r)
+		return
+	}
+	assert false
+}
+
+test "shared crowd flying bullets and grenades damage units and structures" {
+	for config in [@"{""mechanics"":{""enabled"":true},""weapon"":{""damage"":25,""bulletSpeed"":60,""bulletGravity"":0}}",
+		@"{""weapon"":{""damage"":25,""bulletSpeed"":60,""flight"":{""gravity"":0}}}"] {
+		let a = _arena(config)?
+		actor_audit.watch(a.r,a.h)
+		let porter = _place(a,"porter",2,_ahead(12))
+		let keep = _place(a,"keep",2,_at(4,12))
+		for face in [0,92] {
+			for i in 0..10 {
+				_input(a,1,0,num.ratio(face,100),i==0 ? 1 : 0,0)
+				assert run.step(a.r)
+			}
+			if face==0 { assert _hp(a,porter)==num.of(75) }
+		}
+		assert _hp(a,keep)==num.of(175)
+		_actor_access(a)
+	}
+	let boom = _arena(@"{""mechanics"":{""enabled"":true}}")?
+	actor_audit.watch(boom.r,boom.h)
+	let crowd:[pools.Entity] = []
+	for i in 0..6 { push(crowd,_place(boom,"porter",2,_ahead(12+4*i))) }
+	_input(boom,1,0,num.zero(),0,keys.FRAG)
+	for _ in 0..80 { assert run.step(boom.r) }
+	var lost = num.zero()
+	for e in crowd { lost+=num.of(100)-_hp(boom,e) }
+	assert lost>num.zero()
+	if !num.FLOAT { assert num.steps(lost)==14286848 }
+	_actor_access(boom)
+}
+
+test "shared crowd a blade hits once and each frame of the swing reloads" {
+	let config = @"{""melee"":{""enabled"":true,""damage"":30}}"
+	let a = _arena(config)?
+	actor_audit.watch(a.r,a.h)
+	let porter = _place(a,"porter",2,_ahead(6))
+	for i in 0..12 {
+		_input(a,1,0,num.zero(),i==0 ? 1024 : 0,0)
+		assert run.step(a.r)
+		let copy = _arena(config)?
+		let bytes = run.write(a.r)
+		assert len(bytes)>0
+		assert run.read(copy.r,bytes)==""
+		assert run.checksum(copy.r)==run.checksum(a.r)
+	}
+	assert _hp(a,porter)==num.of(70)
+	_actor_access(a)
+}
+
+test "shared crowd authored character type has a separate HP scale and cannot drive itself" {
+	var refused = false
+	if let _ = _arena(@"{""unitType"":""porter""}") { assert false }
+	else why { refused = contains(why,"unitType") }
+	assert refused
+	let rules = data.parse(scene.RULES)?
+	data.put(data.member(rules,"types"),"character",data.parse(@"{""health"":{""max"":350,""armorType"":""flesh""},""move"":{""speed"":0,""radius"":0.3}}")?)
+	let a = fps._shared(rules,data.parse(scene.MAP)?,7,20,-1,_missing)?
+	_place(a,"guard",2,_ahead(9))
+	for _ in 0..15 { assert run.step(a.r) }
+	let self = shared_match.character_units(a.r.g,2)[0]
+	assert _hp(a,self)==num.of(340)&&people.health(a.h.people,1)==98
+}
+
+test "shared crowd a building blocks then clears and a porter walks around a character" {
+	let a = _arena("{}")?
+	actor_audit.watch(a.r,a.h)
+	let keep = _place(a,"keep",2,_at(8,9))
+	for i in 0..80 {
+		if i==40 {
+			let z = people.pos(a.h.people,1).z
+			assert z>num.of(7)&&z<num.of(8)
+			var u = pools.get(a.r.g.unit,keep)
+			u.hp = num.zero()
+			pools.put(a.r.g.unit,keep,u)
+		}
+		_input(a,1,1000,num.zero(),0,0)
+		assert run.step(a.r)
+	}
+	let here = people.pos(a.h.people,1)
+	assert here.z>num.of(10)
+	_place(a,"keep",2,here)
+	assert run.step(a.r)&&run.step(a.r)
+	let at = people.pos(a.h.people,1)
+	for b in a.r.g.grid_body.data {
+		assert !(b.structure&&at.x>b.min_.x&&at.x<b.max_.x&&at.z>b.min_.z&&at.z<b.max_.z)
+	}
+	assert vec.length(at-here)<num.of(4)
+	_actor_access(a)
+	let two = _arena("{}")?
+	let porter = _place(two,"porter",2,_ahead(8))
+	for i in 0..120 {
+		if i<40 { _input(two,1,1000,num.zero(),0,0) }
+		if i==40 { run.inject(two.r,_move(two,2,porter,_ahead(2))) }
+		assert run.step(two.r)
+		let gap = pools.get(two.r.g.transform,porter).pos-people.pos(two.h.people,1)
+		assert vec.length2(vec.ground(gap))>num.ratio(i<40 ? 69 : 60,100)
+	}
+	assert pools.get(two.r.g.transform,porter).pos.z<num.of(4)
+}
+
+fn _fight(a:fps.Match) {
+	let t = int(a.r.g.tick)
+	_input(a,1,t%50<30 ? 700 : -400,num.ratio((t%21+190)%200,200),t%3!=0 ? 1 : 1024,0)
+	_input(a,2,500,num.ratio(5,8)+num.ratio(t%13-6,200),t%4!=0 ? 1 : 0,0)
+	assert run.step(a.r)
+}
+
+fn _replay(cow:bool) -> long! {
+	let config = @"{""mechanics"":{""enabled"":true},""melee"":{""enabled"":true}}"
+	let a = _arena(config)?
+	for i in 0..4 {
+		_place(a,"guard",1,_at(6+2*i,8))
+		_place(a,"guard",2,_at(6+2*i,16))
+	}
+	_place(a,"keep",1,_at(20,6))
+	_place(a,"keep",2,_at(12,24))
+	for _ in 0..100 { _fight(a) }
+	let bytes = run.write(a.r)
+	let at = run.checksum(a.r)
+	let snapshot = cow ? run.share_moment(a.r) : run.moment(a.r)
+	let b = _arena(config)?
+	assert run.read(b.r,bytes)==""
+	assert run.checksum(b.r)==at
+	let again = run.write(b.r)
+	assert len(again)==len(bytes)
+	for i in 0..len(bytes) { assert again[i]==bytes[i] }
+	for _ in 0..300 {
+		_fight(a)
+		_fight(b)
+		assert run.checksum(a.r)==run.checksum(b.r)
+	}
+	let end = run.checksum(a.r)
+	run.go_back(a.r,snapshot)
+	assert run.checksum(a.r)==at
+	for _ in 0..300 { _fight(a) }
+	assert run.checksum(a.r)==end
+	if !num.FLOAT {
+		assert unchecked(u64(at))==18402367900777716907
+		assert unchecked(u64(end))==5102648757050687570
+	}
+	return end
+}
+
+test "shared crowd fight replay keeps disk and both memory snapshots exact" {
+	let end = _replay(false)?
+	assert end==_replay(true)?
+}

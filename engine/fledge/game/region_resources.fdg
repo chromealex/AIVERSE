@@ -1,0 +1,82 @@
+// The three resources installed by RegionLifecycleRuntime.h. ECS owns
+// snapshots. Borrow again after each structural barrier and world restore.
+// GPU-TWIN and SIMD exempt for serial setup, archive dispatch and COW.
+use archive
+use ecs_registry as registry
+use game/region_activation as a
+use region_cold as cold
+use region_dormancy as d
+use region_ledger as ledger
+use region_owners as owners
+use world_saves as saves
+
+struct Keys {
+	queue:registry.Key[registry.Resource[a.Queue]]
+	book:registry.Key[registry.Resource[owners.Book]]
+	store:registry.Key[registry.Resource[cold.Store]]
+}
+struct Handles {
+	keys_:Keys
+	queue:registry.Resource[a.Queue]
+	book:registry.Resource[owners.Book]
+	store:registry.Resource[cold.Store]
+}
+
+fn _copy(s:cold.Store)->cold.Store {
+	let rows:[cold.Record] = []
+	for row in s.rows {
+		let parts:[cold.Blob] = []
+		for part in row.components {
+			push(parts,cold.Blob {name:part.name,version:part.version,data:part.data[..]})
+		}
+		push(rows,cold.Record {owner:row.owner,components:parts})
+	}
+	return cold.Store {rows}
+}
+
+fn resolve(r:registry.Registry,k:Keys)->Handles? {
+	let q = registry.singleton(r,k.queue)?
+	let b = registry.singleton(r,k.book)?
+	let s = registry.singleton(r,k.store)?
+	return Handles {keys_:k,queue:q,book:b,store:s}
+}
+
+fn install(c:d.Controller)->Handles! {
+	let reg = c.registry_
+	let k = Keys {
+		queue:registry.key[registry.Resource[a.Queue]]("RegionActivationQueue"),
+		book:registry.key[registry.Resource[owners.Book]]("RegionEntityLedger"),
+		store:registry.key[registry.Resource[cold.Store]]("RegionColdStore")
+	}
+	for name in [k.queue.name,k.book.name,k.store.name] {
+		if has(reg.types.ids,name)&&has(reg.resources,reg.types.ids[name]) { fail("region lifecycle already installed or region resources pre-owned") }
+	}
+	let queue = registry.bind_resource(reg,k.queue,q => a.Queue {pending:q.pending[..],applied:q.applied})?
+	let book = registry.bind_resource(reg,k.book,ledger.copied)?
+	let store = registry.bind_resource(reg,k.store,_copy)?
+	registry.set_resource(queue,a.empty())
+	registry.set_resource(book,c.b)
+	registry.set_resource(store,c.store)
+	c.store_present = true
+	return Handles {keys_:k,queue,book,store}
+}
+
+// Decode into a private candidate. Replacing a resource never writes
+// through a shared snapshot, including the absent-resource case.
+fn through[T](ar:archive.Archive,r:registry.Resource[T],empty:fn()->T,io:fn(archive.Archive,T)) {
+	if ar.writing {
+		if let v = registry.read(r) {
+			archive.wide(ar,1,1)
+			io(ar,v)
+		} else { archive.wide(ar,0,1) }
+		return
+	}
+	let v = empty()
+	let present = saves.once(ar,false,() => io(ar,v))
+	if ar.ok {
+		if present { registry.set_resource(r,v) } else { registry.erase(r) }
+	}
+}
+fn store_bytes(ar:archive.Archive,h:Handles) {
+	through(ar,h.store,() => cold.Store {rows:[]},cold.through)
+}

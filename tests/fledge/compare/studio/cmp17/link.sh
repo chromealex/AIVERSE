@@ -1,0 +1,1 @@
+g++ -o ${1:-cmp} ${2:-cmp.o} [A-Z]*.o fdg.o -Wl,--start-group $NEMI_BUILD/libnemi_engine.a $(ls $NEMI_BUILD/libnemi_game.a 2>/dev/null) -Wl,--end-group -lpthread -ldl -lz 2>&1 | grep undefined | sort | uniq -c | head

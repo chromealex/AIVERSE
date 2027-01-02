@@ -1,0 +1,111 @@
+// ScriptStd.cpp rTriggerDefs..rTrigEdge. Project tables are detached from
+// gameplay. Only the flag calls below access mutable handler rows.
+// SIMD and GPU-TWIN exempt for serial Lua record construction.
+use game/game
+use game/script_triggers as api
+use game/triggers
+use game/twin_tick as vm
+
+fn _player(h:vm.Hook,p:triggers.TrigPlayer) -> vm.Value =
+	vm._record(h,{"rel":vm._number(p.rel),"slot":vm._number(p.slot)})
+
+fn _filter(h:vm.Hook,f:api.Filter) -> vm.Value {
+	let fields={"tags":vm._number(unchecked(long(f.tags))),"structures":vm._bool(f.structures),"units":vm._bool(f.units)}
+	if let kind=f.type_ { fields["type"]=vm._number(kind) }
+	return vm._record(h,fields)
+}
+
+fn _conditions(h:vm.Hook,all_:[api.Condition]) -> vm.Value {
+	let result=vm._record(h,{})
+	let values=h.records[int(result.n)].sequence
+	for i in 0..len(all_) {
+		let c=all_[i]
+		values[long(i)+1]=vm._record(h,{"kind":vm._text(c.kind),"player":_player(h,c.player),
+			"index":vm._number(c.index),"name":vm._text(c.name),"cmp":vm._text(c.cmp),
+			"value":vm._fx(c.value),"negate":vm._bool(c.negate)})
+	}
+	return result
+}
+
+fn _actions(h:vm.Hook,all_:[api.Action]) -> vm.Value {
+	let result=vm._record(h,{})
+	let values=h.records[int(result.n)].sequence
+	for i in 0..len(all_) {
+		let a=all_[i]
+		let fields={"kind":vm._text(a.kind),"player":_player(h,a.player),"area":vm._number(a.area),
+			"triggering_unit":vm._bool(a.triggering_unit),"count":vm._number(a.count_),"index":vm._number(a.index),
+			"amount":vm._fx(a.amount),"duration":vm._fx(a.duration),"stat":vm._number(a.stat),
+			"add":vm._fx(a.add),"mul":vm._fx(a.mul),"has_at":vm._bool(a.has_at),
+			"at_x":vm._fx(a.at_x),"at_z":vm._fx(a.at_z),"attack_move":vm._bool(a.attack_move),
+			"text":vm._text(a.text),"name":vm._text(a.name),"trigger":vm._number(a.trigger)}
+		if let kind=a.type_ { fields["type"]=vm._number(kind) }
+		values[long(i)+1]=vm._record(h,fields)
+	}
+	return result
+}
+
+fn _defs(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let defs=api.definitions(g)
+	let result=vm._record(h,{})
+	let values=h.records[int(result.n)].sequence
+	for i in 0..len(defs) {
+		let d=defs[i]
+		// Count sequence entries, fields and nested player/filter records.
+		var slots=20+10*len(d.conditions)+21*len(d.actions)
+		if d.filter_.type_!=none { slots+=1 }
+		for a in d.actions { if a.type_!=none { slots+=1 } }
+		vm._slots(h,slots)?
+		values[long(i)+1]=vm._record(h,{"id":vm._text(d.id),"once":vm._bool(d.once),
+			"for_each_player":vm._bool(d.for_each_player),"event":vm._text(d.event),"seconds":vm._fx(d.seconds),
+			"area":vm._number(d.area),"filter":_filter(h,d.filter_),"player":_player(h,d.player),
+			"index":vm._number(d.index),"name":vm._text(d.name),"cmp":vm._text(d.cmp),"value":vm._fx(d.value),
+			"conditions":_conditions(h,d.conditions),"actions":_actions(h,d.actions)})
+	}
+	return result
+}
+
+fn _areas(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let all_=api.areas(g)
+	vm._slots(h,5*len(all_))?
+	let result=vm._record(h,{})
+	let values=h.records[int(result.n)].sequence
+	for i in 0..len(all_) {
+		let a=all_[i]
+		values[long(i)+1]=vm._record(h,{"x":vm._fx(a.x),"z":vm._fx(a.z),"w":vm._fx(a.w),"h":vm._fx(a.h)})
+	}
+	return result
+}
+
+fn _types(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let flags=api.type_flags(g)
+	vm._slots(h,2+2*len(flags.tags))?
+	let tags=vm._record(h,{})
+	let structure=vm._record(h,{})
+	let ids=h.records[int(tags.n)].sequence
+	let buildings=h.records[int(structure.n)].sequence
+	for i in 0..len(flags.tags) {
+		ids[long(i)+1]=vm._number(unchecked(long(flags.tags[i])))
+		buildings[long(i)+1]=vm._bool(flags.structure[i])
+	}
+	return vm._record(h,{"tags":tags,"structure":structure})
+}
+
+// intArg ignores non-integers. Explicit nil writes false, omission reads.
+fn _index(x:vm.Value) -> long = x.kind==vm.INTEGER ? x.n : 0
+fn _write(a:[vm.Value],i:int) -> bool? = i<len(a) ? vm._truth(a[i]) : none
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	if name=="core.trigger_defs" { return [_defs(h,g)?] }
+	if name=="core.trigger_areas" { return [_areas(h,g)?] }
+	if name=="core.type_flags" { return [_types(h,g)?] }
+	if name=="core.trig_init" {
+		api.init(g)
+		return []
+	}
+	let def=_index(vm._at(args,0))
+	if name=="core.trig_enabled" { return [vm._bool(api.enabled(g,def,_write(args,1)))] }
+	let slot=_index(vm._at(args,1))
+	if name=="core.trig_fired" { return [vm._bool(api.fired(g,def,slot,_write(args,2)))] }
+	if name=="core.trig_edge" { return [vm._bool(api.edge(g,def,slot,_write(args,2)))] }
+	fail("unsupported trigger binding "+name)
+}

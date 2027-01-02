@@ -382,12 +382,23 @@ fn _files(l: _Lesson, shape: str) -> ! {
 	let config = kit.doc("{'player':1,'mode':'hard','skippable':'$0','dim':'$1','always':['stop','cancel','hold','rally'],'steps':'$2'}", [
 		kit.truth(kit.chosen(g, "tutorialSkippable")), kit.truth(kit.chosen(g, "tutorialDim")), l.steps
 	])?
-	let head = "-- Tutorial steps (game wizard: written from this game's rules; edit freely). Runtime and keys: scripts/wizard/tutorial.lua\n-- Texts: lang/<language>.json wiz.tut.<id>. archetype: "+shape
-	data.put(g.files, "scripts/wizard/tutorial_steps.lua", data.text_of($"{head}\nreturn {kit.lua(config)}\n"))
-	data.put(g.maps, "maps/wiz_tutorial.json", kit.doc("{'generate':null,'name':'$0','scripts':'$1','viewScripts':'$2'}", [
-		data.text_of(kit.ours(g, "Обучение", "Tutorial")), kit.longer(g.map, "scripts", "scripts/wizard/tutorial.lua"),
-		kit.longer(g.map, "viewScripts", "scripts/view/wizard/tutorial_view.fdg")
-		])?)
+	let lesson = kit.doc("{'generate':null,'name':'$0'}", [data.text_of(kit.ours(g, "Обучение", "Tutorial"))])?
+	if kit.is_true(g.given, "standaloneFledge") {
+		let path = "scripts/wizard/tutorial_steps.json"
+		data.put(g.files, path, config)
+		if data.has_name(g.map, "scripts") { data.put(lesson, "scripts", data.member(g.map, "scripts")) }
+		if !contains(kit.texts_in(g.map, "wizardData"), path) {
+			data.put(lesson, "wizardData", kit.longer(g.map, "wizardData", path))
+		} else {
+			data.put(lesson, "wizardData", data.member(g.map, "wizardData"))
+		}
+	} else {
+		let head = "-- Tutorial steps (game wizard: written from this game's rules; edit freely). Runtime and keys: scripts/wizard/tutorial.lua\n-- Texts: lang/<language>.json wiz.tut.<id>. archetype: "+shape
+		data.put(g.files, "scripts/wizard/tutorial_steps.lua", data.text_of($"{head}\nreturn {kit.lua(config)}\n"))
+		data.put(lesson, "scripts", kit.longer(g.map, "scripts", "scripts/wizard/tutorial.lua"))
+	}
+	data.put(lesson, "viewScripts", kit.longer(g.map, "viewScripts", "scripts/view/wizard/tutorial_view.fdg"))
+	data.put(g.maps, "maps/wiz_tutorial.json", lesson)
 	let old = data.member(g.rules, "commands") // the hidden commands of the panel
 	let commands = old.kind==data.OBJECT ? old : data.new_object()
 	for id in ["wiz_tut_next", "wiz_tut_skip", "wiz_tut_off"] {

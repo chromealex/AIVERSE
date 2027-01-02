@@ -1,0 +1,73 @@
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/process_forest_placement as placement
+use game/process_roots as roots
+use game_data as data
+use plant_soil as soil
+use process
+use forest
+use game/process_climate as climate
+use game/process_map as doc
+use game/process_evolve as regions
+use game/surface
+use ecs_world as world
+use real
+
+fn _file(name:str) -> data.Node! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+}
+
+fn _demo() -> setup.Wish! {
+	let rules = _file("rules.json")?
+	data.put(rules,"terrain",data.parse("{\"model\":\"heightfield\"}")?)
+	let m = _file("maps/planet.json")?
+	return setup.Wish {
+		rules:data.write(rules),map_:data.write(m),seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+}
+
+
+fn _sample(r:run.Run,m:data.Node,placed:[pools.Entity]) -> ! {
+	let p = placement.prepare(r,m,placed)?
+	let plan = doc.prepare(r.g.living,m,data.new_object(),placed,(e,k)=>false)?
+	let owner = regions.attach(r,plan.items,m,placed)?
+	let d = data.parse("{\"weather\":[{\"entity\":\"ecology\",\"coverageMetres\":64}]}")?
+	let rows = climate.parse(p,d)?
+	assert len(rows)==1
+	let n = pairs.the(r.g.nature)
+	let j = world.row(n.ground,rows[0].cell)
+	n.ground.data[j].wet = real.bits(num.ratio(1,4))
+	let s = p.s
+	assert climate.prepare(r.g,s,rows,owner,n.tick+1)==none
+	assert climate.prepare(r.g,s,[rows[0],rows[0]],owner,n.tick)==none
+	assert climate.prepare(r.g,s,[],owner,n.tick)!=none
+	assert climate.prepare(r.g,s,rows,none,n.tick)!=none
+	let prepared = climate.prepare(r.g,s,rows,owner,n.tick)
+	assert prepared!=none
+	let b = pairs.the(prepared)
+	let base = forest.ForestWeather {sun:1000,flood:0,water:900,food:800}
+	let id = soil.PlantId {key:1,species:1}
+	let first = roots.Binding {id,body_id:"terra",planted:rows[0].ground}
+	let other = roots.Binding {id,body_id:s.bodies[1].id,planted:surface.cell_center(s,surface.grid_cell(s,1,0,1,1))}
+	assert climate.sample(b,[first],[base])!=none
+	assert climate.sample(b,[other],[base])!=none
+	let c = pairs.the(climate.sample(b,[first,other],[base,base]))
+	assert c[0].water==250&&c[0].food==500
+	assert c[1].water==900&&c[1].food==800&&base.water==900
+	assert climate.at(b,other.body_id,other.planted)==none
+	assert pairs.the(climate.at(b,first.body_id,first.planted)).wet==num.ratio(1,4)
+	b.comparisons = climate.LIMIT
+	assert climate.at(b,first.body_id,first.planted)==none&&b.comparisons>climate.LIMIT
+	first.body_id = other.body_id
+	assert climate.sample(b,[first],[base])==none
+}
+
+test "planet climate caps forest water and nutrients only on the mapped body" {
+	let m = setup.begin_with(_demo()?,(r,s,defs,map_,placed)=>_sample(r,map_,placed))?
+	assert len(m.placed)==8
+}

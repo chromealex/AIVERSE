@@ -1,0 +1,4 @@
+use gpu
+use x_kern_game
+
+@export(nemi_fdg_kern_game) fn kern_game(door: ptr, source: fn(int) -> ptr, names: [str], set, which, textures: int) -> int = x_kern_game.game(gpu.Gpu { door }, source, names, set, which, textures)

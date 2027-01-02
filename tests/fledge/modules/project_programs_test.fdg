@@ -1,0 +1,62 @@
+use game/headless_cli as cli
+use game/headless_rules as attached
+use game/lab_rules
+use game/match_setup as setup
+use game/match_run as run
+use game/num
+use game/rule_scripts as rules
+use game_data as data
+use fs
+use match_bytes as bytes
+
+const MAP=@"{""size"":[28,16],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""townhall"",""pos"":[2,2],""owner"":1},{""type"":""archer"",""pos"":[20,5],""owner"":1},{""type"":""footman"",""pos"":[17,6],""owner"":1},{""type"":""catapult"",""pos"":[20,7],""owner"":1},{""type"":""pawn"",""pos"":[21,7],""owner"":2}]}"
+const RULES=@"{""victory"":{""mode"":""survive"",""seconds"":600},""scripts"":[""scripts/programs.lua""],""types"":{""townhall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}},""pawn"":{""health"":{""max"":41}},""archer"":{""health"":{""max"":40}},""catapult"":{""health"":{""max"":42}},""footman"":{""health"":{""max"":43}}}}"
+
+fn _expected() -> str = "programs: focus_weakest=120 retreat=60"
+
+test "project programs uses the original grid helper and ordered rule rows" {
+	let base="legacy_lab/"
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP)}
+	for name in ["scripts/programs.lua","scripts/lib/grid.lua"] {
+		let path=base+name
+		files["p/"+name]=bytes.letters(fs.read(path,0,fs.info(path)?.size)?)
+	}
+	let reply=cli.run(["--seed","7","--max-seconds","61"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	let expected=num.FLOAT ? "5c869ae4363d443b" : "c59e6f62b4f1240c"
+	if !contains(reply.out,"[script t=1200] "+_expected())||!contains(reply.out,"Checksum: "+expected) {
+		fail(reply.out[len(reply.out)-min(len(reply.out),700)..])
+	}
+}
+
+test "compiled Lab programs reports each successful action" {
+	let w=setup._small(MAP)
+	w.rules=replace(RULES,"\"scripts\":[\"scripts/programs.lua\"],","")
+	let s=rules.scripts()
+	lab_rules.programs(s)
+	w.script=s
+	let m=setup.begin(w)?
+	for _ in 0..1201 { assert run.step(m.run) }
+	assert any(s.said,x=>x.tick==1200&&x.text==_expected())
+}
+
+fn _plan(source:str) -> attached.Factory! {
+	let inputs=data.new_object()
+	data.put(inputs,"scripts/run.lua",data.text_of(source))
+	return attached.factory(["scripts/run.lua"],none,inputs,"headless")?
+}
+
+test "program rows stay read only and the constructor cannot capture itself" {
+	let base="local P={archer={{key='a',value=3}}} "
+	for edit in ["P.archer[1].key='x'","local t=P.archer t[1].key='x'",
+		"local t=P.archer table.remove(t,1)","local t=P.archer state.x=t",
+		"local t=P.archer for i,r in ipairs(t) do r.value=2 end",
+		"local t=P.archer for i,r in ipairs(t) do local alias=r end",
+		"local ipairs=function(t) t[1]=0 end local t=P.archer for i,r in ipairs(t) do end"] {
+		if let _=_plan(base+"on('start',function() "+edit+" end)") { fail(edit) }
+	}
+	for init in ["{x={{key=game.tick()}}}","{x=function() return P end}","{x={{y={}}}}"] {
+		if let _=_plan("local P="+init+" on('start',function() end)") { fail(init) }
+	}
+}

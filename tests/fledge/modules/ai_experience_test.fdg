@@ -1,0 +1,26 @@
+use ecs_world as world
+use game/ai_experience as x
+use game/archive
+use game/persistent_ecs as registry
+
+test "AI experience restores paired memory and personality and rejects duplicate events" {
+	let w = world.world()
+	let m: world.Pool[x.Memory] = world.member(w)
+	let p: world.Pool[x.Person] = world.member(w)
+	let e = world.create(w.entities)
+	let parts = registry.registry()
+	x.register(parts,w,m,p)
+	world.put(m,e,x.memory(x.profile()))
+	world.put(p,e,x.person(x.profile()))
+	let first = x.route(1,2,7)
+	x.record(m,p,e,first,[0,0,100,0])
+	assert m.data[0].head[2]==1&&p.data[0].big[2]==1&&len(m.data[0].episodes)==1
+	let a = archive.writer()
+	assert registry.through(parts,a,none)==""
+	x.record(m,p,e,first,[0,0,100,0])
+	assert m.data[0].head[2]==1&&p.data[0].big[2]==1
+	x.record(m,p,e,x.route(2,1,10),[0,100,0,0])
+	assert len(m.data[0].episodes)==2&&p.data[0].big[2]==2
+	assert registry.through(parts,archive.reader(a.data),none)==""
+	assert m.data[0].head[2]==1&&p.data[0].big[2]==1&&len(m.data[0].episodes)==1
+}

@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     int faults = 0;
     rng.seed(argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 20261229);
     for (int c = argc > 3 ? std::atoi(argv[3]) : 150; c > 0; --c) one();
-    const auto check = [&](const char* name, uint64_t fixed, uint64_t floats) {
+    const auto check = [&](const char* name, [[maybe_unused]] uint64_t fixed, [[maybe_unused]] uint64_t floats) {
 #if NEMI_NUMERIC_FLOAT
         const uint64_t was = floats;
 #else

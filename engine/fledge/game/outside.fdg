@@ -21,14 +21,12 @@ use game/game
 use game/game_core
 use game/game_data
 use game/game_state
-use game/gfx
 use game/graphs
 use game/grid_field_data
 use game/harm
 use game/heat_field
 use game/in_place
 use game/json_values
-use game/localization
 use game/map_cells
 use game/map_fields
 use game/map_grid
@@ -96,22 +94,13 @@ use traffic_walks as engine_walks
 use vehicle as engine_vehicle
 
 fn system_registration_characters(g: game.Game, me: system_registration.SystemRegistration) -> [system_registration.HostCharacter] {
-	pairs.stop("system_registration_characters")
-	return []
+	let invoke = me.characters
+	return invoke()
 }
 
 fn system_registration_hurt_character(g: game.Game, me: system_registration.SystemRegistration, slot: int, amount: int) {
-	pairs.stop("system_registration_hurt_character")
-}
-
-fn localization_text(me: localization.Localization, s: str, args_: localization.Args) -> str {
-	pairs.stop("localization_text")
-	return ""
-}
-
-fn localization_tr_or(me: localization.Localization, key: str, fallback: str, args_: localization.Args) -> str {
-	pairs.stop("localization_tr_or")
-	return ""
+	let invoke = me.hurt_character
+	invoke(slot, amount)
 }
 
 fn heat_field_version(me: heat_field.HeatField) -> long {
@@ -197,11 +186,6 @@ fn road_rows_yes(me: road_rows.Reader) -> bool {
 	return false
 }
 
-fn source_strings_map_stem(map_file: str) -> str {
-	pairs.stop("source_strings_map_stem")
-	return ""
-}
-
 fn heat_field_heat_field_at(me: heat_field.HeatField, x: int, y: int, z: int) -> int {
 	pairs.stop("heat_field_heat_field_at")
 	return 0
@@ -230,8 +214,8 @@ fn packet_op_call3(me: packet.Unpacked, all_: [u32], all__: [num.Num], all___: [
 }
 
 fn system_registration_line_clear(me: system_registration.SystemRegistration, from: vec.V3, to: vec.V3) -> bool {
-	pairs.stop("system_registration_line_clear")
-	return false
+	let invoke = me.line_clear
+	return invoke(from, to)
 }
 
 fn in_place_in_place5(first: [int]) -> [long] {
@@ -249,11 +233,6 @@ fn in_place_in_place6(first: num.Num) -> [num.Num] {
 	return []
 }
 
-fn liqua_gpu_step_supported(d: gfx.Device) -> bool {
-	pairs.stop("liqua_gpu_step_supported")
-	return false
-}
-
 fn senses_sense_step(words: [long], ask: senses.SenseQuestions, out: [long]) {
 	pairs.stop("senses_sense_step")
 }
@@ -263,8 +242,8 @@ fn harm_step_wounds(r: harm.WoundRules, bodies: [long], tick: long, fresh: encou
 }
 
 fn system_registration_result(g: game.Game, me: system_registration.SystemRegistration) -> int {
-	pairs.stop("system_registration_result")
-	return 0
+	let invoke = me.result
+	return invoke()
 }
 
 fn json_get_fx(me: json_values.Json, key: str, def: num.Num) -> num.Num {
@@ -357,17 +336,18 @@ fn packet_op_call6(me: packet.Packed, all_: [u32], all__: [num.Num], all___: [[v
 }
 
 fn system_registration_minimum_save_version(g: game.Game, me: system_registration.SystemRegistration) -> long {
-	pairs.stop("system_registration_minimum_save_version")
-	return 0
+	let invoke = me.minimum_save_version
+	return invoke()
 }
 
 fn system_registration_owns_command(me: system_registration.SystemRegistration, c: command.Command) -> bool {
-	pairs.stop("system_registration_owns_command")
+	if let invoke = me.owns_command { return invoke(c) }
 	return false
 }
 
 fn system_registration_apply_command(g: game.Game, me: system_registration.SystemRegistration, c: command.Command) {
-	pairs.stop("system_registration_apply_command")
+	let invoke = me.apply_command
+	invoke(c)
 }
 
 // engine/fledge/match_rules.fdg
@@ -455,8 +435,13 @@ fn _through(l: map_ways.MapLand, a: map_ways.MapAim) -> engine_ways.Through[num.
 fn _searched[G: engine_ways.Guess](me: map_ways.MapSearch, l: map_ways.MapLand, b: map_ways.MapBody, guess: G, work: int) -> [long] {
 	let r = pairs.the(me.rows)
 	let state = me.state
-	let s = len(state)==4 ? engine_ways.search(r.cost, r.round, r.before, state[0], int(state[1]), int(state[2]), int(state[3]), guess) : engine_ways.resume(r.cost, r.round, r.before, state)
+	let s = me.live??(len(state)==4 ? engine_ways.search(r.cost, r.round, r.before, state[0], int(state[1]), int(state[2]), int(state[3]), guess) : engine_ways.resume(r.cost, r.round, r.before, state))
 	let used = engine_ways.go_on(s, _land(l), _walker(b), guess, work)
+	if s.state==engine_ways.GOING {
+		me.live = s
+		return [long(0),long(used)]
+	}
+	me.live = none
 	return engine_ways.pause(s, used)
 }
 
@@ -467,15 +452,19 @@ fn map_ways_map_search_step(me: map_ways.MapSearch, l: map_ways.MapLand, b: map_
 	return me.state[0]!=0
 }
 
-fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int) {
-	let cells = len(l.steps)
+fn _begin_rows(rows: map_ways.MapRows, cells: int) {
 	if len(rows.cost)!=cells {
 		rows.cost = array(cells, 0)
 		rows.round = array(cells, 0)
 		rows.before = array(cells, -1)
 	}
-	me.rows = rows
 	rows.now += 1
+}
+
+fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int) {
+	_begin_rows(rows, len(l.steps))
+	me.rows = rows
+	me.live = none
 	me.state = [rows.now, long(start), long(goal), long(most)]
 	me.looked = 0
 	map_ways_map_search_step(me, l, b, a, 0)
@@ -483,12 +472,31 @@ fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: 
 
 fn map_ways_cells(me: map_ways.MapSearch) -> [int] = map(me.state[8..], x => int(x))
 
+// A synchronous request cannot be resumed. Skip the pause record and its
+// integer conversions, keeping the same heap, tie breaking and partial path.
+fn _solve_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_steps.Land, b: map_steps.Body, guess: G, start, goal, most: int) -> engine_ways.Search {
+	_begin_rows(r, len(l.steps))
+	let s = engine_ways.search(r.cost, r.round, r.before, r.now, start, goal, most, guess)
+	engine_ways.go_on(s, l, b, guess, 2147483647)
+	return s
+}
+
+fn flat_search(r: map_ways.MapRows, plane: map_steps.Plane, straight: engine_ways.Straight, start,goal,most:int) -> engine_ways.Search {
+	_begin_rows(r,len(plane.land.steps))
+	return engine_ways.search(r.cost,r.round,r.before,r.now,start,goal,most,straight)
+}
+
+fn flat_way(r: map_ways.MapRows, plane: map_steps.Plane, x,y,start,goal,most:int) -> engine_ways.Search {
+	let straight = engine_ways.Straight {width:plane.land.width,x,y}
+	let s = flat_search(r,plane,straight,start,goal,most)
+	engine_ways.finish_flat(s,plane.land,plane.body,straight)
+	return s
+}
+
 fn map_ways_map_way(rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int, cells: [int]) -> bool {
-	let search = map_ways.MapSearch { rows: none, state: [], looked: 0 }
-	map_ways_map_search_begin(search, rows, l, b, a, start, goal, most)
-	map_ways_map_search_step(search, l, b, a, 2147483647)
-	for c in map_ways_cells(search) { push(cells, c) }
-	return search.state[0]==2
+	let s = len(l.beside)==0 ? flat_way(rows,_plane(l,b),a.x,a.y,start,goal,most) : _solve_way(rows,_land(l),_walker(b),_through(l,a),start,goal,most)
+	for c in engine_ways.cells(s) { push(cells, c) }
+	return s.state==engine_ways.FOUND
 }
 
 fn _across(n: int) -> int = (n+15)/16
@@ -647,7 +655,7 @@ fn planet_sight_planet_sight_renew(w: int, dig, was_dig: [u8], rock: num.Num, no
 	engine_planet_sight.renew(w, dig, was_dig, rock, now.cells, now.highs, before.cells, before.highs, walls, squares, marks)
 fn planet_sight_planet_seen(s: planet_sight.SightGlobe, at, eye: vec.V3, sight, up: num.Num, hides: bool, lit: [u8], tiles_: bool) -> [int] {
 	let ball = engine_sphere.CubeSphere { side: s.side, edges: s.edges }
-	let p = engine_planet_sight.SightPlanet { w: s.w, base: s.base, ball: ball, corner: s.corner, middle: s.middle, radius: s.radius, size: s.size, ways: s.ways, places: s.places, walls: s.walls, squares: s.squares }
+	let p = engine_planet_sight.SightPlanet { w: s.w, base: s.base, ball: ball, corner_base: s.corner_base, corner: s.corner, middle: s.middle, radius: s.radius, size: s.size, ways: s.ways, places: s.places, walls: s.walls, squares: s.squares }
 	return engine_planet_sight.seen(p, [at.x, at.y, at.z], [eye.x, eye.y, eye.z], sight, up, hides, lit, tiles_)
 }
 // The ways to the cells as numbers in a row. Slow: made anew for every look.
@@ -668,8 +676,17 @@ fn ways_of(ways: [vec.V3]) -> [num.Num] {
 // engine/fledge/crowd_rules.fdg
 fn crowd_keep_clear(body: crowd.CrowdBody, others: [crowd.CrowdOther], ahead, step: num.Num) -> vec.V2 {
 	let me = [body.place.x, body.place.y, body.velocity.x, body.velocity.y, body.wish.x, body.wish.y, body.radius, body.speed, num.zero(), num.zero()]
-	let rows: [num.Num] = []
-	for o in others { for v in [o.place.x, o.place.y, o.velocity.x, o.velocity.y, o.radius, o.share] { push(rows, v) } }
+	let rows = array(6*len(others), num.zero())
+	for i in 0..len(others) {
+		let o = others[i]
+		let j = 6*i
+		rows[j] = o.place.x
+		rows[j+1] = o.place.y
+		rows[j+2] = o.velocity.x
+		rows[j+3] = o.velocity.y
+		rows[j+4] = o.radius
+		rows[j+5] = o.share
+	}
 	engine_crowd.avoid(me, rows, ahead, step)
 	return vec.V2 { x: me[8], y: me[9] }
 }
@@ -731,8 +748,14 @@ fn script_engine_allow_command(g: game.Game, me: script.ScriptEngine, c: command
 	if let s = me.rules { return rule_scripts.may_command(g, s, c) }
 	return script.ask(me, script.ORDER, script.order(c))!=0
 }
+// High bit outside the StdFn mask: compiled template handlers share
+// GameCore's command host, including prices and native cooldowns.
+const HOST_COMMANDS = 1<<29
 fn script_engine_run_command(g: game.Game, me: script.ScriptEngine, in_: command.Command) {
-	if let s = me.rules { rule_scripts.give(g, s, in_) } else { script.ask(me, script.RUN, script.order(in_)) }
+	if let s = me.rules {
+		if me.standard&HOST_COMMANDS==0 { rule_scripts.give(g, s, in_); return }
+	}
+	script.ask(me, script.RUN, script.order(in_))
 }
 fn script_engine_allow_build(g: game.Game, me: script.ScriptEngine, player: int, type_: int, at: vec.V3, builder: pools.Entity) -> bool {
 	if let s = me.rules { return rule_scripts.may_build(g, s, player, type_, at, builder) }
@@ -757,9 +780,13 @@ fn _of_call(fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, 
 	return o
 }
 fn script_engine_call_action(g: game.Game, me: script.ScriptEngine, fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, at: vec.V3, trigger: str) {
+	// A borrowed Json holds only a host address. Ask the owner to supply
+	// the document through ScriptAction rather than using its empty tree.
 	if let s = me.rules {
-		rule_scripts.run(g, s, fn_, rule_scripts.call_with(g, args_.tree, player, unit, at, trigger))
-		return
+		if args_.at==0||me.standard&HOST_COMMANDS==0 {
+			rule_scripts.run(g, s, fn_, rule_scripts.call_with(g, args_.tree, player, unit, at, trigger))
+			return
+		}
 	}
 	script.ask(me, script.ACTION, _of_call(fn_, args_, player, unit, at, trigger))
 }
@@ -777,11 +804,16 @@ fn script_engine_allow_named(g: game.Game, me: script.ScriptEngine, fn_: str, pl
 }
 fn script_engine_queue_effect(g: game.Game, me: script.ScriptEngine, e: ability_data.EffectDef, ctx: game_state.EffectCtx, targets: [pools.Entity]) {
 	if let s = me.rules {
-		rule_scripts.queue_effect(g, s, e.script_fn, e.script_args.tree, ctx, targets)
-		return
+		if me.standard&HOST_COMMANDS==0 {
+			rule_scripts.queue_effect(g, s, e.script_fn, e.script_args.tree, ctx, targets)
+			return
+		}
 	}
 	let o: [long] = [e.script_args.at]
 	script.text(o, e.script_fn)
+	if me.rules!=none&&e.script_args.at==0&&me.standard&HOST_COMMANDS!=0 {
+		script.text(o,json_dump(e.script_args,-1))
+	}
 	for n in [ctx.caster, ctx.target_, ctx.budget_ent] { script.entity(o, n) }
 	for v in [long(ctx.owner), ctx.source_type, ctx.depth, ctx.group, ctx.budget_def, unchecked(long(num.bits(ctx.scale))), unchecked(long(num.bits(ctx.area_radius)))] { push(o, v) }
 	script.point(o, ctx.point)
@@ -791,6 +823,7 @@ fn script_engine_queue_effect(g: game.Game, me: script.ScriptEngine, e: ability_
 }
 // The module may change the command: the numbers come back in place.
 fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Command) -> bool {
+	if len(me.entries)>0 { return native.filter_command(me,cmd) }
 	if g.core.script==none { return true }
 	let o = script.order(cmd)
 	if script.ask(pairs.the(g.core.script), script.FILTER, o)==0 { return false }
@@ -803,7 +836,10 @@ fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Co
 	for i in 0..int(o[10]) { push(cmd.units, pools.unpacked(unchecked(u64(o[11+i])))) }
 	return true
 }
-fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) { if g.core.script!=none { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) } }
+fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) {
+	if len(me.entries)>0 { native.command(me,cmd); return }
+	if g.core.script!=none { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) }
+}
 
 // Values of Json that are made here.
 fn json_object() -> json_values.Json = json_values.of_tree(json_tree.object([], []))
@@ -954,8 +990,9 @@ fn _of_three(v: engine_space.Three[num.Num]) -> vec.V3 = vec.V3 { x: v.x, y: v.y
 fn cube_sphere_dir_from_face(s: cube_sphere.CubeSphere, face: int, a, b: num.Num) -> vec.V3 = _of_three(engine_sphere.towards(_cube(s), face, a, b))
 fn cube_sphere_cell_center_dir(s: cube_sphere.CubeSphere, id: int) -> vec.V3 = _of_three(engine_sphere.cell_way(_cube(s), id))
 fn cube_sphere_cell_from_dir(s: cube_sphere.CubeSphere, dir: vec.V3) -> int = engine_sphere.cell_at(_cube(s), _three(dir))
+fn cube_sphere_spot(s: cube_sphere.CubeSphere, dir: vec.V3) -> engine_sphere.CubeSpot[num.Num] = engine_sphere.spot_at(_cube(s), _three(dir))
 fn cube_sphere_face_from_dir(s: cube_sphere.CubeSphere, dir: vec.V3, face: [int], a, b: [num.Num]) {
-	let at = engine_sphere.spot_at(_cube(s), _three(dir))
+	let at = cube_sphere_spot(s, dir)
 	face[0] = at.face
 	a[0] = at.x
 	b[0] = at.y
@@ -967,39 +1004,13 @@ fn cube_sphere_corner_duplicates(s: cube_sphere.CubeSphere, face, i, j: int, out
 	for k in 0..len(same) { out[k] = same[k] }
 	return len(same)
 }
-// Of each face the direction of x and then that of y.
-let _SIDES: [int] = [0, 0, -1, 0, -1, 0, 0, 0, 1, 0, -1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, -1, 1, 0, 0, 0, -1, 0, -1, 0, 0, 0, -1, 0]
-fn _ground_way(dir: vec.V3, face, k: int) -> vec.V3 {
-	let i = face*6+k
-	let v = vec.V3 { x: num.of(_SIDES[i]), y: num.of(_SIDES[i+1]), z: num.of(_SIDES[i+2]) }
-	return fixed_math_fx_normalize(v-dir*vec.dot(dir, v))
-}
 fn cube_sphere_face_tangents(face: int, dir: vec.V3, east, south: [vec.V3]) {
-	let f = face<0||face>5 ? 0 : face
-	east[0] = _ground_way(dir, f, 0)
-	south[0] = _ground_way(dir, f, 3)
+	let d = _three(dir)
+	east[0] = _of_three(engine_sphere.along(face,1,d))
+	south[0] = _of_three(engine_sphere.along(face,2,d))
 }
 fn cube_sphere_cube_sphere_cells_around(s: cube_sphere.CubeSphere, c, k, base: int, out: [int]) {
-	pairs.clear(out)
-	let ball = _cube(s)
-	if k>=s.n {
-		for i in 0..6*s.n*s.n { push(out, base+i) }
-		return
-	}
-	for dy in -k..k+1 {
-		for dx in -k..k+1 {
-			var o = engine_sphere.beside(ball, c, dx, dy)
-			if o<0 {
-				let mid = engine_sphere.beside(ball, c, 0, dy)
-				o = mid<0 ? -1 : engine_sphere.beside(ball, mid, dx, 0)
-			}
-			if o>=0 { push(out, base+o) }
-		}
-	}
-	sort(out)
-	let all = out[..]
-	pairs.clear(out)
-	for i in 0..len(all) { if i==0||all[i]!=all[i-1] { push(out, all[i]) } }
+	engine_sphere.cells_around(_cube(s),c,k,base,out)
 }
 
 fn grid_field_data_any_(f: grid_field_data.FieldFuelDef) -> bool = f.field>=0||len(f.materials)>0||len(f.terrain)>0||f.tags!=0
@@ -1024,14 +1035,24 @@ fn _rival_field(g_: map_grid.MapGrid, wide, cells: int) -> engine_rival.Field {
 	if let s = g_.surf { return engine_rival.Field { wide: wide, high: cells/wide, near: pairs.the(s.tab).nb } }
 	return engine_rival.Field { wide: wide, high: cells/wide, near: near }
 }
+fn _rival_walk(me:computer_player_terrain.AITerrain,g_:map_grid.MapGrid) -> engine_rival.Walk {
+	let none_level: [i8] = []
+	return engine_rival.Walk { field: _rival_field(g_, me.w, me.cells), pass: me.pass, levels: g_.hf||g_.surf!=none ? none_level : g_.level, flags: g_.flags }
+}
+fn computer_player_terrain_distances(me:computer_player_terrain.AITerrain,g_:map_grid.MapGrid,from:[int],limit:int) -> [int] {
+	if me.cells==0 { return [] }
+	let out = array(me.cells,0)
+	let starts = map(from,c=>computer_player_terrain.nearest_walkable(me,g_,c,8))
+	engine_rival.distances(_rival_walk(me,g_),starts,limit,out)
+	return out
+}
 fn computer_player_terrain_route(me: computer_player_terrain.AITerrain, g_: map_grid.MapGrid, from: int, to: int, climb_w: int, exposure_w: int, avoid: [u16]?, out: [int], max_visit: int) -> bool {
 	pairs.clear(out)
 	let a = computer_player_terrain.nearest_walkable(me, g_, from, 8)
 	let b = computer_player_terrain.nearest_walkable(me, g_, to, 8)
 	if a<0||b<0 { return false }
-	let none_level: [i8] = []
 	let nothing: [u16] = []
-	let walk = engine_rival.Walk { field: _rival_field(g_, me.w, me.cells), pass: me.pass, levels: g_.hf||g_.surf!=none ? none_level : g_.level, flags: g_.flags }
+	let walk = _rival_walk(me,g_)
 	for c in engine_rival.way(walk, engine_rival.Prices { height: me.elev, over: me.over, avoid: avoid??nothing, climb: climb_w, seen: exposure_w }, a, b, max_visit) { push(out, c) }
 	return len(out)>0
 }
@@ -1163,14 +1184,20 @@ fn map_fields_field_runs(values: [int]) -> [int] = engine_fields.runs(values)
 fn map_fields_field_count(b: map_fields.FieldBoard) { engine_fields.count(_field(b), b.values, b.live) }
 
 
-fn system_registration_touch_save_pools(g: game.Game, me: system_registration.SystemRegistration) -> int = 0
+fn system_registration_touch_save_pools(g: game.Game, me: system_registration.SystemRegistration) -> int {
+	let touch = me.touch_save_pools
+	return touch()
+}
 
 fn system_registration_serialize_state(g: game.Game, me: system_registration.SystemRegistration, a: archive.Archive) -> bool {
+	if let through = me.serialize_state { return through(a)&&a.ok }
+	if g.core.script==none||pairs.the(g.core.script).rules!=none { return false }
 	archive_part(g, a, HOST)
 	return a.ok
 }
 
 fn native_serialize(g: game.Game, me: native.NativeModules, a: archive.Archive) -> bool {
+	if len(me.entries)>0 { return native.transfer(me, a) }
 	archive_part(g, a, NATIVE)
 	return a.ok
 }
@@ -1180,9 +1207,13 @@ fn _hash_part(g: game.Game, h: digest.Hasher, which: int) {
 	if let me = g.core.script { if me.rules==none { h.at = script.ask(me, script.HASH, [which, h.at]) } }
 }
 
-fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) { _hash_part(g, h, NATIVE) }
+fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) {
+	if len(me.entries)>0 { native.hash_state(me, h) } else { _hash_part(g, h, NATIVE) }
+}
 
-fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) { _hash_part(g, h, HOST) }
+fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) {
+	if let feed = me.hash_state { feed(h) } else { _hash_part(g, h, HOST) }
+}
 
 fn script_engine_script_store_hash(g: game.Game, h: digest.Hasher) {
 	if g.core.script==none { return }
@@ -1211,10 +1242,7 @@ fn _sound_seats(s: vehicle_seats.VehicleSeatState) -> bool {
 const MOST_SEATS = 32
 
 fn vehicles_valid(d: vehicles.VehicleDrive) -> bool {
-	let s = d.controller
-	let state = [s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel, s.track_left, s.track_right]
-	let words: [long] = [long(s.gear), s.shift_until, s.slip_mask, s.last_tick, s.grounded ? 1 : 0, s.drifting ? 1 : 0, s.stalled ? 1 : 0, s.initialized ? 1 : 0]
-	return engine_vehicle.sound_state(state, words)&&_sound_seats(d.seats)&&vehicle_controllers.valid(d.pilot)&&d.deck>=-1
+	return vehicle_controllers.sound_state(d.controller)&&_sound_seats(d.seats)&&vehicle_controllers.valid(d.pilot)&&d.deck>=-1
 }
 
 fn _bits(flags: [bool]) -> int {
@@ -1224,7 +1252,7 @@ fn _bits(flags: [bool]) -> int {
 }
 
 fn vehicles_hash_vehicles(g: game.Game, h: digest.Hasher, decks: bool) {
-	let list = pools.by_index(g.vehicle_drive)
+	let list = vehicles.borrowed_entities(g)
 	digest.narrow(h, len(list))
 	for e in list {
 		let c = pools.get(g.vehicle_drive, e)

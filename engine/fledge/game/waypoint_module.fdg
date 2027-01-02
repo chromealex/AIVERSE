@@ -1,0 +1,544 @@
+// Planner routes of examples/native/universal_ai. The match owns every
+// entity and executes each order. Only confirmed arrivals advance a route.
+// GPU-TWIN and SIMD exempt for ordered ECS observation, command and archive IO.
+use archive as ar
+use ecs
+use file_kit as kit
+use ecs_world as world
+use game/ai_orders
+use game/authored_plans
+use game/command
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/map_grid as grid
+use game/match_run as run
+use game/num
+use game/persistent_ecs as registry
+use game/pools
+use game/row_in as take
+use game/vec
+use game/waypoint_analysis as analysis
+use game/waypoint_capture as capture
+use game/waypoint_learning as learning
+use game_data as data
+use game_access as access
+use game_rows as doc
+use game/ai_experience as experience
+use mind_groups as groups
+use rule_worlds
+use mind_plans as mind
+use mind_turns as turns
+use rule_minds
+use rule_rows as rows
+use temper
+use world_saves
+
+struct Progress { visited: int, retry_at, accepted: long, revision: u64 }
+fn initial() -> Progress = Progress { visited: 0, retry_at: 0, accepted: 0, revision: 1 }
+fn valid(p: Progress) -> bool = p.visited>=0&&p.visited<=2&&p.revision!=0
+fn facts(p: Progress) -> u64 = p.visited==2 ? 3 : p.visited==1 ? 1 : 0
+fn desired(p: Progress) -> int = p.visited<2 ? p.visited+1 : 0
+
+fn observe(p: Progress, eligible, idle, arrived: bool, now: long, consumed: bool) -> bool {
+	if !valid(p)||!eligible { return false }
+	if p.visited<2&&arrived&&idle {
+		if p.revision==turns.LAST { return false }
+		p.visited++
+		p.revision += 1
+		p.retry_at = now
+		return true
+	}
+	if !idle||now<p.retry_at { return false }
+	if consumed&&p.visited<2 {
+		if p.revision==turns.LAST { return false }
+		p.revision += 1
+	}
+	return true
+}
+fn attempted(p: Progress, now: long) { p.retry_at = min(turns.NEVER,now+20) }
+fn progress_part(a: ar.Archive, p: Progress) -> Progress {
+	let visited = int(ar.wide(a,p.visited,1))
+	let retry_at = ar.wide(a,p.retry_at,4)
+	let revision = ar.unsigned(a,p.revision)
+	let v = Progress { visited,retry_at,revision,accepted:ar.wide(a,p.accepted,4) }
+	if !valid(v) { a.ok = false }
+	return v
+}
+
+struct Binding { actor: pools.Entity, owner: int, plan: long, points: [vec.V3], authored: bool, profile: experience.Profile }
+struct Routes {
+	capture: capture.Owner?
+	review: analysis.Runtime?
+	collective: Collective?
+	learn: learning.Runtime?
+	planner: mind.Planner
+	bindings: [Binding]
+	progress: world.Pool[Progress]
+	memory: world.Pool[experience.Memory]
+	people: world.Pool[experience.Person]
+}
+
+fn _plan(row: rows.Row) -> mind.MindPlan! {
+	let p = authored_plans.read(row,2,"Waypoint demo uses actions 1 and 2")?
+	for i in 0..3 {
+		let sight = mind.no_sight()
+		sight.yes = 3
+		sight.facts = i==0 ? 0 : i==1 ? 1 : 3
+		let decision = mind._decide(p,sight,none)
+		if decision[0]!=mind.FOUND||decision[1]!=(i+1)%3 { fail("Waypoint planner must select the next actual milestone") }
+	}
+	return p
+}
+
+struct Definitions { capacity: long, settings: [u32], plans: [mind.MindPlan], profiles: {long: experience.Profile} }
+fn _definitions(s: rows.Sheet, root: kit.Place) -> Definitions! {
+	rule_minds.plans(s,rule_minds._required(s,root,"planning"))
+	let row = rows.Row { row:rows.done(s)?,at:0,exact:s.exact }
+	let credits = take.whole(row,65536)
+	let period = take.whole(row,1)
+	let defs = Definitions { capacity:0, settings:[credits,period],plans:[],profiles:{} }
+	for _ in 0..int(take.next(row)) { push(defs.plans,_plan(row)?) }
+	if take.next(row)==0 { fail("Waypoint demo requires a shared budget") }
+	for i in 0..19 { push(defs.settings,take.next(row)) }
+	let enabled = kit.flag(s.r,root,"authorizeCapture",false)
+	if s.r.wrong!="" { fail("authorizeCapture must be boolean") }
+	let configured = take.next(row)!=0
+	let why = "Waypoint capture requires explicit authorization and labels 1,2"
+	if enabled!=configured { fail(why) }
+	if enabled {
+		defs.capacity = take.whole(row,4096)
+		if take.next(row)!=2||take.next(row)!=1||take.next(row)!=2 { fail(why) }
+	}
+	if take.next(row)!=0 {
+		for _ in 0..int(take.next(row)) {
+			let id = take.next(row)
+			if has(defs.profiles,id) { fail("duplicate Living World profile") }
+			let p = experience.profile()
+			for i in 0..7 { p.traits[i] = take.next(row) }
+			for i in 0..3 { p.limits[i] = take.next(row) }
+			defs.profiles[id] = p
+		}
+	}
+	return defs
+}
+
+fn eligible(g: game.Game, actor: pools.Entity, owner: int) -> bool = ai_orders.eligible(g,actor,owner)
+fn _passable(g: game.Game, actor: pools.Entity, point: vec.V3) -> bool {
+	let map_ = core.state(g).grid
+	let u = pools.get(g.unit,actor)
+	return map_.surf==none&&grid.passable_at(map_,point,core.rules(g).types[u.type_].path_layer)
+}
+fn _bind(g: game.Game, placed: [pools.Entity], s: rows.Sheet, root: kit.Place, defs: Definitions) -> [Binding]! {
+	let map_ = core.state(g).grid
+	if map_.surf!=none { fail("Waypoint sample uses planar authored cells") }
+	let items = rule_minds._list(s,rule_minds._required(s,root,"actors"),"waypoints.actors",256)
+	if len(items)==0 { fail("No waypoint actors") }
+	let all: [Binding] = []
+	let seen: {u64:bool} = {}
+	for i in 0..len(items) {
+		let path = $"waypoints.actors[{i}]"
+		let p = rule_minds._keys(s,items[i],path,["placedIndex","owner","definition","points","learned","profile"])
+		let learned=kit.flag(s.r,p,"learned",false)
+		if learned&&(!kit.has(root,"learnedModel")||kit.has(p,"definition")) { fail(path+": learned actor requires pinned model and no planner definition") }
+		let index = rule_minds._field(s,p,"placedIndex",0,65535)
+		let owner = int(rule_minds._field(s,p,"owner",1,255))
+		let plan = learned ? long(0):rule_minds._field(s,p,"definition",1,turns.NEVER)
+		if s.r.wrong!="" { fail(s.r.wrong) }
+		if index>=len(placed) { fail(path+": missing placed entity") }
+		let actor = placed[int(index)]
+		let key = pools.packed(actor)
+		if has(seen,key)||!eligible(g,actor,owner)||!learned&&!any(defs.plans,d=>d.head[0]==plan) { fail(path+": ineligible actor or unknown definition") }
+		seen[key] = true
+		let pair = rule_minds._list(s,rule_minds._required(s,p,"points"),path+".points",2)
+		if len(pair)!=2 { fail(path+": two destination cells required") }
+		let points: [vec.V3] = []
+		for k in 0..2 {
+			let name = path+$".points[{k}]"
+			let xy = rule_minds._list(s,pair[k],name,2)
+			if len(xy)!=2 { fail(name+": expected x,z cell") }
+			let x = rule_minds._whole(s,xy[0],0,map_.w-1,name+".x")
+			let z = rule_minds._whole(s,xy[1],0,map_.h-1,name+".z")
+			if s.r.wrong!="" { fail(s.r.wrong) }
+			let dst = grid.cell_center(map_,int(x),int(z))
+			if !_passable(g,actor,dst) { fail(name+": destination is blocked") }
+			push(points,dst)
+		}
+		if points[0]==points[1] { fail(path+": distinct destinations required") }
+		var profile = experience.profile()
+		if kit.has(p,"profile") {
+			let id = rule_minds._field(s,p,"profile",1,turns.NEVER)
+			if !has(defs.profiles,id) { fail(path+".profile: unknown Living World profile") }
+			profile = defs.profiles[id]
+		}
+		push(all,Binding { actor,owner,plan,points,profile,authored:kit.has(p,"profile") })
+	}
+	if s.r.wrong!="" { fail(s.r.wrong) }
+	sort_by(all,b=>pools.packed(b.actor))
+	return all
+}
+
+
+// CollectiveRoute.h. The assignment is shared by observation and dispatch.
+// A member cannot start the second leg until all have reached the first.
+struct Collective {
+	group:ecs.Entity
+	observer:pools.Entity
+	lod:[long]
+	teams:groups.Groups
+	members:[Binding]
+}
+fn _collective(m:run.Run,t:turns.Turns,bindings:[Binding],placed:[pools.Entity],config:data.Node)->Collective! {
+	let g=m.g
+	let s=rows.sheet(access.flatten(config),!feature("float"))
+	let root=rule_minds._keys(s,doc.At{row:0},"waypoints.livingWorld",["observerPlacedIndex","lod"])
+	let index=rule_minds._field(s,root,"observerPlacedIndex",0,65535)
+	if s.r.wrong!="" {fail(s.r.wrong)}
+	if index>=len(placed)||any(bindings,b=>b.actor==placed[int(index)]) {fail("waypoints.livingWorld: observer must be a separate placed entity")}
+	let observer=placed[int(index)]
+	if !pools.has(g.transform,observer) {fail("waypoints.livingWorld: observer must have a live transform")}
+	rule_worlds.detail(s,kit.at(root,"lod"))
+	let lod=rows.done(s)?
+	let members=filter(bindings,b=>b.plan!=0)
+	if len(members)<2||len(members)>16||any(members,b=>b.owner!=members[0].owner)||t.own[2+turns.MOTIVATION]<256||t.own[2+turns.GROUP]<256 {
+		fail("waypoints.livingWorld: 2–16 same-seat planner agents and advisory caps >= 256 required")
+	}
+	for i in 0..len(members) {
+		let b=members[i]
+		for j in 0..i {
+			for point in b.points {if any(members[j].points,p=>point==p) {fail("waypoints.livingWorld: collective lane destinations must be distinct")}}
+		}
+		if !b.authored {
+			b.profile.traits[0]=i%2==0 ? 900:100
+			b.profile.traits[2]=i%2==0 ? 100:900
+			b.profile.traits[5]=500+i*20
+		}
+	}
+	let teams=groups.new_groups(t)
+	for part in groups.saved(teams) {
+		if part.name!="ai.organization.governance" {registry.part(m.parts,part,registry.COMPONENT)}
+	}
+	registry.part(m.parts,turns.cadences_saved(t),registry.COMPONENT)
+	let group=pools.in_world(game.create(g))
+	world.put(teams.boards,group,groups.no_board())
+	world.put(teams.teams,group,groups.no_team())
+	world.put(t.thinkers,group,turns.MindThinker{revision:0,seen:turns.NEVER,channels:1<<turns.GROUP})
+	for b in members {world.put(teams.links,pools.in_world(b.actor),group)}
+	for b in bindings {world.put(t.cadences,pools.in_world(b.actor),turns.near_one())}
+	return Collective{group,observer,lod,teams,members}
+}
+fn _look_group(c:Collective,now:long) {
+	let t=c.teams.turns
+	let i=world.row(t.thinkers,c.group)
+	if i<0 {return}
+	let old=t.thinkers.data[i]
+	var next=turns.MindThinker{channels:old.channels,revision:old.revision,seen:turns.NEVER}
+	let j=world.row(c.teams.teams,c.group)
+	if j>=0&&!c.teams.teams.data[j].active {
+		next.seen=now
+		next.revision=c.teams.teams.data[j].plan[0]+1
+	}
+	world.put(t.thinkers,c.group,next)
+}
+fn _look_actor(g:game.Game,c:Collective,b:Binding,idle:bool) {
+	let known=pools.has(g.transform,c.observer)
+	var distance:u64=0
+	if known {
+		let a=pools.get(g.transform,b.actor).pos
+		let z=pools.get(g.transform,c.observer).pos
+		distance=u64(max(abs(num.floored(a.x)-num.floored(z.x)),abs(num.floored(a.z)-num.floored(z.z))))
+	}
+	turns.look(c.teams.turns,pools.in_world(b.actor),c.lod,known,distance,pools.packed(b.actor)+1,g.tick,!idle)
+}
+fn _lane(r:Routes,b:Binding,now:long)->[vec.V3] {
+	if let c=r.collective {
+		if b.plan!=0 {
+			let i=groups.plan_of(c.teams,pools.in_world(b.actor),now)
+			if i>=0 {
+				let plan=c.teams.teams.data[i]
+				if plan.plan[3]==1&&len(plan.duties)==len(c.members) {
+					for d in plan.duties {
+						if d.member==pools.packed(b.actor)&&d.task!=0&&d.task<=u64(len(c.members)) {return c.members[int(d.task)-1].points}
+					}
+				}
+			}
+			return []
+		}
+	}
+	return b.points
+}
+fn _together(r:Routes,c:Collective)->bool {
+	for b in c.members {
+		let i=world.row(r.progress,pools.in_world(b.actor))
+		if i<0||r.progress.data[i].visited==0 {return false}
+	}
+	return true
+}
+fn _assign(g:game.Game,r:Routes,c:Collective)->bool {
+	let i=world.row(c.teams.teams,c.group)
+	let j=world.row(c.teams.turns.thinkers,c.group)
+	if i<0||j<0||c.teams.turns.thinkers.data[j].seen!=g.tick||c.teams.teams.data[i].active {return true}
+	let hands=groups.hands()
+	let jobs=groups.jobs()
+	let n=len(c.members)
+	for k in 0..n {
+		let b=c.members[k]
+		let e=pools.in_world(b.actor)
+		let v=world.row(r.progress,e)
+		let p=world.row(r.people,e)
+		if p<0||v<0||r.progress.data[v].visited!=0||r.progress.data[v].accepted!=0||!eligible(g,b.actor,b.owner) {return false}
+		let fits=array(n,0)
+		var mask=0
+		for z in 0..n {
+			let lane=c.members[z]
+			if _passable(g,b.actor,lane.points[0])&&_passable(g,b.actor,lane.points[1]) {
+				mask=mask|(1<<z)
+				if z==n-1-k {fits[z]=1000}
+			}
+		}
+		groups.add_hand(hands,pools.packed(b.actor),r.people.data[p].small[5],true,mask,fits)
+		groups.add_job(jobs,u64(k+1),100)
+	}
+	groups.plan(c.teams,c.group,g.tick,c.teams.teams.data[i].plan[0],1,1000000,hands,jobs,50,256,()=>true)
+	return true
+}
+fn _goal(r:Routes,e:ecs.Entity,now:long,first:bool)->u64 {
+	let i=world.row(r.people,e)
+	let j=world.row(r.memory,e)
+	if i<0||j<0||!turns.use_turn(r.planner.turns,e,now,turns.MOTIVATION,256) {return 0}
+	let p=r.people.data[i]
+	let m=r.memory.data[j]
+	let ids:[u32]=array(24,0)
+	let weights:[i16]=array(48,0)
+	ids[0]=1
+	weights[4]=400
+	weights[23]=first ? 1:0
+	ids[12]=2
+	ids[22]=1
+	weights[30]=400
+	weights[46]=100
+	weights[47]=1
+	let choice:[long]=[0,0]
+	if !temper.choose(p.small,p.big,true,m.head,m.limits,m.episodes,ids,array(24,0),weights,array(12,0),u64(now),256,choice) {return 0}
+	return choice[0]==1 ? 1 : choice[0]==2 ? 3 : 0
+}
+fn _prepare(g:game.Game,r:Routes,c:Collective) {
+	if !_assign(g,r,c) {return}
+	let ready=_together(r,c)
+	let p=r.planner
+	for b in c.members {
+		let e=pools.in_world(b.actor)
+		let i=world.row(r.progress,e)
+		let j=world.row(p.sights,e)
+		if i<0||j<0||p.sights.data[j].seen!=g.tick||r.progress.data[i].visited>=2 {continue}
+		let first=r.progress.data[i].visited==0
+		let sight=p.sights.data[j]
+		if len(_lane(r,b,g.tick))==0||!first&&!ready {sight.seen=turns.NEVER; continue}
+		let yes=_goal(r,e,g.tick,first)
+		let k=world.row(p.gates,e)
+		let changed=sight.plan!=b.plan||sight.yes!=yes||sight.no!=0
+		if yes==0||changed&&k>=0&&p.gates.data[k].used&&p.gates.data[k].revision>=sight.revision {sight.seen=turns.NEVER; continue}
+		sight.plan=b.plan
+		sight.yes=yes
+		sight.no=0
+	}
+}
+
+fn _observe(g: game.Game, r: Routes) {
+	if let c=r.collective {_look_group(c,g.tick)}
+	let p = r.planner
+	for b in r.bindings {
+		let e = pools.in_world(b.actor)
+		let i = world.row(r.progress,e)
+		let j = world.row(p.sights,e)
+		let k = world.row(p.turns.thinkers,e)
+		if i<0||k<0 {continue}
+		var sight=mind.no_sight()
+		if b.plan==0 {
+			if let l=r.learn {
+				if !pools.has(l.state.inputs,b.actor) {continue}
+				learning.sample(l,b.actor,g.tick,0,0)
+			} else {continue}
+		} else {
+			if j<0 {continue}
+			let was = p.sights.data[j]
+			sight = mind.MindSight { plan:was.plan,facts:was.facts,yes:was.yes,no:was.no,seen:turns.NEVER,revision:was.revision,feedback:was.feedback }
+			world.put(p.sights,e,sight)
+		}
+		let prev = p.turns.thinkers.data[k]
+		world.put(p.turns.thinkers,e,turns.MindThinker { revision:prev.revision,channels:prev.channels,seen:turns.NEVER })
+		if !eligible(g,b.actor,b.owner) {
+			if let a=r.review {analysis.observe(a,e,g.tick,0,false)}
+			if let l=r.learn {if b.plan==0 {learning.outcome(l,e,g.tick,0,false)}}
+			continue
+		}
+		let old = r.progress.data[i]
+		let v = Progress { visited:old.visited,retry_at:old.retry_at,accepted:old.accepted,revision:old.revision }
+		var arrived = false
+		let lane=_lane(r,b,g.tick)
+		if v.visited<2&&len(lane)>0 {
+			let delta = pools.get(g.transform,b.actor).pos-lane[v.visited]
+			arrived = vec.length2(vec.V2 { x:delta.x,y:delta.z })<=num.ratio(3,4)
+		}
+		let stamp = world.row(p.gates,e)
+		let used = stamp>=0&&p.gates.data[stamp].used&&p.gates.data[stamp].revision==v.revision
+		let idle=ai_orders.idle(g,b.actor)
+		if let c=r.collective {_look_actor(g,c,b,idle)}
+		if let a=r.review {analysis.observe(a,e,g.tick,idle&&len(lane)>0 ? desired(v) : 0,arrived)}
+		if let l=r.learn {if b.plan==0 {learning.outcome(l,e,g.tick,idle ? desired(v) : 0,arrived)}}
+		if !observe(v,true,idle,arrived,g.tick,used) { continue }
+		world.put(r.progress,e,v)
+		if b.plan==0 {
+			if v.visited>=2 {
+				if let a=r.review {
+					if analysis.needs_summary(a,e) {world.put(p.turns.thinkers,e,turns.MindThinker{revision:v.revision,channels:prev.channels,seen:g.tick})}
+				}
+				continue
+			}
+			if let l=r.learn {
+				var mask=0
+				for n in 0..2 {if _passable(g,b.actor,b.points[n]) {mask=mask|(1<<n)}}
+				if l.online {mask=mask&(1<<v.visited)}
+				if mask==0 {continue}
+				learning.sample(l,b.actor,g.tick,v.visited,mask)
+			}
+		} else {
+			sight.facts = facts(v)
+			sight.revision = v.revision
+			sight.seen = g.tick
+		}
+		world.put(p.turns.thinkers,e,turns.MindThinker { revision:v.revision,channels:prev.channels,seen:g.tick })
+	}
+}
+
+fn _deliver(g: game.Game, b: Binding, lane:[vec.V3], need: int, action: long) -> bool {
+	if action!=need||action<1||action>2||!eligible(g,b.actor,b.owner)||!ai_orders.idle(g,b.actor) { return false }
+	let point = lane[int(action)-1]
+	if !_passable(g,b.actor,point) { return false }
+	let c = command.new_command()
+	c.tick = g.tick
+	c.player = b.owner
+	c.units = [b.actor]
+	c.type_ = unit.CMD_MOVE
+	c.point = point
+	core.apply_command(g,c)
+	if !pools.alive(g.living,b.actor)||!pools.has(g.orders,b.actor) { return false }
+	let q = pools.get(g.orders,b.actor).queue
+	return len(q)==1&&q[0].type_==unit.OrderType.Move&&q[0].target_==pools.nobody()&&q[0].point==point
+}
+fn _analyze(g:game.Game,r:Routes,a:analysis.Runtime) {
+	let t=r.planner.turns
+	for b in r.bindings {
+		let e=pools.in_world(b.actor)
+		let i=world.row(t.thinkers,e)
+		let j=world.row(r.progress,e)
+		if i<0||j<0||t.thinkers.data[i].seen!=g.tick||!eligible(g,b.actor,b.owner) {continue}
+		let p=r.progress.data[j]
+		var action=desired(p)
+		if action!=0 {
+			let lane=_lane(r,b,g.tick)
+			if !ai_orders.idle(g,b.actor)||len(lane)==0||!_passable(g,b.actor,lane[action-1]) {action=0}
+			if let c=r.collective {
+				if b.plan!=0&&(action==2&&!_together(r,c)||!turns.thought(t,e,g.tick,turns.MOTIVATION)) {action=0}
+			}
+		}
+		let k=world.row(r.people,e)
+		let risk=k<0 ? 500 : r.people.data[k].small[0]
+		analysis.prepare(a,e,g.tick,t.thinkers.data[i].revision,action,facts(p),risk)
+	}
+}
+fn _command(g: game.Game, r: Routes) {
+	for index in 0..len(r.bindings) {
+		let b = r.bindings[index]
+		let e = pools.in_world(b.actor)
+		let i = world.row(r.progress,e)
+		if i<0||!eligible(g,b.actor,b.owner)||!ai_orders.idle(g,b.actor) { continue }
+		let p = r.progress.data[i]
+		let need = desired(p)
+		if need==0 { continue }
+		let lane=_lane(r,b,g.tick)
+		if len(lane)==0 {continue}
+		if let c=r.collective {
+			if b.plan!=0&&(need==2&&!_together(r,c)||!turns.thought(r.planner.turns,e,g.tick,turns.MOTIVATION)) {continue}
+		}
+		var status=turns.STALE
+		if b.plan==0 {
+			if let l=r.learn {status=learning.act(l,r.planner.turns,r.planner.gates,b.actor,g.tick,p.revision,action=>_deliver(g,b,lane,need,action))}
+		} else {status=mind.act(r.planner,e,g.tick,action=>_deliver(g,b,lane,need,action))}
+		if status!=turns.ACCEPTED&&status!=turns.REFUSED { continue }
+		if !world.has(r.progress,e) { continue }
+		let next = Progress { visited:p.visited,retry_at:p.retry_at,accepted:p.accepted,revision:p.revision }
+		if status==turns.ACCEPTED {
+			if let o = r.capture { if b.plan!=0 { capture.accepted(o,g.tick,index,p.visited,need) } }
+			if let a=r.review {analysis.capture(a,e,g.tick,p.revision,need)}
+			if let l=r.learn {if b.plan==0 {learning.accepted(l,b.actor,p.revision,g.tick,need)}}
+			experience.record(r.memory,r.people,e,experience.route(p.revision,u64(need),u64(g.tick)),[0,0,100,0])
+			next.accepted = min(turns.NEVER,p.accepted+1)
+		}
+		attempted(next,g.tick)
+		world.put(r.progress,e,next)
+	}
+}
+
+fn _saved(r: Routes, parts: registry.Registry) {
+	let p = r.planner
+	let w = p.turns.world
+	for part in turns.saved(p.turns) { registry.part(parts,part,part.name=="ai.budget.shared" ? registry.RESOURCE : registry.COMPONENT) }
+	for part in mind.saved(p) { registry.part(parts,part,part.name=="ai.planning.schedule" ? registry.RESOURCE : registry.COMPONENT) }
+	registry.part(parts,world_saves.Part { name:"demo.ai.route-progress",version:1,go:a=>world_saves.pool(a,w,r.progress,initial(),(e,x)=>progress_part(a,x)) },registry.COMPONENT)
+	experience.register(parts,w,r.memory,r.people)
+}
+
+fn install(m: run.Run, placed: [pools.Entity], config: data.Node) -> Routes! {
+	let g = m.g
+	if !core.rules(g).scripted_ai { fail("Waypoint demo requires the existing order capability and exclusive scripted AI seats") }
+	let sheet = rows.sheet(access.flatten(config),!feature("float"))
+	let root = rule_minds._keys(sheet,doc.At { row:0 },"waypoints",["planning","actors","authorizeCapture","learnedModel","livingWorld","onlineLearning","decisionAnalysis"])
+	let online=kit.flag(sheet.r,root,"onlineLearning",false)
+	let analyze=kit.flag(sheet.r,root,"decisionAnalysis",false)
+	let defs = _definitions(sheet,root)?
+	let bindings = _bind(g,placed,sheet,root,defs)?
+	let enabled=kit.has(root,"learnedModel")
+	if online&&(!enabled||defs.settings[2+turns.LEARNED]<512) {fail("waypoints.onlineLearning: pinned model and learned cap >= 512 required")}
+	if enabled&&defs.settings[2+turns.LEARNED]<32 {fail("waypoints.learnedModel: model hash and shared learned-channel budget required")}
+	if enabled!=any(bindings,b=>b.plan==0) {fail("waypoints: pinned model must have an explicit learned actor")}
+	var learn:learning.Runtime?=none
+	if enabled {learn=learning.install(m,data.member(config,"learnedModel"),online)?}
+	let t = turns.new_turns(g.world)
+	let p = mind.new_planner(t)
+	if !turns.share(t,defs.settings)||!mind.install(p,defs.plans,defs.settings[0],defs.settings[1]) { fail("invalid waypoint plans or shared budget") }
+	var collective:Collective?=none
+	if kit.has(root,"livingWorld") {collective=_collective(m,t,bindings,placed,data.member(config,"livingWorld"))?}
+	var review:analysis.Runtime?=none
+	if analyze {review=analysis.install(m,t)?}
+	var owner: capture.Owner? = none
+	if defs.capacity>0 { owner = capture.install(m.parts,defs.capacity) }
+	let r = Routes { capture:owner,review,collective,learn,planner:p,bindings,progress:world.member(g.world),memory:world.member(g.world),people:world.member(g.world) }
+	for b in bindings {
+		let e = pools.in_world(b.actor)
+		world.put(r.progress,e,initial())
+		if let a=review {analysis.attach(a,e)}
+		world.put(r.memory,e,experience.memory(b.profile))
+		world.put(r.people,e,experience.person(b.profile))
+		world.put(t.thinkers,e,turns.MindThinker { channels:(1<<(b.plan==0 ? turns.LEARNED : turns.PLANNING))|(collective!=none&&b.plan!=0 ? 1<<turns.MOTIVATION:0)|(analyze ? analysis.channels():0),revision:0,seen:turns.NEVER })
+		world.put(p.gates,e,turns.no_stamp())
+		if b.plan==0 {
+			if let l=learn {learning.attach(l,b.actor)}
+			continue
+		}
+		let sight = mind.no_sight()
+		sight.plan = b.plan
+		sight.yes = 3
+		world.put(p.sights,e,sight)
+		world.put(p.wants,e,mind.no_want())
+	}
+	_saved(r,m.parts)
+	run.add(m,"demo.ai.observe",false,g=>_observe(g,r))
+	run.add(m,"ai.shared-budget",false,g=>turns.give(t,g.tick))
+	if let c=collective {run.add(m,"demo.ai.prepare",false,g=>_prepare(g,r,c))}
+	if let a=review {run.add(m,"demo.ai.analysis",false,g=>_analyze(g,r,a))}
+	run.add(m,"ai.plan",false,g=>mind.think(p,g.tick))
+	if let l=learn {run.add(m,"ai.learned",false,g=>learning.think(l,t,g.tick))}
+	run.add(m,"demo.ai.command",false,g=>_command(g,r))
+	return r
+}

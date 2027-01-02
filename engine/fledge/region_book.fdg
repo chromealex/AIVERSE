@@ -240,16 +240,21 @@ fn compact(rows: [Owned], notes: [OwnedChange], book: [u64], through: u64, limit
 
 // The rows that changed after a revision, as they are now, in the order of the changes, into `out` as far as it goes. Gives how many, and one
 // more than `out` holds if there are more.
-fn since(rows: [Owned], notes: [OwnedChange], after: u64, out: [Owned]) -> int {
+fn since(rows: [Owned], notes: [OwnedChange], after: u64, out: [Owned]) -> int =
+	since_in(rows,len(rows),notes,len(notes),after,out)
+
+// A host can retain unused capacity after a rollback. Search the live
+// prefixes directly so a small page never copies the entire ledger.
+fn since_in(rows:[Owned],count:int,notes:[OwnedChange],used:int,after:u64,out:[Owned])->int {
 	var low = 0
-	var high = len(notes)
+	var high = used
 	while low<high {
 		let middle = (low+high)/2
 		if notes[middle].revision<=after { low = middle+1 } else { high = middle }
 	}
 	var n = 0
-	for i in low..len(notes) {
-		let at = find_in(rows, len(rows), notes[i].id)
+	for i in low..used {
+		let at = find_in(rows, count, notes[i].id)
 		if at<0||rows[at].revision!=notes[i].revision { continue }
 		if n==len(out) { return n+1 }
 		out[n] = rows[at]

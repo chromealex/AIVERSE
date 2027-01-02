@@ -1,0 +1,30 @@
+// Standalone AppConsumer.cpp sample. The presentation host owns both streams.
+// No simulation callback, gameplay command or persisted UI state.
+use app_screens as ui
+
+fn build() -> ui.Screen = ui.Screen {
+	id:"build",title:"build.title",kind:ui.Kind.Build,modal:false,rows:[
+		ui.Row {id:"farm",label:"farm.title",value:"100",action:"build",reason:"",enabled:true},
+		ui.Row {id:"tower",label:"tower.title",value:"300",action:"build",reason:"resources.low",enabled:false}
+	]
+}
+
+fn run(out,err:fn(str)) -> ! {
+	let life = ui.boot()
+	if !ui.send(life,ui.Event.Ready)||!ui.send(life,ui.Event.Start)||!ui.loaded(life,life.generation) { fail("app: startup failed") }
+	let model = ui.model()
+	ui.set_value(model,"gold",ui.Value.Whole(250))
+	ui.set_value(model,"units",ui.Value.Whole(4))
+	let stack:[ui.Screen] = []
+	let actions = ui.actions()
+	let screen = build()
+	if !ui.open(stack,screen) { fail("app: invalid screen") }
+	if let a = ui.click(stack,"build","farm") { ui.enqueue(actions,a) }
+	for a in ui.take(actions) { err("Command request: "+a.id+" "+a.payload+"\n") }
+	let labels = {"build.title":"Construction","farm.title":"Farm","tower.title":"Tower","resources.low":"Insufficient resources"}
+	if let css = ui.styles(ui.theme()) {
+		let body = ui.markup(screen,key=>get(labels,key,key))
+		out("<rml><head><title>Native screens</title><style>"+css+"</style></head><body>"+body+"</body></rml>\n")
+		return
+	} else { fail("app: invalid theme") }
+}

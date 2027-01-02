@@ -1,14 +1,11 @@
 // Files, compression and encryption; what goes where and the contents of a pack are engine/fledge/pack_file.fdg.
 #include "PackWriter.h"
-#include "engine/core/WorkerPool.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <thread>
 
 #include "Sha256.h"
 #include "engine/fledge/Call.h"
@@ -31,9 +28,6 @@ bool readAll(const std::string& path, std::string& out) {
     out = ss.str();
     return bool(f) || f.eof();
 }
-
-// A file that barely shrinks only costs decode time at load.
-bool worthIt(size_t raw, size_t packed) { return packed + raw / 32 < raw; }
 
 template <class T, class Array> void copyTo(T* out, const Array& from) {
     if (from.len) std::memcpy(static_cast<void*>(out), from.ptr, size_t(from.len) * sizeof(*from.ptr));
@@ -213,22 +207,29 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
         st.warnings = texts(nemi_fdg_pack_alike(names));
     }
 
-    struct Blob { std::string raw, stored; Codec codec = Codec::Stored; };
-    std::vector<Blob> blobs(n);
-    std::vector<int64_t> sizes(n), hashes(n);
+    // Borrow memory inputs for this build. Disk inputs and compressed
+    // replacements belong to the corresponding slot in owned.
+    std::vector<std::string> owned(n);
+    std::vector<const std::string*> stored(n);
+    std::vector<Codec> codecs(n, Codec::Stored);
+    std::vector<int64_t> sizes(n), hashes;
+    const int32_t width = int32_t(std::min<size_t>(opt.threads, n));
+    GivenTexts contents;
     for (size_t k = 0; k < n; ++k) {
         const Input& in = inputs_[size_t(order[k])];
-        if (in.inMemory) blobs[k].raw = in.data;
-        else if (!readAll(in.disk, blobs[k].raw)) return fail(error, "cannot read " + in.disk);
-        sizes[k] = int64_t(blobs[k].raw.size());
-        hashes[k] = int64_t(hashBytes(blobs[k].raw.data(), blobs[k].raw.size()));
+        if (!in.inMemory && !readAll(in.disk, owned[k])) return fail(error, "cannot read " + in.disk);
+        const auto& raw = in.inMemory ? in.data : owned[k];
+        stored[k] = &raw;
+        sizes[k] = int64_t(raw.size());
+        contents.list.push_back(given(raw));
     }
-    // Files with the same bytes share the first blob.
-    std::vector<int32_t> same, levels(n);
+    std::vector<int32_t> same;
     {
-        GivenTexts contents;
-        for (const Blob& b : blobs) contents.list.push_back(given(b.raw));
         const ThreadMemory memory;
+        hashes = copiedAs<int64_t>(nemi_fdg_pack_checksums(contents, width));
+        // Strings larger than the Fledge ABI limit have no borrowed view.
+        for (size_t k = 0; k < n; ++k)
+            if (stored[k]->size() > kMost) hashes[k] = int64_t(hashBytes(stored[k]->data(), stored[k]->size()));
         same = copiedAs<int32_t>(nemi_fdg_pack_same(contents, items(std::span(sizes)), items(std::span(hashes))));
     }
     if (opt.compress) {
@@ -236,27 +237,18 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
         std::vector<int32_t> ruleLevels;
         for (const auto& [glob, level] : opt.levelRules) { rules.list.push_back(given(glob)); ruleLevels.push_back(level); }
         const ThreadMemory memory;
-        levels = copiedAs<int32_t>(nemi_fdg_pack_levels(names, items(std::span(sizes)), opt.level, rules, items(std::span(ruleLevels))));
+        const auto encoded = nemi_fdg_pack_compress_files(contents, names, items(std::span(sizes)), items(std::span(same)),
+            width, opt.level, rules, items(std::span(ruleLevels)));
+        for (size_t k = 0; k < n; ++k) {
+            if (!encoded.ptr[k].len) continue;
+            owned[k] = text(encoded.ptr[k]);
+            stored[k] = &owned[k];
+            codecs[k] = Codec::Zstd;
+        }
     }
 
-    // Compress in parallel; each file is compressed independently, so output doesn't depend on
-    // the thread count.
-    std::atomic<size_t> next{0};
-    auto worker = [&]() {
-        for (size_t k; (k = next++) < n;) {
-            if (same[k] >= 0 || !levels[k]) continue;
-            Blob& b = blobs[k];
-            std::string z = fledge::zstd(b.raw, levels[k]);
-            if (!z.empty() && worthIt(b.raw.size(), z.size())) { b.stored = std::move(z); b.codec = Codec::Zstd; }
-        }
-    };
-    unsigned nt = opt.threads ? opt.threads : std::max(1u, std::thread::hardware_concurrency());
-    nt = unsigned(std::min<size_t>(nt, std::max<size_t>(1, n)));
-    runOnThreads(nt, [&](size_t) { worker(); });
-    auto storedOf = [&](const Blob& b) -> const std::string& { return b.codec == Codec::Zstd ? b.stored : b.raw; };
-
     std::vector<::PackBlob> places(n);
-    for (size_t k = 0; k < n; ++k) places[k] = {int64_t(storedOf(blobs[k]).size() + (opt.encrypt ? kPackMacSize : 0)), same[k], 0};
+    for (size_t k = 0; k < n; ++k) places[k] = {int64_t(stored[k]->size() + (opt.encrypt ? kPackMacSize : 0)), same[k], 0};
     const fl_arr_PackBlob placeRow{places.data(), int64_t(n)};
     if (split) {
         GivenTexts base(split->base), priority(split->priority);
@@ -281,17 +273,17 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
     for (size_t k = 0; k < n; ++k) {
         const size_t owner = same[k] >= 0 ? size_t(same[k]) : k;
         const auto chunk = uint8_t(places[k].chunk);
-        const Blob& b = blobs[owner];
-        entries[k] = {offsets[k], places[owner].stored, sizes[k], hashes[k], 0, 0, int32_t(b.codec), chunk};
+        const auto codec = codecs[owner];
+        entries[k] = {offsets[k], places[owner].stored, sizes[k], hashes[k], 0, 0, int32_t(codec), chunk};
         copies[k] = owner != k;
-        st.items.push_back({paths[k], uint64_t(sizes[k]), uint64_t(places[owner].stored), b.codec, owner != k, chunk});
+        st.items.push_back({paths[k], uint64_t(sizes[k]), uint64_t(places[owner].stored), codec, owner != k, chunk});
         st.rawBytes += uint64_t(sizes[k]);
         if (owner != k) { ++st.duplicates; continue; }
         std::string& dst = chunk ? chunkData[chunk - 1u] : out;
         if (opt.encrypt) {
-            const auto sealed = sealBytes(opt.key, deriveNonce(content, chunk, uint64_t(offsets[k])), storedOf(b));
+            const auto sealed = sealBytes(opt.key, deriveNonce(content, chunk, uint64_t(offsets[k])), *stored[owner]);
             dst.replace(size_t(offsets[k]), sealed.size(), sealed);
-        } else dst.replace(size_t(offsets[k]), storedOf(b).size(), storedOf(b));
+        } else dst.replace(size_t(offsets[k]), stored[owner]->size(), *stored[owner]);
     }
 
     std::string toc;

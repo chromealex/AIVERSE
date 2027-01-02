@@ -1,0 +1,137 @@
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/persistent_ecs as registry
+use game/pools
+use game/process_aether as gas
+use game/process_map as doc
+use game_data as data
+
+fn _fixture(flux: long, valve: bool) -> run.Run! {
+	let r = run.new_run(81,20,0,true,run.Role.Offline)
+	let source = pools.born(r.g.living)
+	let target = pools.born(r.g.living)
+	let duct = pools.born(r.g.living)
+	let pump = pools.born(r.g.living)
+	let items: [doc.Item] = [
+		doc.Item { entity:duct,kind:"AetherDuct",links:{"from":source,"to":target},
+			config:data.parse("{\"maximumPerTick\":100,\"oneWay\":"+str(valve)+",\"enabled\":true}")? },
+		doc.Item { entity:source,kind:"AetherGasCell",links:{},
+			config:data.parse("{\"smoke\":300,\"toxin\":200,\"oxygen\":0,\"enabled\":true}")? },
+		doc.Item { entity:target,kind:"AetherGasCell",links:{},
+			config:data.parse("{\"smoke\":0,\"toxin\":0,\"oxygen\":200,\"enabled\":true}")? },
+		doc.Item { entity:pump,kind:"AetherFlux",links:{"cell":source},
+			config:data.parse("{\"smoke\":"+str(flux)+",\"toxin\":0,\"oxygen\":0,\"enabled\":true}")? }
+	]
+	gas.install(r,items)?
+	return r
+}
+
+fn _bytes(s: registry.Schema) -> [u8] {
+	let a = ar.writer()
+	s.write(a)
+	assert a.ok&&s.version==1&&s.kind==registry.COMPONENT
+	return a.data
+}
+
+fn _cells(r: run.Run) -> [long] {
+	let a = ar.reader(_bytes(r.parts.all[2]))
+	assert ar.half(a,0)==2
+	let values: [long] = []
+	for i in 0..2 {
+		let e = ar.entity(a,pools.nobody())
+		assert e.index==i&&pools.alive(r.g.living,e)
+		for _ in 0..3 { push(values,ar.wide(a,0,8)) }
+		push(values,ar.half(a,0))
+		assert ar.flag(a,false)
+	}
+	assert a.ok&&ar.left(a)==0
+	return values
+}
+
+fn _step(r: run.Run) {
+	assert len(r.systems)==1&&r.systems[0].name=="aether.transport"
+	r.systems[0].run(r.g)
+}
+
+// GasHost in tests/ecs_aether_gas_test.cpp.
+test "process aether preserves the native three species and archive order" {
+	let r = _fixture(10,false)?
+	let parts = r.parts.all
+	assert len(parts)==3
+	assert parts[0].id=="aether.duct"&&parts[1].id=="aether.flux"&&parts[2].id=="aether.gas_cell"
+	assert len(_bytes(parts[0]))==38&&len(_bytes(parts[1]))==45&&len(_bytes(parts[2]))==78
+	let start = _cells(r)
+	assert start[3]==4294967295&&start[7]==4294967295
+	let save = ar.writer()
+	assert registry.through(r.parts,save,none)==""
+	_step(r)
+	let x = _cells(r)
+	assert x[0]==210&&x[1]==100&&x[2]==100&&x[3]==0
+	assert x[4]==100&&x[5]==100&&x[6]==100&&x[7]==0
+	_step(r)
+	assert _cells(r)[0]==210
+	assert registry.through(r.parts,ar.reader(save.data),none)==""
+	assert _cells(r)[0]==300
+	_step(r)
+	assert _cells(r)[0]==210
+	for i in 0..3 {
+		let bad = _bytes(parts[i])
+		// Last byte of maximumPerTick, first flux rate or cell mass.
+		bad[i==0 ? 35 : i==1 ? 27 : 19] = 127
+		let input = ar.reader(bad)
+		parts[i].read(input)
+		assert !input.ok
+	}
+}
+
+test "process aether blocks reverse flow and rejects a late overdraft atomically" {
+	let r = _fixture(-201,false)?
+	_step(r)
+	let x = _cells(r)
+	assert x[0]==300&&x[1]==200&&x[2]==0&&x[3]==4294967295
+	assert x[4]==0&&x[5]==0&&x[6]==200&&x[7]==4294967295
+	let valve = _fixture(-200,true)?
+	_step(valve)
+	let y = _cells(valve)
+	assert y[0]==0&&y[2]==0&&y[4]==100&&y[6]==200
+}
+
+test "process aether preserves disabled unbound links and skips empty maps" {
+	let r = run.new_run(1,20,0,false,run.Role.Offline)
+	gas.install(r,[])?
+	assert len(r.systems)==0&&len(r.parts.all)==0
+	let map_ = data.parse("{\"entities\":[{\"components\":{\"AetherDuct\":{\"from\":\"\",\"to\":\"\",\"enabled\":false,\"oneWay\":false,\"maximumPerTick\":50},\"AetherFlux\":{\"cell\":\"\",\"enabled\":false,\"smoke\":5,\"toxin\":0,\"oxygen\":0}}}]}")?
+	let plan = doc.prepare(r.g.living,map_,data.new_object(),[pools.born(r.g.living)],(e,k)=>false)?
+	gas.install(r,plan.items)?
+	_step(r)
+	let duct = ar.reader(_bytes(r.parts.all[0]))
+	assert ar.half(duct,0)==1
+	ar.entity(duct,pools.nobody())
+	assert ar.entity(duct,pools.nobody())==pools.nobody()
+	assert ar.entity(duct,pools.nobody())==pools.nobody()
+	assert ar.wide(duct,0,8)==50&&!ar.flag(duct,true)&&!ar.flag(duct,true)
+	assert duct.ok&&ar.left(duct)==0
+	if let _ = gas.install(r,plan.items) { assert false } else why { assert why=="AETHER already installed" }
+}
+
+test "process aether ignores the same index with a new generation" {
+	let r = _fixture(10,false)?
+	let cells = r.parts.all[2]
+	let bytes = _bytes(cells)
+	let old = ar.reader(bytes[41..])
+	let target = ar.entity(old,pools.nobody())
+	game.destroy(r.g,target)
+	let next = pools.born(r.g.living)
+	assert next.index==target.index&&next.gen!=target.gen
+	// Replace only the cell owner, leaving the duct pointed at its old target.
+	let header = ar.writer()
+	ar.entity(header,next)
+	for i in 0..8 { bytes[41+i] = header.data[i] }
+	let input = ar.reader(bytes)
+	cells.read(input)
+	assert input.ok&&ar.left(input)==0
+	_step(r)
+	let x = _cells(r)
+	assert x[0]==310&&x[4]==0&&x[6]==200
+}
