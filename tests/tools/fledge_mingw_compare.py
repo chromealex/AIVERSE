@@ -1,5 +1,7 @@
 """Compare deterministic Windows x64 headless runners under Wine."""
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -53,11 +55,12 @@ def signature(lines, case):
     return (match[1], int(match[2]), int(match[3]), checksum[1]), int(match[4])
 
 
-def compare(base, programs, wine, project, level, seconds, repeats):
+def compare(base, programs, wine, project, level, seconds, repeats, *, seed=7, save_at=2, cow=False):
     case = project.name + (" " + level if level else "")
     names = tuple(programs)
     env = dict(os.environ, WINEDEBUG="-all")
-    args = ["--project", "game", "--seed", "7", "--workers", "1",
+    restore_at, ticks = (4, 40) if cow else (1, 20)
+    args = ["--project", "game", "--seed", str(seed), "--workers", "1",
             "--max-seconds", str(seconds), "--quiet"]
     if level:
         args += ["--map", level]
@@ -76,11 +79,12 @@ def compare(base, programs, wine, project, level, seconds, repeats):
         folder = base / label
         shutil.copytree(project, folder / "game")
         lines, _ = run(label, "--record", "play.rpl", "--checksum-log", "ticks.log",
-                       "--save", "match.sav", "--save-at", "2",
-                       "--verify-restore-at", "1", "--verify-restore-ticks", "20")
+                       "--save", "match.sav", "--save-at", str(save_at),
+                       "--verify-restore-at", str(restore_at), "--verify-restore-ticks", str(ticks),
+                       *(["--cow-snapshots"] if cow else []))
         summary, _ = signature(lines, case)
         require(summary[1] == seconds, f"{case} {label}: match did not reach expected duration")
-        expected = [f"Restore OK ({name}): 20 per-tick checks, from tick 20"
+        expected = [f"Restore OK ({name}): {ticks} per-tick checks, from tick {20 * restore_at}"
                     for name in ("snapshot", "serialized", "fresh serialized")]
         require([line for line in lines if line.startswith("Restore ")] == expected,
                 f"{case} {label}: restore verification failed")
@@ -93,7 +97,7 @@ def compare(base, programs, wine, project, level, seconds, repeats):
         for i, row in enumerate(rows[1:-1], 1):
             require(re.fullmatch(fr"{i * 20} [a-f0-9]{{16}}", row), f"{case} {label}: bad checkpoint {i}")
         require(rows[-2] == rows[-1] == f"{seconds * 20} {summary[3]}", f"{case} {label}: final checkpoint")
-        require(f"Saved match.sav: t=2s, {len(save)} bytes, checksum {rows[2].split()[1]}" in lines,
+        require(f"Saved match.sav: t={save_at}s, {len(save)} bytes, checksum {rows[save_at].split()[1]}" in lines,
                 f"{case} {label}: save checkpoint")
         report = [line for line in lines if line.startswith(("Player:", "Events:"))]
         require(any(line.startswith("Player:") for line in report) and any(line.startswith("Events:") for line in report),
@@ -117,7 +121,7 @@ def compare(base, programs, wine, project, level, seconds, repeats):
         resumed, _ = signature(loaded, case)
         require(resumed[:2] == expected[:2] and resumed[3] == expected[3], f"{case} {label}: cross-load failed")
         tail = (folder / "resume.log").read_text(encoding="ascii").splitlines()
-        require(tail == rows[:1] + rows[3:], f"{case} {label}: differing resumed checkpoints")
+        require(tail == rows[:1] + rows[save_at + 1:], f"{case} {label}: differing resumed checkpoints")
         (folder / "bad.sav").write_bytes(reference["save"][:7])
         failed, _ = run(label, "--load", "bad.sav", source=peer, status=2)
         require(len(failed) == 1 and failed[0].startswith("Load failed: "), f"{case} {label}: truncated save")
@@ -126,7 +130,7 @@ def compare(base, programs, wine, project, level, seconds, repeats):
     print(f"{case} {seconds}s checksum={expected[3]} commands={expected[2]} parity OK", flush=True)
 
     if not repeats:
-        return
+        return reference
     elapsed = {name: [] for name in names}
 
     def measure(side):
@@ -147,11 +151,52 @@ def compare(base, programs, wine, project, level, seconds, repeats):
     require(not report["slower"], f"{case}: slower Fledge metrics {report['slower']}")
 
 
+def factory_runs(root, programs, wine, args):
+    from fledge_headless_libraries import stage as libraries
+    from fledge_headless_strategy import project as strategy
+
+    # Stage actual factory sources and declarations, not just a renamed game.
+    project = root / args.factory
+    if args.factory == "strategy":
+        stage = strategy
+        digest = "c1a248f32a3637ab7fc668af48cd0f8a5e10f0711af14a37ed27e6ccae34c819"
+        tuned = {"rate": 37}
+    else:
+        stage = libraries
+        digest = "09920862aad79cfd324ba1b62f3b190e5e2ca9d8e5e130af9d2b1f4b2011fd66"
+        tuned = {"schemaVersion": 1, "abilities": {"castTicks": 3, "cooldownTicks": 2},
+                 "aimSolver": {"maxIterations": 12}, "locomotion": {"coyoteTicks": 7}}
+    stage(args.templates / "skirmish", project)
+
+    def verify(path):
+        result = compare(root / (path.name + "-check"), programs, wine, path, "", 12, 0,
+                         seed=3, save_at=5, cow=True)
+        require(result["summary"][2] == 18, f"{path.name}: expected 18 commands")
+        return result["checkpoints"]
+
+    baseline = verify(project)
+    # Use the same deterministic transcript as the existing sample tests.
+    payload = ("\n".join(baseline) + "\n").encode("ascii")
+    require(hashlib.sha256(payload).hexdigest() == digest, f"{args.factory}: unexpected sample checksums")
+    modified = root / (args.factory + "-configured")
+    shutil.copytree(project, modified)
+    rules = modified / "rules.json"
+    document = json.loads(rules.read_bytes())
+    document["nativeModules"][0]["config"] = tuned
+    rules.write_text(json.dumps(document), encoding="utf-8")
+    changed = verify(modified)
+    require(changed != baseline, f"{args.factory}: module settings had no effect")
+    if args.factory == "strategy":
+        require(changed[-1] == "240 928f3394db1eca64", "Strategy rate 37 checksum")
+    compare(root / "minute", programs, wine, project, "", 60, args.repeat)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", type=Path, required=True)
     parser.add_argument("--fledge", type=Path, required=True)
     parser.add_argument("--templates", type=Path, required=True)
+    parser.add_argument("--factory", choices=("strategy", "libraries"))
     parser.add_argument("--repeat", type=int, default=12)
     args = parser.parse_args()
     require(args.repeat == 0 or args.repeat >= 4 and args.repeat % 2 == 0, "use zero or an even repeat count >=4")
@@ -163,6 +208,8 @@ def main():
         require(not speed.differences(*map(settings, programs.values())), "incompatible Release builds")
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
+        if args.factory:
+            return factory_runs(root, programs, wine, args)
         for project, level, _, _ in CASES:
             if project == "projectiles":
                 compare(root / Path(level).stem, programs, wine, EXAMPLES / project, level, 4, 0)

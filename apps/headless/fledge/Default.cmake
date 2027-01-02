@@ -900,7 +900,8 @@ function(nemi_headless_kit result)
         # Only a verified generic Windows kit can cross this boundary.
         if(NOT MINGW OR NOT WIN32 OR NOT NEMI_FLEDGE_HEADLESS_KIT OR NOT arch STREQUAL "x86_64"
            OR NOT NEMI_NUMERIC_MODE STREQUAL "deterministic" OR _kit_catalog_digest
-           OR installers OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_INTERPRETER)
+           OR (installers AND NOT (builtin AND factory STREQUAL "sample"))
+           OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_INTERPRETER)
             return()
         endif()
         list(APPEND verify --target-platform win32)
@@ -936,6 +937,8 @@ function(nemi_headless_kit result)
         execute_process(COMMAND ${verify} RESULT_VARIABLE generic TIMEOUT 90 OUTPUT_QUIET ERROR_QUIET)
         if(generic STREQUAL "0")
             set(verified ON)
+        elseif(CMAKE_CROSSCOMPILING)
+            return()
         else()
             set(builtin OFF)
         endif()

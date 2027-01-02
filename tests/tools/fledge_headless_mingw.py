@@ -20,9 +20,8 @@ def exercise(base, source, templates):
     # Change only a private copy. Keep every failure diagnostic free of local paths.
     kit = base / "Windows kit"
     shutil.copytree(source, kit, symlinks=True)
-    build = base / "build"
-    configure = [
-        "cmake", "-S", ROOT, "-B", build, "-G", "Unix Makefiles",
+    options = [
+        "-G", "Unix Makefiles",
         f"-DCMAKE_TOOLCHAIN_FILE:FILEPATH={TOOLCHAIN}", "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DNEMI_HEADLESS_ONLY=ON", "-DNEMI_PORTABLE_PATHS=ON",
         "-DNEMI_FETCH_TEMPLATES=OFF", f"-DNEMI_TEMPLATES_DIR:PATH={templates}",
@@ -33,8 +32,9 @@ def exercise(base, source, templates):
     def run(args):
         return subprocess.run(args, cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
 
-    def select(mode, ok):
-        result = run([*configure, f"-DNEMI_NUMERIC_MODE={mode}"])
+    def select(mode, ok, *, tree=ROOT, build=base / "build", native="", game="skirmish"):
+        result = run(["cmake", "-S", tree, "-B", build, *options, f"-DNEMI_NUMERIC_MODE={mode}",
+                      f"-DNEMI_NATIVE_DIR:PATH={native}", f"-DNEMI_CONTENT_DIR:PATH={templates / game}"])
         if not ok:
             assert result.returncode and "NEMI_HEADLESS_ONLY" in result.stderr, "unexpected kit selection"
             return
@@ -44,17 +44,22 @@ def exercise(base, source, templates):
         commands = json.loads((build / "compile_commands.json").read_bytes())
         expected = {kit / "program.c", ROOT / "engine/fledge/gpu.c",
                     *(kit / "std/lib" / codec for codec in CODECS)}
-        assert len(commands) == len(expected) and {Path(c["file"]) for c in commands} == expected
+        assert len(commands) == len(expected) and {Path(c["file"]).resolve() for c in commands} == expected
         assert all("x86_64-w64-mingw32-gcc" in c["command"] for c in commands)
         assert all(f"-ffile-prefix-map={kit}/=fledge/" in c["command"] for c in commands)
         graph = (build / "CMakeFiles/Makefile2").read_text()
         assert "CMakeFiles/nemi_headless.dir/all: CMakeFiles/nemi_headless_kit_check.dir/all" in graph
+        if native:
+            assert "CMakeFiles/nemi_headless_kit_check.dir/all: CMakeFiles/nemi_headless_factory_check.dir/all" in graph
 
-    def guard(ok):
+    def guard(ok, build=base / "build", *, changed_factory=False):
         result = run(["cmake", "--build", build, "--target", "nemi_headless_kit_check", "--verbose"])
         output = result.stdout + result.stderr
+        if changed_factory:
+            assert not ok and result.returncode and "Sample factory changed" in output, "factory guard missed edit"
+            return
         assert any("headless_kit.py" in line and " verify " in line and "--target-platform win32" in line
-                   and "--arch x86_64" in line and "--mode deterministic" in line
+                   and "--arch x86_64" in line and "--mode deterministic" in line and "--native-dir" not in line
                    for line in output.splitlines()), "missing target-specific build verification"
         if ok:
             assert result.returncode == 0, "Windows kit guard failed"
@@ -80,6 +85,46 @@ def exercise(base, source, templates):
     manifest.write_bytes(original)
     select("deterministic", True)
     guard(True)
+
+    # Factory pins depend on the exact source-relative path. Copy the policies
+    # and samples, but let the real kit verifier resolve its own engine inputs
+    # from the original checkout (headless_kit.py uses __file__.resolve()).
+    tree = base / "factory fixture"
+    tree.mkdir()
+    shutil.copyfile(ROOT / "CMakeLists.txt", tree / "CMakeLists.txt")
+    for folder in ("engine", "platform", "tools"):
+        (tree / folder).symlink_to(ROOT / folder, target_is_directory=True)
+    policy = tree / "apps/headless/fledge"
+    policy.mkdir(parents=True)
+    for path in (ROOT / "apps/headless/fledge").glob("*.cmake"):
+        shutil.copyfile(path, policy / path.name)
+    fixture = base / "factory-build"
+
+    def choose(native, ok=True, game="skirmish"):
+        select("deterministic", ok, tree=tree, build=fixture, native=native, game=game)
+
+    for name, owner in (("strategy", "Strategy.cpp"), ("libraries", "LibraryDemo.cpp")):
+        native = tree / "examples/native" / name
+        shutil.copytree(ROOT / "examples/native" / name, native, symlinks=True)
+        choose(native)
+        guard(True, fixture)
+        for leaf in ("project_native.fdg", owner):
+            path = native / leaf
+            raw, stamp = path.read_bytes(), path.stat()
+            path.write_bytes(b"!" + raw[1:])
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            guard(False, fixture, changed_factory=True)
+            choose(native, False)
+            path.write_bytes(raw)
+            choose(native)
+            guard(True, fixture)
+        choose(native, False, "road_race")
+        (native / "project_ai.fdg").touch()
+        choose(native, False)
+
+    choose(ROOT / "tests/fledge/pulse/native", False)
+    choose("")
+    guard(True, fixture)
 
 
 def checkout_graph(base, source, templates):
