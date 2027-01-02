@@ -526,7 +526,10 @@ function(nemi_headless_default result)
         if(NOT supported)
             return()
         endif()
-    elseif(NOT _auto_interpreter AND NOT NEMI_TEMPLATES_DIR STREQUAL "" AND name IN_LIST templates
+    # A template with scripts needs the same check as an arbitrary project
+    # before it can run on the Fledge interpreter.
+    elseif(NOT _auto_interpreter AND NOT (NEMI_FLEDGE_INTERPRETER AND EXISTS "${NEMI_CONTENT_DIR}/scripts")
+           AND NOT NEMI_TEMPLATES_DIR STREQUAL "" AND name IN_LIST templates
            AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
         if(NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt")
             set(supported ON)

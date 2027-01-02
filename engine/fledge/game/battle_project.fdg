@@ -45,9 +45,49 @@ fn script_files(rules,map_:data.Node,key:str) -> [str] {
 	return files
 }
 
+// No implicit Lua dependency discovery in a Fledge interpreter project.
+// Check embedded sources independently of the entry list, including saves
+// that carry only a standard override and no declared script.
+fn _view(name:str) -> bool = ends_with(name,".fdg")&&!contains(name,"\0")&&!direct_rules.tagged(name)
+
+fn check_embedded(sources:data.Node) -> ! {
+	if sources.kind!=data.OBJECT { fail(wizard.NO_LUA) }
+	let seen:{str:bool} = {}
+	for i in 0..len(sources.names) {
+		let name = sources.names[i]
+		if has(seen,name)||sources.items[i].kind!=data.TEXT||!(_view(name)||wizard.is_data(name)) { fail(wizard.NO_LUA) }
+		seen[name] = true
+	}
+}
+
+fn check_declarations(doc:data.Node,views:bool) -> ! {
+	var scripts = false
+	var sources = false
+	var declared = false
+	for i in 0..len(doc.names) {
+		let key = doc.names[i]
+		let value = doc.items[i]
+		if key=="scripts" {
+			if scripts||value.kind!=data.LIST||len(value.items)>0 { fail(wizard.NO_LUA) }
+			scripts = true
+		} else if key=="$scriptSources" {
+			if sources { fail(wizard.NO_LUA) }
+			sources = true
+			check_embedded(value)?
+		} else if views&&key=="viewScripts" {
+			if declared||value.kind!=data.LIST { fail(wizard.NO_LUA) }
+			declared = true
+			for item in value.items {
+				if item.kind!=data.TEXT||!_view(item.text) { fail(wizard.NO_LUA) }
+			}
+		}
+	}
+}
+
 // Script.cpp hostRules selects only the declarations. ActorRunner passes
 // the original documents unchanged to both hosts for the content checksum.
 fn actor_declarations(doc:data.Node) -> data.Node! {
+	if feature("interpreter") { check_declarations(doc,false)? }
 	if data.has_name(doc,"wizardData") { fail("wizardData requires standalone Fledge headless") }
 	let selected = data.new_object()
 	for i in 0..len(doc.names) {
@@ -64,6 +104,7 @@ fn entries(rules,map_:data.Node) -> [str]! = entries_for(rules,map_,false)?
 // Server, battle and other hosts keep the default refusal. The offline game
 // runner also installs the grid systems on a shared world-space map.
 fn entries_for(rules,map_:data.Node,offline_game:bool) -> [str]! {
+	if feature("interpreter") { check_declarations(rules,false)?; check_declarations(map_,false)? }
 	let names = script_files(rules,map_,"scripts")
 	if direct_rules.requested(rules,map_)&&match_setup.world_space(map_) {
 		if !offline_game||!match_setup.grid_content(rules,map_)||data.member(rules,"voxelGame").kind==data.OBJECT {
@@ -80,6 +121,13 @@ fn embed_scripts(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
 }
 
 fn embed_entries(rules,map_:data.Node,names:[str],read:fn(str)->str!) -> ! {
+	if feature("interpreter") {
+		check_declarations(rules,true)?
+		check_declarations(map_,true)?
+		for name in names {
+			if !direct_rules.tagged(name)&&!wizard.is_data(name) { fail(wizard.NO_LUA) }
+		}
+	}
 	let todo = filter(names,file=>!direct_rules.tagged(file))
 	for file in script_files(rules,map_,"viewScripts") {
 		if direct_rules.tagged(file) { fail("headless: invalid view script path") }
@@ -96,7 +144,9 @@ fn embed_entries(rules,map_:data.Node,names:[str],read:fn(str)->str!) -> ! {
 		i++
 		if data.has_name(sources, file) { continue }
 		if let text = read(file) {
-			if !wizard.is_data(file) { _required(text, todo) }
+			if !feature("interpreter") {
+				if !wizard.is_data(file) { _required(text, todo) }
+			}
 			data.put(sources, file, data.text_of(text))
 		} else _ {
 			if i<=count&&missing=="" { missing = file }

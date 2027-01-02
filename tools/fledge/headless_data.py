@@ -105,7 +105,7 @@ def _twin_dependencies(root, entries, docs, installer):
     return [path for path in ids.values() if path is not None]
 
 
-def _view_dependencies(root, declared, files, names):
+def _view_dependencies(root, declared, files, names, interpreter=False):
     # Match Script.cpp requiredFiles and battle_project._required. The
     # headless runner embeds these texts, it does not run view code.
     pending = sorted(declared)
@@ -118,6 +118,10 @@ def _view_dependencies(root, declared, files, names):
             raise ValueError("non-local or missing view dependency")
         seen.add(name)
         names[name] = None
+        if interpreter:
+            # The interpreter only embeds declared Fledge views. A quoted
+            # require in their comments or string literals is not an import.
+            continue
         text = (root / name).read_text(encoding="utf-8")
         for match in re.finditer(r"""require[ (]*(["'])""", text):
             end = text.find(match[1], match.end())
@@ -154,7 +158,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                 raise ValueError("unsupported view path")
             if file.is_dir():
                 continue
-            if not file.is_file() or file.suffix not in (".fdg", ".lua"):
+            if not file.is_file() or file.suffix not in ((".fdg",) if interpreter else (".fdg", ".lua")):
                 raise ValueError("unsupported view source")
             view_files.add(name)
     elif not bound and scripts.exists():
@@ -236,6 +240,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             loose_actor = False
         return doc
 
+    if interpreter and bound and not catalog:
+        raise ValueError("migrate legacy script bindings to fledgeRules")
     if bound:
         if not scripts.is_dir() or scripts.is_symlink():
             raise ValueError("missing scripts")
@@ -243,6 +249,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             name = source.relative_to(root).as_posix()
             if source.is_symlink() or not re.fullmatch(r"[\w./ -]+", name):
                 raise ValueError("unsupported script input")
+            if interpreter and source.suffix.lower() == ".lua":
+                raise ValueError("migrate Lua sources before using the Fledge interpreter")
             if source.is_file() and source.suffix == ".lua":
                 names[name] = None
             if loose_actor and not source.is_dir():
@@ -264,7 +272,12 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             raise ValueError("missing input")
         text = strip_comments((root / path).read_text(encoding="utf-8-sig"))
         hook = _twin_object if twins or parts else actor_object if loose_actor else _project_object
-        doc = json.loads(text, object_pairs_hook=hook)
+        def checked(pairs):
+            obj = hook(pairs)
+            if len(obj) != len(pairs) and any(k in obj for k in ("scripts", "viewScripts", "$scriptSources")):
+                raise ValueError("ambiguous script sources")
+            return obj
+        doc = json.loads(text, object_pairs_hook=checked if interpreter else hook)
         if not isinstance(doc, dict):
             raise ValueError("expected object")
         if loose_actor:
@@ -297,6 +310,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             raise ValueError("missing project installer")
         if "include" in doc and not rules:
             raise ValueError("only rules use composition")
+        if interpreter and (doc.get("scripts", []) != [] or not isinstance(doc.get("viewScripts", []), list)):
+            raise ValueError("expected Fledge rule registrations and views")
         if doc.get("scripts"):
             entries = doc["scripts"]
             if not bound or not (rules or map_entry) or not isinstance(entries, list) or any(
@@ -333,6 +348,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             for view in views:
                 if not isinstance(view, str) or not re.fullmatch(r"scripts/[\w./ -]+[.](lua|fdg)", view):
                     raise ValueError("unsupported view input")
+                if interpreter and not view.endswith(".fdg"):
+                    raise ValueError("expected a Fledge view")
                 if view_only and view not in view_files:
                     raise ValueError("untracked view source")
                 if ".." in Path(view).parts or not (root / view).is_file():
@@ -454,7 +471,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             if path.suffix == ".json" and name not in sequences:
                 read(name, game_map=game_map, extra_map=True)
     if view_only:
-        _view_dependencies(root, view_sources, view_files, names)
+        _view_dependencies(root, view_sources, view_files, names, interpreter)
     if rules_map is not None:
         if rules_map not in sequences or len(set(sequences.values())) != 1:
             raise ValueError("maps need different bindings")

@@ -26,6 +26,9 @@ foreach(_option IN ITEMS NEMI_FLEDGE_SCRIPT_BINDINGS NEMI_FLEDGE_COMPILED_BINDIN
         enable_language(CXX)
     endif()
 endforeach()
+if(NEMI_FLEDGE_INTERPRETER AND (NEMI_FLEDGE_RULES OR NEMI_FLEDGE_RULES_MAP))
+    message(FATAL_ERROR "Migrate legacy script bindings to fledgeRules before using NEMI_FLEDGE_INTERPRETER")
+endif()
 if(_nemi_headless_kit)
     nemi_fledge_target_arch(_headless_arch)
     set(_rules_args)
@@ -280,6 +283,10 @@ elseif(NEMI_BUILD_TESTS)
                 "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_commands.py"
                 $<TARGET_FILE:nemi_script>)
         endif()
+        if(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND NOT _nemi_headless_kit)
+            add_test(NAME fledge_interpreter_rules COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreter_rules.py" $<TARGET_FILE:nemi_headless>)
+        endif()
         set(_interpreter_cases)
         if(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND _pulse_version STREQUAL "1")
             list(APPEND _interpreter_cases $<TARGET_FILE:nemi_headless> --pulse $<TARGET_FILE:nemi_headless>)
@@ -369,7 +376,7 @@ elseif(NEMI_BUILD_TESTS)
     if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge AND EXISTS "${NEMI_TEMPLATES_DIR}/road_race/game.json")
         add_test(NAME fledge_headless_catalog_restore COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_catalog_restore.py"
-            $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}")
+            $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}" $<$<BOOL:${NEMI_FLEDGE_INTERPRETER}>:--interpreter> COMMAND_EXPAND_LISTS)
     endif()
     if(NOT NEMI_FLEDGE_RULES)
         if(_pulse_version)
@@ -414,7 +421,7 @@ elseif(NEMI_BUILD_TESTS)
             if(NEMI_TEMPLATES_DIR)
                 add_test(NAME fledge_headless_openings COMMAND "${Python3_EXECUTABLE}" -B
                     "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_openings.py"
-                    $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}")
+                    $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}" $<$<BOOL:${NEMI_FLEDGE_INTERPRETER}>:--interpreter> COMMAND_EXPAND_LISTS)
             endif()
             if(NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/universal_ai_gather")
                 add_test(NAME fledge_headless_gather COMMAND "${Python3_EXECUTABLE}" -B
