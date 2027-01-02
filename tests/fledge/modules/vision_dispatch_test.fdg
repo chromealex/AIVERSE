@@ -5,6 +5,7 @@ use game/match_setup as setup
 use game/num
 use game/pairs
 use game/pools
+use game/surface
 use game/vision
 
 fn _match(reference:bool) -> setup.Played! {
@@ -64,4 +65,78 @@ test "match dispatch updates cached and reference vision only on ticks zero and 
 	let after = state.gather_sides(g,it=>it.cells)
 	assert after[1][old]==1&&after[1][next]==2
 	assert !clones.same_list_list_int(order,state.gather_sides2(g,it=>it.cells))
+}
+
+fn _planet(id:str,side,height:int) -> str {
+	let row = "\""+join(array(side,"."),"")+"\""
+	let face = "{\"rows\":["+join(array(side,row),",")+"]}"
+	let corners = join(array(6*(side+1)*(side+1),str(height)),",")
+	return "{\"kind\":\"planet\",\"id\":\""+id+"\",\"radius\":"+str(side*2)+",\"faceSize\":"+str(side)+
+		",\"terrain\":{\"faces\":["+join(array(6,face),",")+"],\"corners\":["+corners+"]}}"
+}
+
+fn _planets(reference:bool) -> setup.Played! {
+	let bodies = _planet("p",12,0)+","+_planet("q",8,16)
+	let w = setup._small(@"{""players"":[{""team"":1,""start"":{""body"":""p"",""face"":4,""x"":4,""y"":4}},
+		{""team"":2,""start"":{""body"":""q"",""face"":0,""x"":4,""y"":4}}],
+		""world"":{""start"":""p"",""bodies"":["+bodies+@"]},""entities"":[
+		{""type"":""scout"",""owner"":1,""at"":{""body"":""p"",""face"":4,""x"":6.5,""y"":6.5}},
+		{""type"":""scout"",""owner"":1,""at"":{""body"":""q"",""face"":5,""x"":0.5,""y"":3.5}}]}")
+	w.rules = @"{""types"":{""scout"":{""sight"":6,""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.3}}},
+		""fogOfWar"":{""mode"":""full"",""lineOfSight"":true,""shareAllies"":false}}"
+	let m = setup.begin(w)?
+	vision.set_vision_reference(m.run.g,reference)
+	return m
+}
+
+test "planet vision preserves order across cached overlaps and changing observer lists" {
+	let fast = _planets(false)?
+	let reference = _planets(true)?
+	let g = fast.run.g
+	let s = pairs.the(pairs.the(g.state).grid.surf)
+	let p = surface.grid_cell(s,0,4,6,6)
+	let q = surface.grid_cell(s,1,5,0,3)
+	assert s.bodies[0].corner_base==0&&s.bodies[1].corner_base==6*13*13
+	assert surface.cell_height(s,p)==num.zero()&&surface.cell_height(s,q)==num.of(1)
+	let original: [[int]] = []
+	for turn in 0..8 {
+		for m in [fast,reference] {
+			let tr = m.run.g.transform
+			let owners = m.run.g.owner
+			if turn==0||turn==3||turn==7 {
+				let grid = pairs.the(pairs.the(m.run.g.state).grid.surf)
+				tr.data[pools.row(tr,m.placed[0])].pos = surface.cell_center(grid,turn==3 ? q : p)
+			}
+			if turn==6||turn==7 {
+				for e in m.placed {
+					let row = pools.row(owners,e)
+					if turn==6 { owners.data[row].player = 2 } else { owners.data[row].player = 1 }
+				}
+			}
+			m.run.g.tick = long(turn)*5
+			vision.sys_vision(m.run.g)
+		}
+		_compare(fast,reference)
+		let cache = pairs.the(pairs.the(g.vision_scratch).cache)
+		let moved = pools.of_index(cache.entries,fast.placed[0].index)
+		let still = pools.of_index(cache.entries,fast.placed[1].index)
+		assert moved.state==(turn==0||turn==3||turn==7 ? 1 : 2)
+		assert still.state==(turn==0 ? 1 : 2)
+		// Both vision paths use the same height helper. Check against the surface independently.
+		for c in [p,q] {
+			let centre = surface.cell_center(s,c)
+			assert cache.places[c*3]==centre.x&&cache.places[c*3+1]==centre.y&&cache.places[c*3+2]==centre.z
+		}
+		let order = state.gather_sides2(g,it=>it.cells)
+		let fog = state.gather_sides(g,it=>it.cells)
+		if turn==0 { for row in order { push(original,row) } }
+		if turn<3||turn==7 {
+			assert fog[1][p]==2&&fog[1][q]==2&&len(order[2])==0
+			assert clones.same_list_list_int(original,order)
+		} else {
+			let owner = turn==6 ? 2 : 1
+			assert fog[1][p]==1&&fog[owner][q]==2
+			assert len(order[owner])>0&&len(order[owner])<len(original[1])&&len(order[3-owner])==0
+		}
+	}
 }

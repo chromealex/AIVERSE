@@ -38,7 +38,8 @@ fn _walk[T: real.Real+Sight](edges: [T], side, from: int, off, out: T) -> int {
 struct SightPlanet[T] {
 	w, base: int
 	ball: cube_sphere.CubeSphere[T]
-	corner: [i16] // of this planet: heights in 1/16
+	corner_base: int // first corner of this planet in the shared surface
+	corner: [i16] // heights in 1/16
 	middle, radius, size: T // x of the middle, y and z are 0; size of a cell
 	ways, places: [T] // to the cells and where they are; an x of 0: not known yet
 	walls, squares: [T] // what stands on cells; the square of how far their top is from the middle, 0: not known yet
@@ -47,22 +48,29 @@ struct SightPlanet[T] {
 fn _height[T: real.Real](p: SightPlanet[T], c: int) -> T {
 	let side = p.ball.side
 	let row = c/p.w-p.base
-	let i = (row/side*(side+1)+row%side)*(side+1)+c%p.w
+	let i = p.corner_base+(row/side*(side+1)+row%side)*(side+1)+c%p.w
 	return real.from_steps(p.radius, (long(p.corner[i])+p.corner[i+1]+p.corner[i+side+1]+p.corner[i+side+2])*1024)
 }
 fn _on_map[T](p: SightPlanet[T], c: int) -> int = (p.base+c/p.ball.side)*p.w+c%p.ball.side
 
 // All cells of the square around one, over the edges of the cube too.
 fn _around[T: real.Real](p: SightPlanet[T], c, r: int) -> [int] {
+	if r<0 { return [] }
 	let side = p.ball.side
 	if r>=side { return map(range(0, 6*side*side), i => _on_map(p, i)) }
-	let out: [int] = []
 	let at = cube_sphere.cell_of(p.ball, c)
 	if at.x>=r&&at.y>=r&&at.x+r<side&&at.y+r<side {
-		let from = _on_map(p, c)
-		for y in -r..r+1 { for x in -r..r+1 { push(out, from+y*p.w+x) } }
-		return out
+		let width = 2*r+1
+		let cells: [int] = array(width*width, 0)
+		let first = _on_map(p, c)-r*p.w-r
+		for y in 0..width {
+			let row = first+y*p.w
+			let offset = y*width
+			for x in 0..width { cells[offset+x] = row+x }
+		}
+		return cells
 	}
+	let out: [int] = []
 	for y in -r..r+1 {
 		let mid = cube_sphere.beside(p.ball, c, 0, y)
 		for x in -r..r+1 {
@@ -92,7 +100,7 @@ fn seen[T: real.Real+Sight](p: SightPlanet[T], at, eye: [T], sight, up: T, hides
 	let ez = eye[2]
 	let middle = p.middle
 	let across = (p.w+15)/16
-	let marks: [u8] = array(tiles ? across*((p.base+6*side+15)/16) : 0, 0)
+	let marks: [u8] = array(tiles&&hides ? across*((p.base+6*side+15)/16) : 0, 0)
 	let parts: [[T]] = [] // for each number of steps: how far each is
 	let from = cube_sphere.cell_at(ball, space_of(ax-middle, ay, az))
 	// Cells near the corners of the cube are smaller.
@@ -225,7 +233,7 @@ test "a planet hides its other side" {
 	let walls: [real.Fix] = array(6*64, real.Fix { raw: 0 })
 	let squares: [real.Fix] = array(6*64, real.Fix { raw: 0 })
 	let far = real.whole(one, 8192)
-	let p = SightPlanet { w: 8, base: 0, ball, corner: flat, middle: far, radius: real.whole(one, 10), size: real.whole(one, 2), ways, places, walls, squares }
+	let p = SightPlanet { w: 8, base: 0, ball, corner_base: 0, corner: flat, middle: far, radius: real.whole(one, 10), size: real.whole(one, 2), ways, places, walls, squares }
 	let at = [real.whole(one, 8202), real.whole(one, 0), real.whole(one, 0)]
 	let eye = [real.whole(one, 8203), real.whole(one, 0), real.whole(one, 0)]
 	let all = seen(p, at, eye, real.whole(one, 30), one, false, [], false)

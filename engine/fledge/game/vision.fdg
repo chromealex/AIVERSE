@@ -114,7 +114,7 @@ fn new_entry() -> Entry {
 
 fn sight_globe(s: surface.Surface, body: int, walls: [num.Num], places: [num.Num], squares: [num.Num]) -> planet_sight.SightGlobe {
 	let b = s.bodies[body]
-	let result = planet_sight.SightGlobe { w: s.w, base: b.row_base, side: b.face_size, edges: cube_sphere.edges(surface.cube_of(s, body)), corner: s.corners[b.corner_base..b.corner_base+6*(b.face_size+1)*(b.face_size+1)], middle: surface.anchor(body).x, radius: b.radius, size: surface.cell_size(s, body), ways: outside.flat_of(pairs.the(s.tab)), places: places, squares: squares, walls: walls }
+	let result = planet_sight.SightGlobe { w: s.w, base: b.row_base, side: b.face_size, edges: cube_sphere.edges(surface.cube_of(s, body)), corner_base: b.corner_base, corner: s.corners, middle: surface.anchor(body).x, radius: b.radius, size: surface.cell_size(s, body), ways: outside.flat_of(pairs.the(s.tab)), places: places, squares: squares, walls: walls }
 	return result
 }
 
@@ -247,9 +247,9 @@ fn vision_pass(g: game.Game, rules: game_data.Rules) {
 		}
 	}
 	let dbg = game_core.vision_reference(g) ? 1 : g.core.vision_debug
-	// The flat pass overwrites the old ordered lists and trims only the tail.
-	// The reference and sphere paths append, so they still start empty.
-	let reuse = dbg==0&&gs.grid.surf==none
+	// Both fast paths overwrite the old ordered lists and trim only the tail.
+	// Reference and comparison passes still start empty.
+	let reuse = dbg==0
 	for p in 1..np {
 		let cells = sides.of(g, g.side_vision, p).cells
 		let lit = sides.of(g, g.side_visible_cells, p).cells
@@ -483,17 +483,22 @@ fn vision_flat_ref(g: game.Game, rules: game_data.Rules) {
 	}
 }
 
-fn _see_vision_sphere_fast(g: game.Game, sharers: [[u8]], owner: int, cells: [int]) {
-	for q in sharers[owner] {
-		let list = sides.of(g, g.side_vision, q).cells
-		let seen = 0
-		let lit = sides.of(g, g.side_visible_cells, q).cells
-		for c in cells {
-			if list[seen+c]!=2 {
-				list[seen+c] = 2
-				push(lit, c)
+// A cache hit supplies a plain cell list. A fresh query includes the
+// count and optional dirty tiles, so consume just its cell range in place.
+fn _see_vision_sphere_fast(vision: [[u8]], visible: [[int]], used: [int], recipients: [u8], cells: [int], start, end: int) {
+	for q in recipients {
+		let list = vision[q]
+		let lit = visible[q]
+		var n = used[q]
+		for i in start..end {
+			let c = cells[i]
+			if list[c]!=2 {
+				list[c] = 2
+				if n<len(lit) { lit[n] = c } else { push(lit, c) }
+				n++
 			}
 		}
+		used[q] = n
 	}
 }
 
@@ -562,7 +567,7 @@ fn vision_sphere_fast(g: game.Game, rules: game_data.Rules) {
 	}
 	if los {
 		clear_dirty(vc)
-		vc.dirty_list = outside.planet_sight_planet_sight_renew(g_.w, g_.dig[0..len(vc.dig)], vc.dig, rock, planet_sight.SightWalls { cells: vc.stand_cells_new, highs: vc.stand_highs_new }, planet_sight.SightWalls { cells: vc.stand_cells, highs: vc.stand_highs }, vc.walls, vc.squares, vc.dirty)
+		vc.dirty_list = outside.planet_sight_planet_sight_renew(g_.w, use_dig ? g_.dig : [], vc.dig, rock, planet_sight.SightWalls { cells: vc.stand_cells_new, highs: vc.stand_highs_new }, planet_sight.SightWalls { cells: vc.stand_cells, highs: vc.stand_highs }, vc.walls, vc.squares, vc.dirty)
 		invalidate_dirty(g, vc, p1 => _step_vision_sphere_fast(g, vc, p1))
 	}
 	let kept = vc.stand_cells
@@ -574,6 +579,14 @@ fn vision_sphere_fast(g: game.Game, rules: game_data.Rules) {
 	g.core.vision_token += 1
 	gs.vision_token = u64(g.core.vision_token)
 	vc.token = gs.vision_token
+	let empty: [u8] = []
+	let vision: [[u8]] = [empty]
+	let visible: [[int]] = [[]]
+	let used = array(np, 0)
+	for q in 1..np {
+		push(vision, sides.of(g, g.side_vision, q).cells)
+		push(visible, sides.of(g, g.side_visible_cells, q).cells)
+	}
 	for i in 0..len(g.unit.owner) {
 		if i>=len(g.unit.owner) { break }
 		let e = g.unit.owner[i]
@@ -581,7 +594,8 @@ fn vision_sphere_fast(g: game.Game, rules: game_data.Rules) {
 		if o<0 { continue }
 		let tr = pools.row_at(g.transform, e.index)
 		if tr<0 { continue }
-		if g.owner.data[o].player==0||g.owner.data[o].player>=np||(g.unit.data[i].flags&components.UNIT_IN_HAND)!=0 {
+		let owner = g.owner.data[o].player
+		if owner==0||owner>=np||(g.unit.data[i].flags&components.UNIT_IN_HAND)!=0 {
 			continue
 		}
 		let t = rules.types[g.unit.data[i].type_]
@@ -593,7 +607,7 @@ fn vision_sphere_fast(g: game.Game, rules: game_data.Rules) {
 		let en = entry(vc, e)
 		let same = en.state!=0&&en.type_==g.unit.data[i].type_&&en.sight==sight&&en.pos.x==g.transform.data[tr].pos.x&&en.pos.y==g.transform.data[tr].pos.y&&en.pos.z==g.transform.data[tr].pos.z
 		if same&&en.state==2 {
-			_see_vision_sphere_fast(g, sharers, g.owner.data[o].player, en.cells)
+			_see_vision_sphere_fast(vision, visible, used, sharers[owner], en.cells, 0, len(en.cells))
 			continue
 		}
 		// The list of every visible cell is kept from the second pass at the same position on; before, cells that are lit already are left out.
@@ -602,21 +616,23 @@ fn vision_sphere_fast(g: game.Game, rules: game_data.Rules) {
 		en.pos = g.transform.data[tr].pos
 		en.state = same ? 2 : 1
 		let over = (t.layer&game_data.LAYER_AIR)!=0||t.sees_over
-		let eye = over ? g.transform.data[tr].pos : surface.project(s, g.transform.data[tr].pos, rules.terrain.eye_height+t.eye_height)
-		var lit: [u8] = []
-		if !same {
-			lit = sides.of(g, g.side_vision, g.owner.data[o].player).cells
+		let hides = los&&!over
+		let eye = hides ? surface.project(s, en.pos, rules.terrain.eye_height+t.eye_height) : en.pos
+		let seen = outside.planet_sight_planet_seen(sight_globe(s, body, vc.walls, vc.places, vc.squares), en.pos, eye, sight, rules.terrain.target_height, hides, same ? empty : vision[owner], same&&hides)
+		// planet_sight.seen always reserves word zero for the cell count.
+		let stop = 1+seen[0]
+		_see_vision_sphere_fast(vision, visible, used, sharers[owner], seen, 1, stop)
+		if same {
+			en.cells = seen[1..stop]
+			en.tiles = seen[stop..]
+		} else {
+			pairs.clear(en.cells)
+			pairs.clear(en.tiles)
 		}
-		let seen = outside.planet_sight_planet_seen(sight_globe(s, body, vc.walls, vc.places, vc.squares), g.transform.data[tr].pos, eye, sight, rules.terrain.target_height, los&&!over, lit, same)
-		let cells: [int] = len(seen)==0 ? [] : seen[1..1+seen[0]]
-		_see_vision_sphere_fast(g, sharers, g.owner.data[o].player, cells)
-		pairs.clear(en.cells)
-		pairs.clear(en.tiles)
-		if !same {
-			continue
-		}
-		pairs.become(en.cells, cells)
-		pairs.become(en.tiles, seen[1+len(cells)..])
+	}
+	for q in 1..np {
+		let lit = visible[q]
+		while len(lit)>used[q] { pop(lit) }
 	}
 }
 

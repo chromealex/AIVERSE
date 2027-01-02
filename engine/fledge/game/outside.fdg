@@ -655,7 +655,7 @@ fn planet_sight_planet_sight_renew(w: int, dig, was_dig: [u8], rock: num.Num, no
 	engine_planet_sight.renew(w, dig, was_dig, rock, now.cells, now.highs, before.cells, before.highs, walls, squares, marks)
 fn planet_sight_planet_seen(s: planet_sight.SightGlobe, at, eye: vec.V3, sight, up: num.Num, hides: bool, lit: [u8], tiles_: bool) -> [int] {
 	let ball = engine_sphere.CubeSphere { side: s.side, edges: s.edges }
-	let p = engine_planet_sight.SightPlanet { w: s.w, base: s.base, ball: ball, corner: s.corner, middle: s.middle, radius: s.radius, size: s.size, ways: s.ways, places: s.places, walls: s.walls, squares: s.squares }
+	let p = engine_planet_sight.SightPlanet { w: s.w, base: s.base, ball: ball, corner_base: s.corner_base, corner: s.corner, middle: s.middle, radius: s.radius, size: s.size, ways: s.ways, places: s.places, walls: s.walls, squares: s.squares }
 	return engine_planet_sight.seen(p, [at.x, at.y, at.z], [eye.x, eye.y, eye.z], sight, up, hides, lit, tiles_)
 }
 // The ways to the cells as numbers in a row. Slow: made anew for every look.
