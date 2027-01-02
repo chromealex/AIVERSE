@@ -750,7 +750,6 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
 - `engine/scene/SceneRuntime.h`: `scene_owners.fdg`
 - `engine/scene/SceneLoadCoordinator.h`: `scene_loading.fdg`
-- `engine/scene/SceneResourcePipeline.h`: `scene_loading.fdg`
 - `engine/scene/SceneResourceBackend.h`: `scene_supplies.fdg`
 - `engine/scene/SceneStreamingCells.h`: `scene_stream.fdg`, `scene_cells.fdg`
 - `engine/scene/SimulationHost.h`: `scene_worlds.fdg`
