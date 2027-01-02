@@ -1,0 +1,92 @@
+// engine/livepatch/LuaTwinParity.h compares state before the first step
+// and after each paired step. Drivers receive left then right, before either step.
+use game/headless_parity as parity
+use game/match_run as sim
+use game_data as data
+use headless_options as cli
+
+fn _read(name:str) -> str! {
+	if name=="p/rules.json" {
+		return @"{""types"":{""hall"":{""health"":{""max"":40}}},
+			""victory"":{""mode"":""survive"",""seconds"":600},
+			""resources"":{""gold"":{""kind"":""stock"",""start"":17}},
+			""nativeModules"":[{""id"":""income""}]}"
+	}
+	if name=="p/map.json" {
+		return @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+			""entities"":[{""type"":""hall"",""owner"":1,""pos"":[3,3]}]}"
+	}
+	fail("unexpected parity input "+name)
+}
+
+fn _match() -> sim.Run! {
+	let a = cli.parse(["--seed","37"],"p")?
+	return parity.baseline(a,data.parse(@"{""maps"":[{""file"":""map.json""}]}")?,_read)?
+}
+
+test "shared parity limits paired steps and refuses zero ticks, errors and rejected programs" {
+	let a = _match()?
+	let b = _match()?
+	let zero = parity.empty()?
+	parity.compare_labelled(a,b,0,zero,none,"compiled","interpreted")?
+	parity.finish(zero)?
+	assert data.write(zero)==@"{""ok"":false,""ticks"":0,""twinned"":[],""missing"":[],""refused"":[],""firstDivergence"":-1,""differences"":[],""errors"":{}}"
+	let same = parity.empty()?
+	parity.compare_labelled(a,b,3,same,parity.driver(a,b),"compiled","interpreted")?
+	parity.finish(same)?
+	assert data.member(same,"ok").text=="true"&&a.g.tick==3&&b.g.tick==3
+	for key in ["errors","refused"] {
+		let report = parity.empty()?
+		parity.compare_labelled(a,b,1,report,none,"compiled","interpreted")?
+		data.put(report,key,data.parse(key=="errors" ? "{\"income\":{\"count\":1,\"last\":\"trap\"}}" : "[\"income: refused\"]")?)
+		parity.finish(report)?
+		assert data.member(report,"ok").text=="false"
+	}
+}
+
+fn _drive(r:sim.Run,side:int,seen:[long]) {
+	push(seen,r.g.tick*2+side)
+	if side==1&&r.g.tick==2 { r.g.core.native.entries[0].fields["amount"] = -7 }
+}
+
+test "shared parity stops at the first differing tick and preserves driver order" {
+	let a = _match()?
+	let b = _match()?
+	let report = parity.empty()?
+	let seen:[long] = []
+	parity.compare_labelled(a,b,8,report,(r,side)=>_drive(r,side,seen),"compiled","interpreted")?
+	parity.finish(report)?
+	assert len(seen)==6&&a.g.tick==3&&b.g.tick==3
+	for i in 0..len(seen) { assert seen[i]==i }
+	assert data.member(report,"ticks").text=="3"&&data.member(report,"firstDivergence").text=="3"
+	assert data.member(report,"ok").text=="false"&&!data.has_name(report,"note")
+	assert data.write(data.member(report,"differences"))==@"[{""module"":""income"",""key"":""amount"",""compiled"":""327680"",""interpreted"":""-7""}]"
+}
+
+test "shared parity orders scalars then arrays and caps the combined report at 32" {
+	let a = _match()?
+	let b = _match()?
+	let left = a.g.core.native
+	let right = b.g.core.native
+	left.entries[0].fields["z"] = -11
+	right.entries[0].fields["a"] = 33
+	left.legacy["income"] = {"b":[7],"a":[4,5],"same":[2]}
+	right.legacy["income"] = {"c":[],"a":[4,6],"same":[2]}
+	for i in 0..40 { right.legacy["income"]["x"+str(139-i)] = [i] }
+	let report = parity.empty()?
+	parity.compare_labelled(a,b,9,report,none,"cpp","lua")?
+	assert a.g.tick==0&&b.g.tick==0&&data.member(report,"ticks").text=="0"
+	assert data.member(report,"firstDivergence").text=="0"
+	let rows = data.member(report,"differences").items
+	assert len(rows)==32
+	let keys_ = ["a","z","[array]a","[array]b","[array]c"]
+	let cpp = ["missing","-11","size 2","size 1","missing"]
+	let script = ["33","missing","size 2","missing","size 0"]
+	for i in 0..32 {
+		let row = rows[i]
+		assert data.text_in(row,"module","")=="income"
+		assert data.text_in(row,"key","")==(i<5 ? keys_[i] : "[array]x"+str(100+i-5))
+		assert data.text_in(row,"cpp","")==(i<5 ? cpp[i] : "missing")
+		assert data.text_in(row,"lua","")==(i<5 ? script[i] : "size 1")
+	}
+}

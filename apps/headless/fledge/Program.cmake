@@ -271,6 +271,10 @@ elseif(NEMI_BUILD_TESTS)
                 "FLEDGE=${_compiler}"
                 "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_project_interpreter.py"
                 $<TARGET_FILE:nemi_script>)
+            add_test(NAME fledge_parity_isolation COMMAND "${CMAKE_COMMAND}" -E env
+                "FLEDGE=${_compiler}"
+                "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_parity_isolation.py"
+                $<TARGET_FILE:nemi_script>)
             add_test(NAME fledge_headless_interpreted_commands COMMAND "${CMAKE_COMMAND}" -E env
                 "FLEDGE=${_compiler}"
                 "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_interpreted_commands.py"
