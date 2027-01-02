@@ -21,10 +21,11 @@ use game_data as data
 struct Session { played: setup.Played, gathering:gather.Lab?, lab: gather_lab.Lab? }
 
 fn _attach(m: run.Run, scripts: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], bare:[gather.Lab], found: [gather_lab.Lab]) -> ! {
+	let def = project_modules.gather_definition(l=>gather_lab.bind(l,found),bare)
 	for item in data.member(rules,"nativeModules").items {
-		if data.text_in(item,"id","")!="ai_gather_lab" { fail("Unexpected native module in local LLM host") }
+		if data.text_in(item,"id","")!=def.id { fail("Unexpected native module in local LLM host") }
 	}
-	project_modules.attach_collect(m,scripts,rules,map_,placed,l=>gather_lab.bind(l,found),bare)?
+	project_modules.attach_registered(m,scripts,rules,map_,placed,[def])?
 }
 
 fn start(rules, map_: str, seed: u64, rate, delay: long) -> Session! {

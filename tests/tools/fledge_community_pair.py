@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from fledge_community_distribution import APP, FIXTURE, stage
+from fledge_community_distribution import APP, FIXTURE, build_host, independent, stage
 import fledge_community_host as host
 import fledge_community_universal as universal
 
@@ -29,19 +29,37 @@ def rewrite(path, payload):
 
 
 def compare(games, work, mode):
-    # Compare replay bytes, not just output. The live test uses no external
-    # provider. Benchmark playback alone so the 50 ms spool sleep is excluded.
+    # host.check leaves the combined dialogue/strategy configuration and
+    # one compatible replay per producer. Live ends before the first wait
+    # for a provider at tick 162. Count startup and I/O in both measurements.
     work.mkdir()
     host.check(games, work, mode)
-    samples = {key: [] for key in games}
-    for i in range(10):
-        for key in (list(games) if i % 2 else list(reversed(games))):
-            start = time.perf_counter_ns()
-            response = subprocess.check_output(
-                [games[key], "--replay", f"{key}-pending-180.rpl"], cwd=work, timeout=30)
-            samples[key].append((time.perf_counter_ns()-start)/1e6)
-            assert response.strip() == b"Replay OK: 180 ticks"
-    print("180 ticks, median ms including launch", {k: statistics.median(v[1:]) for k, v in samples.items()})
+    for live in (False, True):
+        samples = {key: [] for key in games}
+        for pair in range(12):
+            order = list(games) if pair % 2 else list(reversed(games))
+            reference = None
+            for key in order:
+                path = f"{key}-live-{pair}.rpl"
+                args = (["--live", "rules.json", "map.json", "jobs", path, "150"] if live else
+                        ["--replay", f"{key}-pending-180.rpl"])
+                start = time.perf_counter_ns()
+                response = subprocess.check_output([games[key], *args], cwd=work, timeout=30)
+                elapsed = (time.perf_counter_ns()-start)/1e6
+                if pair:
+                    samples[key].append(elapsed)
+                if live:
+                    assert response.splitlines() == [b'Spool ready: "jobs"',
+                        f"Recorded 0 commands, submitted 0; replay: {path}".encode()]
+                    assert not (work / "jobs").exists()
+                    payload = host.inspect_record((work / path).read_bytes(), 150)[0]
+                    if reference is None:
+                        reference = payload
+                    assert payload == reference, "live replay data differ"
+                else:
+                    assert response.strip() == b"Replay OK: 180 ticks"
+        print("live 150" if live else "replay 180", "ticks, median ms including launch",
+              {k: statistics.median(v) for k, v in samples.items()})
 
 
 def exercise(args, work):
@@ -54,9 +72,9 @@ def exercise(args, work):
         env.pop(key, None)
     env["TMPDIR"] = str(work)
 
-    def configure(expected, *options):
+    def configure(expected, *options, headless="ON"):
         subprocess.run(["cmake", "-S", src / FIXTURE, "-B", build,
-                        "-DEXPECT=ON", f"-DEXPECT_COMMUNITY={expected}", "-DCMAKE_BUILD_TYPE=Release",
+                        f"-DEXPECT={headless}", f"-DEXPECT_COMMUNITY={expected}", "-DCMAKE_BUILD_TYPE=Release",
                         f"-DNEMI_NUMERIC_MODE={args.mode}", *options], env=env, check=True,
                        stdout=subprocess.DEVNULL, timeout=240)
 
@@ -67,23 +85,41 @@ def exercise(args, work):
             raise AssertionError("Unexpected community pair verification result")
 
     arm, intel, gather_arm, gather_intel = [root / s.name for s in args.kits]
-    for kit in args.kits:
+
+    def standalone(*options):
+        configure(*options, headless="OFF")
+
+    # A universal host must have both of its own verified slices before
+    # either game slice exists. A single explicit kit cannot fill the gap.
+    shutil.copytree(args.kits[2], gather_arm, symlinks=True)
+    pin(gather_arm)
+    standalone("OFF", "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64", "-DNEMI_FLEDGE_HEADLESS=AUTO",
+               f"-DNEMI_NATIVE_DIR:PATH={work / 'custom'}")
+    standalone("OFF", f"-DNEMI_FLEDGE_COMMUNITY_KIT:PATH={gather_arm}")
+    shutil.copytree(args.kits[3], gather_intel, symlinks=True)
+    standalone("OFF", "-DNEMI_FLEDGE_COMMUNITY_KIT=")
+    pin(gather_intel)
+    independent(standalone, verify, (gather_arm, gather_intel), args.kits[0])
+    standalone("OFF", f"-DNEMI_FLEDGE_COMMUNITY_KIT:PATH={gather_intel}")
+    standalone("ON", "-DNEMI_FLEDGE_COMMUNITY_KIT=", "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64")
+    if args.compile:
+        binary = build_host(build, env)
+        if args.native:
+            compare({"fledge": binary, "native": args.native.resolve(strict=True)}, work / "compare", args.mode)
+
+    gather_intel.with_suffix(".sha256").rename(work / "independent pin")
+    for kit in args.kits[:2]:
         shutil.copytree(kit, root / kit.name, symlinks=True)
-    for kit in (arm, intel, gather_arm):
-        pin(kit)
-    configure("OFF", "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64")
+        pin(root / kit.name)
+    configure("OFF", "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64", "-UNEMI_NATIVE_DIR")
     pin(gather_intel)
     configure("ON")
     verify()
     if args.compile:
-        subprocess.run(["cmake", "--build", build, "--target", "nemi_community_llm_host", "--parallel", "2"],
-                       env=env, check=True, timeout=1200)
-        binary = build / "nemi_community_llm_host"
+        binary = build_host(build, env)
         checks = work / "slices"
         checks.mkdir()
         universal.check(binary, args.mode, checks)
-        if args.native:
-            compare({"fledge": binary, "native": args.native.resolve(strict=True)}, work / "compare", args.mode)
 
     configure("OFF", "-DNEMI_FLEDGE_COMMUNITY_HOST=OFF")
     configure("OFF", "-UNEMI_FLEDGE_COMMUNITY_HOST", f"-DNEMI_FLEDGE_COMMUNITY_KIT={gather_arm}")

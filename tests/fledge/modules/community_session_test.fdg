@@ -46,6 +46,35 @@ test "local Gather host keeps the game checkpoint and filters future commands by
 	assert len(m.pending[cmd.tick])==1
 }
 
+test "local Gather factory shares declaration checks and state with the game registry" {
+	let rules = data.parse(_read("rules.json")?)?
+	let map_ = _read("maps/gather.json")?
+	let modules = data.member(rules,"nativeModules").items
+	let entry = modules[0]
+	data.put(entry,"command",data.number_of(40000))
+	let text = data.write(rules)
+	let s = session.start(text,map_,29,20,2)?
+	let m = s.played.run
+	assert s.gathering!=none&&len(m.g.core.native.entries)==1
+	let installed = m.g.core.native.entries[0]
+	assert installed.id=="ai_gather_lab"&&installed.version==1&&installed.command==40000
+	assert installed.config==data.write(data.member(entry,"config"))&&len(installed.fields)==0
+	let regular = setup.begin(setup.Wish { rules:text,map_,seed:29,rate:20,delay:2,record:true,ways:-1,host:none,script:none,role:run.Role.Offline })?
+	assert len(m.systems)==len(regular.run.systems)
+	for i in 0..len(m.systems) { assert m.systems[i].name==regular.run.systems[i].name }
+	assert run.checksum(m)==run.checksum(regular.run)
+	data.put(entry,"command",data.number_of(61696))
+	if let _ = session.start(data.write(rules),map_,29,20,2) { assert false }
+	else why { assert starts_with(why,"native module 'ai_gather_lab': commands 61696") }
+	data.put(entry,"command",data.number_of(40000))
+	push(modules,data.twin(entry))
+	if let _ = session.start(data.write(rules),map_,29,20,2) { assert false }
+	else why { assert why=="native module 'ai_gather_lab': duplicate id" }
+	data.put(entry,"config",data.new_list())
+	if let _ = session.start(data.write(rules),map_,29,20,2) { assert false }
+	else why { assert why=="native module 'ai_gather_lab': config must be an object" }
+}
+
 test "local Gather host refuses a live match with no advice and foreign factories" {
 	let rules = _read("rules.json")?
 	let map_ = _read("maps/gather.json")?

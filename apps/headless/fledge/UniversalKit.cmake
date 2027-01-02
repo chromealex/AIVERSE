@@ -61,7 +61,7 @@ function(nemi_universal_kit result)
         return()
     endif()
     if(ARGV1 STREQUAL "community")
-        if(NEMI_FLEDGE_COMMUNITY_KIT OR NOT _nemi_headless_kit)
+        if(NEMI_FLEDGE_COMMUNITY_KIT)
             return()
         endif()
         set(suffix "-community")
@@ -107,8 +107,7 @@ function(nemi_universal_kit result)
     if(NOT "${_kit_catalog_digest}" STREQUAL "" AND suffix)
         return()
     endif()
-    # The independent Gather executable has no project factories. The
-    # caller has already selected the main pair under its own policy.
+    # Gather installs its own factory even when the main game needs C++.
     if(NOT ARGV1 STREQUAL "community")
         set(_kit_candidate ON)
         nemi_headless_default(eligible factory)
