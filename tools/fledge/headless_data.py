@@ -213,6 +213,19 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             raise ValueError("unsupported AI module")
     names = {}
     view_sources = set()
+    # ActorRunner never calls embedScripts. Keep the exception local to a
+    # generic, unbound actor host and retain every file as a build input.
+    loose_actor = (bound and catalog and not lab and not native.exists() and not sample
+                   and not (wizard and wizard.wizard_digest))
+    loose_files = set()
+    loose_entries = set()
+
+    def actor_object(pairs):
+        nonlocal loose_actor
+        doc = _project_object(pairs)
+        if len(doc) != len(pairs):
+            loose_actor = False
+        return doc
 
     if bound:
         if not scripts.is_dir() or scripts.is_symlink():
@@ -223,8 +236,14 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                 raise ValueError("unsupported script input")
             if source.is_file() and source.suffix == ".lua":
                 names[name] = None
+            if loose_actor and not source.is_dir():
+                if (not source.is_file() or source.suffix not in (".lua", ".fdg")
+                        or source.stat().st_nlink != 1 or name.startswith("scripts/std/")):
+                    loose_actor = False
+                loose_files.add(name)
 
-    def read(name, *, rules=False, map_entry=False, game_map=False, listed=False):
+    def read(name, *, rules=False, map_entry=False, game_map=False, listed=False, extra_map=False):
+        nonlocal loose_actor
         # Output is a CMake list of project-relative dependencies. Never
         # interpolate user-provided CMake syntax or follow external inputs.
         if not isinstance(name, str) or not re.fullmatch(r"[\w./ -]+\.json", name):
@@ -235,9 +254,22 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         if not (root / path).is_file():
             raise ValueError("missing input")
         text = strip_comments((root / path).read_text(encoding="utf-8-sig"))
-        doc = json.loads(text, object_pairs_hook=_twin_object if twins or parts else _project_object)
+        hook = _twin_object if twins or parts else actor_object if loose_actor else _project_object
+        doc = json.loads(text, object_pairs_hook=hook)
         if not isinstance(doc, dict):
             raise ValueError("expected object")
+        if loose_actor:
+            if (any(key in doc for key in ("nativeModules", "wizardData", "fledgeRules", "$scriptSources", "voxelGame"))
+                    or ((listed or extra_map) and not all(isinstance(doc.get(k), list)
+                                                          for k in ("spawns", "colliders", "size")))):
+                loose_actor = False
+            for key in ("scripts", "viewScripts"):
+                declared = doc.get(key, [])
+                if (not isinstance(declared, list) or (key == "scripts" and declared and not (rules or listed))
+                        or any(not isinstance(item, str) or item not in loose_files for item in declared)):
+                    loose_actor = False
+                else:
+                    loose_entries.update(declared)
         if planet and game_map:
             # PlanetDemoModule::setup needs both Surface and authored PHYSIS.
             world = doc.get("world")
@@ -303,6 +335,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         return doc
 
     manifest = read("game.json")
+    loose_actor = loose_actor and manifest.get("module") == "actor"
     maps = manifest.get("maps")
     if manifest.get("module", "game") not in ("game", "voxel", "actor") or not isinstance(maps, list) or not maps:
         raise ValueError("unsupported manifest")
@@ -410,7 +443,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                 raise ValueError("linked project map input")
             name = path.relative_to(root).as_posix()
             if path.suffix == ".json" and name not in sequences:
-                read(name, game_map=game_map)
+                read(name, game_map=game_map, extra_map=True)
     if view_only:
         _view_dependencies(root, view_sources, view_files, names)
     if rules_map is not None:
@@ -430,7 +463,9 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         if catalog:
             if lab:
                 raise ValueError("conflicting registrations")
-            check_catalog(root, names, sequences, view_sources, wizard)
+            if not (loose_actor and isinstance(grid_types, (dict, list)) and any(sequences.values())
+                    and loose_entries == loose_files):
+                check_catalog(root, names, sequences, view_sources, wizard)
         else:
             check_lab(root, names, sequences)
     for part in parts:
@@ -460,7 +495,7 @@ if __name__ == "__main__":
         if args.require_income_twin and (not args.interpreter or not args.check or args.installer
                                          or args.ai or args.sample is not None or args.external_sample):
             raise ValueError("unexpected Income twin binding")
-        if args.wizard_digest and not args.check:
+        if args.wizard_digest is not None and (not args.check or not args.wizard_compiler or not args.wizard_digest):
             raise ValueError("unexpected wizard digest")
         if args.index_hash and (not args.index or hashlib.sha256(args.index.read_bytes()).hexdigest() != args.index_hash):
             raise ValueError("rule index changed")

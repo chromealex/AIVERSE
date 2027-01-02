@@ -8,6 +8,98 @@ import sys
 import tempfile
 
 
+def shared_actor(project, configure, verify):
+    from fledge_headless_actors import shared_documents
+
+    docs = shared_documents()
+    docs["game.json"]["maps"].append({"file": "second.json"})
+    docs["second.json"] = dict(docs["map.json"])
+    script = project / "scripts/tick.lua"
+    script.parent.mkdir(parents=True)
+    original = "error('loose file must not run')"
+    script.write_text(original)
+
+    def replace(path, text):
+        stamp = path.stat()
+        path.write_text(text)
+        os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+    # ActorRunner never embeds loose scripts. Both declarations refer to
+    # the same file and neither its original nor its new body is supported
+    # by the ordinary catalog.
+    maps = ("map.json", "second.json")
+    all_owners = ("rules.json", *maps)
+    for owners in (("rules.json",), maps, all_owners):
+        for path, doc in docs.items():
+            if path in owners:
+                doc["scripts"] = ["scripts/tick.lua"]
+            else:
+                doc.pop("scripts", None)
+            (project / path).write_text(json.dumps(doc))
+        for mode in ("deterministic", "float"):
+            configure("ON", mode)
+            verify(True)
+            replace(script, "unsupported_registration()")
+            verify(True)
+            replace(script, original)
+
+    # A cached binding or a catalog kit must never switch to the generic
+    # actor path after losing its exact source registration.
+    repo = Path(__file__).resolve().parents[2]
+    for option in ("--wizard-digest", "--kit-catalog-digest"):
+        result = subprocess.run([sys.executable, "-B", "-m", "tools.fledge.headless_data", project,
+                                 "--check", "--bound", "--catalog", option, "0" * 64],
+                                cwd=repo, capture_output=True)
+        assert result.returncode == 1 and b"Project inputs changed" in result.stderr
+
+    # Only the text is irrelevant. Recheck the structural preconditions
+    # of the cached selection even if CMake sees no newer dependencies.
+    def refused(path, doc):
+        file = project / path
+        replace(file, json.dumps(doc))
+        verify(False)
+        replace(file, json.dumps(docs[path]))
+
+    for module in ("game", "voxel"):
+        refused("game.json", dict(docs["game.json"], module=module))
+    for key in ("size", "spawns", "colliders"):
+        refused("second.json", {k: v for k, v in docs["second.json"].items() if k != key})
+    rules = docs["rules.json"]
+    refused("rules.json", {k: v for k, v in rules.items() if k != "types"})
+    refused("rules.json", {**rules, "$scriptSources": {"scripts/tick.lua": original}})
+    refused("rules.json", dict(rules, nativeModules=[{"id": "pulse"}]))
+    refused("rules.json", dict(rules, voxelGame={}))
+    refused("rules.json", {**rules, "$scriptSources": {}})
+    refused("second.json", dict(docs["second.json"], fledgeRules=["bench"]))
+    manifest = project / "game.json"
+    replace(manifest, '{"module":"game",' + json.dumps(docs["game.json"])[1:])
+    verify(False)
+    replace(manifest, json.dumps(docs["game.json"]))
+    verify(True)
+
+    for module in ("game", "voxel"):
+        (project / "game.json").write_text(json.dumps(dict(docs["game.json"], module=module)))
+        configure("OFF")
+    (project / "game.json").write_text(json.dumps(docs["game.json"]))
+    wizard = project / "scripts/wizard/meta_config.json"
+    wizard.parent.mkdir()
+    wizard.write_text("{}")
+    (project / "rules.json").write_text(json.dumps(dict(rules, wizardData=["scripts/wizard/meta_config.json"])))
+    configure("OFF")
+    (project / "rules.json").write_text(json.dumps(rules))
+    wizard.parent.rename(project / "wizard")
+    configure("ON")
+    (project / "scripts/extra.lua").write_text(original)
+    configure("OFF")
+    (project / "scripts/extra.lua").rename(project / "extra.lua")
+    # Isolate the reserved namespace from the extra-file case.
+    (project / "scripts/std").mkdir()
+    script.rename(project / "scripts/std/tick.lua")
+    for path in all_owners:
+        (project / path).write_text(json.dumps(dict(docs[path], scripts=["scripts/std/tick.lua"])))
+    configure("OFF")
+
+
 def exercise(base, compiler, templates):
     repo = Path(__file__).resolve().parents[2]
     build = base / "selection"
@@ -25,6 +117,10 @@ def exercise(base, compiler, templates):
         assert (result.returncode == 0) == ok, name
         if not ok:
             assert b"Project inputs changed" in result.stderr
+
+    name = "shared actor"
+    project = base / name
+    shared_actor(project, configure, verify)
 
     for name in ("actor", "voxel"):
         project = base / name
