@@ -177,28 +177,50 @@ fn fill_bytes(r: Row, x: [u8]) {
 
 fn fill_pool[T](r: Row, p: pools.Pool[T], one: fn(Row) -> T, same: fn(Row, [T], int)) {
 	let n = int(next(r))
-	let slot = copy(p.slot)
-	let data = copy(p.data)
-	let owner = copy(p.owner)
-	while len(p.owner)>0 {
+	assert n>=0
+	for i in 0..n {
+		let e = take_entity(r)
+		if i<len(p.owner)&&p.owner[i]==e {
+			same(r, p.data, i)
+			continue
+		}
+		// The unfinished suffix still owns every displaced component.
+		// Reuse a row by index, but reuse its value only for the same generation.
+		while len(p.slot)<=e.index { push(p.slot, -1) }
+		let was = p.slot[int(e.index)]
+		if was<0 {
+			if i==len(p.owner) {
+				push(p.owner, e)
+				push(p.data, one(r))
+			} else {
+				let displaced = p.owner[i]
+				let value = p.data[i]
+				p.slot[int(displaced.index)] = len(p.owner)
+				push(p.owner, displaced)
+				push(p.data, value)
+				p.owner[i] = e
+				p.data[i] = one(r)
+			}
+		} else {
+			let reuse = p.owner[was].gen==e.gen
+			if was!=i {
+				let value = p.data[was]
+				p.owner[was] = p.owner[i]
+				p.slot[int(p.owner[was].index)] = was
+				p.data[was] = p.data[i]
+				p.data[i] = value
+			}
+			p.owner[i] = e
+			if reuse { same(r, p.data, i) }
+			else { p.data[i] = one(r) }
+		}
+		p.slot[int(e.index)] = i
+	}
+	while len(p.owner)>n {
+		p.slot[int(p.owner[len(p.owner)-1].index)] = -1
 		pop(p.owner)
 		pop(p.data)
 	}
-	for i in 0..len(p.slot) { p.slot[i] = -1 }
-	for i in 0..n {
-		let e = take_entity(r)
-		push(p.owner, e)
-		while len(p.slot)<=e.index { push(p.slot, -1) }
-		p.slot[int(e.index)] = i
-		let was = e.index<len(slot) ? slot[int(e.index)] : -1
-		if was>=0&&owner[was].gen==e.gen {
-			push(p.data, data[was])
-			same(r, p.data, i)
-		} else { push(p.data, one(r)) }
-	}
-	delete slot
-	delete data
-	delete owner
 	if next(r)==0 { while len(p.neutral)>0 { pop(p.neutral) } }
 	else if len(p.neutral)>0 { same(r, p.neutral, 0) }
 	else { push(p.neutral, one(r)) }
@@ -215,8 +237,13 @@ fn give_pool[T](o: [long], p: pools.Pool[T], one: fn([long], T)) {
 }
 
 fn take_list_long(r: Row) -> [long] {
-	let out: [long] = []
-	for _ in 0..int(next(r)) { push(out, next(r)) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out = w[at..at+n]
+	r.at = at+n
 	return out
 }
 fn give_list_long(o: [long], x: [long]) {
@@ -4148,8 +4175,14 @@ fn fill_simulation_sim_event(r: Row, x: simulation.SimEvent) {
 }
 
 fn take_list_u32(r: Row) -> [u32] {
-	let out: [u32] = []
-	for _ in 0..int(next(r)) { push(out, next(r)) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [u32] = array(n, 0)
+	for i in 0..n { out[i] = w[at+i] }
+	r.at = at+n
 	return out
 }
 fn give_list_u32(o: [long], x: [u32]) {
@@ -4164,8 +4197,14 @@ fn fill_list_u32(r: Row, x: [u32]) {
 }
 
 fn take_list_u8(r: Row) -> [u8] {
-	let out: [u8] = []
-	for _ in 0..int(next(r)) { push(out, int(next(r))) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [u8] = array(n, 0)
+	for i in 0..n { out[i] = int(w[at+i]) }
+	r.at = at+n
 	return out
 }
 fn give_list_u8(o: [long], x: [u8]) {
@@ -4173,8 +4212,14 @@ fn give_list_u8(o: [long], x: [u8]) {
 	for a in x { push(o, a) }
 }
 fn take_list_int(r: Row) -> [int] {
-	let out: [int] = []
-	for _ in 0..int(next(r)) { push(out, int(next(r))) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [int] = array(n, 0)
+	for i in 0..n { out[i] = int(w[at+i]) }
+	r.at = at+n
 	return out
 }
 fn give_list_int(o: [long], x: [int]) {
@@ -4189,8 +4234,14 @@ fn fill_list_int(r: Row, x: [int]) {
 }
 
 fn take_list_u64(r: Row) -> [u64] {
-	let out: [u64] = []
-	for _ in 0..int(next(r)) { push(out, unchecked(u64(next(r)))) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [u64] = array(n, 0)
+	for i in 0..n { out[i] = unchecked(u64(w[at+i])) }
+	r.at = at+n
 	return out
 }
 fn give_list_u64(o: [long], x: [u64]) {
@@ -4277,8 +4328,14 @@ fn fill_wounds_disease_health_state(r: Row, x: wounds_disease.HealthState) {
 }
 
 fn take_list_num(r: Row) -> [num.Num] {
-	let out: [num.Num] = []
-	for _ in 0..int(next(r)) { push(out, num.of_bits(unchecked(u64(next(r))))) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [num.Num] = array(n, num.zero())
+	for i in 0..n { out[i] = num.of_bits(unchecked(u64(w[at+i]))) }
+	r.at = at+n
 	return out
 }
 fn give_list_num(o: [long], x: [num.Num]) {
@@ -4646,8 +4703,14 @@ fn fill_heat_field_heat_field(r: Row, x: heat_field.HeatField) {
 }
 
 fn take_list_i16(r: Row) -> [i16] {
-	let out: [i16] = []
-	for _ in 0..int(next(r)) { push(out, int(next(r))) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [i16] = array(n, 0)
+	for i in 0..n { out[i] = int(w[at+i]) }
+	r.at = at+n
 	return out
 }
 fn give_list_i16(o: [long], x: [i16]) {
@@ -4662,8 +4725,14 @@ fn fill_list_i16(r: Row, x: [i16]) {
 }
 
 fn take_list_u16(r: Row) -> [u16] {
-	let out: [u16] = []
-	for _ in 0..int(next(r)) { push(out, int(next(r))) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [u16] = array(n, 0)
+	for i in 0..n { out[i] = int(w[at+i]) }
+	r.at = at+n
 	return out
 }
 fn give_list_u16(o: [long], x: [u16]) {
@@ -12298,8 +12367,14 @@ fn fill_list_pair_long_num(r: Row, x: [pairs.Pair[long, num.Num]]) {
 }
 
 fn take_list_i8(r: Row) -> [i8] {
-	let out: [i8] = []
-	for _ in 0..int(next(r)) { push(out, int(next(r))) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [i8] = array(n, 0)
+	for i in 0..n { out[i] = int(w[at+i]) }
+	r.at = at+n
 	return out
 }
 fn give_list_i8(o: [long], x: [i8]) {
@@ -16451,8 +16526,14 @@ fn fill_traffic_traffic_walk_search(r: Row, x: traffic.TrafficWalkSearch) {
 }
 
 fn take_list_bool(r: Row) -> [bool] {
-	let out: [bool] = []
-	for _ in 0..int(next(r)) { push(out, next(r)!=0) }
+	let n = int(next(r))
+	if n<=0 { return [] }
+	let w = r.w
+	let at = r.at
+	assert n<=len(w)-at
+	let out: [bool] = array(n, false)
+	for i in 0..n { out[i] = w[at+i]!=0 }
+	r.at = at+n
 	return out
 }
 fn give_list_bool(o: [long], x: [bool]) {
@@ -22443,13 +22524,16 @@ fn fill_nav_mesh_portal(r: Row, x: nav_mesh.Portal) {
 	x.y = num.of_bits(unchecked(u64(next(r))))
 }
 
-fn _wholes(r: Row) -> [int] = map(take_list_long(r), x => int(x))
 
 fn fill_living(r: Row, w: ecs_world.Entities) {
-	w.gens = _wholes(r)
-	w.alive = bytes_of(take_list_long(r))
-	w.free = _wholes(r)
-	w.later = map(take_list_entity(r), e => pools.in_world(e))
+	w.gens = take_list_int(r)
+	w.alive = take_list_u8(r)
+	w.free = take_list_int(r)
+	let n = max(0, int(next(r)))
+	assert n<=len(r.w)-r.at
+	let later = array(n, pools.in_world(pools.nobody()))
+	for i in 0..n { later[i] = pools.in_world(take_entity(r)) }
+	w.later = later
 }
 
 fn load(g: game.Game, r: Row) {

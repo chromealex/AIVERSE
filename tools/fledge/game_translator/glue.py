@@ -96,7 +96,19 @@ class Glue:
         if n=="random": g.s.rt("chance.x");return "fn take_random(r: Row) -> chance.Random = chance.Random { state: [next(r), next(r)] }\nfn give_random(o: [long], x: chance.Random) {\n\tpush(o, x.state[0])\n\tpush(o, x.state[1])\n}\n"
         if n in("v2","v3"):
             c="xyz"[:int(n[1])];return f"fn take_{n}(r: Row) -> {t} = {t} {{ "+", ".join(f"{q}: num.of_bits(unchecked(u64(next(r))))" for q in c)+f" }}\nfn give_{n}(o: [long], x: {t}) {{\n"+"".join(f"\tpush(o, unchecked(long(num.bits(x.{q}))))\n" for q in c)+"}\n"
-        if k=="list": return f"fn take_{n}(r: Row) -> {t} {{\n\tlet out: {t} = []\n\tfor _ in 0..int(next(r)) {{ push(out, {g.take(y.a)}) }}\n\treturn out\n}}\nfn give_{n}(o: [long], x: {t}) {{\n\tpush(o, len(x))\n\tfor a in x {{ {g.give(y.a,'a')} }}\n}}\n"
+        if k=="list":
+            read=g.take(y.a)
+            body=f"\tlet out: {t} = []\n\tfor _ in 0..int(next(r)) {{ push(out, {read}) }}\n"
+            if n in ("list_long","list_u32","list_int","list_u8","list_u64","list_num","list_i8","list_i16","list_u16","list_bool"):
+                body="\tlet n = int(next(r))\n\tif n<=0 { return [] }\n\tlet w = r.w\n\tlet at = r.at\n\tassert n<=len(w)-at\n"
+                if n=="list_long":
+                    body+="\tlet out = w[at..at+n]\n"
+                else:
+                    zero={"list_num":"num.zero()","list_bool":"false"}.get(n,"0")
+                    elem=read.replace("next(r)","w[at+i]")
+                    body+=f"\tlet out: {t} = array(n, {zero})\n\tfor i in 0..n {{ out[i] = {elem} }}\n"
+                body+="\tr.at = at+n\n"
+            return f"fn take_{n}(r: Row) -> {t} {{\n{body}\treturn out\n}}\nfn give_{n}(o: [long], x: {t}) {{\n\tpush(o, len(x))\n\tfor a in x {{ {g.give(y.a,'a')} }}\n}}\n"
         if k in("ptr","opt"): return f"fn take_{n}(r: Row) -> {t} {{\n\tif next(r)==0 {{ return none }}\n\treturn {g.take(y.a)}\n}}\nfn give_{n}(o: [long], x: {t}) {{\n\tif let v = x {{\n\t\tpush(o, 1)\n\t\t{g.give(y.a,'v')}\n\t}} else {{\n\t\tpush(o, 0)\n\t}}\n}}\n"
         if k=="pair": return f"fn take_{n}(r: Row) -> {t} {{\n\tlet a = {g.take(y.a)}\n\tlet b = {g.take(y.b)}\n\treturn {t} {{ a: a, b: b }}\n}}\nfn give_{n}(o: [long], x: {t}) {{\n\t{g.give(y.a,'x.a')}\n\t{g.give(y.b,'x.b')}\n}}\n"
         if k in("map","set"):
@@ -245,24 +257,49 @@ fn fill_bytes(r: Row, x: [u8]) {
 
 fn fill_pool[T](r: Row, p: pools.Pool[T], one: fn(Row) -> T, same: fn(Row, [T], int)) {
 	let n = int(next(r))
-	let slot = copy(p.slot)
-	let data = copy(p.data)
-	let owner = copy(p.owner)
-	while len(p.owner)>0 {
-		pop(p.owner)
-		pop(p.data)
-	}
-	for i in 0..len(p.slot) { p.slot[i] = -1 }
+	assert n>=0
 	for i in 0..n {
 		let e = take_entity(r)
-		push(p.owner, e)
-		while len(p.slot)<=e.index { push(p.slot, -1) }
-		p.slot[int(e.index)] = i
-		let was = e.index<len(slot) ? slot[int(e.index)] : -1
-		if was>=0&&owner[was].gen==e.gen {
-			push(p.data, data[was])
+		if i<len(p.owner)&&p.owner[i]==e {
 			same(r, p.data, i)
-		} else { push(p.data, one(r)) }
+			continue
+		}
+		// The unfinished suffix still owns every displaced component.
+		// Reuse a row by index, but reuse its value only for the same generation.
+		while len(p.slot)<=e.index { push(p.slot, -1) }
+		let was = p.slot[int(e.index)]
+		if was<0 {
+			if i==len(p.owner) {
+				push(p.owner, e)
+				push(p.data, one(r))
+			} else {
+				let displaced = p.owner[i]
+				let value = p.data[i]
+				p.slot[int(displaced.index)] = len(p.owner)
+				push(p.owner, displaced)
+				push(p.data, value)
+				p.owner[i] = e
+				p.data[i] = one(r)
+			}
+		} else {
+			let reuse = p.owner[was].gen==e.gen
+			if was!=i {
+				let value = p.data[was]
+				p.owner[was] = p.owner[i]
+				p.slot[int(p.owner[was].index)] = was
+				p.data[was] = p.data[i]
+				p.data[i] = value
+			}
+			p.owner[i] = e
+			if reuse { same(r, p.data, i) }
+			else { p.data[i] = one(r) }
+		}
+		p.slot[int(e.index)] = i
+	}
+	while len(p.owner)>n {
+		p.slot[int(p.owner[len(p.owner)-1].index)] = -1
+		pop(p.owner)
+		pop(p.data)
 	}
 	if next(r)==0 { while len(p.neutral)>0 { pop(p.neutral) } }
 	else if len(p.neutral)>0 { same(r, p.neutral, 0) }
