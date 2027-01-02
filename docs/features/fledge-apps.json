@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/cell_loads.fdg",
+    "engine/fledge/game/arena_run.fdg",
     "docs/agent-handoffs/fledge-apps-actor-host.md",
     "engine/fledge/exports/world.fdg",
     "engine/game/ScriptIeee.cpp",

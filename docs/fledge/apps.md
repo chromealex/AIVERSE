@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Keep the actor timeline and standalone arena construction independent of grid-only modules so the same code can be linked as a library. See [checks](../agent-handoffs/fledge-apps-actor-host.md).
+
 Run pure actor projects inside the shared Fledge simulation even in the native headless host. Retain the native content reader and native shared grid extensions. Verify saves, restore and timing. See [checks](../agent-handoffs/fledge-apps-actor-host.md).
 
 Replace the scalar ScriptIeee implementation with the same Fledge arithmetic used by headless. Check exact bits and legacy host speed before switching. See [checks](../agent-handoffs/fledge-apps-ieee-scalar.md).
