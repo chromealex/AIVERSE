@@ -136,7 +136,7 @@ int nemiMain(int, char**) {
     const std::string msl = rtReflectionKernelMsl(4096);
     CHECK(has(msl, "#include <metal_raytracing>") && has(msl, "kernel void cs_main(") &&
           has(msl, "intersection_query<triangle_data, instancing>") && has(msl, "[[buffer(11)]]") &&
-          has(msl, "constant NemiTextureTable& table [[buffer(10)]]") && has(msl, "get_committed_user_instance_id"));
+          has(msl, "constant TextureTable& table [[buffer(10)]]") && has(msl, "get_committed_user_instance_id"));
     CHECK(has(msl, "#define NEMI_TEXTURE_TABLE_CAPACITY 4096\n") && has(rtReflectionKernelGlsl(64), "#define NEMI_TEXTURE_TABLE_CAPACITY 64\n"));
     std::printf("rt_reflections_params: %d checks, %d failures\n", g_checks, g_errors);
     return g_errors ? 1 : 0;

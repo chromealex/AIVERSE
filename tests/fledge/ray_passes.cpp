@@ -315,8 +315,9 @@ void check(const char* name, uint32_t got, uint32_t want) {
 } // namespace
 
 int nemiMain(int, char**) { // the platform layer of nemi_runtime has main()
-    check("mirrors", mirrors(), 0xbaead6b0);
-    check("smooths", smooths(), 0xbe825ab8);
-    check("poses", poses(), 0x24cb130a);
+    check("smooths", smooths(), 0xc75cdbcf);
+    check("poses", poses(), 0x777d9189);
+    // Last, because its kernel has two buffers fewer than the C++ had since it is in Fledge: fewer calls that can be refused.
+    check("mirrors", mirrors(), 0xa6ddd13a);
     return failed != 0;
 }
