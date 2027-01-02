@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Move headless prefab validation into Fledge. Check native catalog fingerprints, static domain preflight, read-only inspector snapshots and rollback of references in registered ECS pools. See [checks](../agent-handoffs/fledge-apps-prefab-configs.md).
+
 Enable the local Fledge interpreter automatically for verified Income registries with the shipped twin. Enforce the factory pin and project inventory on reconfiguration and rebuild and retain explicit overrides. See [checks](../agent-handoffs/fledge-apps-income-auto-vm.md).
 
 Move the headless ECS scene residency fixture to scene_loading and retire the duplicate C++ pipeline once rollback, lease and publication checks agree. Keep the native backend worker tests. See [checks](../agent-handoffs/fledge-apps-scene-residency.md).

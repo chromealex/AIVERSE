@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/prefab_catalog_test.fdg",
+    "tests/fledge/modules/prefab_domains_test.fdg",
+    "tests/fledge/modules/prefab_inspector_test.fdg",
+    "docs/agent-handoffs/fledge-apps-prefab-configs.md",
     "docs/agent-handoffs/fledge-apps-income-auto-vm.md",
     "engine/scene/SceneResourcePipeline.h",
     "tests/ecs_scene_resource_pipeline_test.cpp",
