@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Move native headless command selection, offline reports and manifest planning to Fledge. Check command precedence, diagnostics, project loading and timing against the prior executable. See [checks](../agent-handoffs/fledge-apps-native-dispatch.md).
+
 Enable the pinned Strategy and Libraries sample installers with the deterministic Windows x64 generic kit. Verify changed factory inputs and compare against Windows C++ builds with the same registrations. See [checks](../agent-handoffs/fledge-apps-mingw-skirmish-factories.md).
 
 Compile the Windows x64 headless directly from a pinned host Fledge checkout with MinGW. Compare the resulting executable against the Windows C++ runner under Wine. See [checks](../agent-handoffs/fledge-apps-mingw-host-compiler.md).

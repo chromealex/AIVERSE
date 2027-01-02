@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_dispatch.py",
+    "docs/agent-handoffs/fledge-apps-native-dispatch.md",
     "docs/agent-handoffs/fledge-apps-mingw-skirmish-factories.md",
     "tests/tools/fledge_mingw_compare.py",
     "docs/agent-handoffs/fledge-apps-mingw-host-compiler.md",
