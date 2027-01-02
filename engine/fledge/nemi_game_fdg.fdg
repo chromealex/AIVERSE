@@ -19,6 +19,7 @@ use game/field_ops
 use game/game
 use game/game_core
 use game/grid_fields
+use game/arena_run
 use game/headless_bench
 use game/host_rules as host_templates
 use game/rule_scripts
@@ -350,9 +351,34 @@ fn _group_sample(n:int,tick,rate:long,mean,histogram:bool,words:[long],emit:fn(s
 	return result.line
 }
 
-// Native projects own both simulations and the rewind snapshot.
 @export(nemi_game_fdg_actor_mode) fn actor_mode(record,generate:bool) -> str = cli.actor_mode(record,generate)
 
+// World assets always come from the host's mounted ContentReader. A successful
+// empty read is distinct from a missing file. wall_loads.proven copies the bytes
+// before any further synchronous read, including during restore verification.
+fn _actor_asset(read_asset:fn(str,[long])->str,name:str) -> str! {
+	let status = [long(0)]
+	let bytes = read_asset(name,status)
+	if status[0]!=1 { fail("world: missing content") }
+	return bytes
+}
+
+@export(nemi_game_fdg_actor_arena) fn actor_arena(flags:HeadlessFlags,rules,map_,load,save:str,
+	read_asset:fn(str,[long])->str) -> str! {
+	let a = cli.usual("")
+	a.seed = flags.seed
+	a.max_seconds = long(flags.maxSeconds)
+	a.verify_restore = flags.verifyRestore
+	a.restore_at = long(flags.restoreAt)
+	a.restore_ticks = long(flags.restoreTicks)
+	a.planet_hpa = flags.planetHpa
+	a.load_file = load
+	a.save_file = save
+	a.save_at = long(flags.saveAt)
+	return arena_run.play_arena(a,rules,map_,name=>_actor_asset(read_asset,name),_read_report,_write_report)?
+}
+
+// Native grid projects own both simulations and the rewind snapshot.
 fn _actor_check(tick,ticks:long,prepare:fn()->bool,advance:fn(bool)->long,sum:fn(bool)->u64,rewind:fn()->bool) -> bool! {
 	if !prepare() { return false }
 	if !headless_clock.actor_verify(tick,ticks,advance,sum)? { return false }

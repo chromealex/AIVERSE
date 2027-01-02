@@ -193,8 +193,8 @@ def compare_game_direct(native, fledge, root):
                   flush=True)
 
 
-def compare_timeline(native, fledge, root):
-    project = write_project(root / "timeline", shared_documents())
+def compare_timeline(native, fledge, root, documents=None):
+    project = write_project(root / "timeline", shared_documents() if documents is None else documents)
     programs = (native, fledge)
     reference = run(root, native, project, 2)[0]
     assert reference[1] == "40", reference
@@ -229,6 +229,72 @@ def compare_timeline(native, fledge, root):
     print("actor timeline, cross-load, terminal boundaries and failed files passed")
 
 
+def compare_arena_host(native, fledge, root):
+    """Compare two native hosts across the GameCore world-space/grid boundary."""
+    root.mkdir()
+    docs = shared_documents()
+    actor = docs["rules.json"]["actor"]
+    docs["rules.json"] = {"actor": actor}
+    level = {key: docs["map.json"][key] for key in ("spawns", "colliders")}
+    level["players"] = [{"team": 1}, {"team": 2}]
+    docs["map.json"] = level
+    # The simulation installs the environment after actor setup, before sealing the save.
+    climate = {"grid": {"originX": 0, "originZ": 0, "width": 4, "height": 3,
+                        "cellSizeMeters": 2, "seed": 62}, "trackedFields": True,
+               "climate": {"baseTemperature": -8, "baseHumidity": 0.67}}
+    compare_timeline(native, fledge, root, {**docs, "map.json": {**level, "physis": climate}})
+    shared = root / "grid"
+    shared.mkdir()
+    compare_timeline(native, fledge, shared)
+
+    def case(name, rules=None, changes=None, *, args=(), expected=("0", "20"), error=None):
+        data = {**docs, "rules.json": {"actor": actor, **(rules or {})},
+                "map.json": {**level, **(changes or {})}}
+        project = write_project(root / name, data)
+        if error:
+            failures = []
+            for exe in (native, fledge):
+                proc = subprocess.run([exe, "--project", name, "--seed", "7", "--max-seconds", "1", *args],
+                                      cwd=root, text=True, capture_output=True, timeout=60)
+                assert proc.returncode == 2 and not proc.stdout and error in proc.stderr, (name, proc.stderr)
+                failures.append(proc.stderr)
+            assert failures[0] == failures[1], (name, failures)
+            return
+        results = [run(root, exe, project, 1, *args)[0] for exe in (native, fledge)]
+        assert results[0] == results[1] and results[0][:2] == expected, (name, results)
+        return results[0][2]
+
+    # In a pure arena the actor host wins over other factories. Unused sections
+    # are part of the content hash, but must not trigger registration or loading.
+    plain = case("plain")
+    foreign = {"nativeModules": [{"id": "foreign"}]}
+    types = {"types": {"hall": {"health": {"max": 10}}}}
+    size = {"size": [64, 48]}
+    for name, rules, changes in (
+            ("native", foreign, {}), ("scripts", {"scripts": ["unknown.lua"]}, {}),
+            ("voxel", {"voxelGame": {}}, {}), ("direct", {"fledgeRules": ["bench"]}, {}),
+            ("size_only", {}, size), ("types_only", types, {}), ("empty_colliders", {}, {"colliders": []})):
+        assert case(name, rules, changes) != plain, name
+    case("short", {"actor": {**actor, "roundTicks": 5}}, expected=("-1", "5"),
+         args=("--save", "late.fps", "--save-at", "1"))
+    assert not (root / "late.fps").exists()
+    case("defaults", {"actor": {}}, expected=("0", "60"))
+    case("bad_rate", {"actor": {"tickRate": 0}}, error="actor.tickRate: outside supported range")
+    case("empty_players", changes={"players": []}, error="actor: invalid player count")
+    case("empty_spawns", changes={"spawns": []}, error="actor.spawns: one spawn per player required")
+    case("generate", args=("--generate", "arena"), error="RTS map generation are not supported")
+    case("missing", args=("--map", "missing.json"), error="cannot open missing/missing.json")
+    case("non_world", types, {**size, "spawns": None}, error="does not run a world-space map")
+    case("shared_foreign", {**types, **foreign}, size, error="native module 'foreign': not compiled")
+    case("shared_array", {"types": [{"id": "hall"}]}, size, error="rules: no types defined")
+    # Explicit map selection must precede the grid decision in both directions.
+    case("to_grid", {**types, **foreign}, args=("--map", "../shared_foreign/map.json"),
+         error="native module 'foreign': not compiled")
+    assert case("to_arena", {**types, **foreign}, size, args=("--map", "../plain/map.json")) == case(
+        "no_override", {**types, **foreign})
+    print("native actor host, pure arena data, map overrides and shared factory boundaries passed")
+
+
 def compare(native, fledge, templates, root, shared=False):
     projects = [templates / n for n in ("fps_training", "fps_arena", "fps_tactical", "fps_survival", "racing")]
     if shared:
@@ -252,16 +318,19 @@ if __name__ == "__main__":
     for key in ("native", "fledge"):
         parser.add_argument(key, type=Path)
     parser.add_argument("templates", type=Path, nargs="?")
+    parser.add_argument("--arena-host", action="store_true", help="compare old and new native FPS hosts")
     parser.add_argument("--timeline", action="store_true", help="check the FPS clock without templates")
     parser.add_argument("--direct", action="store_true", help="check direct bench registrations without templates")
     parser.add_argument("--game-direct", action="store_true", help="cross-check shared game saves, AI and replays")
     parser.add_argument("--shared", action="store_true", help="also check a grid with two actors")
     args = parser.parse_args()
-    if not args.templates and (not (args.direct or args.timeline or args.game_direct) or args.shared):
-        parser.error("templates are required unless using --direct, --game-direct or --timeline")
+    if not args.templates and (not (args.direct or args.timeline or args.game_direct or args.arena_host) or args.shared):
+        parser.error("templates are required unless using --arena-host, --direct, --game-direct or --timeline")
     with tempfile.TemporaryDirectory() as tmp:
         if args.templates:
             compare(args.native.resolve(), args.fledge.resolve(), args.templates.resolve(), Path(tmp), args.shared)
+        if args.arena_host:
+            compare_arena_host(args.native.resolve(), args.fledge.resolve(), Path(tmp) / "arena_host")
         if args.timeline:
             compare_timeline(args.native.resolve(), args.fledge.resolve(), Path(tmp))
         if args.direct:
