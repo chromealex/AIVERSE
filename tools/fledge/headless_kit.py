@@ -21,6 +21,7 @@ ENGINE = ROOT / "engine/fledge"
 BUILDER = ROOT / "tools/fledge/build_battle.py"
 RELEASE = ROOT / "tools/release/release_assets.py"
 CODECS = ("std/lib/jpeg.c", "std/lib/png.c", "std/lib/stb.c", "std/lib/deflate.c")
+WINDOWS_CODECS = ("std/lib/pngsmall.c", "std/lib/deflate_compress.c")
 LICENSES = ("LICENSE", "THIRD-PARTY-NOTICES")
 VENDORS = ("vendor/libdeflate", "vendor/stb")
 REQUIRED = {"program.c", *CODECS, *LICENSES, "vendor/libdeflate/COPYING",
@@ -225,6 +226,8 @@ def interpreter_inputs(info, runtime):
 
 def identity(arch, mode, options, *, compiler=None, pin=None, runtime=None):
     info = metadata(arch, mode, options.app)
+    if options.target_platform:
+        info["platform"] = options.target_platform
     if runtime is not None:
         interpreter_inputs(info, runtime)
     catalog = options.catalog_project
@@ -265,16 +268,17 @@ def identity(arch, mode, options, *, compiler=None, pin=None, runtime=None):
     return info | project, flags
 
 
-def payload(directory):
+def payload(directory, target_platform=sys.platform):
+    required = REQUIRED | set(WINDOWS_CODECS) if target_platform == "win32" else REQUIRED
     result = {}
     for path in files(directory):
         name = path.relative_to(directory).as_posix()
         if name == "manifest.json":
             continue
-        if name not in REQUIRED and not name.startswith(("vendor/libdeflate/", "vendor/stb/")):
+        if name not in required and not name.startswith(("vendor/libdeflate/", "vendor/stb/")):
             raise KitError("unexpected kit file")
         result[name] = digest(path)
-    if not REQUIRED.issubset(result) or not (directory / "program.c").stat().st_size:
+    if not required.issubset(result) or not (directory / "program.c").stat().st_size:
         raise KitError("incomplete kit")
     return result
 
@@ -292,6 +296,9 @@ def create(directory, arch, mode, options):
     directory.parent.mkdir(parents=True, exist_ok=True)
     runtime = checkout if options.interpreter else None
     before, flags = identity(arch, mode, options, compiler=compiler, runtime=runtime)
+    if options.target_platform == "win32":
+        # Replay build IDs and path handling use Fledge's compile-time OS.
+        flags.extend(["--target-os", "windows"])
     if options.interpreter:
         flags.extend(["--interpreter", options.interpreter])
     # The compiler writes scratch data adjacent to its output. Only expose
@@ -304,7 +311,8 @@ def create(directory, arch, mode, options):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         directory.mkdir()
         program.rename(directory / "program.c")
-    for name in (*CODECS, *LICENSES):
+    codecs = CODECS + WINDOWS_CODECS if before["platform"] == "win32" else CODECS
+    for name in (*codecs, *LICENSES):
         target = directory / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(checkout / name, target, follow_symlinks=False)
@@ -315,7 +323,7 @@ def create(directory, arch, mode, options):
             shutil.copyfile(path, target)
     if before != identity(arch, mode, options, pin=before.get("catalog"), runtime=runtime)[0]:
         raise KitError("headless inputs changed during generation")
-    before["files"] = payload(directory)
+    before["files"] = payload(directory, before["platform"])
     release("scan-paths", "--root", ROOT, "--root", checkout, "--root", directory, directory)
     # No manifest on a failed or partial generation.
     with (directory / "manifest.json").open("x", encoding="utf-8", newline="\n") as out:
@@ -351,7 +359,7 @@ def verify(directory, arch, mode, options):
     for key, value in expected.items():
         if type(manifest[key]) is not type(value) or manifest[key] != value:
             raise KitError("stale or incompatible " + key)
-    if manifest["files"] != payload(directory):
+    if manifest["files"] != payload(directory, expected["platform"]):
         raise KitError("kit file mismatch")
 
 
@@ -366,6 +374,7 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--app", choices=("headless", "community"), default="headless")
     parser.add_argument("--arch", required=True, choices=("arm64", "x86_64"))
+    parser.add_argument("--target-platform", choices=("win32",), help="target Windows from a non-Windows producer")
     parser.add_argument("--mode", required=True, choices=("deterministic", "float"))
     parser.add_argument("--native-dir", type=Path, help="project native folder with Fledge installers")
     parser.add_argument("--pulse-v2", action="store_true", help="use the alternate Pulse test logic")
@@ -377,6 +386,12 @@ def main():
     parser.add_argument("--interpreter-runtime", type=Path, help="verify against a local Fledge runtime root")
     parser.add_argument("--manifest-sha256", help="expected manifest digest from the source distribution")
     args = parser.parse_args()
+    if args.target_platform == "win32":
+        if (args.app != "headless" or args.arch != "x86_64" or args.mode != "deterministic"
+                or args.pulse_v2 or any(value is not None for value in (
+                    args.native_dir, args.catalog_project, args.rules_project, args.rules, args.rules_map,
+                    args.interpreter, args.interpreter_runtime))):
+            parser.error("Windows kits require generic deterministic x86_64 headless")
     if args.command == "create" and args.manifest_sha256 is not None:
         parser.error("manifest digests are for verification only")
     if args.interpreter or args.interpreter_runtime:

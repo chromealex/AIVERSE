@@ -345,6 +345,7 @@ def main():
     parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic",
                         help="headless simulation number format")
     parser.add_argument("--emit-c-only", action="store_true", help="keep generated C for a standalone CMake target")
+    parser.add_argument("--target-os", choices=("windows",), help="target operating system of the emitted headless C")
     parser.add_argument("--target-arch", help="architecture of the CMake executable for replay compatibility")
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
     parser.add_argument("--rules", type=Path, help="Fledge register(s) module or JSON map-to-module index")
@@ -360,6 +361,8 @@ def main():
         parser.error("float mode requires --app headless, community, city or voxel-server")
     if args.emit_c_only and not args.release:
         parser.error("--emit-c-only requires --release")
+    if args.target_os and (not args.emit_c_only or args.app != "headless" or args.interpreter):
+        parser.error("--target-os requires standalone headless C without a host interpreter")
     if args.target_arch and not args.emit_c_only:
         parser.error("--target-arch requires --emit-c-only")
     if args.interpreter:
@@ -440,6 +443,8 @@ def main():
             output = folder / ("reference.exe" if os.name == "nt" else "reference")
             if args.target_arch:
                 flags.extend(("--target-arch", args.target_arch))
+            if args.target_os:
+                flags.extend(("--target-os", args.target_os))
         subprocess.run([compiler, "build", *flags, "main.fdg", "-o", output],
                        cwd=folder, env=env, check=True)
 

@@ -44,6 +44,12 @@ function(nemi_add_fledge_executable name program runtime)
     target_compile_options(${name} PRIVATE -w)
     target_link_libraries(${name} PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
     if(WIN32)
+        # MinGW retains the small PNG encoder even in unoptimized programs.
+        target_sources(${name} PRIVATE "${_lib}/pngsmall.c" "${_lib}/deflate_compress.c")
+        if(NEMI_PORTABLE_PATHS)
+            # External kits can live outside both the source and build trees.
+            target_compile_options(${name} PRIVATE "-ffile-prefix-map=${runtime}/=fledge/")
+        endif()
         target_link_libraries(${name} PRIVATE ws2_32)
         target_link_options(${name} PRIVATE -Wl,--stack,8388608)
     endif()

@@ -1,7 +1,8 @@
 # The same project and executable as the desktop build. There is no C++
 # compiler here, so fail configuration if the project needs the native host.
-if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|Windows|Linux)$" OR CMAKE_CROSSCOMPILING)
-    message(FATAL_ERROR "NEMI_HEADLESS_ONLY requires a native desktop build")
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|Windows|Linux)$"
+   OR (CMAKE_CROSSCOMPILING AND NOT (MINGW AND WIN32 AND NEMI_FLEDGE_HEADLESS_KIT)))
+    message(FATAL_ERROR "NEMI_HEADLESS_ONLY requires a native desktop build or a Windows x64 MinGW kit")
 endif()
 set(NEMI_DESKTOP ON)
 set(NEMI_BUILD_HEADLESS ON)

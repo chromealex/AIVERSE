@@ -85,8 +85,14 @@ else:
         assert Path(library).read_bytes() == b"local script host"
         assert Path(os.environ["LIBRARY_PATH"].split(os.pathsep)[0]).resolve() == Path.cwd()
         label = " interpreter"
-    assert sys.argv[1:6] == ["build", "--release", "--feature", "float", "--target-arch"]
-    assert sys.argv[6] in os.getenv("TEST_KIT_ARCH","x86_64").split(";") and sys.argv[7] == "main.fdg"
+    if os.getenv("TEST_KIT_MODE", "float") == "float":
+        assert sys.argv[3:5] == ["--feature", "float"]
+        del sys.argv[3:5]
+    assert sys.argv[1:4] == ["build", "--release", "--target-arch"]
+    if os.getenv("TEST_KIT_TARGET") == "win32":
+        assert sys.argv[5:7] == ["--target-os", "windows"]
+        del sys.argv[5:7]
+    assert sys.argv[4] in os.getenv("TEST_KIT_ARCH","x86_64").split(";") and sys.argv[5] == "main.fdg"
     assert Path("locked").exists() and Path("main.fdg").read_text() == "test entry"
     assert "nemi-1.2.3|test_pin|" in Path("standalone_build.fdg").read_text()
     if Path("game/income_typed.fdg").exists():
@@ -94,7 +100,7 @@ else:
     if Path("project_ai.fdg").read_text() == "policy":
         assert Path("project_native.fdg").read_text() == "install"
         assert Path("decision.fdg").read_text() == "plan"
-    Path(os.environ["FLEDGE_EMIT_C"]).write_text("/* "+sys.argv[6]+label+" */ int main(void){return 0;}")
+    Path(os.environ["FLEDGE_EMIT_C"]).write_text("/* "+sys.argv[4]+label+" */ int main(void){return 0;}")
 """)
         self.compiler.chmod(0o755)
         self.call("create")
@@ -103,6 +109,8 @@ else:
         env = dict(os.environ, FLEDGE_HOME=str(self.root / "empty"))
         env["FLEDGE"] = str(self.compiler if cmd == "create" else self.root / "missing")
         env["TEST_KIT_ARCH"] = arch
+        env["TEST_KIT_MODE"] = mode
+        env["TEST_KIT_TARGET"] = "win32" if "--target-platform" in flags else ""
         result = subprocess.run([sys.executable, "-B", self.repo / "tools/fledge/headless_kit.py",
                                  cmd, self.kit, "--arch", arch, "--mode", mode, *flags],
                                 capture_output=True, text=True, env=env, timeout=90)
@@ -110,6 +118,101 @@ else:
         self.assertNotIn(str(self.root), output)
         self.assertNotIn("Traceback", output)
         self.assertEqual(result.returncode == 0, success, output)
+
+    def test_win32(self):
+        windows = ("--target-platform", "win32")
+        codecs = {"std/lib/pngsmall.c": b"/* small PNG */", "std/lib/deflate_compress.c": b"/* deflate encoder */"}
+        for name, content in codecs.items():
+            (self.checkout / name).write_bytes(content)
+
+        # Compare like-for-like output. Having the extra codecs in the
+        # checkout must not change the default host kit's inventory.
+        self.kit = host = self.root / "host"
+        self.call("create", mode="deterministic")
+        self.call(mode="deterministic")
+        self.call(mode="deterministic", flags=windows, success=False)
+        local = json.loads((host / "manifest.json").read_bytes())
+        self.assertEqual(local["platform"], sys.platform)
+        for name in codecs:
+            self.assertNotIn(name, local["files"])
+            self.assertFalse((host / name).exists())
+        self.kit = target = self.root / "win32"
+        self.call("create", mode="deterministic", flags=windows)
+        manifest = target / "manifest.json"
+        raw = manifest.read_bytes()
+        info = json.loads(raw)
+        self.assertEqual((info["platform"], info["arch"], info["mode"]), ("win32", "x86_64", "deterministic"))
+        self.assertEqual(info["files"], local["files"] | {
+            name: hashlib.sha256(content).hexdigest() for name, content in codecs.items()})
+
+        native = self.root / "game/native"
+        native.mkdir(parents=True)
+        (native / "project_native.fdg").write_text("install")
+        library = self.root / ("libnemi_script.dylib" if sys.platform == "darwin" else "libnemi_script.so")
+        library.write_bytes(b"local script host")
+        for label, arch, mode, flags in (
+                ("cpu", "arm64", "deterministic", ()),
+                ("float", "x86_64", "float", ()),
+                ("community", "x86_64", "deterministic", ("--app", "community")),
+                ("catalog", "x86_64", "deterministic", ("--catalog-project", native.parent)),
+                ("project", "x86_64", "deterministic", ("--native-dir", native)),
+                ("pulse", "x86_64", "deterministic", ("--pulse-v2",)),
+                ("rules", "x86_64", "deterministic", ("--rules", native / "project_native.fdg",
+                                                        "--rules-project", native.parent)),
+                ("interpreter", "x86_64", "deterministic", ("--interpreter", library))):
+            with self.subTest(binding=label):
+                self.kit = self.root / ("reject-" + label)
+                self.call("create", arch=arch, mode=mode, flags=windows + flags, success=False)
+                self.assertFalse((self.kit / "manifest.json").exists())
+                self.kit = target
+                if label == "interpreter":
+                    flags = ("--interpreter-runtime", self.checkout)
+                self.call(arch=arch, mode=mode, flags=windows + flags, success=False)
+
+        for name in codecs:
+            with self.subTest(missing_source=name):
+                source = self.checkout / name
+                saved = source.rename(self.root / source.name)
+                self.kit = self.root / ("missing-" + source.name)
+                self.call("create", mode="deterministic", flags=windows, success=False)
+                self.assertFalse((self.kit / "manifest.json").exists())
+                saved.rename(source)
+
+        self.checkout.rename(self.root / "offline")
+        self.kit = target
+        self.call(mode="deterministic", flags=windows)
+        self.call(mode="deterministic", success=False)
+        manifest.write_text(json.dumps(dict(info, platform=sys.platform)))
+        self.call(mode="deterministic", flags=windows, success=False)
+        manifest.write_bytes(raw)
+        for name, content in codecs.items():
+            with self.subTest(payload=name):
+                path = target / name
+                self.assertEqual(path.read_bytes(), content)
+                path.write_bytes(content[:-1] + b"!")
+                self.call(mode="deterministic", flags=windows, success=False)
+                path.write_bytes(content)
+                saved = path.rename(self.root / path.name)
+                self.call(mode="deterministic", flags=windows, success=False)
+                # Removing the matching hash must not make a required file optional.
+                incomplete = json.loads(raw)
+                del incomplete["files"][name]
+                manifest.write_text(json.dumps(incomplete))
+                self.call(mode="deterministic", flags=windows, success=False)
+                manifest.write_bytes(raw)
+                saved.rename(path)
+                self.call(mode="deterministic", flags=windows)
+                # A non-Windows consumer should still reject the extra file
+                # even if its digest is explicitly listed in the manifest.
+                self.kit = host
+                (host / name).write_bytes(content)
+                extra = dict(local, files=local["files"] | {name: info["files"][name]})
+                (host / "manifest.json").write_text(json.dumps(extra))
+                self.call(mode="deterministic", success=False)
+                (host / name).rename(self.root / ("extra-" + path.name))
+                (host / "manifest.json").write_text(json.dumps(local))
+                self.call(mode="deterministic")
+                self.kit = target
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
     def test_universal_catalog(self):

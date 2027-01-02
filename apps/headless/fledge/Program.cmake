@@ -185,7 +185,21 @@ if(NOT _nemi_headless_kit)
     include("${CMAKE_CURRENT_LIST_DIR}/Community.cmake")
     nemi_add_community("")
 endif()
-if(NEMI_BUILD_TESTS)
+if(NEMI_BUILD_TESTS AND CMAKE_CROSSCOMPILING)
+    # Pass the full emulator command to the replay check. The other tests
+    # run entirely on the build host.
+    add_test(NAME fledge_headless_kit_verify COMMAND ${_nemi_kit_verify})
+    if(EXISTS "${NEMI_TEMPLATES_DIR}/skirmish/game.json")
+        add_test(NAME fledge_headless_mingw COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_mingw.py"
+            --kit "${_nemi_headless_kit}" --templates "${NEMI_TEMPLATES_DIR}")
+    endif()
+    if(CMAKE_CROSSCOMPILING_EMULATOR AND EXISTS "${PROJECT_SOURCE_DIR}/examples/projectiles/game.json")
+        add_test(NAME fledge_headless_mingw_projectiles COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_mingw.py"
+            --run ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:nemi_headless>)
+    endif()
+elseif(NEMI_BUILD_TESTS)
     if(NEMI_FLEDGE_INTERPRETER)
         set(_kit_runtime_args)
         if(_nemi_headless_kit)
