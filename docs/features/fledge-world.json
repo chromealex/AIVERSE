@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/computer_player_tactics.fdg",
+    "tests/fledge/modules/planet_footprint_test.fdg",
     "engine/fledge/game/planet_sight.fdg",
     "engine/fledge/game/vision.fdg",
     "docs/fledge/apps.md",
