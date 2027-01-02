@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_interpreter_rules.py",
+    "docs/agent-handoffs/fledge-apps-interpreter-rules.md",
     "engine/ui/fledge/menus.fdg",
     "engine/ui/fledge/generated/nemi_menus_fdg.c",
     "tests/fledge/game_menus.cpp",
