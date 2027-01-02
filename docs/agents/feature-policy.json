@@ -1374,7 +1374,7 @@
       },
       "api_paths": [
         "engine/render/RtMaterials.h",
-        "engine/render/RtHitShading.h",
+        "engine/render/shaders/ray_things.fdg",
         "engine/render/SurfaceGBuffer.h"
       ]
     },
@@ -1403,7 +1403,7 @@
       },
       "api_paths": [
         "engine/render/RtReflections.h",
-        "engine/render/RtReflectionShaders.h",
+        "engine/render/shaders/ray_mirror.fdg",
         "engine/render/QualityGovernor.h",
         "engine/gfx/GpuTier.h",
         "engine/render/PrismaData.h"
@@ -1445,7 +1445,7 @@
       },
       "api_paths": [
         "engine/render/RtReflections.h",
-        "engine/render/RtReflectionShaders.h",
+        "engine/render/shaders/ray_mirror.fdg",
         "engine/render/shaders/prisma_rays.fdg",
         "engine/render/PrismaData.h",
         "engine/render/Renderer3D.h"

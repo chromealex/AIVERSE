@@ -12,7 +12,7 @@ namespace nemi::client {
 inline void applyHostShaderDefines(render::Renderer3D& renderer, gfx::Device& device) {
     std::string glslPrelude;
     // GLES / WebGL: these hosts never set a static light grid, so its GLSL stays out of every lit program
-    // (LightShaders.h NEMI_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
+    // (lamp_light.fdg NEMI_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
     // without; Galaxy J5 2017 lost the WebGL context during those builds. NEMI_LIGHT_GRID=1 keeps it.
     // Vulkan on a mobile GPU takes the same mobile GLSL path (Renderer3D::mobileGlslBackend): the Vulkan
     // backend applies this prelude too. Galaxy A05s Vulkan ran at a quarter of the GLES rate without it.

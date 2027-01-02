@@ -10,7 +10,6 @@
 #include "Renderer3D.h"
 #include "CameraCaptureViews.h"
 #include "ModelVisibility.h"
-#include "ReflectionProbeShaders.h"
 #include "shaders/generated/probe_filter.h"
 #include <chrono>
 #include <cstring>

@@ -46,7 +46,7 @@ bool Renderer3D::setDynamicGiOverlay(const GiMainGpuBridge& bridge) {
     if (!std::isfinite(config.spacing) || config.spacing<=0 ||
         config.nx<1 || config.ny<1 || config.nz<1)
         return false;
-    // U6 layout: three float4 per cascade (GiDynamicShaders.h); the cascade
+    // U6 layout: three float4 per cascade (probe_boxes.fdg); the cascade
     // count rides in cascade 0's ring.w.
     dynamicGiUniforms_={};
     const int cascades=std::clamp(bridge.cascadeCount(),1,3);

@@ -993,8 +993,7 @@
       "gameReady": "В main с интеграцией integration/rt-20261129 (museum/ssr, museum/probes, rt/accel, rt/materials, rt/reflections, rt/denoise, освещение в точке попадания). Проверено только на Linux lavapipe (Vulkan, программный ray query). MSL (RT-ядро, денойзер, пробы, 4-выходной G-буфер) не компилировался: нужен первый прогон на Mac до релиза. Нет в попаданиях: SH проб на объект, локальный туман PRISMA; в помещениях нужен shadowRays. rt/shading-complete (ветка): стекло и прозрачные в отражениях (до 4 слоёв), альфа-тест, свет LumaWeave и AO в попадании (музей зал 4 с SSAO: RT/растр 1.05), теневые лучи ламп на Metal, ступени качества с гистерезисом и пресеты; MSL не компилировался; LumaWeave в попадании проверен пакетом без экранного прохода LumaWeave. rt/dynamic-geometry: персонажи (скиннинг, морфы, baked, VIVID), террейн RTS (грубый LOD, цвет вершин), деревья и трава (rtFoliage) в TLAS, проверено на lavapipe; MSL-ядро поз не компилировалось; baked-клипы и поток VIVID (только Metal) без GPU-теста.",
       "code": [
         "engine/render/RtReflections.h",
-        "engine/render/RtReflectionShaders.h",
-        "engine/render/RtReflectionShadersMetal.h",
+        "engine/render/shaders/ray_mirror.fdg",
         "engine/render/shaders/prisma_rays.fdg",
         "engine/render/RtDenoise.h",
         "engine/render/RtScene.h",
@@ -1028,7 +1027,7 @@
         "engine/render/MaterialSubsurface.h",
         "engine/render/SubsurfaceShaders.h",
         "engine/assets/materials/subsurface-presets.json",
-        "engine/render/RtHitShading.h"
+        "engine/render/shaders/ray_things.fdg"
       ]
     }
   ],

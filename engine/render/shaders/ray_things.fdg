@@ -1,0 +1,212 @@
+// What a ray of the graphics card meets: the things of a scene with their materials (engine/render/RtMaterials.h), read from the same buffers
+// that draw them. `most` is how many things and materials there are. The pictures of all materials are one table.
+
+use colour
+use model_inner
+
+const NO_PICTURE = 4294967295
+
+// Flags of a material
+const CUT = 2
+const ALONE = 8 // shows its colour without light
+const PAINTED = 32 // the corners have colours
+const LINEAR_BASE = 64
+const LINEAR_GLOW = 128
+const TWO_CHANNELS = 256 // normals without z
+
+const PLAIN_MESH = 2 // flag of a thing: 28 bytes for each corner, without uv and tangent
+const CLEAR = 2 // class of things that one sees through
+
+struct Material {
+	base: vec4
+	glow: vec4 // w: with less alpha than this a place is left out
+	form: vec4 // metallic, roughness, strength of the normals, strength of the occlusion
+	maps: uvec4 // colour; normals; occlusion, roughness and metal; glow
+	place: vec4 // of the pictures: moved by, scale
+	turn: float
+	flags: u32
+	unused_a: u32
+	unused_b: u32
+	inner: model_inner.Inner
+}
+
+struct Thing {
+	normal_x: vec4 // rows of the matrix for normals
+	normal_y: vec4
+	normal_z: vec4
+	tint: vec4
+	corners: buffer_address
+	indices: buffer_address
+	material: u32
+	classes: u32
+	first: u32
+	count: u32
+	base: u32
+	stride: u32
+	flags: u32
+	unused: u32
+}
+
+struct Hit {
+	found: bool
+	t: float
+	thing: u32
+	triangle: u32
+	at: vec2
+	front: bool
+}
+
+struct Corner {
+	n: vec3
+	uv: vec2
+	tangent: vec4
+	paint: vec4
+}
+
+struct Surface {
+	base: vec3
+	alpha: float
+	n: vec3
+	metallic: float
+	rough: float
+	glow: vec3
+	open: float // how much of the light from everywhere arrives
+	inner: model_inner.Inner
+	goes_on: bool // false: it only shows its colour, and mirrors nothing by rays
+}
+
+// The one place that reads the table.
+fn picture(table: texture2d, s: sampler, i: u32, uv: vec2, level: float) -> vec4 { return sample_level(table, s, uv, level) }
+
+fn has(flags, flag: u32) -> bool { return (flags&flag)!=0 }
+
+// Where the numbers of corner k of a triangle begin.
+fn corner_at(thing: Thing, triangle, k: u32) -> u32 { return (thing.base+load_u32(thing.indices, thing.first+triangle*3+k))*(thing.stride/4) }
+
+fn paint_of(word: u32) -> vec4 { return vec4(float(word&255), float((word>>8)&255), float((word>>16)&255), float(word>>24))/255.0 }
+
+fn corner_of(thing: Thing, triangle: u32, at: vec2) -> Corner {
+	let plain = has(thing.flags, PLAIN_MESH)
+	var c = Corner { n: vec3(0.0), uv: vec2(0.0), tangent: vec4(0.0), paint: vec4(0.0) }
+	for k in 0..3 {
+		let w = select(select(at.y, at.x, k==1), 1.0-at.x-at.y, k==0)
+		let i = corner_at(thing, triangle, u32(k))
+		c.n += w*vec3(load_float(thing.corners, i+3), load_float(thing.corners, i+4), load_float(thing.corners, i+5))
+		if plain {
+			c.paint += w*paint_of(load_u32(thing.corners, i+6))
+		} else {
+			c.uv += w*vec2(load_float(thing.corners, i+6), load_float(thing.corners, i+7))
+			c.tangent += w*vec4(load_float(thing.corners, i+8), load_float(thing.corners, i+9), load_float(thing.corners, i+10), load_float(thing.corners, i+11))
+			c.paint += w*paint_of(load_u32(thing.corners, i+12))
+		}
+	}
+	if dot(c.n, c.n)<0.000000000001 { c.n = vec3(0.0, 1.0, 0.0) }
+	if dot(c.tangent.xyz, c.tangent.xyz)<0.000000000001 { c.tangent = vec4(1.0, 0.0, 0.0, 1.0) }
+	c.tangent = vec4(c.tangent.xyz, select(1.0, -1.0, c.tangent.w<0.0))
+	return c
+}
+
+fn uv_of(thing: Thing, triangle: u32, at: vec2) -> vec2 {
+	if has(thing.flags, PLAIN_MESH) { return vec2(0.0) }
+	var uv = vec2(0.0)
+	for k in 0..3 {
+		let i = corner_at(thing, triangle, u32(k))
+		uv += select(select(at.y, at.x, k==1), 1.0-at.x-at.y, k==0)*vec2(load_float(thing.corners, i+6), load_float(thing.corners, i+7))
+	}
+	return uv
+}
+
+fn place_of(thing: Thing, triangle, k: u32) -> vec3 {
+	let i = corner_at(thing, triangle, k)
+	return vec3(load_float(thing.corners, i), load_float(thing.corners, i+1), load_float(thing.corners, i+2))
+}
+
+// Whether the numbers of a hit can be read. A thing that was not accepted, or is not written yet, is left out: on an Apple M3 its addresses
+// stopped the whole device.
+fn can_read(things: [Thing], most: uvec2, row, triangle: u32) -> bool {
+	if row>=most.x { return false }
+	let thing = things[row]
+	return thing.material<most.y&&!is_null(thing.corners)&&!is_null(thing.indices)&&thing.stride>=28&&triangle<thing.count/3
+}
+
+fn turned(thing: Thing, n: vec3) -> vec3 { return vec3(dot(thing.normal_x.xyz, n), dot(thing.normal_y.xyz, n), dot(thing.normal_z.xyz, n)) }
+
+// The side of a triangle from the order of its corners, counter-clockwise from the front. What the query says is not used: an Apple M3 took
+// the outside of things for their back.
+fn is_front(thing: Thing, triangle: u32, way: vec3) -> bool {
+	if thing.material==NO_PICTURE||is_null(thing.corners) { return true }
+	let a = place_of(thing, triangle, 0)
+	return dot(turned(thing, cross(place_of(thing, triangle, 1)-a, place_of(thing, triangle, 2)-a)), way)<=0.0
+}
+
+fn uv_in(m: Material, uv: vec2) -> vec2 {
+	let c = cos(m.turn)
+	let s = sin(m.turn)
+	let p = uv*m.place.zw
+	return vec2(c*p.x+s*p.y, c*p.y-s*p.x)+m.place.xy
+}
+
+// Whether a place of a material with holes is there.
+fn is_there(table: texture2d, pictures_sampler: sampler, m: Material, thing: Thing, triangle: u32, at: vec2) -> bool {
+	if !has(m.flags, CUT) { return true }
+	var alpha = m.base.w*thing.tint.w
+	if m.maps.x!=NO_PICTURE { alpha = alpha*picture(table, pictures_sampler, m.maps.x, uv_in(m, uv_of(thing, triangle, at)), 0.0).w }
+	return alpha>=m.glow.w
+}
+
+fn surface_of(table: texture2d, pictures_sampler: sampler, m: Material, thing: Thing, c: Corner, front: bool) -> Surface {
+	let uv = uv_in(m, c.uv)
+	var base = m.base
+	if m.maps.x!=NO_PICTURE {
+		let t = picture(table, pictures_sampler, m.maps.x, uv, 0.0)
+		if has(m.flags, LINEAR_BASE) { base = base*vec4(clamp(t.rgb, 0.0, 1.0), t.a) } else { base = base*vec4(colour.from_srgb(t.rgb), t.a) }
+	}
+	if has(m.flags, PAINTED) { base = vec4(base.rgb*c.paint.rgb, base.a) }
+	base = base*thing.tint
+	var n = normalize(turned(thing, c.n))
+	if !front { n = -n }
+	if m.maps.y!=NO_PICTURE {
+		// The tangent by the matrix of normals: right for turned and evenly scaled things.
+		let along = normalize(turned(thing, c.tangent.xyz))
+		let t = normalize(along-n*dot(n, along))
+		let fine = picture(table, pictures_sampler, m.maps.y, uv, 0.0).xyz*2.0-1.0
+		let up = select(fine.z, sqrt(max(0.0, 1.0-dot(fine.xy, fine.xy))), has(m.flags, TWO_CHANNELS))
+		n = normalize(t*(fine.x*m.form.z)+cross(n, t)*(c.tangent.w*fine.y*m.form.z)+n*up)
+	}
+	var form = vec3(1.0, m.form.y, m.form.x)
+	if m.maps.z!=NO_PICTURE {
+		let t = picture(table, pictures_sampler, m.maps.z, uv, 0.0)
+		form = vec3(mix(1.0, t.r, m.form.w), form.y*t.g, form.z*t.b)
+	}
+	var glow = m.glow.rgb
+	if m.maps.w!=NO_PICTURE {
+		let t = picture(table, pictures_sampler, m.maps.w, uv, 0.0).rgb
+		if has(m.flags, LINEAR_GLOW) { glow = glow*max(t, vec3(0.0)) } else { glow = glow*colour.from_srgb(t) }
+	}
+	var s = Surface { base: base.rgb, alpha: base.a, n: n, metallic: clamp(form.z, 0.0, 1.0), rough: clamp(form.y, 0.045, 1.0), glow: glow, open: form.x, inner: m.inner, goes_on: !has(m.flags, ALONE) }
+	if has(m.flags, ALONE) {
+		s.glow = s.glow+s.base
+		s.base = vec3(0.0)
+		s.inner.colour = vec4(0.0)
+		s.inner.thin = vec4(0.0)
+	}
+	return s
+}
+
+// The nearest thing of these classes along a ray, or with `any` whether there is one.
+fn trace(scene: acceleration_structure, materials: [Material], things: [Thing], most: uvec2, table: texture2d, pictures_sampler: sampler, from, way: vec3, far: float, classes: u32, any: bool) -> Hit {
+	var flags = u32(0)
+	if any { flags = 4 } // the first one ends it
+	var q = ray_query(scene, from, way, 0.0, far, flags, classes)
+	while ray_proceed(q) {
+		let c = ray_candidate(q)
+		if c.kind==1&&can_read(things, most, c.instance_custom_index, c.primitive_index) {
+			let thing = things[c.instance_custom_index]
+			if is_there(table, pictures_sampler, materials[thing.material], thing, c.primitive_index, c.barycentrics) { ray_confirm(q) }
+		}
+	}
+	let h = ray_committed(q)
+	var hit = Hit { found: h.kind==1&&can_read(things, most, h.instance_custom_index, h.primitive_index), t: h.t, thing: h.instance_custom_index, triangle: h.primitive_index, at: h.barycentrics, front: true }
+	if hit.found&&!any { hit.front = is_front(things[hit.thing], hit.triangle, way) }
+	return hit
+}

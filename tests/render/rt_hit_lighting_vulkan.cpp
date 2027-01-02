@@ -1,7 +1,7 @@
 // RT reflection hit lighting = raster lighting (integration/rt-20261129). A closed room lit by ONE point
 // lamp (static light grid as in the museum; no sun, near-black sky/ground), a mirror floor and a matte grey back wall, Vulkan ray query (lavapipe;
 // exit 77 = SKIP). The wall pixel rasterized directly and the same wall point seen in the floor mirror (ray
-// hit shaded by RtReflectionShaders.h with the raster dynLight / light map / grid data) must match within 15 %
+// hit shaded by ray_mirror.fdg with the raster dynLight / light map / grid data) must match within 15 %
 // in mean linear luminance. The same comparison without hit lighting (the lamp ignored at hits) is reported
 // to show what the hit lighting fixes.
 #include "engine/gfx/vulkan/Vulkan.h"

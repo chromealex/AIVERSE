@@ -1,6 +1,6 @@
 // Lighting passes (lighting agent). Planar water reflection: on the High light tier, the opaque meshes, models and
 // light glows are drawn once more, mirrored in the water plane, into a half-resolution target that
-// the lit shader blends over the water (LightShaders.h, waterReflect). Terrain (custom renderers)
+// the lit shader blends over the water (lamp_light.fdg, waterReflect). Terrain (custom renderers)
 // and effects are skipped: a riverbed mirrored above the surface would cover everything, and the
 // sky colour behind the objects reads as the reflected sky anyway.
 #include "Renderer3D.h"

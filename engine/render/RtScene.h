@@ -60,7 +60,7 @@ const char* rtDebugViewName(RtDebugView view);
 // "off", "instance", "distance", "mask", "primitive"; false for anything else.
 bool parseRtDebugView(std::string_view text, RtDebugView& out);
 
-// Vertex layouts the hit shader can read (RtHitShading.h / RtReflectionShaders.h).
+// Vertex layouts the hit shader can read (ray_things.fdg / ray_mirror.fdg).
 // Mesh: position, normal, RGBA8 colour at offsets 0 / 12 / 24 of any stride >= 28 (MeshVertex,
 // terrain chunk vertices and other custom layouts with that prefix).
 enum class RtVertexLayout : uint8_t { Model = 0, Mesh = 1 };
@@ -73,7 +73,7 @@ enum class RtSourceClass : uint8_t { General = 0, Foliage = 1 };
 // Why a source is in the scene (diagnostics: renderbench rayTracing.instanceList, rt/phantoms).
 enum class RtSourceOrigin : uint8_t { Unknown = 0, DrawModel = 1, Registered = 2, DrawMesh = 3, Terrain = 4 };
 const char* rtSourceOriginName(RtSourceOrigin origin);
-// Colour of TLAS row `row` in the instance debug views (RtDebugShaders hashColor(custom + 1), the reflection
+// Colour of TLAS row `row` in the instance debug views (ray_view.fdg colour_of(custom + 1), the reflection
 // kernel's instance debug): 8-bit sRGB-agnostic values in [0, 1] as written to the view.
 inline void rtDebugInstanceColor(uint32_t row, float rgb[3]) {
     uint32_t v = row + 1u;
@@ -269,7 +269,7 @@ private:
 };
 
 // Full-screen debug view of a scene TLAS (inline ray query compute + display blit).
-// Vulkan: GLSL GL_EXT_ray_query; Metal: <metal_raytracing> kernel (RtDebugShadersMetal.h).
+// Vulkan: GLSL GL_EXT_ray_query; Metal: <metal_raytracing>; both from engine/compute/shaders/ray_view.fdg.
 class RtDebugPass {
 public:
     ~RtDebugPass();

@@ -29,7 +29,7 @@ size_t dirtyRecords(const std::vector<RtRange>& ranges) {
 } // namespace
 
 int main() {
-    // ---- ABI: field offsets mirrored by RtHitShading.h (std430 / MSL).
+    // ---- ABI: field offsets mirrored by ray_things.fdg (std430 / MSL).
     CHECK(sizeof(RtMaterialGpu) == 176 && alignof(RtMaterialGpu) == 16 && offsetof(RtMaterialGpu, subsurface) == 96);
     CHECK(offsetof(RtMaterialGpu, emissive) == 16 && offsetof(RtMaterialGpu, alphaCutoff) == 28);
     CHECK(offsetof(RtMaterialGpu, metallic) == 32 && offsetof(RtMaterialGpu, baseTex) == 48);

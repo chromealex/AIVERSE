@@ -958,7 +958,7 @@ def build(with_strata=True):
             # 208 px faces: the tall block's shadow falls far across the red wall (grazing, magnified
             # texels); the static light grid budget (museum_check.py) still holds. sourceRadius 0.35: the
             # ceiling fixture is a panel, not a point - its baked shadow is sharp at the contact and soft away
-            # from it (PCSS in LightShaders.h gridVisibility). Only a little weaker (9 -> 8): it is also the
+            # from it (PCSS in lamp_light.fdg gridVisibility). Only a little weaker (9 -> 8): it is also the
             # dynamic GI's bounce source (the red / green bleeding); the ceiling LED lines (below) add light
             # along the room, so it no longer reads as one central hotspot.
             lights.append(dict(position=W(17.5, 3.55, 0), color=[1.0, 0.92, 0.82], radius=12, intensity=8.0,

@@ -51102,7 +51102,7 @@ tn_str * v11;
 tn_str * v12;
 S_game_data_Composed * v13;
 tn_str * t_1;
-static const struct { int32_t len; char d[6]; } s_2 = { 5, { 109,97,99,111,115,0 } };
+static const struct { int32_t len; char d[6]; } s_2 = { 5, { 108,105,110,117,120,0 } };
 static const struct { int32_t len; char d[8]; } s_3 = { 7, { 119,105,110,100,111,119,115,0 } };
 uint8_t t_4 = ((uint8_t)tn_streq(((tn_str *)&s_2), ((tn_str *)&s_3)));
 switch (t_4) {

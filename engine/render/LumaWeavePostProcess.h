@@ -938,7 +938,7 @@ public:
     bool wantsSpecularGBuffer() const override {
         return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
     }
-    // RT reflection hits are lit by the published LumaWeave lights too (RtReflectionShaders.h rtrLumaLights):
+    // RT reflection hits are lit by the published LumaWeave lights too (ray_mirror.fdg rtrLumaLights):
     // the frame carries this view's packet while LumaWeave is on and has sources.
     void acceptRayTracing(const RtFrameResources& frame) override {
         if(hybridNativeRequested_||nativeAoPending())hybridNativeScene_=frame;

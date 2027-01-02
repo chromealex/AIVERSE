@@ -1,4 +1,4 @@
-// CPU reference matching the four-probe tetrahedral interpolation in GiDynamicShaders.h.
+// CPU reference matching the four-probe tetrahedral interpolation in probe_boxes.fdg.
 // Used by tests and optional software validation, never for authoritative ECS state.
 // The code is Fledge: engine/fledge/gi_bounce.fdg.
 #pragma once

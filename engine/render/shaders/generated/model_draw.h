@@ -3720,32 +3720,11 @@ vec3 probe_light(highp sampler2D probes_1, int first_1, vec4 n_1) {
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_MODEL_ENVIRONMENT))
-vec2 sky_picture_thrown_back(highp sampler2D sky_1, float facing_1, float rough_1, vec2 other_1) {
+vec2 thrown_back(highp sampler2D sky_1, float facing_1, float rough_1, vec2 other_1) {
     ivec2 all_1 = ivec2(uvec2(textureSize(sky_1, 0).xy));
     vec4 _e27 = textureLod(sky_1, vec2(vec2(((1.0 + (clamp(facing_1, 0.0, 1.0) * 128.0)) / 130.0), ((331.0 + (clamp(rough_1, 0.0, 1.0) * 128.0)) / 460.0))), 0.0);
     vec2 found_1 = _e27.xy;
     return (((all_1.x == 130) && (all_1.y == 460)) ? found_1 : other_1);
-}
-#endif
-
-#if ((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))) || (defined(MATERIAL_PALETTE))
-vec4 row(S20_Rooms rooms_1, int i_1) {
-    if ((i_1 < 4)) {
-        return rooms_1.rows_a[i_1];
-    }
-    if ((i_1 < 8)) {
-        return rooms_1.rows_b[(i_1 - 4)];
-    }
-    if ((i_1 < 12)) {
-        return rooms_1.rows_c[(i_1 - 8)];
-    }
-    if ((i_1 < 16)) {
-        return rooms_1.rows_d[(i_1 - 12)];
-    }
-    if ((i_1 < 20)) {
-        return rooms_1.rows_e[(i_1 - 16)];
-    }
-    return rooms_1.rows_f[(i_1 - 20)];
 }
 #endif
 
@@ -3779,74 +3758,99 @@ vec3 room_probes_band(vec4 head_1, highp sampler2D pictures_1, vec3 way_1, float
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))
+S20_Room with_room(S20_Room before_1, vec4 head_1, vec4 low_1, vec4 high_1, vec4 taken_1, highp sampler2D pictures_1, vec3 place_1, vec3 ray_1, float rough_1) {
+    float _e13 = share_of(place_1, low_1.xyz, high_1.xyz, high_1.w);
+    float w_1 = (_e13 * (1.0 - before_1.share));
+    if ((w_1 <= 0.0)) {
+        return before_1;
+    }
+    float at_1 = (clamp(rough_1, 0.0, 1.0) * 3.0);
+    float fine_1 = floor(at_1);
+    vec3 low_2 = low_1.xyz;
+    vec3 high_2 = high_1.xyz;
+    vec3 taken_2 = taken_1.xyz;
+    float _e30 = not_zero(ray_1.x);
+    float _e32 = not_zero(ray_1.y);
+    float _e34 = not_zero(ray_1.z);
+    vec3 r_1 = vec3(_e30, _e32, _e34);
+    vec3 far_1 = max(((high_2 - place_1) / r_1), ((low_2 - place_1) / r_1));
+    vec3 to_1 = ((place_1 + (ray_1 * max(min(min(far_1.x, far_1.y), far_1.z), 0.0))) - taken_2);
+    float long_1 = length(to_1);
+    vec3 way_1 = ((long_1 > 1e-5) ? (to_1 / vec3(max(long_1, 1e-5))) : ray_1);
+    float a_1 = clamp(rough_1, 0.0, 1.0);
+    vec3 mixed_1 = (way_1 + ((ray_1 - way_1) * (a_1 * a_1)));
+    float size_1 = length(mixed_1);
+    vec3 way_2 = ((size_1 > 1e-6) ? (mixed_1 / vec3(max(size_1, 1e-6))) : ray_1);
+    vec3 _e75 = room_probes_band(head_1, pictures_1, way_2, fine_1, taken_1.w);
+    vec3 _e81 = room_probes_band(head_1, pictures_1, way_2, min((fine_1 + 1.0), 3.0), taken_1.w);
+    vec3 light_1 = mix(_e75, _e81, (at_1 - fine_1));
+    return S20_Room((before_1.light + (light_1 * (low_1.w * w_1))), (before_1.share + w_1));
+}
+#endif
+
+#if ((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))) || (defined(MATERIAL_PALETTE))
+vec4 row(S20_Rooms rooms_1, int i_1) {
+    if ((i_1 < 4)) {
+        return rooms_1.rows_a[i_1];
+    }
+    if ((i_1 < 8)) {
+        return rooms_1.rows_b[(i_1 - 4)];
+    }
+    if ((i_1 < 12)) {
+        return rooms_1.rows_c[(i_1 - 8)];
+    }
+    if ((i_1 < 16)) {
+        return rooms_1.rows_d[(i_1 - 12)];
+    }
+    if ((i_1 < 20)) {
+        return rooms_1.rows_e[(i_1 - 16)];
+    }
+    return rooms_1.rows_f[(i_1 - 20)];
+}
+#endif
+
+#if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))
 S20_Room seen(S20_Rooms rooms_1, highp sampler2D pictures_1, vec3 place_1, vec3 ray_1, float rough_1) {
     S20_Room room_1 = S20_Room(vec3(0.0), 0.0);
     int i_1 = 0;
-    float at_1 = (clamp(rough_1, 0.0, 1.0) * 3.0);
-    float fine_1 = floor(at_1);
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
-            int _e132 = i_1;
-            i_1 = (_e132 + 1);
+            int _e48 = i_1;
+            i_1 = (_e48 + 1);
         }
         loop_init_1 = false;
-        int _e20 = i_1;
-        if ((_e20 < 8)) {
+        int _e14 = i_1;
+        if ((_e14 < 8)) {
         } else {
             break;
         }
         {
-            int _e22 = i_1;
-            float _e30 = room_1.share;
-            if (((_e22 >= int((rooms_1.head.x + 0.5))) || (_e30 >= 1.0))) {
+            int _e16 = i_1;
+            float _e24 = room_1.share;
+            if (((_e16 >= int((rooms_1.head.x + 0.5))) || (_e24 >= 1.0))) {
                 break;
             }
-            int _e34 = i_1;
-            vec4 _e37 = row(rooms_1, (_e34 * 3));
-            int _e38 = i_1;
-            vec4 _e43 = row(rooms_1, ((_e38 * 3) + 1));
-            int _e44 = i_1;
-            vec4 _e49 = row(rooms_1, ((_e44 * 3) + 2));
-            float _e53 = share_of(place_1, _e37.xyz, _e43.xyz, _e43.w);
-            float _e55 = room_1.share;
-            float w_1 = (_e53 * (1.0 - _e55));
-            if ((w_1 <= 0.0)) {
-                continue;
-            }
-            vec3 low_1 = _e37.xyz;
-            vec3 high_1 = _e43.xyz;
-            vec3 taken_1 = _e49.xyz;
-            float _e65 = not_zero(ray_1.x);
-            float _e67 = not_zero(ray_1.y);
-            float _e69 = not_zero(ray_1.z);
-            vec3 r_1 = vec3(_e65, _e67, _e69);
-            vec3 far_1 = max(((high_1 - place_1) / r_1), ((low_1 - place_1) / r_1));
-            vec3 to_1 = ((place_1 + (ray_1 * max(min(min(far_1.x, far_1.y), far_1.z), 0.0))) - taken_1);
-            float long_1 = length(to_1);
-            vec3 way_1 = ((long_1 > 1e-5) ? (to_1 / vec3(max(long_1, 1e-5))) : ray_1);
-            float a_1 = clamp(rough_1, 0.0, 1.0);
-            vec3 mixed_1 = (way_1 + ((ray_1 - way_1) * (a_1 * a_1)));
-            float size_1 = length(mixed_1);
-            vec3 way_2 = ((size_1 > 1e-6) ? (mixed_1 / vec3(max(size_1, 1e-6))) : ray_1);
-            vec3 _e111 = room_probes_band(rooms_1.head, pictures_1, way_2, fine_1, _e49.w);
 )"
-R"(            vec3 _e118 = room_probes_band(rooms_1.head, pictures_1, way_2, min((fine_1 + 1.0), 3.0), _e49.w);
-            vec3 light_1 = mix(_e111, _e118, (at_1 - fine_1));
-            vec3 _e123 = room_1.light;
-            room_1.light = (_e123 + (light_1 * (_e37.w * w_1)));
-            float _e129 = room_1.share;
-            room_1.share = (_e129 + w_1);
+R"(            S20_Room _e28 = room_1;
+            int _e30 = i_1;
+            vec4 _e33 = row(rooms_1, (_e30 * 3));
+            int _e34 = i_1;
+            vec4 _e39 = row(rooms_1, ((_e34 * 3) + 1));
+            int _e40 = i_1;
+            vec4 _e45 = row(rooms_1, ((_e40 * 3) + 2));
+            S20_Room _e46 = with_room(_e28, rooms_1.head, _e33, _e39, _e45, pictures_1, place_1, ray_1, rough_1);
+            room_1 = _e46;
         }
     }
-    float _e135 = room_1.share;
-    if ((_e135 > 0.0)) {
-        vec3 _e140 = room_1.light;
-        float _e142 = room_1.share;
-        room_1.light = (_e140 / vec3(_e142));
+    float _e51 = room_1.share;
+    if ((_e51 > 0.0)) {
+        vec3 _e56 = room_1.light;
+        float _e58 = room_1.share;
+        room_1.light = (_e56 / vec3(_e58));
     }
-    S20_Room _e145 = room_1;
-    return _e145;
+    S20_Room _e61 = room_1;
+    return _e61;
 }
 #endif
 
@@ -5145,10 +5149,9 @@ float room_open_buf14_(vec3 place_1, vec3 n_1) {
 
 #if defined(NEMI_NO_LIGHT_GRID)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
-S3_Lit lamp_light_material_light_buf15_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+S3_Lit light_without_lamps_buf15_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
     S3_Lit from_grid_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
     S3_Lit lit_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
-    int i_1 = 0;
     float _e7 = room_open_buf14_(place_1, n_1);
     float _e8 = room_least_buf13_(place_1);
     bool _e9 = has_grid_buf3_();
@@ -5179,49 +5182,17 @@ R"(        from_grid_1.open = max((_e14 * _e7), _e8);
             lit_1.shine = (_e90.xyz * ((fade_1 * (gloss_1 - 0.35)) * 1.6));
         }
     }
-    float power_1 = mix(8.0, 256.0, (gloss_1 * gloss_1));
-    float _e105 = u5[1].x;
-    int i_end_1 = min(int(_e105), 8);
-    bool loop_init_1 = true;
-    while(true) {
-        if (!loop_init_1) {
-            int _e165 = i_1;
-            i_1 = (_e165 + 1);
-        }
-        loop_init_1 = false;
-        int _e111 = i_1;
-        if ((_e111 < i_end_1)) {
-        } else {
-            break;
-        }
-        {
-            int _e113 = i_1;
-            S3_Near _e114 = near_lamp_buf1_(_e113, place_1);
-            float facing_1 = max(dot(n_1, _e114.way), 0.0);
-            vec3 _e121 = lit_1.diffuse;
-            int _e123 = i_1;
-            vec4 _e127 = u5[(13 + _e123)];
-            lit_1.diffuse = (_e121 + (_e127.xyz * ((_e114.fade * (facing_1 - 0.5)) * 0.6)));
-            vec3 _e139 = lit_1.shine;
-            int _e141 = i_1;
-            vec4 _e145 = u5[(13 + _e141)];
-            lit_1.shine = (_e139 + (_e145.xyz * (_e114.fade * (((facing_1 * pow(max(dot(n_1, normalize((_e114.way + eye_1))), 0.0), power_1)) * (power_1 + 8.0)) * 0.04))));
-        }
-    }
-    vec3 _e169 = lit_1.diffuse;
-    lit_1.diffuse = max(_e169, vec3(0.0));
-    S3_Lit _e173 = lit_1;
-    return _e173;
+    S3_Lit _e98 = lit_1;
+    return _e98;
 }
 #endif
 
 #endif
 #if !defined(NEMI_NO_LIGHT_GRID)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
-S3_Lit lamp_light_material_light_buf15_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+S3_Lit light_without_lamps_buf15_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
     S3_Lit from_grid_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
     S3_Lit lit_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
-    int i_1 = 0;
     float _e7 = room_open_buf14_(place_1, n_1);
     float _e8 = room_least_buf13_(place_1);
     bool _e9 = has_grid_buf3_();
@@ -5251,46 +5222,61 @@ S3_Lit lamp_light_material_light_buf15_(highp sampler2D light_map_1, vec3 place_
             lit_1.shine = (_e90.xyz * ((fade_1 * (gloss_1 - 0.35)) * 1.6));
         }
     }
-    float power_1 = mix(8.0, 256.0, (gloss_1 * gloss_1));
-    float _e105 = u5[1].x;
-    int i_end_1 = min(int(_e105), 8);
-    bool loop_init_1 = true;
-    while(true) {
-        if (!loop_init_1) {
-            int _e165 = i_1;
-            i_1 = (_e165 + 1);
-        }
-        loop_init_1 = false;
-        int _e111 = i_1;
-        if ((_e111 < i_end_1)) {
-        } else {
-            break;
-        }
-        {
-            int _e113 = i_1;
-            S3_Near _e114 = near_lamp_buf1_(_e113, place_1);
-            float facing_1 = max(dot(n_1, _e114.way), 0.0);
-            vec3 _e121 = lit_1.diffuse;
-            int _e123 = i_1;
-            vec4 _e127 = u5[(13 + _e123)];
-            lit_1.diffuse = (_e121 + (_e127.xyz * ((_e114.fade * (facing_1 - 0.5)) * 0.6)));
-            vec3 _e139 = lit_1.shine;
-            int _e141 = i_1;
-            vec4 _e145 = u5[(13 + _e141)];
-            lit_1.shine = (_e139 + (_e145.xyz * (_e114.fade * (((facing_1 * pow(max(dot(n_1, normalize((_e114.way + eye_1))), 0.0), power_1)) * (power_1 + 8.0)) * 0.04))));
-        }
-    }
-    vec3 _e169 = lit_1.diffuse;
-    lit_1.diffuse = max(_e169, vec3(0.0));
-    S3_Lit _e173 = lit_1;
-    return _e173;
+    S3_Lit _e98 = lit_1;
+    return _e98;
 }
 #endif
 
 #endif
+#if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
+S3_Lit lamp_light_material_light_buf16_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+    S3_Lit lit_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
+    int i_1 = 0;
+    S3_Lit _e7 = light_without_lamps_buf15_(light_map_1, place_1, n_1, eye_1, rough_1, bounce_1);
+    lit_1 = _e7;
+    bool _e9 = has_grid_buf3_();
+    if (_e9) {
+        S3_Lit _e10 = lit_1;
+        return _e10;
+    }
+    float _e14 = u5[1].x;
+    int i_end_1 = min(int(_e14), 8);
+    bool loop_init_1 = true;
+    while(true) {
+        if (!loop_init_1) {
+            int _e72 = i_1;
+            i_1 = (_e72 + 1);
+        }
+        loop_init_1 = false;
+        int _e20 = i_1;
+        if ((_e20 < i_end_1)) {
+        } else {
+            break;
+        }
+        {
+            int _e22 = i_1;
+            S3_Near _e23 = near_lamp_buf1_(_e22, place_1);
+            S3_Lit before_1 = lit_1;
+            int _e26 = i_1;
+            vec4 _e30 = u5[(13 + _e26)];
+            vec3 light_1 = _e30.xyz;
+            vec3 way_1 = _e23.way;
+            float fade_1 = _e23.fade;
+            float power_1 = mix(8.0, 256.0, ((1.0 - rough_1) * (1.0 - rough_1)));
+            float facing_1 = max(dot(n_1, way_1), 0.0);
+            lit_1 = S3_Lit((before_1.diffuse + (light_1 * ((fade_1 * (facing_1 - 0.5)) * 0.6))), (before_1.shine + (light_1 * (fade_1 * (((facing_1 * pow(max(dot(n_1, normalize((way_1 + eye_1))), 0.0), power_1)) * (power_1 + 8.0)) * 0.04)))), before_1.open);
+        }
+    }
+    vec3 _e76 = lit_1.diffuse;
+    lit_1.diffuse = max(_e76, vec3(0.0));
+    S3_Lit _e80 = lit_1;
+    return _e80;
+}
+#endif
+
 #if defined(NEMI_HW_SHADOW)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float spot_light_buf16_(vec3 place_1, highp sampler2DShadow sun_map_spot_1) {
+float spot_light_buf17_(vec3 place_1, highp sampler2DShadow sun_map_spot_1) {
     vec4 _e5 = u7[0];
     vec4 _e10 = u7[1];
     vec4 _e16 = u7[2];
@@ -5319,7 +5305,7 @@ float spot_light_buf16_(vec3 place_1, highp sampler2DShadow sun_map_spot_1) {
 #endif
 #if !defined(NEMI_HW_SHADOW)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float spot_light_buf16_(vec3 place_1, highp sampler2D sun_map_spot_1) {
+float spot_light_buf17_(vec3 place_1, highp sampler2D sun_map_spot_1) {
     vec4 _e5 = u7[0];
     vec4 _e10 = u7[1];
     vec4 _e16 = u7[2];
@@ -5347,7 +5333,7 @@ float spot_light_buf16_(vec3 place_1, highp sampler2D sun_map_spot_1) {
 
 #endif
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S30_Seen seen_from_buf17_(int side_1, vec3 d_1) {
+S30_Seen seen_from_buf18_(int side_1, vec3 d_1) {
     bool local_1 = false;
     vec4 lens_1 = u7[(side_1 + 3)];
     vec4 _e11 = u7[(side_1 + 2)];
@@ -5375,7 +5361,7 @@ S30_Seen seen_from_buf17_(int side_1, vec3 d_1) {
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp sampler2D atlas_1, highp sampler2DArray table_1) {
+float local_pages_visible_buf19_(int first_1, vec3 place_1, float bias_1, highp sampler2D atlas_1, highp sampler2DArray table_1) {
     bool local_1 = false;
     int side_1 = 0;
     float result_1 = 0.0;
@@ -5409,7 +5395,7 @@ float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp 
     }
     int _e49 = side_1;
     int from_1 = ((first_1 + 2) + (_e49 * 4));
-    S30_Seen _e53 = seen_from_buf17_(from_1, delta_1);
+    S30_Seen _e53 = seen_from_buf18_(from_1, delta_1);
     if ((((((_e53.depth < 0.0) || (_e53.uv.x < 0.0)) || (_e53.uv.y < 0.0)) || (_e53.uv.x > 1.0)) || (_e53.uv.y > 1.0))) {
         return -1.0;
     }
@@ -5467,10 +5453,9 @@ float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp 
                         }
                         target_1 = ((first_1 + 2) + (_e162 * 4));
                         int _e171 = target_1;
-                        S30_Seen _e174 = seen_from_buf17_(_e171, (normalize(ray_1) * radius_1));
+                        S30_Seen _e174 = seen_from_buf18_(_e171, (normalize(ray_1) * radius_1));
                         if ((_e174.depth < 0.0)) {
-)"
-R"(                            return -1.0;
+                            return -1.0;
                         }
                         compare_1 = _e174.depth;
                         int _e180 = target_1;
@@ -5482,7 +5467,8 @@ R"(                            return -1.0;
                     float _e198 = u7[(_e193 + 3)].w;
                     ivec2 _e200 = tap_1;
                     float _e201 = local_pages_stored(u_layout_1, int(_e198), _e200, atlas_1, table_1);
-                    float _e204 = compare_1;
+)"
+R"(                    float _e204 = compare_1;
                     float _e207 = compare_1;
                     if (((_e201 < 0.0) || !(((_e204 >= 0.0) && (_e207 <= 1.0))))) {
                         return -1.0;
@@ -5508,7 +5494,7 @@ R"(                            return -1.0;
 
 #if defined(NEMI_HW_SHADOW)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
+float open_way_buf20_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
     float open_1 = -1.0;
     vec4 how_1 = u7[(first_1 + 3)];
     if ((how_1.y >= 0.5)) {
@@ -5516,7 +5502,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
     }
     float _e22 = u7[(first_1 + 4)].w;
     if ((_e22 > 0.0)) {
-        float _e28 = local_pages_visible_buf18_((first_1 + 4), place_1, 0.0, atlas_1, table_1);
+        float _e28 = local_pages_visible_buf19_((first_1 + 4), place_1, 0.0, atlas_1, table_1);
         open_1 = _e28;
     }
     float _e29 = open_1;
@@ -5525,7 +5511,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
         return _e32;
     }
     if ((how_1.x > 0.5)) {
-        float _e36 = spot_light_buf16_(place_1, sun_map_spot_1);
+        float _e36 = spot_light_buf17_(place_1, sun_map_spot_1);
         return _e36;
     }
     return 1.0;
@@ -5533,7 +5519,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S17_Lamp lamp_at_buf20_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
+S17_Lamp lamp_at_buf21_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
     float fade_1 = 0.0;
     S17_Lamp none_1 = S17_Lamp(vec3(0.0), vec3(0.0), 0.0);
     int first_1 = (6 + (i_1 * 30));
@@ -5564,13 +5550,13 @@ S17_Lamp lamp_at_buf20_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1
         return none_1;
     }
     float _e75 = fade_1;
-    float _e79 = open_way_buf19_(first_1, (place_1 + (n_1 * 0.02)), atlas_1, table_1, sun_map_spot_1);
+    float _e79 = open_way_buf20_(first_1, (place_1 + (n_1 * 0.02)), atlas_1, table_1, sun_map_spot_1);
     return S17_Lamp(way_1, (light_1.xyz * (_e75 * _e79)), facing_1);
 }
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
+S17_Lobes material_light_buf22_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
     S17_Lobes lobes_1 = S17_Lobes(vec3(0.0), vec3(0.0));
     int i_1 = 0;
     float gloss_1 = (1.0 - clamp(rough_1, 0.0, 1.0));
@@ -5591,7 +5577,7 @@ S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_
         }
         {
             int _e34 = i_1;
-            S17_Lamp _e35 = lamp_at_buf20_(_e34, place_1, n_1, atlas_1, table_1, sun_map_spot_1);
+            S17_Lamp _e35 = lamp_at_buf21_(_e34, place_1, n_1, atlas_1, table_1, sun_map_spot_1);
             if ((_e35.facing <= 0.0)) {
                 continue;
             }
@@ -5610,7 +5596,7 @@ S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_
 #endif
 #if !defined(NEMI_HW_SHADOW)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
+float open_way_buf20_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
     float open_1 = -1.0;
     vec4 how_1 = u7[(first_1 + 3)];
     if ((how_1.y >= 0.5)) {
@@ -5618,7 +5604,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
     }
     float _e22 = u7[(first_1 + 4)].w;
     if ((_e22 > 0.0)) {
-        float _e28 = local_pages_visible_buf18_((first_1 + 4), place_1, 0.0, atlas_1, table_1);
+        float _e28 = local_pages_visible_buf19_((first_1 + 4), place_1, 0.0, atlas_1, table_1);
         open_1 = _e28;
     }
     float _e29 = open_1;
@@ -5627,7 +5613,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
         return _e32;
     }
     if ((how_1.x > 0.5)) {
-        float _e36 = spot_light_buf16_(place_1, sun_map_spot_1);
+        float _e36 = spot_light_buf17_(place_1, sun_map_spot_1);
         return _e36;
     }
     return 1.0;
@@ -5635,7 +5621,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S17_Lamp lamp_at_buf20_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
+S17_Lamp lamp_at_buf21_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
     float fade_1 = 0.0;
     S17_Lamp none_1 = S17_Lamp(vec3(0.0), vec3(0.0), 0.0);
     int first_1 = (6 + (i_1 * 30));
@@ -5666,13 +5652,13 @@ S17_Lamp lamp_at_buf20_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1
         return none_1;
     }
     float _e75 = fade_1;
-    float _e79 = open_way_buf19_(first_1, (place_1 + (n_1 * 0.02)), atlas_1, table_1, sun_map_spot_1);
+    float _e79 = open_way_buf20_(first_1, (place_1 + (n_1 * 0.02)), atlas_1, table_1, sun_map_spot_1);
     return S17_Lamp(way_1, (light_1.xyz * (_e75 * _e79)), facing_1);
 }
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
+S17_Lobes material_light_buf22_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
     S17_Lobes lobes_1 = S17_Lobes(vec3(0.0), vec3(0.0));
     int i_1 = 0;
     float gloss_1 = (1.0 - clamp(rough_1, 0.0, 1.0));
@@ -5693,7 +5679,7 @@ S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_
         }
         {
             int _e34 = i_1;
-            S17_Lamp _e35 = lamp_at_buf20_(_e34, place_1, n_1, atlas_1, table_1, sun_map_spot_1);
+            S17_Lamp _e35 = lamp_at_buf21_(_e34, place_1, n_1, atlas_1, table_1, sun_map_spot_1);
             if ((_e35.facing <= 0.0)) {
                 continue;
             }
@@ -5711,7 +5697,7 @@ S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_
 
 #endif
 #if !(defined(NEMI_OPAQUE_UNLIT))
-float cloud_shade_buf22_(vec3 place_1) {
+float cloud_shade_buf23_(vec3 place_1) {
     float much_1 = u5[3].x;
     if ((much_1 <= 0.0)) {
         return 1.0;
@@ -5798,8 +5784,7 @@ void main() {
     vec2 parts_1 = vec2(0.0);
     vec3 direct_1 = vec3(0.0);
     vec3 passed_1 = vec3(1.0);
-)"
-R"(    vec3 passes_1 = vec3(1.0);
+    vec3 passes_1 = vec3(1.0);
     bool local_3 = false;
     vec3 other_1 = vec3(0.0);
     float passes_2 = 1.0;
@@ -5817,7 +5802,8 @@ R"(    vec3 passes_1 = vec3(1.0);
     float kind_1 = material_1.uv1_.y;
     bool is_flat_1 = ((kind_1 > 0.5) && (kind_1 < 1.5));
     bool is_skin_1 = ((kind_1 > 1.5) && (kind_1 < 2.5));
-    bool is_eye_1 = ((kind_1 > 2.5) && (kind_1 < 3.5));
+)"
+R"(    bool is_eye_1 = ((kind_1 > 2.5) && (kind_1 < 3.5));
     bool is_hair_1 = ((kind_1 > 3.5) && (kind_1 < 4.5));
     bool is_cloth_1 = ((kind_1 > 4.5) && (kind_1 < 5.5));
     vec4 optics_1 = material_1.eye;
@@ -6209,14 +6195,14 @@ R"(    vec3 passes_1 = vec3(1.0);
                 vec2 uv_3 = uv_1;
                 float index_1 = material_1.uv1_.z;
                 vec3 n_2 = normalize(corner_1.n);
-)"
-R"(                vec4 tangent_1 = corner_1.tangent;
+                vec4 tangent_1 = corner_1.tangent;
                 vec3 t_1 = normalize((tangent_1.xyz - (n_2 * dot(n_2, tangent_1.xyz))));
                 vec3 b_1 = (cross(n_2, t_1) * tangent_1.w);
                 vec3 ray_1 = refract(-(eye_1), n_2, (1.0 / clamp(index_1, 1.0, 2.0)));
                 float r_1 = (length((uv_3 - optics_1.xy)) / optics_1.z);
                 float inside_1 = (1.0 - smoothstep(0.8, 1.0, r_1));
-                base_uv_1 = (uv_3 + (vec2(dot(ray_1, t_1), dot(ray_1, b_1)) * (((inside_1 * optics_1.w) * (1.25 - (0.5 * min((r_1 * r_1), 1.0)))) / max(0.35, -(dot(ray_1, n_2))))));
+)"
+R"(                base_uv_1 = (uv_3 + (vec2(dot(ray_1, t_1), dot(ray_1, b_1)) * (((inside_1 * optics_1.w) * (1.25 - (0.5 * min((r_1 * r_1), 1.0)))) / max(0.35, -(dot(ray_1, n_2))))));
             }
         }
 #endif
@@ -6534,8 +6520,7 @@ R"(                vec4 tangent_1 = corner_1.tangent;
         if ((_e1135 > 0.5)) {
             float _e1140 = painted_1.surface.y;
             metallic_1 = _e1140;
-)"
-R"(        }
+        }
         float _e1143 = painted_1.given.z;
         if ((_e1143 > 0.5)) {
             float _e1148 = painted_1.surface.z;
@@ -6548,7 +6533,8 @@ R"(        }
         }
         float _e1162 = painted_1.n.w;
         if ((_e1162 > 0.5)) {
-            vec4 _e1166 = painted_1.n;
+)"
+R"(            vec4 _e1166 = painted_1.n;
             vec4 _e1169 = painted_1.n;
             n_1 = (_e1166.xyz / vec3(max(length(_e1169.xyz), 1e-5)));
         }
@@ -6762,7 +6748,7 @@ R"(        }
             }
             float _e1493 = lit_1;
             vec3 _e1494 = place_1;
-            float _e1495 = cloud_shade_buf22_(_e1494);
+            float _e1495 = cloud_shade_buf23_(_e1494);
             lit_1 = (_e1493 * _e1495);
             vec3 _e1499 = decode(frame_1.sun_colour.xyz);
             vec3 sun_1 = (_e1499 * frame_1.sun.w);
@@ -6771,7 +6757,7 @@ R"(        }
                 vec3 _e1511 = place_1;
                 vec3 _e1512 = n_1;
                 float _e1513 = rough_1;
-                S17_Lobes _e1518 = material_light_buf21_(_e1511, _e1512, eye_1, _e1513, tex29, tex30, tex31);
+                S17_Lobes _e1518 = material_light_buf22_(_e1511, _e1512, eye_1, _e1513, tex29, tex30, tex31);
                 vec3 _e1521 = place_1;
                 vec3 _e1522 = n_1;
                 float _e1523 = room_open_buf14_(_e1521, _e1522);
@@ -6783,7 +6769,7 @@ R"(        }
                 vec3 _e1528 = n_1;
                 float _e1529 = rough_1;
                 float _e1530 = open_1;
-                S3_Lit _e1531 = lamp_light_material_light_buf15_(tex9, _e1527, _e1528, eye_1, _e1529, _e1530);
+                S3_Lit _e1531 = lamp_light_material_light_buf16_(tex9, _e1527, _e1528, eye_1, _e1529, _e1530);
                 near_1 = _e1531;
             }
 #endif
@@ -6853,8 +6839,7 @@ R"(        }
                     }
                     float _e1670 = u4[0].w;
                     if ((_e1670 > 0.5)) {
-)"
-R"(                        vec3 moment_1 = (((more_1.yzw * 255.0) - vec3(128.0)) / vec3(127.0));
+                        vec3 moment_1 = (((more_1.yzw * 255.0) - vec3(128.0)) / vec3(127.0));
                         bake_weight_1 = min(length(moment_1), 1.0);
                         bake_way_1 = (moment_1 / vec3(max(length(moment_1), 0.0001)));
                         vec3 _e1690 = bake_1;
@@ -6862,7 +6847,8 @@ R"(                        vec3 moment_1 = (((more_1.yzw * 255.0) - vec3(128.0))
                         vec3 _e1692 = bake_way_1;
                         vec3 _e1696 = bake_way_1;
                         float _e1706 = bake_weight_1;
-                        bake_1 = (_e1690 * mix(1.0, clamp(((1.0 + dot(_e1691, _e1692)) / max((1.0 + dot(shadow_n_1, _e1696)), 0.25)), 0.0, 2.0), _e1706));
+)"
+R"(                        bake_1 = (_e1690 * mix(1.0, clamp(((1.0 + dot(_e1691, _e1692)) / max((1.0 + dot(shadow_n_1, _e1696)), 0.25)), 0.0, 2.0), _e1706));
                     }
                 }
                 vec3 _e1710 = bake_1;
@@ -6939,7 +6925,7 @@ R"(                        vec3 moment_1 = (((more_1.yzw * 255.0) - vec3(128.0))
                     float _e1940 = near_1.open;
                     env_1 = (mix(_e1927, _e1936, fract(band_var_1)) * _e1940);
                     vec2 _e1944 = parts_1;
-                    vec2 _e1945 = sky_picture_thrown_back(tex13, facing_2, rough_2, _e1944);
+                    vec2 _e1945 = thrown_back(tex13, facing_2, rough_2, _e1944);
                     parts_1 = _e1945;
                 }
 #endif
@@ -7101,8 +7087,7 @@ R"(                        vec3 moment_1 = (((more_1.yzw * 255.0) - vec3(128.0))
                     float _e2239 = open_1;
                     S12_Inner _e2240 = inner_1;
                     bool _e2242 = model_inner_flag(_e2240, 4);
-)"
-R"(                    c_1 = (_e2220 + ((((body_1 * _e2221) * sun_1) * ((vec3((max((wide_3 - facing_1), 0.0) * lit_2)) + (((_e2169 * inner_2.map.x) * passes_3) * left_1)) * inner_2.colour.w)) * (_e2242 ? _e2239 : 1.0)));
+                    c_1 = (_e2220 + ((((body_1 * _e2221) * sun_1) * ((vec3((max((wide_3 - facing_1), 0.0) * lit_2)) + (((_e2169 * inner_2.map.x) * passes_3) * left_1)) * inner_2.colour.w)) * (_e2242 ? _e2239 : 1.0)));
                 }
                 S12_Inner _e2247 = inner_1;
                 bool _e2249 = model_inner_flag(_e2247, 1);
@@ -7114,7 +7099,8 @@ R"(                    c_1 = (_e2220 + ((((body_1 * _e2221) * sun_1) * ((vec3((m
                     float _e2255 = sheet_1;
                     float _e2256 = thick_1;
                     vec3 _e2259 = inner_colour_1;
-                    vec3 _e2260 = from_lamps_buf8_(_e2251, tex9, _e2253, _e2254, eye_1, _e2255, (_e2256 * 0.5), _e2259);
+)"
+R"(                    vec3 _e2260 = from_lamps_buf8_(_e2251, tex9, _e2253, _e2254, eye_1, _e2255, (_e2256 * 0.5), _e2259);
                     c_1 = (_e2250 + (body_1 * _e2260));
                 }
                 float _e2263 = sheet_1;
@@ -7341,8 +7327,7 @@ R"(                    c_1 = (_e2220 + ((((body_1 * _e2221) * sun_1) * ((vec3((m
                 vec3 _e2814 = n_1;
                 S3_Key _e2815 = key_light_buf4_(tex9, _e2813, _e2814);
                 vec3 _e2816 = c_1;
-)"
-R"(                float _e2817 = lit_1;
+                float _e2817 = lit_1;
                 vec3 _e2819 = n_1;
                 float _e2820 = hair_light(strand_1, _e2819, way_1);
                 vec3 _e2824 = n_1;
@@ -7354,7 +7339,8 @@ R"(                float _e2817 = lit_1;
                 vec3 _e2840 = n_1;
                 vec4 _e2841 = base_1;
                 vec3 _e2843 = hair_shine(strand_1, _e2840, way_1, eye_1, _e2841.xyz, wide_7);
-                vec3 _e2846 = n_1;
+)"
+R"(                vec3 _e2846 = n_1;
                 vec4 _e2848 = base_1;
                 vec3 _e2850 = hair_shine(strand_1, _e2846, _e2815.way, eye_1, _e2848.xyz, wide_7);
                 float _e2853 = strength_1;
@@ -9228,7 +9214,7 @@ inline __attribute__((always_inline)) float probe_shadow(texture2d<float> light_
     float3 at = cube_side(q);
     float2 texel_var = (at.yz * 0.5f + 0.5f) * 4.0f - 0.5f;
     float2 f = fract(texel_var);
-    float plain = 0.0f;
+    float plain = float(0.0f);
     float2 both = float2(0.0f);
     for (int i = 0, i_end21 = 4; i < i_end21; i++) {
         float2 corner = float2(float(i % 2), float(i / 2));
@@ -9335,7 +9321,7 @@ inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_m
     if (taps <= 1) {
         return cube_smooth(light_map, width, s, int2(0), f);
     }
-    float lit = 0.0f;
+    float lit = float(0.0f);
     if (taps < 6) {
         for (int j = 0, j_end22 = 4; j < j_end22; j++) {
             float y = select(select(1.0f, f.y, j == 3), 1.0f - f.y, j == 0);
@@ -9346,7 +9332,7 @@ inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_m
         }
         return lit / 9.0f;
     }
-    float spread = 1.0f;
+    float spread = float(1.0f);
     float source = fract(head.x);
     if (source > 0.0f) {
         float2 before = float2(0.0f);
@@ -9389,6 +9375,12 @@ inline __attribute__((always_inline)) float map_fade(float2 uv) {
     return clamp(min(edge.x, edge.y) * 7.0f, 0.0f, 1.0f);
 }
 
+inline __attribute__((always_inline)) S3_Lit with_lamp(S3_Lit before, float3 light, float3 way, float fade, float3 n, float3 eye, float rough) {
+    float power = mix(8.0f, 256.0f, (1.0f - rough) * (1.0f - rough));
+    float facing = max(dot(n, way), 0.0f);
+    return S3_Lit{before.diffuse + light * (fade * (facing - 0.5f) * 0.6f), before.shine + light * (fade * (facing * powr(max(dot(n, normalize(way + eye)), 0.0f), power) * (power + 8.0f) * 0.04f)), before.open};
+}
+
 inline __attribute__((always_inline)) float3 band(texture2d<float> sky, sampler sky_sampler, float4 how, float3 way, float number_var) {
     float u = fract(atan2(way.z, way.x) / 6.2831855f + 0.5f + how.x / 6.2831855f);
     float v = acos(clamp(way.y, -1.0f, 1.0f)) / 3.1415927f;
@@ -9405,35 +9397,16 @@ inline __attribute__((always_inline)) float3 probe_light(texture2d<float> probes
     return max(float3(dot(probes.read(uint2(int2(x, row_var))), n), dot(probes.read(uint2(int2(x + 1, row_var))), n), dot(probes.read(uint2(int2(x + 2, row_var))), n)), float3(0.0f));
 }
 
-inline __attribute__((always_inline)) float2 thrown_back(float facing, float rough) {
+inline __attribute__((always_inline)) float2 thrown_back_about(float facing, float rough) {
     float4 r = rough * float4(-1.0f, -0.0275f, -0.572f, 0.022f) + float4(1.0f, 0.0425f, 1.04f, -0.04f);
     float a = min(r.x * r.x, exp2((-9.28f) * facing)) * r.x + r.y;
     return float2(-1.04f, 1.04f) * a + r.zw;
 }
 
-inline __attribute__((always_inline)) float2 sky_picture_thrown_back(texture2d<float> sky, sampler sky_sampler, float facing, float rough, float2 other) {
+inline __attribute__((always_inline)) float2 thrown_back(texture2d<float> sky, sampler sky_sampler, float facing, float rough, float2 other) {
     int2 all_ = int2(int(sky.get_width()), int(sky.get_height()));
     float2 found = sky.sample(sky_sampler, float2((1.0f + clamp(facing, 0.0f, 1.0f) * 128.0f) / 130.0f, (331.0f + clamp(rough, 0.0f, 1.0f) * 128.0f) / 460.0f), level(0.0f)).xy;
     return select(other, found, (all_.x == 130) && (all_.y == 460));
-}
-
-inline __attribute__((always_inline)) float4 row(S20_Rooms rooms, int i) {
-    if (i < 4) {
-        return rooms.rows_a[i];
-    }
-    if (i < 8) {
-        return rooms.rows_b[i - 4];
-    }
-    if (i < 12) {
-        return rooms.rows_c[i - 8];
-    }
-    if (i < 16) {
-        return rooms.rows_d[i - 12];
-    }
-    if (i < 20) {
-        return rooms.rows_e[i - 16];
-    }
-    return rooms.rows_f[i - 20];
 }
 
 inline __attribute__((always_inline)) float share_of(float3 place, float3 low, float3 high, float edge) {
@@ -9464,36 +9437,55 @@ inline __attribute__((always_inline)) float3 way_from_picture(float3 place, floa
 }
 
 inline __attribute__((always_inline)) float2 on_ball(float3 way) {
-    return float2(fract(atan2(way.z, way.x) / 6.2831855f + 0.5f), acos(clamp(way.y, -1.0f, 1.0f)) / 3.1415927f);
+)"
+R"(    return float2(fract(atan2(way.z, way.x) / 6.2831855f + 0.5f), acos(clamp(way.y, -1.0f, 1.0f)) / 3.1415927f);
 }
 
-)"
-R"(inline __attribute__((always_inline)) float3 room_probes_band(float4 head, texture2d<float> pictures, sampler pictures_sampler, float3 way, float number_var, float picture) {
+inline __attribute__((always_inline)) float3 room_probes_band(float4 head, texture2d<float> pictures, sampler pictures_sampler, float3 way, float number_var, float picture) {
     float2 at = on_ball(way);
     float line = floor((picture + 0.5f) / head.y);
     float2 texel_var = float2((picture - line * head.y) * 130.0f + 1.0f + at.x * 128.0f, line * 264.0f + number_var * 66.0f + 1.0f + at.y * 64.0f);
     return pictures.sample(pictures_sampler, texel_var * head.zw, level(0.0f)).xyz;
 }
 
-inline __attribute__((always_inline)) S20_Room seen(S20_Rooms rooms, texture2d<float> pictures, sampler pictures_sampler, float3 place, float3 ray, float rough) {
-    S20_Room room = S20_Room{float3(0.0f), 0.0f};
+inline __attribute__((always_inline)) S20_Room with_room(S20_Room before, float4 head, float4 low, float4 high, float4 taken, texture2d<float> pictures, sampler pictures_sampler, float3 place, float3 ray, float rough) {
+    float w = share_of(place, low.xyz, high.xyz, high.w) * (1.0f - before.share);
+    if (w <= 0.0f) {
+        return before;
+    }
     float at = clamp(rough, 0.0f, 1.0f) * 3.0f;
     float fine = floor(at);
+    float3 way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough);
+    float3 light = mix(room_probes_band(head, pictures, pictures_sampler, way, fine, taken.w), room_probes_band(head, pictures, pictures_sampler, way, min(fine + 1.0f, 3.0f), taken.w), at - fine);
+    return S20_Room{before.light + light * (low.w * w), before.share + w};
+}
+
+inline __attribute__((always_inline)) float4 row(S20_Rooms rooms, int i) {
+    if (i < 4) {
+        return rooms.rows_a[i];
+    }
+    if (i < 8) {
+        return rooms.rows_b[i - 4];
+    }
+    if (i < 12) {
+        return rooms.rows_c[i - 8];
+    }
+    if (i < 16) {
+        return rooms.rows_d[i - 12];
+    }
+    if (i < 20) {
+        return rooms.rows_e[i - 16];
+    }
+    return rooms.rows_f[i - 20];
+}
+
+inline __attribute__((always_inline)) S20_Room seen(S20_Rooms rooms, texture2d<float> pictures, sampler pictures_sampler, float3 place, float3 ray, float rough) {
+    S20_Room room = S20_Room{float3(0.0f), 0.0f};
     for (int i = 0, i_end29 = 8; i < i_end29; i++) {
         if ((i >= int(rooms.head.x + 0.5f)) || (room.share >= 1.0f)) {
             break;
         }
-        float4 low = row(rooms, i * 3);
-        float4 high = row(rooms, i * 3 + 1);
-        float4 taken = row(rooms, i * 3 + 2);
-        float w = share_of(place, low.xyz, high.xyz, high.w) * (1.0f - room.share);
-        if (w <= 0.0f) {
-            continue;
-        }
-        float3 way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough);
-        float3 light = mix(room_probes_band(rooms.head, pictures, pictures_sampler, way, fine, taken.w), room_probes_band(rooms.head, pictures, pictures_sampler, way, min(fine + 1.0f, 3.0f), taken.w), at - fine);
-        room.light = room.light + light * (low.w * w);
-        room.share += w;
+        room = with_room(room, rooms.head, row(rooms, i * 3), row(rooms, i * 3 + 1), row(rooms, i * 3 + 2), pictures, pictures_sampler, place, ray, rough);
     }
     if (room.share > 0.0f) {
         room.light = room.light / room.share;
@@ -9703,7 +9695,8 @@ inline __attribute__((always_inline)) S22_Hit reflected(S21_Frame frame, texture
                         float most = max(2.0f * screen_rays_brightness(c), 0.3f);
                         float begin = offset * 6.2831855f;
                         float3 sum = c * 2.0f;
-                        for (int k = 0, k_end32 = 8; k < k_end32; k++) {
+)"
+R"(                        for (int k = 0, k_end32 = 8; k < k_end32; k++) {
                             float angle = begin + float(k) * 2.3999631f;
                             float r = radius * sqrt((float(k) + 0.5f) / 8.0f);
                             sum = sum + limited(colour_seen(frame, colours, colours_sampler, uv + float2(cos(angle), sin(angle)) * r), most);
@@ -9723,8 +9716,7 @@ inline __attribute__((always_inline)) S22_Hit reflected(S21_Frame frame, texture
 
 inline __attribute__((always_inline)) float3 gathered(float3 sun, float3 sun_way, S3_Key lamp, float2 at, float3 n, float4 tangent) {
     float r = length(at);
-)"
-R"(    if (r >= 1.0f) {
+    if (r >= 1.0f) {
         return float3(0.0f);
     }
     float3 t = normalize(tangent.xyz - n * dot(n, tangent.xyz));
@@ -9816,7 +9808,7 @@ inline __attribute__((always_inline)) S3_GridLamp grid_lamp_buf2(constant float4
     }
     float fade = 1.0f - square / (source.w * source.w);
     float4 energy = number(light_map, width, at + 1);
-    float emits = 1.0f;
+    float emits = float(1.0f);
     if (energy.w > 0.0f) {
         float4 head = number(light_map, width, int(energy.w));
         if (head.z > 0.5f) {
@@ -9987,7 +9979,8 @@ inline __attribute__((always_inline)) float4 bounced_buf10(constant float4* lamp
     }
     float4 grid = lamps[21];
     float3 cells = lamps[22].xyz;
-    float3 at = (place - grid.xyz) * grid.w - 0.5f;
+)"
+R"(    float3 at = (place - grid.xyz) * grid.w - 0.5f;
     float3 f = fract(at);
     bool phone = lamps[23].w < 1.5f;
     int first = select(select(2, 1, f.y >= f.z), select(2, 0, f.x >= f.z), f.x >= f.y);
@@ -10001,16 +9994,15 @@ inline __attribute__((always_inline)) float4 bounced_buf10(constant float4* lamp
     float3 three = axis(last);
     float3 parts = float3(dot(f, one), dot(f, two), dot(f, three));
     float4 sum = float4(0.0f);
-    float total = 0.0f;
+    float total = float(0.0f);
     float4 all_ = float4(0.0f);
-    float all_total = 0.0f;
+    float all_total = float(0.0f);
     for (int i = 0, i_end40 = 8; i < i_end40; i++) {
         if ((phone && (i == 4)) && (total >= 0.05f)) {
             break;
         }
-)"
-R"(        float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4));
-        float weight = 0.0f;
+        float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4));
+        float weight = float(0.0f);
         if (phone) {
             if (i == 0) {
                 corner = float3(0.0f);
@@ -10057,13 +10049,13 @@ R"(        float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4)
         }
         float3 delta = place - (grid.xyz + (cell_var + 0.5f) / grid.w);
         float distance_ = length(delta);
-        float seen_var = 1.0f;
+        float seen_var = float(1.0f);
         if (lamp_light_flag(head.w, 16)) {
             float3 to_probe = select(n, (-delta) / max(distance_, 1e-5f), distance_ > 1e-5f);
             float facing = 0.5f * dot(to_probe, n) + 0.5f;
             float3 off = delta + n * (0.24f / grid.w);
             float reach = length(off);
-            float v = 1.0f;
+            float v = float(1.0f);
             if (reach > 1e-5f) {
                 v = max(probe_shadow(light_map, width, offset, off, reach, true), 0.05f);
             }
@@ -10092,7 +10084,7 @@ R"(        float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4)
         if (lamp_light_flag(head.w, 4) && (dot(lamps[25].xyz, lamps[25].xyz) > 0.0f)) {
             value = value + three_dots(light_map, width, offset + 103, side) * lamps[25].xyz;
         }
-        float sky = 0.0f;
+        float sky = float(0.0f);
         if (lamp_light_flag(head.w, 8)) {
             sky = clamp(dot(number(light_map, width, offset + 106), side) / max(0.1f, 0.5f + 0.5f * n.y), 0.0f, 1.0f);
         }
@@ -10182,7 +10174,7 @@ inline __attribute__((always_inline)) float room_open_buf14(constant float4* lam
     return open;
 }
 
-inline __attribute__((always_inline)) S3_Lit lamp_light_material_light_buf15(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float rough, float bounce) {
+inline __attribute__((always_inline)) S3_Lit light_without_lamps_buf15(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float rough, float bounce) {
     float open = room_open_buf14(lamps, place, n);
     float least = room_least_buf13(lamps, place);
     if (has_grid_buf3(lamps)) {
@@ -10201,18 +10193,23 @@ inline __attribute__((always_inline)) S3_Lit lamp_light_material_light_buf15(con
             lit.shine = light_map.sample(light_sampler, map_uv_buf9(lamps, place.xz + r.xz * (1.0f + 2.0f * max(r.y, 0.0f))), level(0.0f)).xyz * (fade * (gloss - 0.35f) * 1.6f);
         }
     }
-    float power = mix(8.0f, 256.0f, gloss * gloss);
+    return lit;
+}
+
+inline __attribute__((always_inline)) S3_Lit lamp_light_material_light_buf16(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float rough, float bounce) {
+    S3_Lit lit = light_without_lamps_buf15(lamps, light_map, light_sampler, place, n, eye, rough, bounce);
+    if (has_grid_buf3(lamps)) {
+        return lit;
+    }
     for (int i = 0, i_end44 = min(int(lamps[1].x), 8); i < i_end44; i++) {
         S3_Near lamp = near_lamp_buf1(lamps, i, place);
-        float facing = max(dot(n, lamp.way), 0.0f);
-        lit.diffuse = lit.diffuse + lamps[13 + i].xyz * (lamp.fade * (facing - 0.5f) * 0.6f);
-        lit.shine = lit.shine + lamps[13 + i].xyz * (lamp.fade * (facing * powr(max(dot(n, normalize(lamp.way + eye)), 0.0f), power) * (power + 8.0f) * 0.04f));
+        lit = with_lamp(lit, lamps[13 + i].xyz, lamp.way, lamp.fade, n, eye, rough);
     }
     lit.diffuse = max(lit.diffuse, float3(0.0f));
     return lit;
 }
 
-inline __attribute__((always_inline)) float spot_light_buf16(constant float4* rows, float3 place, texture2d<float> sun_map_spot) {
+inline __attribute__((always_inline)) float spot_light_buf17(constant float4* rows, float3 place, texture2d<float> sun_map_spot) {
     float4 h = rows[0] * place.x + rows[1] * place.y + rows[2] * place.z + rows[3];
     if (!(h.w > 0.0f)) {
         return 1.0f;
@@ -10229,7 +10226,7 @@ inline __attribute__((always_inline)) float spot_light_buf16(constant float4* ro
     return 0.25f * (sun_compare(sun_map_spot, uv + float2(-t, -t), d) + sun_compare(sun_map_spot, uv + float2(t, -t), d) + sun_compare(sun_map_spot, uv + float2(-t, t), d) + sun_compare(sun_map_spot, uv + float2(t, t), d));
 }
 
-inline __attribute__((always_inline)) S30_Seen seen_from_buf17(constant float4* rows, int side, float3 d) {
+inline __attribute__((always_inline)) S30_Seen seen_from_buf18(constant float4* rows, int side, float3 d) {
     float4 lens = rows[side + 3];
     float z = dot(rows[side + 2].xyz, d);
     S30_Seen none = S30_Seen{float2(0.0f), -1.0f};
@@ -10244,7 +10241,7 @@ inline __attribute__((always_inline)) S30_Seen seen_from_buf17(constant float4* 
     return S30_Seen{uv, max(depth, 0.0f)};
 }
 
-inline __attribute__((always_inline)) float local_pages_visible_buf18(constant float4* rows, int first, float3 place, float bias_, texture2d<float> atlas, texture2d_array<float> table) {
+inline __attribute__((always_inline)) float local_pages_visible_buf19(constant float4* rows, int first, float3 place, float bias_, texture2d<float> atlas, texture2d_array<float> table) {
     float4 lamp = rows[first];
     float4 layout = rows[first + 1];
     if ((((lamp.w != 1.0f) && (lamp.w != 2.0f)) || (!local_pages_is_finite(place))) || (!((bias_ >= 0.0f) && (bias_ <= 0.05f)))) {
@@ -10260,8 +10257,9 @@ inline __attribute__((always_inline)) float local_pages_visible_buf18(constant f
         return -1.0f;
     }
     int from = first + 2 + side * 4;
-    S30_Seen seen_var = seen_from_buf17(rows, from, delta);
-    if (((((seen_var.depth < 0.0f) || (seen_var.uv.x < 0.0f)) || (seen_var.uv.y < 0.0f)) || (seen_var.uv.x > 1.0f)) || (seen_var.uv.y > 1.0f)) {
+    S30_Seen seen_var = seen_from_buf18(rows, from, delta);
+)"
+R"(    if (((((seen_var.depth < 0.0f) || (seen_var.uv.x < 0.0f)) || (seen_var.uv.y < 0.0f)) || (seen_var.uv.x > 1.0f)) || (seen_var.uv.y > 1.0f)) {
         return -1.0f;
     }
     float radius = length(delta);
@@ -10282,13 +10280,12 @@ inline __attribute__((always_inline)) float local_pages_visible_buf18(constant f
             if (everywhere) {
                 float2 q = 2.0f * (float2(float2(tap)) + 0.5f) / 16384.0f - 1.0f;
                 float3 ray = rows[from + 2].xyz + rows[from].xyz * q.x + rows[from + 1].xyz * q.y;
-)"
-R"(                int next = side_of(ray);
+                int next = side_of(ray);
                 if (next < 0) {
                     return -1.0f;
                 }
                 target = first + 2 + next * 4;
-                S30_Seen there = seen_from_buf17(rows, target, normalize(ray) * radius);
+                S30_Seen there = seen_from_buf18(rows, target, normalize(ray) * radius);
                 if (there.depth < 0.0f) {
                     return -1.0f;
                 }
@@ -10311,25 +10308,25 @@ R"(                int next = side_of(ray);
     return -1.0f;
 }
 
-inline __attribute__((always_inline)) float open_way_buf19(constant float4* rows, int first, float3 place, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
+inline __attribute__((always_inline)) float open_way_buf20(constant float4* rows, int first, float3 place, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
     float4 how = rows[first + 3];
     if (how.y >= 0.5f) {
         return 1.0f;
     }
     float open = float(-1.0f);
     if (rows[first + 4].w > 0.0f) {
-        open = local_pages_visible_buf18(rows, first + 4, place, 0.0f, atlas, table);
+        open = local_pages_visible_buf19(rows, first + 4, place, 0.0f, atlas, table);
     }
     if (open >= 0.0f) {
         return open;
     }
     if (how.x > 0.5f) {
-        return spot_light_buf16(rows, place, sun_map_spot);
+        return spot_light_buf17(rows, place, sun_map_spot);
     }
     return 1.0f;
 }
 
-inline __attribute__((always_inline)) S17_Lamp lamp_at_buf20(constant float4* rows, int i, float3 place, float3 n, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
+inline __attribute__((always_inline)) S17_Lamp lamp_at_buf21(constant float4* rows, int i, float3 place, float3 n, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
     S17_Lamp none = S17_Lamp{float3(0.0f), float3(0.0f), 0.0f};
     int first = 6 + i * 30;
     float4 from = rows[first];
@@ -10354,15 +10351,15 @@ inline __attribute__((always_inline)) S17_Lamp lamp_at_buf20(constant float4* ro
     if (fade <= 0.0f) {
         return none;
     }
-    return S17_Lamp{way, light.xyz * (fade * open_way_buf19(rows, first, place + n * 0.02f, atlas, table, sun_map_spot)), facing};
+    return S17_Lamp{way, light.xyz * (fade * open_way_buf20(rows, first, place + n * 0.02f, atlas, table, sun_map_spot)), facing};
 }
 
-inline __attribute__((always_inline)) S17_Lobes material_light_buf21(constant float4* rows, float3 place, float3 n, float3 eye, float rough, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
+inline __attribute__((always_inline)) S17_Lobes material_light_buf22(constant float4* rows, float3 place, float3 n, float3 eye, float rough, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
     S17_Lobes lobes = S17_Lobes{float3(0.0f), float3(0.0f)};
     float gloss = 1.0f - clamp(rough, 0.0f, 1.0f);
     float power = mix(8.0f, 256.0f, gloss * gloss);
     for (int i = 0, i_end47 = min(int(rows[5].x), 8); i < i_end47; i++) {
-        S17_Lamp lamp = lamp_at_buf20(rows, i, place, n, atlas, table, sun_map_spot);
+        S17_Lamp lamp = lamp_at_buf21(rows, i, place, n, atlas, table, sun_map_spot);
         if (lamp.facing <= 0.0f) {
             continue;
         }
@@ -10372,7 +10369,7 @@ inline __attribute__((always_inline)) S17_Lobes material_light_buf21(constant fl
     return lobes;
 }
 
-inline __attribute__((always_inline)) float cloud_shade_buf22(constant float4* lamps, float3 place) {
+inline __attribute__((always_inline)) float cloud_shade_buf23(constant float4* lamps, float3 place) {
     float much = lamps[3].x;
     if (much <= 0.0f) {
         return 1.0f;
@@ -10563,7 +10560,8 @@ fragment Drawn fs_main(Corner corner [[stage_in]]
 #if !(defined(NEMI_OPAQUE_UNLIT))
     texture2d<float> light_map = table.light_map;
 #endif
-#if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
+)"
+R"(#if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
     sampler light_sampler = table.light_sampler;
 #endif
 #if !(defined(NEMI_OPAQUE_UNLIT))
@@ -10588,8 +10586,7 @@ fragment Drawn fs_main(Corner corner [[stage_in]]
     texture2d_array<float> atlas_table = table.atlas_table;
 #endif
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(DYNAMIC_GI))
-)"
-R"(    texture2d<float> box_probes = table.box_probes;
+    texture2d<float> box_probes = table.box_probes;
 #endif
 /*taken*/
 #endif
@@ -10942,7 +10939,8 @@ corner.position.z,
     {
         float4 found = read(rough_map, rough_sampler, uv, map_x, map_y);
         rough = rough * found.y;
-        metallic = metallic * found.z;
+)"
+R"(        metallic = metallic * found.z;
         float3 shines = read(glow, glow_sampler, uv, map_x, map_y).xyz;
         emission = emission * select(light_of(shines), max(shines, float3(0.0f)), flag(material, 8));
     }
@@ -10965,8 +10963,7 @@ corner.position.z,
 #if NEMI_Q >= 1
         {
             if (inner.map.y > 0.5f) {
-)"
-R"(                float4 found = select(corners.sample(corners_sampler, uv), rough_map.sample(rough_sampler, uv), inner.map.y > 1.5f);
+                float4 found = select(corners.sample(corners_sampler, uv), rough_map.sample(rough_sampler, uv), inner.map.y > 1.5f);
                 inner_thick = part(found, int(inner.map.z + 0.5f));
             }
         }
@@ -11111,17 +11108,17 @@ R"(                float4 found = select(corners.sample(corners_sampler, uv), ro
 #endif
                 lit = min(lit, hill_shadow(frame, heights, height_sampler, place));
             }
-            lit = lit * cloud_shade_buf22(lamps, place);
+            lit = lit * cloud_shade_buf23(lamps, place);
             float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
             S3_Lit near = S3_Lit{float3(0.0f), float3(0.0f), 1.0f};
 #if defined(NEMI_PAGE_LAMPS)
             {
-                S17_Lobes found = material_light_buf21(near_lamps, place, n, eye, rough, lamp_atlas, lamp_table, sun_map_spot);
+                S17_Lobes found = material_light_buf22(near_lamps, place, n, eye, rough, lamp_atlas, lamp_table, sun_map_spot);
                 near = S3_Lit{found.diffuse, found.shine, room_open_buf14(lamps, place, n)};
             }
 #else
             {
-                near = lamp_light_material_light_buf15(lamps, light_map, light_sampler, place, n, eye, rough, open);
+                near = lamp_light_material_light_buf16(lamps, light_map, light_sampler, place, n, eye, rough, open);
             }
 #endif
             float3 above = decode(frame.sky.xyz) * near.open;
@@ -11202,7 +11199,7 @@ R"(                float4 found = select(corners.sample(corners_sampler, uv), ro
                 grazing = straight + (1.0f - straight) * powr(1.0f - max(dot(sun_way, half_), 0.0f), 5.0f);
                 shine = a2 / (3.1415927f * d * d) * masks * grazing * facing * 3.1415927f;
                 float env_rough = select(rough, max(rough, 0.65f), is_skin);
-                float2 parts = thrown_back(to_eye, env_rough);
+                float2 parts = thrown_back_about(to_eye, env_rough);
                 float3 r = reflect(-eye, n);
                 env = mix(mix(below, above, clamp(r.y * 0.5f + 0.5f, 0.0f, 1.0f)), all_around, env_rough);
 #if defined(NEMI_MODEL_ENVIRONMENT)
@@ -11210,7 +11207,7 @@ R"(                float4 found = select(corners.sample(corners_sampler, uv), ro
                     float band_var = clamp(env_rough, 0.0f, 1.0f) * 3.0f;
                     float low = floor(band_var);
                     env = mix(band(sky_map, sky_sampler, sky_how, r, low), band(sky_map, sky_sampler, sky_how, r, min(low + 1.0f, 3.0f)), fract(band_var)) * near.open;
-                    parts = sky_picture_thrown_back(sky_map, sky_sampler, to_eye, env_rough, parts);
+                    parts = thrown_back(sky_map, sky_sampler, to_eye, env_rough, parts);
                 }
 #endif
 #if defined(NEMI_REFLECTION_PROBES)
@@ -11225,7 +11222,8 @@ R"(                float4 found = select(corners.sample(corners_sampler, uv), ro
                 }
 #endif
                 weight = straight * parts.x + parts.y;
-                mirrored = env * weight;
+)"
+R"(                mirrored = env * weight;
             }
 #endif
 #if defined(LIGHTMAP)
@@ -11248,8 +11246,7 @@ R"(                float4 found = select(corners.sample(corners_sampler, uv), ro
                 }
             }
 #endif
-)"
-R"(            if (sheet > 0.0f) {
+            if (sheet > 0.0f) {
                 direct = sun * ((1.0f - sheet) * facing + sheet * behind * passed) * lit;
             }
 #if defined(LIGHTMAP)
@@ -11458,7 +11455,8 @@ R"(            if (sheet > 0.0f) {
 #if defined(NEMI_OLD_POSE)
                 {
                     float long_ = length(corner.old_n);
-                    float3 far = abs(corner.old_place);
+)"
+R"(                    float3 far = abs(corner.old_place);
                     if (((((corner.old_known == 1.0f) && in_front) && (long_ > 1e-8f)) && (long_ < 10000000000.0f)) && (max(max(far.x, far.y), far.z) <= 1000000.0f)) {
                         float2 q = floor(clamp(on_eight(corner.old_n / long_) * 0.5f + 0.5f, float2(0.0f), float2(1.0f)) * 63.0f + 0.5f);
                         drawn.fourth = float4(corner.old_place, lod.z + 4096.0f * (q.x + 64.0f * q.y));
@@ -19925,32 +19923,11 @@ R"(    float au_1 = max(0.002025, (a_1 * aspect_1));
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_MODEL_ENVIRONMENT))
-vec2 sky_picture_thrown_back(highp sampler2D sky_1, float facing_1, float rough_1, vec2 other_1) {
+vec2 thrown_back(highp sampler2D sky_1, float facing_1, float rough_1, vec2 other_1) {
     ivec2 all_1 = ivec2(uvec2(textureSize(sky_1, 0).xy));
     vec4 _e27 = textureLod(sky_1, vec2(vec2(((1.0 + (clamp(facing_1, 0.0, 1.0) * 128.0)) / 130.0), ((331.0 + (clamp(rough_1, 0.0, 1.0) * 128.0)) / 460.0))), 0.0);
     vec2 found_1 = _e27.xy;
     return (((all_1.x == 130) && (all_1.y == 460)) ? found_1 : other_1);
-}
-#endif
-
-#if ((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))) || (defined(MATERIAL_PALETTE))
-vec4 row(S20_Rooms rooms_1, int i_1) {
-    if ((i_1 < 4)) {
-        return rooms_1.rows_a[i_1];
-    }
-    if ((i_1 < 8)) {
-        return rooms_1.rows_b[(i_1 - 4)];
-    }
-    if ((i_1 < 12)) {
-        return rooms_1.rows_c[(i_1 - 8)];
-    }
-    if ((i_1 < 16)) {
-        return rooms_1.rows_d[(i_1 - 12)];
-    }
-    if ((i_1 < 20)) {
-        return rooms_1.rows_e[(i_1 - 16)];
-    }
-    return rooms_1.rows_f[(i_1 - 20)];
 }
 #endif
 
@@ -19984,73 +19961,98 @@ vec3 room_probes_band(vec4 head_1, highp sampler2D pictures_1, vec3 way_1, float
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))
+S20_Room with_room(S20_Room before_1, vec4 head_1, vec4 low_1, vec4 high_1, vec4 taken_1, highp sampler2D pictures_1, vec3 place_1, vec3 ray_1, float rough_1) {
+    float _e13 = share_of(place_1, low_1.xyz, high_1.xyz, high_1.w);
+    float w_1 = (_e13 * (1.0 - before_1.share));
+    if ((w_1 <= 0.0)) {
+        return before_1;
+    }
+    float at_1 = (clamp(rough_1, 0.0, 1.0) * 3.0);
+    float fine_1 = floor(at_1);
+    vec3 low_2 = low_1.xyz;
+    vec3 high_2 = high_1.xyz;
+    vec3 taken_2 = taken_1.xyz;
+    float _e30 = not_zero(ray_1.x);
+    float _e32 = not_zero(ray_1.y);
+    float _e34 = not_zero(ray_1.z);
+    vec3 r_1 = vec3(_e30, _e32, _e34);
+    vec3 far_1 = max(((high_2 - place_1) / r_1), ((low_2 - place_1) / r_1));
+    vec3 to_1 = ((place_1 + (ray_1 * max(min(min(far_1.x, far_1.y), far_1.z), 0.0))) - taken_2);
+    float long_1 = length(to_1);
+    vec3 way_1 = ((long_1 > 1e-5) ? (to_1 / vec3(max(long_1, 1e-5))) : ray_1);
+    float a_1 = clamp(rough_1, 0.0, 1.0);
+    vec3 mixed_1 = (way_1 + ((ray_1 - way_1) * (a_1 * a_1)));
+    float size_1 = length(mixed_1);
+    vec3 way_2 = ((size_1 > 1e-6) ? (mixed_1 / vec3(max(size_1, 1e-6))) : ray_1);
+    vec3 _e75 = room_probes_band(head_1, pictures_1, way_2, fine_1, taken_1.w);
+    vec3 _e81 = room_probes_band(head_1, pictures_1, way_2, min((fine_1 + 1.0), 3.0), taken_1.w);
+    vec3 light_1 = mix(_e75, _e81, (at_1 - fine_1));
+    return S20_Room((before_1.light + (light_1 * (low_1.w * w_1))), (before_1.share + w_1));
+}
+#endif
+
+#if ((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))) || (defined(MATERIAL_PALETTE))
+vec4 row(S20_Rooms rooms_1, int i_1) {
+    if ((i_1 < 4)) {
+        return rooms_1.rows_a[i_1];
+    }
+    if ((i_1 < 8)) {
+        return rooms_1.rows_b[(i_1 - 4)];
+    }
+    if ((i_1 < 12)) {
+        return rooms_1.rows_c[(i_1 - 8)];
+    }
+    if ((i_1 < 16)) {
+        return rooms_1.rows_d[(i_1 - 12)];
+    }
+    if ((i_1 < 20)) {
+        return rooms_1.rows_e[(i_1 - 16)];
+    }
+    return rooms_1.rows_f[(i_1 - 20)];
+}
+#endif
+
+#if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))
 S20_Room seen(S20_Rooms rooms_1, highp sampler2D pictures_1, vec3 place_1, vec3 ray_1, float rough_1) {
     S20_Room room_1 = S20_Room(vec3(0.0), 0.0);
     int i_1 = 0;
-    float at_1 = (clamp(rough_1, 0.0, 1.0) * 3.0);
-    float fine_1 = floor(at_1);
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
-            int _e132 = i_1;
-            i_1 = (_e132 + 1);
+            int _e48 = i_1;
+            i_1 = (_e48 + 1);
         }
         loop_init_1 = false;
-        int _e20 = i_1;
-        if ((_e20 < 8)) {
+        int _e14 = i_1;
+        if ((_e14 < 8)) {
         } else {
             break;
         }
         {
-            int _e22 = i_1;
-            float _e30 = room_1.share;
-            if (((_e22 >= int((rooms_1.head.x + 0.5))) || (_e30 >= 1.0))) {
+            int _e16 = i_1;
+            float _e24 = room_1.share;
+            if (((_e16 >= int((rooms_1.head.x + 0.5))) || (_e24 >= 1.0))) {
                 break;
             }
+            S20_Room _e28 = room_1;
+            int _e30 = i_1;
+            vec4 _e33 = row(rooms_1, (_e30 * 3));
             int _e34 = i_1;
-            vec4 _e37 = row(rooms_1, (_e34 * 3));
-            int _e38 = i_1;
-            vec4 _e43 = row(rooms_1, ((_e38 * 3) + 1));
-            int _e44 = i_1;
-            vec4 _e49 = row(rooms_1, ((_e44 * 3) + 2));
-            float _e53 = share_of(place_1, _e37.xyz, _e43.xyz, _e43.w);
-            float _e55 = room_1.share;
-            float w_1 = (_e53 * (1.0 - _e55));
-            if ((w_1 <= 0.0)) {
-                continue;
-            }
-            vec3 low_1 = _e37.xyz;
-            vec3 high_1 = _e43.xyz;
-            vec3 taken_1 = _e49.xyz;
-            float _e65 = not_zero(ray_1.x);
-            float _e67 = not_zero(ray_1.y);
-            float _e69 = not_zero(ray_1.z);
-            vec3 r_1 = vec3(_e65, _e67, _e69);
-            vec3 far_1 = max(((high_1 - place_1) / r_1), ((low_1 - place_1) / r_1));
-            vec3 to_1 = ((place_1 + (ray_1 * max(min(min(far_1.x, far_1.y), far_1.z), 0.0))) - taken_1);
-            float long_1 = length(to_1);
-            vec3 way_1 = ((long_1 > 1e-5) ? (to_1 / vec3(max(long_1, 1e-5))) : ray_1);
-            float a_1 = clamp(rough_1, 0.0, 1.0);
-            vec3 mixed_1 = (way_1 + ((ray_1 - way_1) * (a_1 * a_1)));
-            float size_1 = length(mixed_1);
-            vec3 way_2 = ((size_1 > 1e-6) ? (mixed_1 / vec3(max(size_1, 1e-6))) : ray_1);
-            vec3 _e111 = room_probes_band(rooms_1.head, pictures_1, way_2, fine_1, _e49.w);
-            vec3 _e118 = room_probes_band(rooms_1.head, pictures_1, way_2, min((fine_1 + 1.0), 3.0), _e49.w);
-            vec3 light_1 = mix(_e111, _e118, (at_1 - fine_1));
-            vec3 _e123 = room_1.light;
-            room_1.light = (_e123 + (light_1 * (_e37.w * w_1)));
-            float _e129 = room_1.share;
-            room_1.share = (_e129 + w_1);
+            vec4 _e39 = row(rooms_1, ((_e34 * 3) + 1));
+            int _e40 = i_1;
+            vec4 _e45 = row(rooms_1, ((_e40 * 3) + 2));
+            S20_Room _e46 = with_room(_e28, rooms_1.head, _e33, _e39, _e45, pictures_1, place_1, ray_1, rough_1);
+            room_1 = _e46;
         }
     }
-    float _e135 = room_1.share;
-    if ((_e135 > 0.0)) {
-        vec3 _e140 = room_1.light;
-        float _e142 = room_1.share;
-        room_1.light = (_e140 / vec3(_e142));
+    float _e51 = room_1.share;
+    if ((_e51 > 0.0)) {
+        vec3 _e56 = room_1.light;
+        float _e58 = room_1.share;
+        room_1.light = (_e56 / vec3(_e58));
     }
-    S20_Room _e145 = room_1;
-    return _e145;
+    S20_Room _e61 = room_1;
+    return _e61;
 }
 #endif
 
@@ -20212,13 +20214,13 @@ vec3 soft_colour(S21_Frame frame_1, highp sampler2D colours_1, vec2 uv_1, vec2 p
     vec3 _e6 = colour_seen(frame_1, colours_1, (uv_1 + pixel_1));
     vec3 _e8 = colour_seen(frame_1, colours_1, (uv_1 - pixel_1));
     vec3 _e15 = colour_seen(frame_1, colours_1, (uv_1 + vec2(pixel_1.x, -(pixel_1.y))));
-    vec3 _e22 = colour_seen(frame_1, colours_1, (uv_1 + vec2(-(pixel_1.x), pixel_1.y)));
+)"
+R"(    vec3 _e22 = colour_seen(frame_1, colours_1, (uv_1 + vec2(-(pixel_1.x), pixel_1.y)));
     return (0.25 * (((_e6 + _e8) + _e15) + _e22));
 }
 #endif
 
-)"
-R"(#if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)
+#if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)
 S22_Hit reflected(S21_Frame frame_1, highp sampler2D colours_1, highp sampler2D depths_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, bool water_1) {
     float long_1 = 0.0;
     float end_1 = 1.0;
@@ -20487,10 +20489,10 @@ vec3 project(mat4x4 vp_1, vec3 p_1, vec3 depth_convention_1) {
         return vec3(0.0, 0.0, -1.0);
     }
     vec2 uv_1 = (((v_1.xy / vec2(v_1.w)) * 0.5) + vec2(0.5));
-    float depth_1 = (((v_1.z / v_1.w) * depth_convention_1.y) + depth_convention_1.z);
-    bool _e44 = finite3_(vec3(uv_1, depth_1));
 )"
-R"(    return (((_e44 && (depth_1 >= 0.0)) && (depth_1 < 1.0)) ? vec3(uv_1, depth_1) : vec3(uv_1, -1.0));
+R"(    float depth_1 = (((v_1.z / v_1.w) * depth_convention_1.y) + depth_convention_1.z);
+    bool _e44 = finite3_(vec3(uv_1, depth_1));
+    return (((_e44 && (depth_1 >= 0.0)) && (depth_1 < 1.0)) ? vec3(uv_1, depth_1) : vec3(uv_1, -1.0));
 }
 #endif
 
@@ -20845,12 +20847,12 @@ vec3 lamps_in_eye_buf5_(vec3 place_1, vec3 n_1, vec3 eye_1, float power_1) {
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(DYNAMIC_GI))
-vec4 box_light_buf6_(highp sampler2D probes_1, int box_1, vec3 place_1, vec3 n_1) {
+)"
+R"(vec4 box_light_buf6_(highp sampler2D probes_1, int box_1, vec3 place_1, vec3 n_1) {
     int last_1 = 0;
     vec3 sum_1 = vec3(0.0);
     int i_1 = 0;
-)"
-R"(    ivec3 by_1 = ivec3(0);
+    ivec3 by_1 = ivec3(0);
     float w_1 = 0.0;
     vec4 corner_1 = u43[(box_1 * 3)];
     vec4 all_1 = u43[((box_1 * 3) + 1)];
@@ -21208,11 +21210,11 @@ vec4 bounced_buf10_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1) {
             vec4 _e208 = number(light_map_1, width_1, _e207);
             int offset_1 = int(_e208.z);
             if ((offset_1 <= 0)) {
-                continue;
+)"
+R"(                continue;
             }
             vec3 delta_1 = (place_1 - (grid_1.xyz + ((cell_var_1 + vec3(0.5)) / vec3(grid_1.w))));
-)"
-R"(            float distance_1 = length(delta_1);
+            float distance_1 = length(delta_1);
             seen_var_1 = 1.0;
             bool _e227 = lamp_light_flag(_e208.w, 16);
             if (_e227) {
@@ -21499,10 +21501,9 @@ float room_open_buf14_(vec3 place_1, vec3 n_1) {
 
 #if defined(NEMI_NO_LIGHT_GRID)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
-S3_Lit lamp_light_material_light_buf15_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+S3_Lit light_without_lamps_buf15_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
     S3_Lit from_grid_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
     S3_Lit lit_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
-    int i_1 = 0;
     float _e7 = room_open_buf14_(place_1, n_1);
     float _e8 = room_least_buf13_(place_1);
     bool _e9 = has_grid_buf3_();
@@ -21532,50 +21533,18 @@ S3_Lit lamp_light_material_light_buf15_(highp sampler2D light_map_1, vec3 place_
             lit_1.shine = (_e90.xyz * ((fade_1 * (gloss_1 - 0.35)) * 1.6));
         }
     }
-    float power_1 = mix(8.0, 256.0, (gloss_1 * gloss_1));
-    float _e105 = u5[1].x;
-    int i_end_1 = min(int(_e105), 8);
-    bool loop_init_1 = true;
-    while(true) {
-        if (!loop_init_1) {
-            int _e165 = i_1;
-)"
-R"(            i_1 = (_e165 + 1);
-        }
-        loop_init_1 = false;
-        int _e111 = i_1;
-        if ((_e111 < i_end_1)) {
-        } else {
-            break;
-        }
-        {
-            int _e113 = i_1;
-            S3_Near _e114 = near_lamp_buf1_(_e113, place_1);
-            float facing_1 = max(dot(n_1, _e114.way), 0.0);
-            vec3 _e121 = lit_1.diffuse;
-            int _e123 = i_1;
-            vec4 _e127 = u5[(13 + _e123)];
-            lit_1.diffuse = (_e121 + (_e127.xyz * ((_e114.fade * (facing_1 - 0.5)) * 0.6)));
-            vec3 _e139 = lit_1.shine;
-            int _e141 = i_1;
-            vec4 _e145 = u5[(13 + _e141)];
-            lit_1.shine = (_e139 + (_e145.xyz * (_e114.fade * (((facing_1 * pow(max(dot(n_1, normalize((_e114.way + eye_1))), 0.0), power_1)) * (power_1 + 8.0)) * 0.04))));
-        }
-    }
-    vec3 _e169 = lit_1.diffuse;
-    lit_1.diffuse = max(_e169, vec3(0.0));
-    S3_Lit _e173 = lit_1;
-    return _e173;
+    S3_Lit _e98 = lit_1;
+    return _e98;
 }
 #endif
 
 #endif
 #if !defined(NEMI_NO_LIGHT_GRID)
-#if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
-S3_Lit lamp_light_material_light_buf15_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+)"
+R"(#if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
+S3_Lit light_without_lamps_buf15_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
     S3_Lit from_grid_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
     S3_Lit lit_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
-    int i_1 = 0;
     float _e7 = room_open_buf14_(place_1, n_1);
     float _e8 = room_least_buf13_(place_1);
     bool _e9 = has_grid_buf3_();
@@ -21605,46 +21574,61 @@ S3_Lit lamp_light_material_light_buf15_(highp sampler2D light_map_1, vec3 place_
             lit_1.shine = (_e90.xyz * ((fade_1 * (gloss_1 - 0.35)) * 1.6));
         }
     }
-    float power_1 = mix(8.0, 256.0, (gloss_1 * gloss_1));
-    float _e105 = u5[1].x;
-    int i_end_1 = min(int(_e105), 8);
-    bool loop_init_1 = true;
-    while(true) {
-        if (!loop_init_1) {
-            int _e165 = i_1;
-            i_1 = (_e165 + 1);
-        }
-        loop_init_1 = false;
-        int _e111 = i_1;
-        if ((_e111 < i_end_1)) {
-        } else {
-            break;
-        }
-        {
-            int _e113 = i_1;
-            S3_Near _e114 = near_lamp_buf1_(_e113, place_1);
-            float facing_1 = max(dot(n_1, _e114.way), 0.0);
-            vec3 _e121 = lit_1.diffuse;
-            int _e123 = i_1;
-            vec4 _e127 = u5[(13 + _e123)];
-            lit_1.diffuse = (_e121 + (_e127.xyz * ((_e114.fade * (facing_1 - 0.5)) * 0.6)));
-            vec3 _e139 = lit_1.shine;
-            int _e141 = i_1;
-            vec4 _e145 = u5[(13 + _e141)];
-            lit_1.shine = (_e139 + (_e145.xyz * (_e114.fade * (((facing_1 * pow(max(dot(n_1, normalize((_e114.way + eye_1))), 0.0), power_1)) * (power_1 + 8.0)) * 0.04))));
-        }
-    }
-    vec3 _e169 = lit_1.diffuse;
-    lit_1.diffuse = max(_e169, vec3(0.0));
-    S3_Lit _e173 = lit_1;
-    return _e173;
+    S3_Lit _e98 = lit_1;
+    return _e98;
 }
 #endif
 
 #endif
+#if (!(defined(NEMI_OPAQUE_UNLIT))) && (!defined(NEMI_PAGE_LAMPS))
+S3_Lit lamp_light_material_light_buf16_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+    S3_Lit lit_1 = S3_Lit(vec3(0.0), vec3(0.0), 0.0);
+    int i_1 = 0;
+    S3_Lit _e7 = light_without_lamps_buf15_(light_map_1, place_1, n_1, eye_1, rough_1, bounce_1);
+    lit_1 = _e7;
+    bool _e9 = has_grid_buf3_();
+    if (_e9) {
+        S3_Lit _e10 = lit_1;
+        return _e10;
+    }
+    float _e14 = u5[1].x;
+    int i_end_1 = min(int(_e14), 8);
+    bool loop_init_1 = true;
+    while(true) {
+        if (!loop_init_1) {
+            int _e72 = i_1;
+            i_1 = (_e72 + 1);
+        }
+        loop_init_1 = false;
+        int _e20 = i_1;
+        if ((_e20 < i_end_1)) {
+        } else {
+            break;
+        }
+        {
+            int _e22 = i_1;
+            S3_Near _e23 = near_lamp_buf1_(_e22, place_1);
+            S3_Lit before_1 = lit_1;
+            int _e26 = i_1;
+            vec4 _e30 = u5[(13 + _e26)];
+            vec3 light_1 = _e30.xyz;
+            vec3 way_1 = _e23.way;
+            float fade_1 = _e23.fade;
+            float power_1 = mix(8.0, 256.0, ((1.0 - rough_1) * (1.0 - rough_1)));
+            float facing_1 = max(dot(n_1, way_1), 0.0);
+            lit_1 = S3_Lit((before_1.diffuse + (light_1 * ((fade_1 * (facing_1 - 0.5)) * 0.6))), (before_1.shine + (light_1 * (fade_1 * (((facing_1 * pow(max(dot(n_1, normalize((way_1 + eye_1))), 0.0), power_1)) * (power_1 + 8.0)) * 0.04)))), before_1.open);
+        }
+    }
+    vec3 _e76 = lit_1.diffuse;
+    lit_1.diffuse = max(_e76, vec3(0.0));
+    S3_Lit _e80 = lit_1;
+    return _e80;
+}
+#endif
+
 #if defined(NEMI_HW_SHADOW)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float spot_light_buf16_(vec3 place_1, highp sampler2DShadow sun_map_spot_1) {
+float spot_light_buf17_(vec3 place_1, highp sampler2DShadow sun_map_spot_1) {
     vec4 _e5 = u7[0];
     vec4 _e10 = u7[1];
     vec4 _e16 = u7[2];
@@ -21673,7 +21657,7 @@ float spot_light_buf16_(vec3 place_1, highp sampler2DShadow sun_map_spot_1) {
 #endif
 #if !defined(NEMI_HW_SHADOW)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float spot_light_buf16_(vec3 place_1, highp sampler2D sun_map_spot_1) {
+float spot_light_buf17_(vec3 place_1, highp sampler2D sun_map_spot_1) {
     vec4 _e5 = u7[0];
     vec4 _e10 = u7[1];
     vec4 _e16 = u7[2];
@@ -21701,7 +21685,7 @@ float spot_light_buf16_(vec3 place_1, highp sampler2D sun_map_spot_1) {
 
 #endif
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S30_Seen seen_from_buf17_(int side_1, vec3 d_1) {
+S30_Seen seen_from_buf18_(int side_1, vec3 d_1) {
     bool local_1 = false;
     vec4 lens_1 = u7[(side_1 + 3)];
     vec4 _e11 = u7[(side_1 + 2)];
@@ -21729,7 +21713,7 @@ S30_Seen seen_from_buf17_(int side_1, vec3 d_1) {
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp sampler2D atlas_1, highp sampler2DArray table_1) {
+float local_pages_visible_buf19_(int first_1, vec3 place_1, float bias_1, highp sampler2D atlas_1, highp sampler2DArray table_1) {
     bool local_1 = false;
     int side_1 = 0;
     float result_1 = 0.0;
@@ -21763,7 +21747,7 @@ float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp 
     }
     int _e49 = side_1;
     int from_1 = ((first_1 + 2) + (_e49 * 4));
-    S30_Seen _e53 = seen_from_buf17_(from_1, delta_1);
+    S30_Seen _e53 = seen_from_buf18_(from_1, delta_1);
     if ((((((_e53.depth < 0.0) || (_e53.uv.x < 0.0)) || (_e53.uv.y < 0.0)) || (_e53.uv.x > 1.0)) || (_e53.uv.y > 1.0))) {
         return -1.0;
     }
@@ -21821,7 +21805,7 @@ float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp 
                         }
                         target_1 = ((first_1 + 2) + (_e162 * 4));
                         int _e171 = target_1;
-                        S30_Seen _e174 = seen_from_buf17_(_e171, (normalize(ray_1) * radius_1));
+                        S30_Seen _e174 = seen_from_buf18_(_e171, (normalize(ray_1) * radius_1));
                         if ((_e174.depth < 0.0)) {
                             return -1.0;
                         }
@@ -21852,8 +21836,7 @@ float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp 
     float _e228 = weight_1;
     if ((_e228 > 0.0)) {
         float _e231 = result_1;
-)"
-R"(        float _e232 = weight_1;
+        float _e232 = weight_1;
         return (_e231 / _e232);
     }
     return -1.0;
@@ -21862,15 +21845,16 @@ R"(        float _e232 = weight_1;
 
 #if defined(NEMI_HW_SHADOW)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
+float open_way_buf20_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
     float open_1 = -1.0;
     vec4 how_1 = u7[(first_1 + 3)];
     if ((how_1.y >= 0.5)) {
         return 1.0;
     }
     float _e22 = u7[(first_1 + 4)].w;
-    if ((_e22 > 0.0)) {
-        float _e28 = local_pages_visible_buf18_((first_1 + 4), place_1, 0.0, atlas_1, table_1);
+)"
+R"(    if ((_e22 > 0.0)) {
+        float _e28 = local_pages_visible_buf19_((first_1 + 4), place_1, 0.0, atlas_1, table_1);
         open_1 = _e28;
     }
     float _e29 = open_1;
@@ -21879,7 +21863,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
         return _e32;
     }
     if ((how_1.x > 0.5)) {
-        float _e36 = spot_light_buf16_(place_1, sun_map_spot_1);
+        float _e36 = spot_light_buf17_(place_1, sun_map_spot_1);
         return _e36;
     }
     return 1.0;
@@ -21887,7 +21871,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S17_Lamp lamp_at_buf20_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
+S17_Lamp lamp_at_buf21_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
     float fade_1 = 0.0;
     S17_Lamp none_1 = S17_Lamp(vec3(0.0), vec3(0.0), 0.0);
     int first_1 = (6 + (i_1 * 30));
@@ -21918,13 +21902,13 @@ S17_Lamp lamp_at_buf20_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1
         return none_1;
     }
     float _e75 = fade_1;
-    float _e79 = open_way_buf19_(first_1, (place_1 + (n_1 * 0.02)), atlas_1, table_1, sun_map_spot_1);
+    float _e79 = open_way_buf20_(first_1, (place_1 + (n_1 * 0.02)), atlas_1, table_1, sun_map_spot_1);
     return S17_Lamp(way_1, (light_1.xyz * (_e75 * _e79)), facing_1);
 }
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
+S17_Lobes material_light_buf22_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2DShadow sun_map_spot_1) {
     S17_Lobes lobes_1 = S17_Lobes(vec3(0.0), vec3(0.0));
     int i_1 = 0;
     float gloss_1 = (1.0 - clamp(rough_1, 0.0, 1.0));
@@ -21945,7 +21929,7 @@ S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_
         }
         {
             int _e34 = i_1;
-            S17_Lamp _e35 = lamp_at_buf20_(_e34, place_1, n_1, atlas_1, table_1, sun_map_spot_1);
+            S17_Lamp _e35 = lamp_at_buf21_(_e34, place_1, n_1, atlas_1, table_1, sun_map_spot_1);
             if ((_e35.facing <= 0.0)) {
                 continue;
             }
@@ -21964,7 +21948,7 @@ S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_
 #endif
 #if !defined(NEMI_HW_SHADOW)
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
+float open_way_buf20_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
     float open_1 = -1.0;
     vec4 how_1 = u7[(first_1 + 3)];
     if ((how_1.y >= 0.5)) {
@@ -21972,7 +21956,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
     }
     float _e22 = u7[(first_1 + 4)].w;
     if ((_e22 > 0.0)) {
-        float _e28 = local_pages_visible_buf18_((first_1 + 4), place_1, 0.0, atlas_1, table_1);
+        float _e28 = local_pages_visible_buf19_((first_1 + 4), place_1, 0.0, atlas_1, table_1);
         open_1 = _e28;
     }
     float _e29 = open_1;
@@ -21981,7 +21965,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
         return _e32;
     }
     if ((how_1.x > 0.5)) {
-        float _e36 = spot_light_buf16_(place_1, sun_map_spot_1);
+        float _e36 = spot_light_buf17_(place_1, sun_map_spot_1);
         return _e36;
     }
     return 1.0;
@@ -21989,7 +21973,7 @@ float open_way_buf19_(int first_1, vec3 place_1, highp sampler2D atlas_1, highp 
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S17_Lamp lamp_at_buf20_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
+S17_Lamp lamp_at_buf21_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
     float fade_1 = 0.0;
     S17_Lamp none_1 = S17_Lamp(vec3(0.0), vec3(0.0), 0.0);
     int first_1 = (6 + (i_1 * 30));
@@ -22020,13 +22004,13 @@ S17_Lamp lamp_at_buf20_(int i_1, vec3 place_1, vec3 n_1, highp sampler2D atlas_1
         return none_1;
     }
     float _e75 = fade_1;
-    float _e79 = open_way_buf19_(first_1, (place_1 + (n_1 * 0.02)), atlas_1, table_1, sun_map_spot_1);
+    float _e79 = open_way_buf20_(first_1, (place_1 + (n_1 * 0.02)), atlas_1, table_1, sun_map_spot_1);
     return S17_Lamp(way_1, (light_1.xyz * (_e75 * _e79)), facing_1);
 }
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_PAGE_LAMPS))
-S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
+S17_Lobes material_light_buf22_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, highp sampler2D atlas_1, highp sampler2DArray table_1, highp sampler2D sun_map_spot_1) {
     S17_Lobes lobes_1 = S17_Lobes(vec3(0.0), vec3(0.0));
     int i_1 = 0;
     float gloss_1 = (1.0 - clamp(rough_1, 0.0, 1.0));
@@ -22047,7 +22031,7 @@ S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_
         }
         {
             int _e34 = i_1;
-            S17_Lamp _e35 = lamp_at_buf20_(_e34, place_1, n_1, atlas_1, table_1, sun_map_spot_1);
+            S17_Lamp _e35 = lamp_at_buf21_(_e34, place_1, n_1, atlas_1, table_1, sun_map_spot_1);
             if ((_e35.facing <= 0.0)) {
                 continue;
             }
@@ -22065,7 +22049,7 @@ S17_Lobes material_light_buf21_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_
 
 #endif
 #if !(defined(NEMI_OPAQUE_UNLIT))
-float cloud_shade_buf22_(vec3 place_1) {
+float cloud_shade_buf23_(vec3 place_1) {
     float much_1 = u5[3].x;
     if ((much_1 <= 0.0)) {
         return 1.0;
@@ -22188,8 +22172,7 @@ void main() {
     {
         drawn_1.third = vec4(0.0, 0.0, 0.0, -1.0);
     }
-)"
-R"(#endif
+#endif
 #if (defined(GL_ES) && defined(NEMI_OPAQUE_UNLIT) && NEMI_INST == 1) || defined(NEMI_MESH_STAGE)
     {
 #if NEMI_INST > 1
@@ -22206,7 +22189,8 @@ R"(#endif
         int _e94 = number_var_1;
         vec4 _e97 = u0[_e94].draw;
         draw_1 = _e97;
-        int _e99 = number_var_1;
+)"
+R"(        int _e99 = number_var_1;
         vec4 _e102 = u0[_e99].lod;
         lod_1 = _e102;
     }
@@ -22607,15 +22591,15 @@ R"(#endif
 #if NEMI_MACRO_OWNER >= 2
             {
                 vec2 scaled_1 = (corner_1.raw_uv * u47.scale_offset.xy);
-)"
-R"(                vec2 owner_uv_1 = (vec2(dot(scaled_1, u47.rotation.xy), dot(scaled_1, vec2(-(u47.rotation.y), u47.rotation.x))) + u47.scale_offset.zw);
+                vec2 owner_uv_1 = (vec2(dot(scaled_1, u47.rotation.xy), dot(scaled_1, vec2(-(u47.rotation.y), u47.rotation.x))) + u47.scale_offset.zw);
                 vec2 owner_x_1 = dFdx(owner_uv_1);
                 vec2 owner_y_1 = dFdy(owner_uv_1);
                 float _e511 = anchor(owner_x_1, owner_y_1, u47.metric.xy, u47.grain.z);
                 near_1 = _e511;
                 clumps_1 = ((optics_1.xy * u47.grain.x) / u47.metric.xy);
                 float _e520 = near_1;
-                if (((((_e520 > 0.0) && (_e477.fraction > 0.0)) && (_e477.fraction < 1.0)) && (_e477.footprint < 1.25))) {
+)"
+R"(                if (((((_e520 > 0.0) && (_e477.fraction > 0.0)) && (_e477.fraction < 1.0)) && (_e477.footprint < 1.25))) {
                     vec3 _e535 = place_1;
                     vec3 _e538 = px_1;
                     vec3 _e539 = py_1;
@@ -22928,8 +22912,7 @@ R"(                vec2 owner_uv_1 = (vec2(dot(scaled_1, u47.rotation.xy), dot(s
     float _e1075 = team_mask_1;
     vec4 _e1076 = team_1;
     Ground _e1080 = in_team(_e1068, _e1070, corner_1.paint.w, _e1074, _e1075, _e1076.xyz, mode_1, material_1.misc.z);
-)"
-R"(    base_1 = vec4(_e1080.colour, _e1080.alpha);
+    base_1 = vec4(_e1080.colour, _e1080.alpha);
     vec4 _e1084 = base_1;
     painted_1 = S11_Painted(_e1084, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
 #if defined(NEMI_GRAPH)
@@ -22943,7 +22926,8 @@ R"(    base_1 = vec4(_e1080.colour, _e1080.alpha);
         vec4 _e1129 = base_1;
         S11_Painted _e1142;
         {
-            vec2 sg_uv = _e1105;
+)"
+R"(            vec2 sg_uv = _e1105;
             vec3 sg_world = _e1106;
             vec3 sg_object = corner_1.own;
             vec3 sg_normal = corner_1.n;
@@ -23237,8 +23221,7 @@ R"(    base_1 = vec4(_e1080.colour, _e1080.alpha);
                     vec4 _e1643 = base_1;
                     vec2 _e1646 = uv_1;
                     vec2 _e1647 = ux_1;
-)"
-R"(                    vec2 _e1648 = uy_1;
+                    vec2 _e1648 = uy_1;
                     S13_Earth _e1655 = earth(_e1642, _e1643.xyz, normal_1, corner_1.tangent, _e1646, _e1647, _e1648, u45.detail.x, tex1, tex3);
                     n_1 = _e1655.n;
                     float _e1659 = base_1.w;
@@ -23253,7 +23236,8 @@ R"(                    vec2 _e1648 = uy_1;
 #if NEMI_Q >= 1
     {
         vec2 _e1669 = uv_1;
-        vec2 _e1670 = map_x_1;
+)"
+R"(        vec2 _e1670 = map_x_1;
         vec2 _e1671 = map_y_1;
         vec4 _e1672 = read(tex2, _e1669, _e1670, _e1671);
         found_2 = _e1672;
@@ -23570,8 +23554,7 @@ R"(                    vec2 _e1648 = uy_1;
                     gl_FragDepth = _e2156.depth;
 #endif
                     return;
-)"
-R"(                }
+                }
 #endif
 #if defined(NEMI_CHECKED_MATERIAL)
                 {
@@ -23582,7 +23565,8 @@ R"(                }
 #if !(defined(NEMI_TILE_PASS) && NEMI_TILE_PASS == 1)
                     _fs2p_location0 = _e2171.shown;
 #endif
-#if NEMI_SURFACES >= 1 || (defined(NEMI_TILE_PASS) && NEMI_TILE_PASS >= 1)
+)"
+R"(#if NEMI_SURFACES >= 1 || (defined(NEMI_TILE_PASS) && NEMI_TILE_PASS >= 1)
                     _fs2p_location1 = _e2171.surface;
 #endif
 #if NEMI_SURFACES >= 2
@@ -23684,7 +23668,7 @@ R"(                }
             }
             float _e2284 = lit_1;
             vec3 _e2285 = place_1;
-            float _e2286 = cloud_shade_buf22_(_e2285);
+            float _e2286 = cloud_shade_buf23_(_e2285);
             lit_1 = (_e2284 * _e2286);
             vec3 _e2290 = decode(frame_1.sun_colour.xyz);
             vec3 sun_1 = (_e2290 * frame_1.sun.w);
@@ -23693,7 +23677,7 @@ R"(                }
                 vec3 _e2302 = place_1;
                 vec3 _e2303 = n_1;
                 float _e2304 = rough_1;
-                S17_Lobes _e2309 = material_light_buf21_(_e2302, _e2303, eye_1, _e2304, tex29, tex30, tex31);
+                S17_Lobes _e2309 = material_light_buf22_(_e2302, _e2303, eye_1, _e2304, tex29, tex30, tex31);
                 vec3 _e2312 = place_1;
                 vec3 _e2313 = n_1;
                 float _e2314 = room_open_buf14_(_e2312, _e2313);
@@ -23705,7 +23689,7 @@ R"(                }
                 vec3 _e2319 = n_1;
                 float _e2320 = rough_1;
                 float _e2321 = open_1;
-                S3_Lit _e2322 = lamp_light_material_light_buf15_(tex9, _e2318, _e2319, eye_1, _e2320, _e2321);
+                S3_Lit _e2322 = lamp_light_material_light_buf16_(tex9, _e2318, _e2319, eye_1, _e2320, _e2321);
                 near_2 = _e2322;
             }
 #endif
@@ -23863,8 +23847,7 @@ R"(                }
                     {
                         vec3 _e2660 = grazing_1;
                         vec3 _e2661 = film_1;
-)"
-R"(                        float _e2665 = metallic_1;
+                        float _e2665 = metallic_1;
                         vec3 _e2666 = optics_fresnel(_e2660, _e2661, max(dot(way_1, half_1), 0.0), _e2665);
                         grazing_1 = _e2666;
                     }
@@ -23872,7 +23855,8 @@ R"(                        float _e2665 = metallic_1;
                 }
                 float _e2671 = masks_1;
                 vec3 _e2673 = grazing_1;
-                shine_1 = (((((a_1 / ((3.1415927 * d_1) * d_1)) * _e2671) * _e2673) * facing_1) * 3.1415927);
+)"
+R"(                shine_1 = (((((a_1 / ((3.1415927 * d_1) * d_1)) * _e2671) * _e2673) * facing_1) * 3.1415927);
                 {
 #if NEMI_MACRO >= 1
                     {
@@ -23914,7 +23898,7 @@ R"(                        float _e2665 = metallic_1;
                     float _e2776 = near_2.open;
                     env_1 = (mix(_e2763, _e2772, fract(band_var_1)) * _e2776);
                     vec2 _e2780 = parts_1;
-                    vec2 _e2781 = sky_picture_thrown_back(tex13, facing_2, rough_2, _e2780);
+                    vec2 _e2781 = thrown_back(tex13, facing_2, rough_2, _e2780);
                     parts_1 = _e2781;
                 }
 #endif
@@ -24116,13 +24100,13 @@ R"(                        float _e2665 = metallic_1;
                     vec3 _e3155 = c_1;
                     S12_Inner _e3156 = inner_1;
                     vec3 _e3158 = place_1;
-)"
-R"(                    vec3 _e3159 = n_1;
+                    vec3 _e3159 = n_1;
                     float _e3160 = sheet_1;
                     float _e3161 = thick_1;
                     vec3 _e3164 = inner_colour_1;
                     vec3 _e3165 = from_lamps_buf8_(_e3156, tex9, _e3158, _e3159, eye_1, _e3160, (_e3161 * 0.5), _e3164);
-                    c_1 = (_e3155 + (body_1 * _e3165));
+)"
+R"(                    c_1 = (_e3155 + (body_1 * _e3165));
                 }
                 float _e3168 = sheet_1;
                 if ((_e3168 > 0.0)) {
@@ -24357,13 +24341,13 @@ R"(                    vec3 _e3159 = n_1;
                 vec3 _e3732 = n_1;
                 float _e3734 = hair_light(strand_1, _e3732, _e3723.way);
                 vec3 _e3735 = n_1;
-)"
-R"(                c_1 = (_e3724 + (body_1 * (((sun_1 * _e3725) * (_e3728 - facing_1)) + (_e3723.light * (_e3734 - max(dot(_e3735, _e3723.way), 0.0))))));
+                c_1 = (_e3724 + (body_1 * (((sun_1 * _e3725) * (_e3728 - facing_1)) + (_e3723.light * (_e3734 - max(dot(_e3735, _e3723.way), 0.0))))));
                 vec3 _e3745 = c_1;
                 float _e3746 = lit_1;
                 vec3 _e3748 = n_1;
                 vec4 _e3749 = base_1;
-                vec3 _e3751 = hair_shine(strand_1, _e3748, way_1, eye_1, _e3749.xyz, wide_8);
+)"
+R"(                vec3 _e3751 = hair_shine(strand_1, _e3748, way_1, eye_1, _e3749.xyz, wide_8);
                 vec3 _e3754 = n_1;
                 vec4 _e3756 = base_1;
                 vec3 _e3758 = hair_shine(strand_1, _e3754, _e3723.way, eye_1, _e3756.xyz, wide_8);
@@ -28642,7 +28626,7 @@ inline __attribute__((always_inline)) float probe_shadow(texture2d<float> light_
     float3 at = cube_side(q);
     float2 texel_var = (at.yz * 0.5f + 0.5f) * 4.0f - 0.5f;
     float2 f = fract(texel_var);
-    float plain = 0.0f;
+    float plain = float(0.0f);
     float2 both = float2(0.0f);
     for (int i = 0, i_end38 = 4; i < i_end38; i++) {
         float2 corner = float2(float(i % 2), float(i / 2));
@@ -28750,7 +28734,7 @@ inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_m
     if (taps <= 1) {
         return cube_smooth(light_map, width, s, int2(0), f);
     }
-    float lit = 0.0f;
+    float lit = float(0.0f);
     if (taps < 6) {
         for (int j = 0, j_end39 = 4; j < j_end39; j++) {
             float y = select(select(1.0f, f.y, j == 3), 1.0f - f.y, j == 0);
@@ -28761,7 +28745,7 @@ inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_m
         }
         return lit / 9.0f;
     }
-    float spread = 1.0f;
+    float spread = float(1.0f);
     float source = fract(head.x);
     if (source > 0.0f) {
         float2 before = float2(0.0f);
@@ -28802,6 +28786,12 @@ inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_m
 inline __attribute__((always_inline)) float map_fade(float2 uv) {
     float2 edge = min(uv, 1.0f - uv);
     return clamp(min(edge.x, edge.y) * 7.0f, 0.0f, 1.0f);
+}
+
+inline __attribute__((always_inline)) S3_Lit with_lamp(S3_Lit before, float3 light, float3 way, float fade, float3 n, float3 eye, float rough) {
+    float power = mix(8.0f, 256.0f, (1.0f - rough) * (1.0f - rough));
+    float facing = max(dot(n, way), 0.0f);
+    return S3_Lit{before.diffuse + light * (fade * (facing - 0.5f) * 0.6f), before.shine + light * (fade * (facing * powr(max(dot(n, normalize(way + eye)), 0.0f), power) * (power + 8.0f) * 0.04f)), before.open};
 }
 
 inline __attribute__((always_inline)) float3 band(texture2d<float> sky, sampler sky_sampler, float4 how, float3 way, float number_var) {
@@ -28897,35 +28887,16 @@ inline __attribute__((always_inline)) float microfacet_direct(float legacy_d, fl
     return select(legacy, result, macro_look_finite(result) && (result >= 0.0f));
 }
 
-inline __attribute__((always_inline)) float2 thrown_back(float facing, float rough) {
+inline __attribute__((always_inline)) float2 thrown_back_about(float facing, float rough) {
     float4 r = rough * float4(-1.0f, -0.0275f, -0.572f, 0.022f) + float4(1.0f, 0.0425f, 1.04f, -0.04f);
     float a = min(r.x * r.x, exp2((-9.28f) * facing)) * r.x + r.y;
     return float2(-1.04f, 1.04f) * a + r.zw;
 }
 
-inline __attribute__((always_inline)) float2 sky_picture_thrown_back(texture2d<float> sky, sampler sky_sampler, float facing, float rough, float2 other) {
+inline __attribute__((always_inline)) float2 thrown_back(texture2d<float> sky, sampler sky_sampler, float facing, float rough, float2 other) {
     int2 all_ = int2(int(sky.get_width()), int(sky.get_height()));
     float2 found = sky.sample(sky_sampler, float2((1.0f + clamp(facing, 0.0f, 1.0f) * 128.0f) / 130.0f, (331.0f + clamp(rough, 0.0f, 1.0f) * 128.0f) / 460.0f), level(0.0f)).xy;
     return select(other, found, (all_.x == 130) && (all_.y == 460));
-}
-
-inline __attribute__((always_inline)) float4 row(S20_Rooms rooms, int i) {
-    if (i < 4) {
-        return rooms.rows_a[i];
-    }
-    if (i < 8) {
-        return rooms.rows_b[i - 4];
-    }
-    if (i < 12) {
-        return rooms.rows_c[i - 8];
-    }
-    if (i < 16) {
-        return rooms.rows_d[i - 12];
-    }
-    if (i < 20) {
-        return rooms.rows_e[i - 16];
-    }
-    return rooms.rows_f[i - 20];
 }
 
 inline __attribute__((always_inline)) float share_of(float3 place, float3 low, float3 high, float edge) {
@@ -28966,26 +28937,45 @@ inline __attribute__((always_inline)) float3 room_probes_band(float4 head, textu
     return pictures.sample(pictures_sampler, texel_var * head.zw, level(0.0f)).xyz;
 }
 
-inline __attribute__((always_inline)) S20_Room seen(S20_Rooms rooms, texture2d<float> pictures, sampler pictures_sampler, float3 place, float3 ray, float rough) {
-    S20_Room room = S20_Room{float3(0.0f), 0.0f};
+inline __attribute__((always_inline)) S20_Room with_room(S20_Room before, float4 head, float4 low, float4 high, float4 taken, texture2d<float> pictures, sampler pictures_sampler, float3 place, float3 ray, float rough) {
+    float w = share_of(place, low.xyz, high.xyz, high.w) * (1.0f - before.share);
+    if (w <= 0.0f) {
+        return before;
+    }
     float at = clamp(rough, 0.0f, 1.0f) * 3.0f;
     float fine = floor(at);
+    float3 way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough);
+)"
+R"(    float3 light = mix(room_probes_band(head, pictures, pictures_sampler, way, fine, taken.w), room_probes_band(head, pictures, pictures_sampler, way, min(fine + 1.0f, 3.0f), taken.w), at - fine);
+    return S20_Room{before.light + light * (low.w * w), before.share + w};
+}
+
+inline __attribute__((always_inline)) float4 row(S20_Rooms rooms, int i) {
+    if (i < 4) {
+        return rooms.rows_a[i];
+    }
+    if (i < 8) {
+        return rooms.rows_b[i - 4];
+    }
+    if (i < 12) {
+        return rooms.rows_c[i - 8];
+    }
+    if (i < 16) {
+        return rooms.rows_d[i - 12];
+    }
+    if (i < 20) {
+        return rooms.rows_e[i - 16];
+    }
+    return rooms.rows_f[i - 20];
+}
+
+inline __attribute__((always_inline)) S20_Room seen(S20_Rooms rooms, texture2d<float> pictures, sampler pictures_sampler, float3 place, float3 ray, float rough) {
+    S20_Room room = S20_Room{float3(0.0f), 0.0f};
     for (int i = 0, i_end46 = 8; i < i_end46; i++) {
         if ((i >= int(rooms.head.x + 0.5f)) || (room.share >= 1.0f)) {
             break;
         }
-        float4 low = row(rooms, i * 3);
-        float4 high = row(rooms, i * 3 + 1);
-        float4 taken = row(rooms, i * 3 + 2);
-        float w = share_of(place, low.xyz, high.xyz, high.w) * (1.0f - room.share);
-)"
-R"(        if (w <= 0.0f) {
-            continue;
-        }
-        float3 way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough);
-        float3 light = mix(room_probes_band(rooms.head, pictures, pictures_sampler, way, fine, taken.w), room_probes_band(rooms.head, pictures, pictures_sampler, way, min(fine + 1.0f, 3.0f), taken.w), at - fine);
-        room.light = room.light + light * (low.w * w);
-        room.share += w;
+        room = with_room(room, rooms.head, row(rooms, i * 3), row(rooms, i * 3 + 1), row(rooms, i * 3 + 2), pictures, pictures_sampler, place, ray, rough);
     }
     if (room.share > 0.0f) {
         room.light = room.light / room.share;
@@ -29225,7 +29215,8 @@ inline __attribute__((always_inline)) S22_Hit reflected(S21_Frame frame, texture
 inline __attribute__((always_inline)) float3 gathered(float3 sun, float3 sun_way, S3_Key lamp, float2 at, float3 n, float4 tangent) {
     float r = length(at);
     if (r >= 1.0f) {
-        return float3(0.0f);
+)"
+R"(        return float3(0.0f);
     }
     float3 t = normalize(tangent.xyz - n * dot(n, tangent.xyz));
     float3 b = cross(n, t) * tangent.w;
@@ -29240,8 +29231,7 @@ inline __attribute__((always_inline)) float hair_light(float3 t, float3 n, float
     return mix(max((dot(n, way) + 0.5f) / 1.5f, 0.0f), sqrt(max(1.0f - along_var * along_var, 0.0f)) * 0.8f, 0.45f);
 }
 
-)"
-R"(inline __attribute__((always_inline)) float3 hair_shine(float3 t, float3 n, float3 way, float3 eye, float3 base, float wide) {
+inline __attribute__((always_inline)) float3 hair_shine(float3 t, float3 n, float3 way, float3 eye, float3 base, float wide) {
     float3 half_ = normalize(way + eye);
     float c1 = dot(normalize(t + n * 0.1f), half_);
     float c2 = dot(normalize(t - n * 0.14f), half_);
@@ -29391,7 +29381,7 @@ inline __attribute__((always_inline)) S3_GridLamp grid_lamp_buf2(constant float4
     }
     float fade = 1.0f - square / (source.w * source.w);
     float4 energy = number(light_map, width, at + 1);
-    float emits = 1.0f;
+    float emits = float(1.0f);
     if (energy.w > 0.0f) {
         float4 head = number(light_map, width, int(energy.w));
         if (head.z > 0.5f) {
@@ -29499,7 +29489,8 @@ inline __attribute__((always_inline)) float4 box_light_buf6(constant float4* box
             w = parts.z;
         }
         if (w <= 0.0f) {
-            continue;
+)"
+R"(            continue;
         }
         int3 c = clamp(base + by, int3(0), count - 1) + int3(int3(turned_var.xyz));
         int3 slot = int3(c.x % count.x, c.y % count.y, c.z % count.z);
@@ -29515,8 +29506,7 @@ inline __attribute__((always_inline)) float3 boxes_light_buf7(constant float4* b
         if (rest <= 0.0f) {
             break;
         }
-)"
-R"(        float4 c = box_light_buf6(boxes, probes, box, place, n);
+        float4 c = box_light_buf6(boxes, probes, box, place, n);
         sum = sum + rest * c.w * c.xyz;
         rest = rest * (1.0f - c.w);
     }
@@ -29577,15 +29567,15 @@ inline __attribute__((always_inline)) float4 bounced_buf10(constant float4* lamp
     float3 three = axis(last);
     float3 parts = float3(dot(f, one), dot(f, two), dot(f, three));
     float4 sum = float4(0.0f);
-    float total = 0.0f;
+    float total = float(0.0f);
     float4 all_ = float4(0.0f);
-    float all_total = 0.0f;
+    float all_total = float(0.0f);
     for (int i = 0, i_end57 = 8; i < i_end57; i++) {
         if ((phone && (i == 4)) && (total >= 0.05f)) {
             break;
         }
         float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4));
-        float weight = 0.0f;
+        float weight = float(0.0f);
         if (phone) {
             if (i == 0) {
                 corner = float3(0.0f);
@@ -29632,13 +29622,13 @@ inline __attribute__((always_inline)) float4 bounced_buf10(constant float4* lamp
         }
         float3 delta = place - (grid.xyz + (cell_var + 0.5f) / grid.w);
         float distance_ = length(delta);
-        float seen_var = 1.0f;
+        float seen_var = float(1.0f);
         if (lamp_light_flag(head.w, 16)) {
             float3 to_probe = select(n, (-delta) / max(distance_, 1e-5f), distance_ > 1e-5f);
             float facing = 0.5f * dot(to_probe, n) + 0.5f;
             float3 off = delta + n * (0.24f / grid.w);
             float reach = length(off);
-            float v = 1.0f;
+            float v = float(1.0f);
             if (reach > 1e-5f) {
                 v = max(probe_shadow(light_map, width, offset, off, reach, true), 0.05f);
             }
@@ -29667,7 +29657,7 @@ inline __attribute__((always_inline)) float4 bounced_buf10(constant float4* lamp
         if (lamp_light_flag(head.w, 4) && (dot(lamps[25].xyz, lamps[25].xyz) > 0.0f)) {
             value = value + three_dots(light_map, width, offset + 103, side) * lamps[25].xyz;
         }
-        float sky = 0.0f;
+        float sky = float(0.0f);
         if (lamp_light_flag(head.w, 8)) {
             sky = clamp(dot(number(light_map, width, offset + 106), side) / max(0.1f, 0.5f + 0.5f * n.y), 0.0f, 1.0f);
         }
@@ -29757,7 +29747,7 @@ inline __attribute__((always_inline)) float room_open_buf14(constant float4* lam
     return open;
 }
 
-inline __attribute__((always_inline)) S3_Lit lamp_light_material_light_buf15(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float rough, float bounce) {
+inline __attribute__((always_inline)) S3_Lit light_without_lamps_buf15(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float rough, float bounce) {
     float open = room_open_buf14(lamps, place, n);
     float least = room_least_buf13(lamps, place);
     if (has_grid_buf3(lamps)) {
@@ -29776,18 +29766,24 @@ inline __attribute__((always_inline)) S3_Lit lamp_light_material_light_buf15(con
             lit.shine = light_map.sample(light_sampler, map_uv_buf9(lamps, place.xz + r.xz * (1.0f + 2.0f * max(r.y, 0.0f))), level(0.0f)).xyz * (fade * (gloss - 0.35f) * 1.6f);
         }
     }
-    float power = mix(8.0f, 256.0f, gloss * gloss);
+    return lit;
+}
+
+inline __attribute__((always_inline)) S3_Lit lamp_light_material_light_buf16(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float rough, float bounce) {
+)"
+R"(    S3_Lit lit = light_without_lamps_buf15(lamps, light_map, light_sampler, place, n, eye, rough, bounce);
+    if (has_grid_buf3(lamps)) {
+        return lit;
+    }
     for (int i = 0, i_end61 = min(int(lamps[1].x), 8); i < i_end61; i++) {
         S3_Near lamp = near_lamp_buf1(lamps, i, place);
-        float facing = max(dot(n, lamp.way), 0.0f);
-        lit.diffuse = lit.diffuse + lamps[13 + i].xyz * (lamp.fade * (facing - 0.5f) * 0.6f);
-        lit.shine = lit.shine + lamps[13 + i].xyz * (lamp.fade * (facing * powr(max(dot(n, normalize(lamp.way + eye)), 0.0f), power) * (power + 8.0f) * 0.04f));
+        lit = with_lamp(lit, lamps[13 + i].xyz, lamp.way, lamp.fade, n, eye, rough);
     }
     lit.diffuse = max(lit.diffuse, float3(0.0f));
     return lit;
 }
 
-inline __attribute__((always_inline)) float spot_light_buf16(constant float4* rows, float3 place, texture2d<float> sun_map_spot) {
+inline __attribute__((always_inline)) float spot_light_buf17(constant float4* rows, float3 place, texture2d<float> sun_map_spot) {
     float4 h = rows[0] * place.x + rows[1] * place.y + rows[2] * place.z + rows[3];
     if (!(h.w > 0.0f)) {
         return 1.0f;
@@ -29796,8 +29792,7 @@ inline __attribute__((always_inline)) float spot_light_buf16(constant float4* ro
     float4 how = rows[4];
     float2 at = q.xy * 0.5f + 0.5f;
     float2 uv = float2(at.x, select(at.y, 1.0f - at.y, how.z > 0.5f));
-)"
-R"(    float d = q.z * how.x + how.y - 0.0015f;
+    float d = q.z * how.x + how.y - 0.0015f;
     if (((((uv.x < 0.0f) || (uv.y < 0.0f)) || (uv.x > 1.0f)) || (uv.y > 1.0f)) || (!((d >= 0.0f) && (d <= 1.0f)))) {
         return 1.0f;
     }
@@ -29805,7 +29800,7 @@ R"(    float d = q.z * how.x + how.y - 0.0015f;
     return 0.25f * (sun_compare(sun_map_spot, uv + float2(-t, -t), d) + sun_compare(sun_map_spot, uv + float2(t, -t), d) + sun_compare(sun_map_spot, uv + float2(-t, t), d) + sun_compare(sun_map_spot, uv + float2(t, t), d));
 }
 
-inline __attribute__((always_inline)) S30_Seen seen_from_buf17(constant float4* rows, int side, float3 d) {
+inline __attribute__((always_inline)) S30_Seen seen_from_buf18(constant float4* rows, int side, float3 d) {
     float4 lens = rows[side + 3];
     float z = dot(rows[side + 2].xyz, d);
     S30_Seen none = S30_Seen{float2(0.0f), -1.0f};
@@ -29820,7 +29815,7 @@ inline __attribute__((always_inline)) S30_Seen seen_from_buf17(constant float4* 
     return S30_Seen{uv, max(depth, 0.0f)};
 }
 
-inline __attribute__((always_inline)) float local_pages_visible_buf18(constant float4* rows, int first, float3 place, float bias_, texture2d<float> atlas, texture2d_array<float> table) {
+inline __attribute__((always_inline)) float local_pages_visible_buf19(constant float4* rows, int first, float3 place, float bias_, texture2d<float> atlas, texture2d_array<float> table) {
     float4 lamp = rows[first];
     float4 layout = rows[first + 1];
     if ((((lamp.w != 1.0f) && (lamp.w != 2.0f)) || (!local_pages_is_finite(place))) || (!((bias_ >= 0.0f) && (bias_ <= 0.05f)))) {
@@ -29836,7 +29831,7 @@ inline __attribute__((always_inline)) float local_pages_visible_buf18(constant f
         return -1.0f;
     }
     int from = first + 2 + side * 4;
-    S30_Seen seen_var = seen_from_buf17(rows, from, delta);
+    S30_Seen seen_var = seen_from_buf18(rows, from, delta);
     if (((((seen_var.depth < 0.0f) || (seen_var.uv.x < 0.0f)) || (seen_var.uv.y < 0.0f)) || (seen_var.uv.x > 1.0f)) || (seen_var.uv.y > 1.0f)) {
         return -1.0f;
     }
@@ -29863,7 +29858,7 @@ inline __attribute__((always_inline)) float local_pages_visible_buf18(constant f
                     return -1.0f;
                 }
                 target = first + 2 + next * 4;
-                S30_Seen there = seen_from_buf17(rows, target, normalize(ray) * radius);
+                S30_Seen there = seen_from_buf18(rows, target, normalize(ray) * radius);
                 if (there.depth < 0.0f) {
                     return -1.0f;
                 }
@@ -29886,25 +29881,25 @@ inline __attribute__((always_inline)) float local_pages_visible_buf18(constant f
     return -1.0f;
 }
 
-inline __attribute__((always_inline)) float open_way_buf19(constant float4* rows, int first, float3 place, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
+inline __attribute__((always_inline)) float open_way_buf20(constant float4* rows, int first, float3 place, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
     float4 how = rows[first + 3];
     if (how.y >= 0.5f) {
         return 1.0f;
     }
     float open = float(-1.0f);
     if (rows[first + 4].w > 0.0f) {
-        open = local_pages_visible_buf18(rows, first + 4, place, 0.0f, atlas, table);
+        open = local_pages_visible_buf19(rows, first + 4, place, 0.0f, atlas, table);
     }
     if (open >= 0.0f) {
         return open;
     }
     if (how.x > 0.5f) {
-        return spot_light_buf16(rows, place, sun_map_spot);
+        return spot_light_buf17(rows, place, sun_map_spot);
     }
     return 1.0f;
 }
 
-inline __attribute__((always_inline)) S17_Lamp lamp_at_buf20(constant float4* rows, int i, float3 place, float3 n, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
+inline __attribute__((always_inline)) S17_Lamp lamp_at_buf21(constant float4* rows, int i, float3 place, float3 n, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
     S17_Lamp none = S17_Lamp{float3(0.0f), float3(0.0f), 0.0f};
     int first = 6 + i * 30;
     float4 from = rows[first];
@@ -29929,15 +29924,15 @@ inline __attribute__((always_inline)) S17_Lamp lamp_at_buf20(constant float4* ro
     if (fade <= 0.0f) {
         return none;
     }
-    return S17_Lamp{way, light.xyz * (fade * open_way_buf19(rows, first, place + n * 0.02f, atlas, table, sun_map_spot)), facing};
+    return S17_Lamp{way, light.xyz * (fade * open_way_buf20(rows, first, place + n * 0.02f, atlas, table, sun_map_spot)), facing};
 }
 
-inline __attribute__((always_inline)) S17_Lobes material_light_buf21(constant float4* rows, float3 place, float3 n, float3 eye, float rough, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
+inline __attribute__((always_inline)) S17_Lobes material_light_buf22(constant float4* rows, float3 place, float3 n, float3 eye, float rough, texture2d<float> atlas, texture2d_array<float> table, texture2d<float> sun_map_spot) {
     S17_Lobes lobes = S17_Lobes{float3(0.0f), float3(0.0f)};
     float gloss = 1.0f - clamp(rough, 0.0f, 1.0f);
     float power = mix(8.0f, 256.0f, gloss * gloss);
     for (int i = 0, i_end64 = min(int(rows[5].x), 8); i < i_end64; i++) {
-        S17_Lamp lamp = lamp_at_buf20(rows, i, place, n, atlas, table, sun_map_spot);
+        S17_Lamp lamp = lamp_at_buf21(rows, i, place, n, atlas, table, sun_map_spot);
         if (lamp.facing <= 0.0f) {
             continue;
         }
@@ -29947,7 +29942,7 @@ inline __attribute__((always_inline)) S17_Lobes material_light_buf21(constant fl
     return lobes;
 }
 
-inline __attribute__((always_inline)) float cloud_shade_buf22(constant float4* lamps, float3 place) {
+inline __attribute__((always_inline)) float cloud_shade_buf23(constant float4* lamps, float3 place) {
     float much = lamps[3].x;
     if (much <= 0.0f) {
         return 1.0f;
@@ -30063,7 +30058,8 @@ fragment Drawn fs_main(Corner corner [[stage_in]]
     , sampler glow_sampler [[sampler(5)]]
 #endif
 #if !defined(NEMI_ICB_PBR)
-    , texture2d<float> team_map [[texture(6)]]
+)"
+R"(    , texture2d<float> team_map [[texture(6)]]
     , sampler team_sampler [[sampler(6)]]
 #endif
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(LIGHTMAP))
@@ -30082,8 +30078,7 @@ fragment Drawn fs_main(Corner corner [[stage_in]]
     , texture2d<float> heights [[texture(10)]]
     , sampler height_sampler [[sampler(10)]]
 #endif
-)"
-R"(#if (((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)) || ((NEMI_HDR) && (NEMI_Q >= 1) && (defined(NEMI_MACRO_SLAB)))) && !defined(NEMI_ICB_PBR)
+#if (((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)) || ((NEMI_HDR) && (NEMI_Q >= 1) && (defined(NEMI_MACRO_SLAB)))) && !defined(NEMI_ICB_PBR)
     , texture2d<float> colours [[texture(11)]]
 #endif
 #if ((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)) && !defined(NEMI_ICB_PBR)
@@ -30431,7 +30426,8 @@ corner.position.z,
     S8_Chart sand = S8_Chart{float4(0.0f), float4(0.0f), float4(0.0f), float3(0.0f), 0.0f};
     {
         ux = dfdx(corner.uv);
-        uy = dfdy(corner.uv);
+)"
+R"(        uy = dfdy(corner.uv);
         px = dfdx(place);
         py = dfdy(place);
         map_x = ux;
@@ -30449,8 +30445,7 @@ corner.position.z,
                 float2 owner_uv = float2(dot(scaled, owner.rotation.xy), dot(scaled, float2(-owner.rotation.y, owner.rotation.x))) + owner.scale_offset.zw;
                 float2 owner_x = dfdx(owner_uv);
                 float2 owner_y = dfdy(owner_uv);
-)"
-R"(                float near = anchor(owner_x, owner_y, owner.metric.xy, owner.grain.z);
+                float near = anchor(owner_x, owner_y, owner.metric.xy, owner.grain.z);
                 clumps = optics.xy * owner.grain.x / owner.metric.xy;
                 if ((((near > 0.0f) && (share_var.fraction > 0.0f)) && (share_var.fraction < 1.0f)) && (share_var.footprint < 1.25f)) {
                     S13_Pixel at = S13_Pixel{place, normalize(corner.n), owner_uv, px, py, owner_x, owner_y, in_front, corner.position.z};
@@ -30754,7 +30749,8 @@ R"(                float near = anchor(owner_x, owner_y, owner.metric.xy, owner.
             }
 #endif
         }
-        float2 texels = float2(float2(int2(int(normals.get_width()), int(normals.get_height()))));
+)"
+R"(        float2 texels = float2(float2(int2(int(normals.get_width()), int(normals.get_height()))));
         float wide = max(dot(x_step * texels, x_step * texels), dot(y_step * texels, y_step * texels));
         float filter_ = 1.0f + 3.0f * clamp((wide - 1.0f) / 3.0f, 0.0f, 1.0f);
         float3 found = normals.sample(normals_sampler, uv, gradient2d(x_step * filter_, y_step * filter_)).xyz * 2.0f - 1.0f;
@@ -30767,8 +30763,7 @@ R"(                float near = anchor(owner_x, owner_y, owner.metric.xy, owner.
             }
 #endif
         }
-)"
-R"(        float up = select(found.z, sqrt(max(0.0f, 1.0f - dot(found.xy, found.xy))), flag(material, 32));
+        float up = select(found.z, sqrt(max(0.0f, 1.0f - dot(found.xy, found.xy))), flag(material, 32));
         n = normalize(t * (found.x * material.pbr.z) + b * (found.y * material.pbr.z) + n * up);
     }
 #endif
@@ -31068,17 +31063,18 @@ R"(        float up = select(found.z, sqrt(max(0.0f, 1.0f - dot(found.xy, found.
 #endif
                 lit = min(lit, hill_shadow(frame, heights, height_sampler, place));
             }
-            lit = lit * cloud_shade_buf22(lamps, place);
+            lit = lit * cloud_shade_buf23(lamps, place);
             float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
             S3_Lit near = S3_Lit{float3(0.0f), float3(0.0f), 1.0f};
 #if defined(NEMI_PAGE_LAMPS)
             {
-                S17_Lobes found = material_light_buf21(near_lamps, place, n, eye, rough, lamp_atlas, lamp_table, sun_map_spot);
-                near = S3_Lit{found.diffuse, found.shine, room_open_buf14(lamps, place, n)};
+                S17_Lobes found = material_light_buf22(near_lamps, place, n, eye, rough, lamp_atlas, lamp_table, sun_map_spot);
+)"
+R"(                near = S3_Lit{found.diffuse, found.shine, room_open_buf14(lamps, place, n)};
             }
 #else
             {
-                near = lamp_light_material_light_buf15(lamps, light_map, light_sampler, place, n, eye, rough, open);
+                near = lamp_light_material_light_buf16(lamps, light_map, light_sampler, place, n, eye, rough, open);
             }
 #endif
             float3 above_var = decode(frame.sky.xyz) * near.open;
@@ -31092,8 +31088,7 @@ R"(        float up = select(found.z, sqrt(max(0.0f, 1.0f - dot(found.xy, found.
             float3 bounced_var = float3(0.0f);
 #if defined(DYNAMIC_GI)
             {
-)"
-R"(                bounced_var = boxes_light_buf7(boxes, box_probes, place, n);
+                bounced_var = boxes_light_buf7(boxes, box_probes, place, n);
             }
 #endif
             float shine_open = float(1.0f);
@@ -31192,7 +31187,7 @@ R"(                bounced_var = boxes_light_buf7(boxes, box_probes, place, n);
 #endif
                 }
                 float env_rough = select(rough, max(rough, 0.65f), is_skin);
-                float2 parts = thrown_back(to_eye, env_rough);
+                float2 parts = thrown_back_about(to_eye, env_rough);
                 float3 r = reflect(-eye, n);
                 env = mix(mix(below, above_var, clamp(r.y * 0.5f + 0.5f, 0.0f, 1.0f)), all_around, env_rough);
 #if defined(NEMI_MODEL_ENVIRONMENT)
@@ -31200,7 +31195,7 @@ R"(                bounced_var = boxes_light_buf7(boxes, box_probes, place, n);
                     float band_var = clamp(env_rough, 0.0f, 1.0f) * 3.0f;
                     float low = floor(band_var);
                     env = mix(band(sky_map, sky_sampler, sky_how, r, low), band(sky_map, sky_sampler, sky_how, r, min(low + 1.0f, 3.0f)), fract(band_var)) * near.open;
-                    parts = sky_picture_thrown_back(sky_map, sky_sampler, to_eye, env_rough, parts);
+                    parts = thrown_back(sky_map, sky_sampler, to_eye, env_rough, parts);
                 }
 #endif
 #if defined(NEMI_REFLECTION_PROBES)
@@ -31341,7 +31336,8 @@ R"(                bounced_var = boxes_light_buf7(boxes, box_probes, place, n);
                                 passes = exp((-3.0f) * path / thick);
                             }
                         }
-                    }
+)"
+R"(                    }
                     float more = max((dot(n, sun_way) + wide) / (1.0f + wide), 0.0f) - facing;
                     c = c + body * material.light.xyz * sun * ((max(more, 0.0f) * lit + back * wide * 0.5f * passes) * material.uv1.z) * open;
                 }
@@ -31354,8 +31350,7 @@ R"(                bounced_var = boxes_light_buf7(boxes, box_probes, place, n);
                     if (((frame.view.w > 1.5f) && (kind < 0.5f)) && (rough < 0.8f)) {
                         float3 even = normalize(mix(select(shadow_n, -shadow_n, dot(shadow_n, n) < 0.0f), n, 0.35f));
                         float wide = max(rough, min(2.0f * length(n - even), 0.6f));
-)"
-R"(                        S22_Hit hit = reflected(frame, colours, colours_sampler, depths, depths_sampler, place + n * 0.02f, even, eye, wide, false);
+                        S22_Hit hit = reflected(frame, colours, colours_sampler, depths, depths_sampler, place + n * 0.02f, even, eye, wide, false);
                         c = c + (hit.colour * weight - mirrored) * open * (hit.sure * (1.0f - smoothstep(0.45f, 0.8f, rough)));
                     }
                 }

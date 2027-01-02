@@ -56,6 +56,13 @@ Storage buffers are bound from 0 in the order of the parameters,
 the one uniform block at 8. Such a file can also be in engine/render/shaders, beside what it uses. Images to write and textures count apart, each from 0; in Metal the textures follow the images, that is
 Kernel::textureSlot. A kernel has no sampler objects in Metal, so the name of a sampler says what it is: linear_clamp, nearest_clamp,
 linear_repeat or nearest_repeat. Vulkan and OpenGL ES take the one of the texture.
+
+Rays of the graphics card (acceleration_structure, ray_query) and addresses of buffers: Fledge has them in Metal and SPIR-V, the Vulkan side of the engine reads
+GLSL. So for the GLSL of a file that uses them this script puts functions in the place of these words, and then GLSL of Vulkan into the functions. A shader
+can have one scene and one query at a time there. The scene is at the binding 17, in Metal at the buffer 11, beside the table of textures at 10. All things in it are of triangles.
+A line `// shaders.py: textures NAME = FUNCTION` makes the texture parameter NAME a table of NEMI_TEXTURE_TABLE_CAPACITY textures, a number that the
+engine defines before the text: the same textures for all materials. The language lets only entry points read such a table, so the file has
+`fn FUNCTION(NAME: texture2d, s: sampler, i: u32, uv: vec2, level: float) -> vec4`, which reads the texture i (MODULE.FUNCTION in another file). NAME may not be the last parameter of a function.
 """
 import argparse
 import functools
@@ -92,28 +99,174 @@ def opens_of(file, seen=None):
     seen.add(file)
     source = file.read_text(encoding="utf-8")
     found = dict(OPEN.findall(source))
-    for name in re.findall(r"^use (\w+)$", source, re.M):
-        found |= opens_of(file.with_name(f"{name}.fdg"), seen)
+    for name in modules(source):
+        found |= opens_of(beside(file, name), seen)
     return found
 
 
+def beside(file, name):
+    """The file of a module that `file` uses: next to it, or in the other of both directories."""
+    here = file.with_name(f"{name}.fdg")
+    there = {RENDER: COMPUTE, COMPUTE: RENDER}.get(file.parent)
+    return there / here.name if there and not here.exists() else here
+
+
+def modules(source):
+    return re.findall(r"^use (\w+)(?: as \w+)?$", source, re.M)
+
+
+def all_files(file, seen=()):
+    """The file and those of the modules that it uses."""
+    if file in seen or not file.exists():
+        return list(seen)
+    seen = [*seen, file]
+    for name in modules(file.read_text(encoding="utf-8")):
+        seen = all_files(beside(file, name), seen)
+    return seen
+
+
 @functools.cache
-def called(folder):
-    """A copy of the folder where the functions of open switches are written so that the compiler calls each and does not put its value there."""
+def copied(folder, opens, rays):
+    """A copy of both directories, for what the compiler cannot read as it is. opens: "called": the functions of open switches are written so that the
+    compiler calls each and does not put its value there; "off": none of them is on. rays: functions of the module vulkan_rays stand for the words of rays
+    and addresses."""
     there = tempfile.TemporaryDirectory()
-    for file in folder.glob("*.fdg"):
+    if rays:
+        Path(there.name, "vulkan_rays.fdg").write_text(VULKAN_RAYS, encoding="utf-8")
+    for file in [*{RENDER: COMPUTE, COMPUTE: RENDER}.get(folder, folder).glob("*.fdg"), *folder.glob("*.fdg")]:
         source = file.read_text(encoding="utf-8")
         for name, _ in OPEN.findall(source):
-            source = replace_once(source, f"fn {name}() -> bool {{ return true }}\n", f"fn {name}() -> bool {{\n\tvar on = false\n\ton = true\n\treturn on\n}}\n")
+            body = "\n\tvar on = false\n\ton = true\n\treturn on\n" if opens == "called" else " return false "
+            source = replace_once(source, f"fn {name}() -> bool {{ return true }}\n", f"fn {name}() -> bool {{{body}}}\n")
         for name, _ in NUMBER.findall(source):
             source = replace_once(source, f"fn {name}() -> u32 {{ return 0 }}\n", f"fn {name}() -> u32 {{\n\tvar on = u32(1)\n\ton = 0\n\treturn on\n}}\n")
-        Path(there.name, file.name).write_text(source, encoding="utf-8")
+        Path(there.name, file.name).write_text(rayless(source) if rays else source, encoding="utf-8")
     return there
 
 
-def compiled(compiler, file, target, *options):
+# What stands for the words that the GLSL of Fledge does not have: each function reads its parameters and gives what the compiler cannot know.
+RAY_WORDS = {"acceleration_structure": "texture2d", "ray_hit": "vulkan_rays.Hit", "buffer_address": "uvec2", "ray_query(": "vulkan_rays.ray_begin(", "ray_proceed(": "vulkan_rays.ray_proceed(",
+             "ray_candidate(": "vulkan_rays.ray_candidate(", "ray_committed(": "vulkan_rays.ray_committed(", "load_u32(": "vulkan_rays.load_whole(",
+             "load_float(": "vulkan_rays.load_number(", "is_null(": "vulkan_rays.is_nothing("}
+HIT_FIELDS = {"kind": "u32", "t": "float", "instance_custom_index": "u32", "instance_index": "u32", "geometry_index": "u32", "primitive_index": "u32", "barycentrics": "vec2",
+              "front_face": "bool"}
+HIT_VALUES = ", ".join(f"{name}: {dict(u32='on', float='float(on)', vec2='vec2(float(on))', bool='on>9')[kind]}" for name, kind in HIT_FIELDS.items())
+
+
+def _unknown(head, first, result):
+    return f"fn {head} {{\n\tvar on = {first}\n\ton = on+1\n\treturn {result}\n}}\n"
+
+
+VULKAN_RAYS = ("struct Hit {\n" + "".join(f"\t{name}: {kind}\n" for name, kind in HIT_FIELDS.items()) + "}\n"
+               + _unknown("ray_begin(scene: texture2d, from, way: vec3, near, far: float, flags, classes: u32) -> u32",
+                          "u32(load(scene, ivec2(0, 0)).x+from.x+way.x+near+far)+flags+classes", "on")
+               + _unknown("ray_proceed(q: u32) -> bool", "q", "on>3")
+               + _unknown("ray_candidate(q: u32) -> Hit", "q", f"Hit {{ {HIT_VALUES} }}")
+               + _unknown("ray_committed(q: u32) -> Hit", "q*3", f"Hit {{ {HIT_VALUES} }}")
+               + _unknown("ray_confirm(q: u32) -> u32", "q*5", "on")
+               + _unknown("load_whole(place: uvec2, i: u32) -> u32", "place.x+i", "on")
+               + _unknown("load_number(place: uvec2, i: u32) -> float", "place.y+i", "float(on)")
+               + _unknown("is_nothing(place: uvec2) -> bool", "place.x+place.y", "on==1"))
+# A query is a variable of the whole shader, so the functions have no parameter for it.
+RAY_TEXT = """rayQueryEXT t_ray;
+S_Hit ray_candidate(uint q) {
+    const uint kind = rayQueryGetIntersectionTypeEXT(t_ray, false) == gl_RayQueryCandidateIntersectionTriangleEXT ? 1u : 3u;
+    return S_Hit(kind, kind == 1u ? rayQueryGetIntersectionTEXT(t_ray, false) : 0.0, uint(rayQueryGetIntersectionInstanceCustomIndexEXT(t_ray, false)),
+                 uint(rayQueryGetIntersectionInstanceIdEXT(t_ray, false)), uint(rayQueryGetIntersectionGeometryIndexEXT(t_ray, false)), uint(rayQueryGetIntersectionPrimitiveIndexEXT(t_ray, false)),
+                 kind == 1u ? rayQueryGetIntersectionBarycentricsEXT(t_ray, false) : vec2(0.0), kind == 1u && rayQueryGetIntersectionFrontFaceEXT(t_ray, false));
+}
+S_Hit ray_committed(uint q) {
+    if (rayQueryGetIntersectionTypeEXT(t_ray, true) != gl_RayQueryCommittedIntersectionTriangleEXT) return S_Hit(0u, 0.0, 0u, 0u, 0u, 0u, vec2(0.0), false);
+    return S_Hit(1u, rayQueryGetIntersectionTEXT(t_ray, true), uint(rayQueryGetIntersectionInstanceCustomIndexEXT(t_ray, true)), uint(rayQueryGetIntersectionInstanceIdEXT(t_ray, true)),
+                 uint(rayQueryGetIntersectionGeometryIndexEXT(t_ray, true)), uint(rayQueryGetIntersectionPrimitiveIndexEXT(t_ray, true)), rayQueryGetIntersectionBarycentricsEXT(t_ray, true),
+                 rayQueryGetIntersectionFrontFaceEXT(t_ray, true));
+}
+uint ray_begin(vec3 from, vec3 way, float near, float far, uint flags, uint classes) {
+    rayQueryInitializeEXT(t_ray, t_scene, flags, classes, from, near, way, far);
+    return 0u;
+}
+bool ray_proceed(uint q) { return rayQueryProceedEXT(t_ray); }
+uint ray_confirm(uint q) { rayQueryConfirmIntersectionEXT(t_ray); return q; }
+"""
+ADDRESS_TEXT = """layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Wholes { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Numbers { float v[]; };
+uint load_whole(uvec2 place, uint i) { return Wholes(place).v[i]; }
+float load_number(uvec2 place, uint i) { return Numbers(place).v[i]; }
+bool is_nothing(uvec2 place) { return place == uvec2(0u); }
+"""
+ADDRESS_HEAD = "#extension GL_EXT_buffer_reference : require\n#extension GL_EXT_buffer_reference_uvec2 : require\n"
+TABLE_HEAD = "#extension GL_EXT_nonuniform_qualifier : require\n"
+
+
+def rayless(source):
+    """The text with functions of the module vulkan_rays for the words of rays and addresses."""
+    lines = []
+    for line in source.split("\n"):
+        code, sign, rest = line.partition("//")
+        for word, other in RAY_WORDS.items():
+            code = re.sub(rf"(?<![\w.]){re.escape(word)}" + ("" if word.endswith("(") else r"\b"), other, code)
+        lines.append(re.sub(r"(?<![\w.])ray_confirm\((\w+)\)", r"\1 = vulkan_rays.ray_confirm(\1)", code) + sign + rest)
+    text = "\n".join(lines)
+    return text if text == source else re.sub(r"\A((?://.*\n|\n)*)", r"\1use vulkan_rays\n", text)
+
+
+def with_rays(file):
+    """Whether the file or one that it uses has words of rays or addresses."""
+    return any(re.search(r"^[^/\n]*\b(?:acceleration_structure|buffer_address)\b", one.read_text(encoding="utf-8"), re.M) for one in all_files(file))
+
+
+def without_parameter(text, code, name):
+    """GLSL where the functions read the resource `code` themselves, which Fledge gives them as the parameter `name`."""
+    text = re.sub(rf"\bhighp sampler2D {name}(?:_\d+)?, ", "", text)
+    text = re.sub(rf"(?<=[(, ])(?:{code}|{name}(?:_\d+)?), ", "", text)
+    if re.search(rf"\b{name}(?:_\d+)?\b", text):
+        sys.exit(f"{name}: a function has it as its last parameter, or there is another thing of this name")
+    return text
+
+
+def vulkan_functions(text, given):
+    """The functions of the text `given` in the place of those with their names, and what stands between them before the first one."""
+    first = None
+    for name in re.findall(r"^\w+ (\w+)\([^;]*\) \{", given, re.M):
+        found = re.search(rf"^\w+ {name}\([^;{{]*\) \{{\n.*?^\}}\n\n?", text, re.M | re.S)
+        if not found:
+            continue
+        first = found.start() if first is None else min(first, found.start())
+        text = text[:found.start()] + text[found.end():]
+    return text if first is None else text[:first] + given + "\n" + text[first:]
+
+
+def vulkan_rays(text, entry, source):
+    """The GLSL of Vulkan from that of the copy `rayless`."""
+    head = ""
+    for name, function in re.findall(r"^// shaders\.py: textures (\w+) = (?:\w+\.)?(\w+)$", source, re.M):
+        code = re.search(rf"^// texture binding \d+ \({entry}_{name}\)(?: \+ sampler binding \d+ \(\w+\))?: (\w+)$", text, re.M)
+        if not code:
+            continue
+        text = re.sub(rf"^.*(?:{entry}_{name}\)|uniform highp sampler2D {code[1]};).*\n", "", text, flags=re.M)
+        text = vulkan_functions(text, f"vec4 {function}(uint i, vec2 uv, float level) {{ return textureLod(nemiTextureTable[nonuniformEXT(i)], uv, level); }}\n")
+        text = without_parameter(text, code[1], name)
+        text = re.sub(r"^(layout\(local_size_x.*)$", r"\1\nlayout(set = 1, binding = 0) uniform sampler2D nemiTextureTable[NEMI_TEXTURE_TABLE_CAPACITY];", text, count=1, flags=re.M)
+        head += TABLE_HEAD
+    code = re.search(rf"^// texture binding \d+ \({entry}_scene\): (\w+)$", text, re.M)
+    if code and re.search(r"^uint ray_begin\(", text, re.M):
+        kind = re.search(r"^struct (\w*Hit) \{$(?=\n    uint kind;\n    float t;\n    uint instance_custom_index;)", text, re.M)[1]
+        text = re.sub(rf"^.*(?:{entry}_scene\)|uniform highp sampler2D {code[1]};).*\n", "", text, flags=re.M)
+        text = vulkan_functions(text, RAY_TEXT.replace("S_Hit", kind))
+        if "texelFetch(scene, ivec2(0, 0), 0)" in text:
+            sys.exit(f"{entry}: the functions of rays are not where they were: has the compiler changed?")
+        text = without_parameter(text, code[1], "scene")
+        text = re.sub(r"^(layout\(local_size_x.*)$", r"\1\nlayout(binding = 17) uniform accelerationStructureEXT t_scene;", text, count=1, flags=re.M)
+    if re.search(r"\b(?:load_whole|load_number|is_nothing)\(", text):
+        text = vulkan_functions(text, ADDRESS_TEXT)
+        head += ADDRESS_HEAD
+    return text, head
+
+
+def compiled(compiler, file, target, *options, opens="called"):
+    rays = target == "glsl" and with_rays(file)
     with COPYING: # one copy for all threads
-        folder = called(file.parent).name if opens_of(file) else file.parent
+        folder = copied(file.parent, opens, rays).name if rays or opens_of(file) or {one.parent for one in all_files(file)} != {file.parent} else file.parent
     run = subprocess.run([compiler, "shader", file.name, "--target", target, *options], cwd=folder, capture_output=True, text=True)
     if run.returncode or run.stdout.startswith("{"):
         sys.exit(f"fledge shader {file.name} --target {target} failed:\n{run.stdout}{run.stderr}")
@@ -977,7 +1130,7 @@ inline constexpr const char* kMetal = NEMI_MSL_SOURCE({metal});
 def kernel(compiler, file, entry, features):
     """The MSL and the GLSL of a compute shader, and the rest of what compute::Kernel has."""
     options = ["--entry", entry, *(["--feature", ",".join(features)] if features else [])]
-    text = compiled(compiler, file, "glsl", *options)
+    text, head = vulkan_rays(compiled(compiler, file, "glsl", *options, opens="off"), entry, file.read_text(encoding="utf-8"))
     size = re.search(r"^layout\(local_size_x = (\d+), local_size_y = (\d+), local_size_z = 1\) in;$", text, re.M)
     if not size:
         sys.exit(f"{entry}: groups have two sizes")
@@ -985,8 +1138,11 @@ def kernel(compiler, file, entry, features):
     found = re.findall(rf"^// texture binding (\d+) \({entry}_(\w+)\)(?: \+ sampler binding \d+ \({entry}_\w+\))?: (\w+)$", text, re.M)
     codes = {name: code for _, name, code in found}
     # Each has the slot of its place in the parameters, also where a variant does not use all of them.
-    inside = re.search(rf"^fn {entry}\((.*)\) \{{$", file.read_text(encoding="utf-8"), re.M)[1]
+    inside = re.search(rf"^fn {entry}\((.*?),?\n?\) \{{$", file.read_text(encoding="utf-8"), re.M | re.S)[1].replace(",\n\t", ", ").strip()
+    tables = [one for one in re.findall(r"^// shaders\.py: textures (\w+) = (?:\w+\.)?(\w+)$", file.read_text(encoding="utf-8"), re.M) if re.search(rf"\b{one[0]}\b", inside)]
     for name, kind in parameters(re.sub(r"@\w+(\([^)]*\))? ?", "", inside)):
+        if name in dict(tables):
+            continue
         if not re.match(r"(texture|depth|image)\w*$", kind):
             continue
         of = images if kind.startswith("image") else textures
@@ -999,7 +1155,8 @@ def kernel(compiler, file, entry, features):
         number = of[name] if line[1] else 4 + of[name] if of[name] < 8 else 10 + of[name]
         text = text.replace(line[0], f"layout(binding = {number}{line[1] or ''}) {line[2]}")
         text = re.sub(rf"\b{code}\b", f"t_{name}", text)
-    draws = bool(images or textures)
+    rays = "accelerationStructureEXT" in text
+    draws = bool(images or textures or tables or rays)
     found = re.findall(rf"^// buffer binding (\d+) \({entry}_(\w+)\): (\w+)$", text, re.M)
     for _, name, block in sorted(found, key=lambda one: int(one[0])): # Fledge lists them in the order of first use
         line = re.search(rf"^layout\((std430|std140), binding = \d+\) (.*\b{block} \{{.* (\w+)(?:\[\d*\])?; \}};)$", text, re.M)
@@ -1018,21 +1175,30 @@ def kernel(compiler, file, entry, features):
     text = re.sub(r"\batomicOr\((b_\w+\[[^;]*\]|\w+\[\d+\]), 0u\);", r"\1;", text)
     group = "local_size_x = 64" if (size[1], size[2]) == ("64", "1") else f"local_size_x = {size[1]}, local_size_y = {size[2]}"
     # The device adds the version to a kernel with textures.
-    glsl_text = f"{'' if draws else '#version 450' + chr(10)}layout({group}) in;\n" + text.split(size[0], 1)[1]
+    glsl_text = f"{head}{'' if draws else '#version 450' + chr(10)}layout({group}) in;\n" + text.split(size[0], 1)[1]
 
     def slot(names, name):
         return names[name if name in names else name.rstrip("_")]
 
-    text = compiled(compiler, file, "msl", *options).split("using namespace metal;\n", 1)[1]
+    text = compiled(compiler, file, "msl", *options, opens="off").split("using namespace metal;\n", 1)[1]
+    for name, function in tables:
+        text = re.sub(rf"texture2d<float> {name}(?: \[\[texture\(\d+\)\]\])?(?=[,)])", lambda m: f"constant TextureTable& {name}" + (" [[buffer(10)]]" if "[[" in m[0] else ""), text)
+        text, count = re.subn(rf"(\b{function}\(constant TextureTable& {name}, sampler (\w+), uint (\w+), float2 (\w+), float (\w+)\) \{{\n).*?^\}}", rf"\1    return {name}.textures[\3].sample(\2, \4, level(\5));\n}}", text, flags=re.M | re.S)
+        if count != 1:
+            sys.exit(f"{function}: not the function that reads a table of textures")
+        text = "struct TextureTable {\n    array<texture2d<float>, NEMI_TEXTURE_TABLE_CAPACITY> textures;\n};\n\n" + text
     text = without(entry, text, slots)
-    text = re.sub(r"(\w+) \[\[buffer\(\d+\)\]\]", lambda m: f"{m[1]} [[buffer({slot(slots, m[1])})]]", text)
+    if rays:
+        text = replace_once(text, "    intersection_params p;\n", "    intersection_params p;\n    p.assume_geometry_type(geometry_type::triangle);\n")
+        text = re.sub(r"instance_acceleration_structure scene \[\[buffer\(\d+\)\]\]", f"instance_acceleration_structure scene [[buffer(11)]]", text)
+    text = re.sub(r"(\w+) \[\[buffer\(\d+\)\]\]", lambda m: m[0] if m[1] in ("scene", *dict(tables)) else f"{m[1]} [[buffer({slot(slots, m[1])})]]", text)
     places = images | {name: len(images) + place for name, place in textures.items()}
     text = re.sub(r"(\w+) \[\[texture\(\d+\)\]\]", lambda m: f"{m[1]} [[texture({slot(places, m[1])})]]", text)
     head, body = replace_once(text, f"kernel void {entry}(", "kernel void cs_main(").split("kernel void cs_main(", 1)
     body = written_samplers(body)
     if "[[sampler(" in body:
         sys.exit(f"{entry}: the name of a sampler does not say what it is")
-    text = f"#include <metal_stdlib>\nusing namespace metal;\n{head}kernel void cs_main({body}"
+    text = f"#include <metal_stdlib>\n{'#include <metal_raytracing>' + chr(10) if rays else ''}using namespace metal;\n{head}kernel void cs_main({body}"
     source = file.read_text(encoding="utf-8")
     names = re.findall(r"^// shaders\.py: hole (\w+)(?:: (.+))?$", source, re.M)
     if names:
@@ -1041,12 +1207,14 @@ def kernel(compiler, file, entry, features):
     rest = [str(len(slots) - 1)]
     if draws or group != "local_size_x = 64":
         rest += [size[1], size[2], str(len(images)), str(len(textures))]
+    if rays:
+        rest += ["true"]
     return used(tidy(text)), used(tidy(glsl_text)), ", ".join(rest)
 
 
 def without(entry, text, slots):
     """MSL without the buffers that this set of features leaves unread; the GLSL does not have them."""
-    for name in re.findall(r"(\w+) \[\[buffer\(\d+\)\]\]", text):
+    for name in re.findall(r"(\w+) \[\[buffer\(\d+\)\]\]", re.sub(r"instance_acceleration_structure scene \[\[\w+\(\d+\)\]\]|TextureTable& \w+ \[\[\w+\(\d+\)\]\]", "", text)):
         if name in slots or name.rstrip("_") in slots:
             continue
         text = re.sub(rf"((?:const )?device \w+\* {name}(?: \[\[buffer\(\d+\)\]\])?|(?<=[(, ]){name}), ", "", text)

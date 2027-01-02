@@ -63,21 +63,34 @@ fn way_from_picture(place, ray, low, high, taken: vec3, rough: float) -> vec3 {
 	return select(ray, mixed/max(size, 0.000001), size>0.000001)
 }
 
-fn seen(rooms: Rooms, pictures: texture2d, pictures_sampler: sampler, place, ray: vec3, rough: float) -> Room {
-	var room = Room { light: vec3(0.0), share: 0.0 }
+// One more room, as far as those before leave something of the place.
+fn with_room(before: Room, head, low, high, taken: vec4, pictures: texture2d, pictures_sampler: sampler, place, ray: vec3, rough: float) -> Room {
+	let w = share_of(place, low.xyz, high.xyz, high.w)*(1.0-before.share)
+	if w<=0.0 { return before }
 	let at = clamp(rough, 0.0, 1.0)*3.0
 	let fine = floor(at)
+	let way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough)
+	let light = mix(band(head, pictures, pictures_sampler, way, fine, taken.w), band(head, pictures, pictures_sampler, way, min(fine+1.0, 3.0), taken.w), at-fine)
+	return Room { light: before.light+light*(low.w*w), share: before.share+w }
+}
+
+fn seen(rooms: Rooms, pictures: texture2d, pictures_sampler: sampler, place, ray: vec3, rough: float) -> Room {
+	var room = Room { light: vec3(0.0), share: 0.0 }
 	for i in 0..8 {
 		if i>=int(rooms.head.x+0.5)||room.share>=1.0 { break }
-		let low = row(rooms, i*3)
-		let high = row(rooms, i*3+1)
-		let taken = row(rooms, i*3+2)
-		let w = share_of(place, low.xyz, high.xyz, high.w)*(1.0-room.share)
-		if w<=0.0 { continue }
-		let way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough)
-		let light = mix(band(rooms.head, pictures, pictures_sampler, way, fine, taken.w), band(rooms.head, pictures, pictures_sampler, way, min(fine+1.0, 3.0), taken.w), at-fine)
-		room.light += light*(low.w*w)
-		room.share += w
+		room = with_room(room, rooms.head, row(rooms, i*3), row(rooms, i*3+1), row(rooms, i*3+2), pictures, pictures_sampler, place, ray, rough)
+	}
+	if room.share>0.0 { room.light = room.light/room.share }
+	return room
+}
+
+// The same where the rooms are rows of a buffer from `first` on.
+fn seen_in(rows: [vec4], first: int, pictures: texture2d, pictures_sampler: sampler, place, ray: vec3, rough: float) -> Room {
+	var room = Room { light: vec3(0.0), share: 0.0 }
+	for i in 0..min(int(rows[first].x+0.5), 8) {
+		if room.share>=1.0 { break }
+		let at = first+1+i*3
+		room = with_room(room, rows[first], rows[at], rows[at+1], rows[at+2], pictures, pictures_sampler, place, ray, rough)
 	}
 	if room.share>0.0 { room.light = room.light/room.share }
 	return room

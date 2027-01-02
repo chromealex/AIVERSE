@@ -1,4 +1,4 @@
-// The light in and through thin and waxy materials, for the hits of ray tracing (RtHitShading.h, Rt*Shaders.h). What a model shows itself is
+// The light in and through thin and waxy materials, as text for the page of demos/subsurface-leaf. What a model shows itself is
 // engine/render/shaders/model_inner.fdg with the same formulas: change both.
 //
 //   * sun: thin sheet split (diffuse * ((1 - thin) N.L + thin back-N.L * through)), wrapped diffuse and the backlight lobe, weaker by the
@@ -11,7 +11,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-// Shared GLSL core (RT hit shading, RtHitShading.h): the block rows
+// Shared GLSL core (model_inner.fdg has the same in Fledge): the block rows
 // (Subsurface.h gpuPackSubsurface) as one struct, and every subsurface formula once.
 #define NEMI_GLSL_SUBSURFACE_CORE R"(
 // ---- subsurface block (SubsurfaceShaders.h): c0 color.rgb strength, c1 tint.rgb wrap,
@@ -78,7 +78,7 @@ vec3 nemiSssSunAmbient(NemiSss s, vec3 diff, float metallic, vec3 n, vec3 V, vec
     return col;
 }
 )"
-// Local lights behind the surface with the conventions of dynLight (LightShaders.h): the static light grid with
+// Local lights behind the surface with the conventions of dynLight (lamp_light.fdg): the static light grid with
 // its baked cube shadows when present, otherwise the per-pixel lights. Needs the light block declarations.
 #define NEMI_GLSL_SUBSURFACE_LOCAL R"(
 vec3 nemiSssLocal(NemiSss s, vec3 wpos, vec3 n, vec3 V, float thin, float depth, vec3 color) {

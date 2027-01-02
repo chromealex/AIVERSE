@@ -3,10 +3,9 @@
 
 #include "Lights.h"
 #include "Model.h"
-#include "RtReflectionShaders.h"
-#include "RtReflectionShadersMetal.h"
 #include "RtScene.h"
 #include "engine/compute/fledge/DeviceDoor.h"
+#include "engine/render/shaders/generated/ray_mirror.h"
 #include "engine/fledge/Call.h"
 #include "fledge/RayGiven.h"
 
@@ -71,15 +70,21 @@ rt::RtMaterialSource rtDrawObjectMaterial(const rt::RtDrawObject& o) {
     return s;
 }
 
-std::string rtReflectionKernelGlsl(uint32_t textureCapacity) { return rtrefl::glslKernel(textureCapacity); }
-bool RtReflectionPass::lumaShaderAvailable() const { return !rtrefl::rtLumaGlsl().empty(); }
+std::string rtReflectionKernelGlsl(uint32_t textureCapacity) { return compute::withTextures(compute::ray_mirror::mirror(), textureCapacity).glsl; }
+bool RtReflectionPass::lumaShaderAvailable() const {
+#if defined(__EMSCRIPTEN__)
+    return false;
+#else
+    return true;
+#endif
+}
 
-std::string rtReflectionKernelMsl(uint32_t textureCapacity) { return rtrefl::mslKernel(textureCapacity); }
+std::string rtReflectionKernelMsl(uint32_t textureCapacity) { return compute::withTextures(compute::ray_mirror::mirror(), textureCapacity).metal; }
 
 namespace {
-fl_arr_long row(std::array<int64_t, 8>& s) { return {s.data(), int64_t(s.size())}; }
+fl_arr_long row(std::array<int64_t, 5>& s) { return {s.data(), int64_t(s.size())}; }
 vec3 three(const float* v) { return {v[0], v[1], v[2]}; }
-static_assert(sizeof(LumaGpuLight) == 80 && sizeof(LumaGpuClusterEntry) == 16 && sizeof(rtrefl::Uniforms) == 352, "ray_mirror.fdg has the same sizes");
+static_assert(sizeof(LumaGpuLight) == 80 && sizeof(LumaGpuClusterEntry) == 16, "ray_mirror.fdg has the same sizes");
 std::string told(int code) {
     const fledge::detail::SmallMemory small;
     return fledge::detail::text(nemi_fdg_ray_mirror_error(code));

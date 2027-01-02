@@ -52,7 +52,7 @@ constexpr uint32_t kRtMatDoubleSided = 1u, kRtMatAlphaTested = 2u, kRtMatAlphaBl
                    kRtMatGraphBaked = 16u, kRtMatVertexColors = 32u, kRtMatLinearBase = 64u,
                    kRtMatLinearEmissive = 128u, kRtMatTwoChannelNormal = 256u;
 
-// std430 / Metal-compatible packed records. Field order is the GPU ABI (RtHitShading.h mirrors it).
+// std430 / Metal-compatible packed records. Field order is the GPU ABI (ray_things.fdg mirrors it).
 struct alignas(16) RtMaterialGpu {
     float baseColor[4] = {1, 1, 1, 1};     // linear RGBA factor
     float emissive[3] = {0, 0, 0};         // linear, already * emissiveStrength

@@ -435,13 +435,6 @@ fn snowed(base, n, place: vec3, snow: vec4, leaves: bool) -> vec3 {
 	return mix(base, powder, clamp(mask*coat*snow.y, 0.0, 1.0))
 }
 
-// How much of a surface's own colour (x) and of white (y) it throws back of light from everywhere.
-fn thrown_back(facing, rough: float) -> vec2 {
-	let r = rough*vec4(-1.0, -0.0275, -0.572, 0.022)+vec4(1.0, 0.0425, 1.04, -0.04)
-	let a = min(r.x*r.x, exp2(-9.28*facing))*r.x+r.y
-	return vec2(-1.04, 1.04)*a+r.zw
-}
-
 // How far the light of the sun goes through a thing, from the map of its shadow; below 0: not known, or more than `most`.
 fn way_through(frame: scene.Frame, sun_map: texture2d, place: vec3, most: float) -> float {
 	let p = sun_shadow.map_place(frame.sun_projection, frame.shadow, place)
@@ -1077,7 +1070,7 @@ fn model_fragment(
 				}
 				// Pores and oil spread what is around: a face never is a mirror.
 				let env_rough = select(rough, max(rough, 0.65), is_skin)
-				var parts = thrown_back(to_eye, env_rough)
+				var parts = sky_picture.thrown_back_about(to_eye, env_rough)
 				let r = reflect(-eye, n)
 				env = mix(mix(below, above, clamp(r.y*0.5+0.5, 0.0, 1.0)), all_around, env_rough)
 				if has_sky() {

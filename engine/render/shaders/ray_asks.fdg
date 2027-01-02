@@ -1,0 +1,108 @@
+// Single rays from a buffer and what they meet, by rays of the graphics card (engine/fledge/mixed_rays.fdg, ao_hardware.fdg).
+// shaders.py: textures table = ray_things.picture
+
+use ray_things
+
+const OPAQUE = 1 // flag of a query: nothing comes as a candidate
+
+struct Ray {
+	from: vec4 // w: how far
+	way: vec4 // w: where it starts
+}
+
+// state: 0: not known, 1: it met a triangle, 2: nothing; the thing; the triangle
+struct Answer {
+	place: vec4 // how far; where in the triangle
+	state: uvec4
+}
+
+// counts: rays; classes of things. With `triangles_checked` also how many things and how many triangles at most
+struct Counts {
+	counts: uvec4
+}
+
+struct Limits {
+	clear: vec4 // w: things
+	corners: vec4 // w: materials
+	counts: uvec4
+}
+
+fn is_right(r: Ray) -> bool {
+	let size = length(r.way.xyz)
+	let a = abs(r.from.xyz)
+	return size>0.999&&size<1.001&&r.way.w>=0.0&&r.from.w>r.way.w&&r.from.w<=1000000.0&&a.x<=1000000.0&&a.y<=1000000.0&&a.z<=1000000.0
+}
+
+fn unknown() -> Answer { return Answer { place: vec4(0.0), state: uvec4(0) } }
+
+fn nearest(scene: acceleration_structure, r: Ray, classes: u32) -> Answer {
+	let flags = u32(OPAQUE)
+	var q = ray_query(scene, r.from.xyz, r.way.xyz, r.way.w, r.from.w, flags, classes)
+	while ray_proceed(q) {}
+	let h = ray_committed(q)
+	if h.kind!=1 { return Answer { place: vec4(0.0), state: uvec4(2, 0, 0, 0) } }
+	return Answer { place: vec4(h.t, h.barycentrics, 0.0), state: uvec4(1, h.instance_custom_index, h.primitive_index, 0) }
+}
+
+// Triangles without their materials.
+@compute(64)
+fn triangles(@builtin(global_invocation_id) id: uvec3, scene: acceleration_structure, rays: [Ray], answers: [Answer], params: Counts) {
+	if id.x>=params.counts.x { return }
+	let r = rays[id.x]
+	var a = unknown()
+	if is_right(r) { a = nearest(scene, r, params.counts.y) }
+	answers[id.x] = a
+}
+
+// The same in a scene that the GPU checked itself: if a part of it is wrong (`right` is not 1), or the answer cannot be, nothing is known.
+@compute(64)
+fn triangles_checked(@builtin(global_invocation_id) id: uvec3, scene: acceleration_structure, rays: [Ray], answers: [Answer], right: [u32], params: Counts) {
+	if id.x>=params.counts.x { return }
+	let r = rays[id.x]
+	var a = unknown()
+	if right[0]==1&&is_right(r) {
+		a = nearest(scene, r, params.counts.y)
+		if a.state.x==1&&(a.state.y==0||a.state.y>params.counts.z||a.state.z>=params.counts.w) { a = unknown() }
+	}
+	answers[id.x] = a
+}
+
+// With the holes of materials.
+@compute(64)
+fn things_met(
+	@builtin(global_invocation_id) id: uvec3, scene: acceleration_structure, table: texture2d, linear_repeat: sampler, materials: [ray_things.Material], things: [ray_things.Thing], rays: [Ray],
+	answers: [Answer], params: Limits,
+) {
+	if id.x>=params.counts.x { return }
+	let r = rays[id.x]
+	var a = unknown()
+	if is_right(r) {
+		let h = ray_things.trace(
+			scene, materials, things, uvec2(u32(params.clear.w), u32(params.corners.w)), table, linear_repeat, r.from.xyz+r.way.xyz*r.way.w, r.way.xyz, r.from.w-r.way.w, params.counts.y, false,
+		)
+		a.state = uvec4(2, 0, 0, 0)
+		if h.found { a = Answer { place: vec4(h.t+r.way.w, h.at, 0.0), state: uvec4(1, h.thing, h.triangle, 0) } }
+	}
+	answers[id.x] = a
+}
+
+// The surfaces that rays meet, two rows for each: colour, number of the thing (-1: none); how far, uv, z of the normal. For tests.
+@compute(64)
+fn surfaces_met(
+	@builtin(global_invocation_id) id: uvec3, scene: acceleration_structure, table: texture2d, linear_repeat: sampler, materials: [ray_things.Material], things: [ray_things.Thing], rays: [Ray],
+	rows: [vec4], params: Limits,
+) {
+	if id.x>=params.counts.x { return }
+	let r = rays[id.x]
+	let h = ray_things.trace(
+		scene, materials, things, uvec2(u32(params.clear.w), u32(params.corners.w)), table, linear_repeat, r.from.xyz, r.way.xyz, r.from.w, params.counts.y, false,
+	)
+	rows[id.x*2] = vec4(-1.0)
+	rows[id.x*2+1] = vec4(-1.0)
+	if !h.found { return }
+	let thing = things[h.thing]
+	let c = ray_things.corner_of(thing, h.triangle, h.at)
+	let s = ray_things.surface_of(table, linear_repeat, materials[thing.material], thing, c, h.front)
+	rows[id.x*2] = vec4(s.base, float(h.thing))
+	rows[id.x*2+1] = vec4(h.t, c.uv, s.n.z)
+}

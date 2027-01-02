@@ -128,7 +128,7 @@ on a combined matrix, clipped screen footprint), `shaders/planar_mirror.fdg` (su
 `renderPlanarMirrors()` right after `renderReflection()` and `drawPlanarMirrorSurface()` after
 the opaque scene (after the SSR capture blit, before translucent meshes); `shutdown()` retires
 the targets; `Renderer3DModels.cpp` skips the water-only reflection culls when
-`planarMirrorPass_`. Water reflection (`renderReflection`, `waterReflect` in LightShaders.h) is
+`planarMirrorPass_`. Water reflection (`renderReflection`, `waterReflect` in lamp_light.fdg) is
 unchanged. Keep the clip-space x flip in the pass and `u = 1 - u` in both surface shaders in
 sync. Handoff: `docs/handoffs/museum-mirror-2026-11-29.md`.
 
@@ -154,7 +154,7 @@ the kernels of all backends. Moving light data:
 
 `engine/render/ReflectionProbes.h` (data, JSON `reflection_probe::parse/toJson/validate`, GPU-free
 box projection, weights, front-to-back blend, per-frame selection, uniform packing),
-`ReflectionProbeShaders.h` (model GLSL/MSL functions, U1 tail, fragment GGX prefilter),
+`room_probes.fdg` (model GLSL/MSL functions, U1 tail, fragment GGX prefilter),
 `Renderer3DProbes.cpp` (bake + binding). API: `Renderer3D::setReflectionProbes`,
 `rebakeReflectionProbes`, `setReflectionProbesEnabled`, `setReflectionProbeBakeBudget`,
 `setReflectionProbeStaticOnly`, `reflectionProbeStats`. Map/recipe key `"reflectionProbes"`
@@ -199,7 +199,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   follows its cell. Light-emitting materials of streamed content are not baked occluders (`dropEmissiveCasters`,
   `ShadowGeometry.h`: a bulb around its own light). `NEMI_STREAMING=off` builds the same casters / collision
   (`SceneAssets::collectCollision`). Collision takes every rigid triangle (glass blocks collide).
-- **Baked cube shadow filter** (`LightShaders.h` `gridVisibility`, GLSL + MSL twins): `taps >= 6` is a 6x6-compare
+- **Baked cube shadow filter** (`lamp_light.fdg` `gridVisibility`, GLSL + MSL twins): `taps >= 6` is a 6x6-compare
   separable cubic B-spline PCF over 1.5 texels (C2 in the sub-texel position, static, no noise); `gridLight`
   uses it. `keyLight` keeps the tent (4), subsurface the bilinear (1). Keep both twins in step.
 - **Interior volumes** (`engine/render/InteriorVolumes.h`, `LightSystem::setInteriorVolumes`, recipe key
@@ -220,7 +220,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 - **Reflection probe normalization** (`model_draw.fdg`, GLSL + MSL): inside a probe the specular is scaled by
   luma(amb + dd + sun * ndl * sh + dynamic GI) / luma(probe band 3 around n), clamped to [0, 1] (as UE's
   reflection captures): a room whose lights are off, a dark corner or a wall lit only by emissive panels no
-  longer mirrors the bright room the probe captured. RT hit shading (`RtReflectionShaders.h`) is unchanged.
+  longer mirrors the bright room the probe captured. RT hit shading (`ray_mirror.fdg`) is unchanged.
 - **SSR footprint fade** (`screen_rays.fdg`, PRISMA `kSsr`): a glossy lobe wider than the 8-tap
   footprint (3 % of the screen) fades by (0.03 / radius)^2 to the probe / environment.
 - **One SSR per pixel**: PRISMA SSR reads the surface G-buffer by default and skips model pixels the forward
@@ -232,7 +232,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 
 - **Area source PCSS for baked cube shadows**: `PointLight::sourceRadius` (renderbench `pointLights[].sourceRadius`,
   0..0.99 m) is packed into the fraction of the baked shadow meta x (`StaticLightGrid.h`, resolution stays the
-  integer part). `gridVisibility`'s smooth path (`taps >= 6`, GLSL + MSL twins in `LightShaders.h`) searches 4x4
+  integer part). `gridVisibility`'s smooth path (`taps >= 6`, GLSL + MSL twins in `lamp_light.fdg`) searches 4x4
   blocker depths and widens its 6x6 B-spline PCF stride to sourceRadius * (receiver - blocker) / blocker (1..4
   texels). 0 keeps the previous filter exactly. Test: `tests/render/StaticLightGrid.cpp` (packing).
 - **Several Luma rooms**: `LumaHost` reads `luma.region` as a box or an array of boxes; renderbench reads

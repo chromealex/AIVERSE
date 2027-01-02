@@ -123,10 +123,10 @@ public:
     uint64_t dispatches() const { return dispatches_; }
 private:
     gfx::Device* dev_ = nullptr;
-    std::array<int64_t, 8> state_{};   // of engine/fledge/ray_mirror.fdg: the kernel, four buffers, their sizes, lights in the last call
+    std::array<int64_t, 5> state_{};   // of engine/fledge/ray_mirror.fdg: the kernel, two buffers, the size of the second, lights in the last call
 public:
     // Lights at hits of the last dispatch (LumaWeave), for the PRISMA report; 0 = none.
-    uint32_t lumaLightCount() const { return uint32_t(state_[7]); }
+    uint32_t lumaLightCount() const { return uint32_t(state_[4]); }
     std::span<int64_t> state() { return state_; }   // for post_traced.fdg
     bool lumaShaderAvailable() const;
 private:

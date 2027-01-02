@@ -80,7 +80,7 @@ int main(){
             ++seen;
         }
         assert(seen==2);
-        // Area source radius rides in the fraction of meta.x (LightShaders.h gridVisibility PCSS); resolution intact.
+        // Area source radius rides in the fraction of meta.x (lamp_light.fdg gridVisibility PCSS); resolution intact.
         two[1].sourceRadius=.25f;StaticLightGrid area;area.build(two,2,&mixed);bool found=false;
         for(int cell=0;cell<int(area.size.x*area.size.y*area.size.z)&&!found;++cell)if(area.texels[size_t(cell)].y==2)for(int i=0;i<2;++i){
             const auto& energy=area.texels[size_t(int(area.texels[size_t(cell)].x)+2*i+1)];const auto& meta=area.texels[size_t(int(energy.w))];

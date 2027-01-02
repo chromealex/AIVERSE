@@ -1,7 +1,7 @@
 // GiMainGpuBridge cascades: nested lattices in one atlas, finest first,
 // residency over the outermost cascade.
 #include "engine/render/GiMainGpuBridge.h"
-#include "engine/render/GiDynamicShaders.h"
+#include "engine/render/shaders/generated/model_draw.h"
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <cmath>
@@ -69,11 +69,8 @@ int main() {
     NEMI_TEST_CHECK(bridge.shutdownAfterGpuIdle());
     NEMI_TEST_CHECK(d.buffers.empty() && d.textures.empty());
 
-    // Shader ABI: one atlas, U6 grows to nine float4, call sites unchanged.
-    const std::string glsl=NEMI_GLSL_DYNAMIC_GI, msl=NEMI_MSL_DYNAMIC_GI;
-    NEMI_TEST_CHECK(glsl.find("vec4 u_dynamicGiCascades[6]")!=std::string::npos);
-    NEMI_TEST_CHECK(glsl.find("vec3 dynamicGiAt(vec3 p, vec3 n)")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("float4 cascades[6]")!=std::string::npos);
-    NEMI_TEST_CHECK(glsl.find("tex15")==std::string::npos && msl.find("tex15")==std::string::npos);
+    // The model shader reads all cascades from one atlas: nine rows, slot 43.
+    const std::string glsl=model_draw::whole::kFragment;
+    NEMI_TEST_CHECK(glsl.find("uniform U43 { vec4 u43[9]; }")!=std::string::npos);
     return 0;
 }

@@ -1,5 +1,4 @@
-// Materials that light goes into: skin, leaves, wax, thin sheets (engine/render/Subsurface.h). RtHitShading.h has the same for shaders that
-// are not in Fledge.
+// Materials that light goes into: skin, leaves, wax, thin sheets (engine/render/Subsurface.h).
 
 use lamp_light
 
@@ -12,6 +11,11 @@ struct Inner {
 }
 
 fn flag(inner: Inner, bit: int) -> bool { return int(inner.map.w)/bit%2==1 }
+
+fn is_any(inner: Inner) -> bool { return inner.colour.w>0.0||inner.thin.x>0.0 }
+
+// The share of light that goes through a sheet.
+fn sheet_of(inner: Inner, metallic: float) -> float { return clamp(inner.thin.x/255.0, 0.0, 1.0)*(1.0-metallic) }
 
 // What is left of light that went through the material to the eye.
 fn through(inner: Inner, way, eye: vec3, facing: float) -> vec3 {
@@ -74,5 +78,20 @@ fn from_lamps(inner: Inner, lamps: [vec4], light_map: texture2d, place, n, eye: 
 		if lamp.fade<=0.0 { continue }
 		sum += lamps[lamp_light.COLOURS+i].rgb*(lamp.fade*0.6)*from_lamp(inner, n, lamp.way, eye, sheet, depth, tint)
 	}
+	return sum
+}
+
+// What sun and sky add to a surface that is lit without them, where nobody knows how far light goes through the thing: half of its thickness.
+// `lit` and `lit_behind`: how much of the sun arrives on each side. To be multiplied by the colour of the surface.
+fn from_sun_and_around(inner: Inner, metallic: float, n, eye, way, sun: vec3, lit, lit_behind: float, around, around_behind: vec3, open: float) -> vec3 {
+	let sheet = sheet_of(inner, metallic)
+	let facing = max(dot(n, way), 0.0)
+	let left = through(inner, way, eye, max(dot(n, eye), 0.0001))
+	var sum = sun*(sheet*(max(-dot(n, way), 0.0)*lit_behind*left-vec3(facing*lit)))
+	if inner.colour.w>0.0 {
+		let passes = select(vec3(1.0), exp(-inner.depth.rgb*0.5), inner.depth.w>0.0)
+		sum += inner.colour.rgb*sun*from_sun(inner, n, way, facing, lit, from_behind(inner, n, way)*lit_behind, passes, left)*select(1.0, open, flag(inner, 4))
+	}
+	if sheet>0.0&&flag(inner, 2) { sum += sheet*(around_behind*left-around)*open }
 	return sum
 }

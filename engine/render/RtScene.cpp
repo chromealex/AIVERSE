@@ -1,8 +1,9 @@
 // RtScene: per-frame TLAS of what Renderer3D draws, BLAS cache, compaction, debug view.
 // See RtScene.h for the contract with rt/materials.
 #include "RtScene.h"
-#include "RtDebugShaders.h"
-#include "RtDebugShadersMetal.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ray_view.h"
+#include "engine/render/shaders/generated/ray_view_draw.h"
 #include "../gfx/RayTracing.h"
 #include "engine/fledge/Call.h"
 
@@ -340,21 +341,16 @@ bool RtDebugPass::init(gfx::Device& dev) {
     shutdown();
     dev_ = &dev;
     if (!dev.info().rayTracing || !dev.supportsCompute()) { error_ = "ray tracing compute unavailable"; return false; }
-    gfx::ComputeDesc cd;
-    cd.glsl = rt_debug::kComputeGlsl;
-    cd.msl = rt_debug::kComputeMetal;
-    cd.label = "RtDebugView";
-    cd.vulkanLayout = gfx::VulkanComputeLayout::TextureResourcesRayQuery;
-    compute_ = dev.createCompute(cd);
+    compute_ = compute::createPipeline(dev, compute::ray_view::view(), "RtDebugView");
     if (!compute_.valid()) {
         error_ = "debug kernel: " + dev.lastError();
         std::fprintf(stderr, "[rt] %s\n", error_.c_str());
         return false;
     }
     gfx::ShaderDesc sd;
-    sd.glslVertex = rt_debug::kBlitVertex;
-    sd.glslFragment = rt_debug::kBlitFragment;
-    sd.msl = rt_debug::kBlitMetal;
+    sd.glslVertex = ray_view_draw::kVertex;
+    sd.glslFragment = ray_view_draw::kFragment;
+    sd.msl = ray_view_draw::kMetal;
     sd.textureSlots = 1;
     sd.uniformSlots = 0;
     sd.label = "RtDebugBlit";
@@ -413,14 +409,14 @@ bool RtDebugPass::dispatch(gfx::AccelerationStructureHandle tlas, RtDebugView vi
         if (!image_.valid()) { error_ = "debug image: " + dev_->lastError(); return false; }
     }
     if (!tlas.valid()) return false;   // nothing drawn: keep normal output
-    rt_debug::Uniforms u{};
-    std::memcpy(u.invViewProj, invViewProj, sizeof u.invViewProj);
+    struct { float back[16], eye[4], params[4], near[4]; } u{};   // View in ray_view.fdg
+    std::memcpy(u.back, invViewProj, sizeof u.back);
     u.eye[0] = eye[0]; u.eye[1] = eye[1]; u.eye[2] = eye[2];
     u.params[0] = float(width); u.params[1] = float(height);
     u.params[2] = float(view); u.params[3] = maxDistance;
-    u.params2[0] = dev_->info().clipDepthZeroToOne ? 0.0f : -1.0f;
+    u.near[0] = dev_->info().clipDepthZeroToOne ? 0.0f : -1.0f;
     if (!dev_->beginCompute(compute_)) { error_ = "debug dispatch: " + dev_->lastError(); return false; }
-    bool ok = dev_->bindComputeStorageTexture(0, image_) && dev_->bindComputeAccel(0, tlas);
+    bool ok = dev_->bindComputeStorageTexture(0, image_) && dev_->bindComputeAccel(dev_->info().backend == gfx::Backend::Metal ? 1 : 0, tlas);
     if (ok) {
         dev_->setComputeUniforms(&u, sizeof u);
         ok = dev_->dispatchChecked(uint32_t(width), uint32_t(height));

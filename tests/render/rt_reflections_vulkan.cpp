@@ -1,7 +1,7 @@
 // RT reflections (rt/reflections stages A, 4 and 6) on a real Vulkan device with VK_KHR_ray_query
 // (Mesa lavapipe in CI/dev; exit 77 = SKIP without Vulkan / ray query / bindless tables):
 //  A) end to end through the TLAS: Renderer3D RtScene rows -> RtSceneTables (row = custom index) ->
-//     a probe kernel built from the reflection kernel's own code (RtReflectionShaders.h) traces rays at
+//     a kernel made of the reflection kernel's own functions (ray_asks.fdg, surfaces_met) traces rays at
 //     a textured quad; the hit's material evaluation returns the texel colour of the 2x2 base texture,
 //     the custom index is the RtScene row and the hit distance is exact;
 //  B) PRISMA rayTracedReflections, mirror floor, camera looking down: the floor reflects a red quad that
@@ -34,9 +34,10 @@
 #include "engine/render/PrismaData.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/RtMaterials.h"
-#include "engine/render/RtReflectionShaders.h"
 #include "engine/render/RtReflections.h"
 #include "engine/render/RtScene.h"
+#include "engine/render/shaders/generated/ray_asks.h"
+#include "engine/compute/Pipeline.h"
 #include "engine/render/Subsurface.h"
 
 #include <algorithm>
@@ -162,26 +163,6 @@ std::unique_ptr<Model> makeBox(float3 h, const Material& mat, const char* name) 
     return m;
 }
 
-// ---- A) probe kernel: the reflection kernel's code + a main that evaluates materials at hits.
-std::string probeKernel(uint32_t capacity) {
-    return rtrefl::glslKernelCommon(capacity) + R"(
-layout(set = 0, binding = 14, std430) buffer ProbeOut { vec4 probe[]; };
-void main() {
-    uint i = gl_GlobalInvocationID.x;
-    if (i >= 4u) return;
-    vec2 xy = vec2((i & 1u) == 0u ? -0.5 : 0.5, (i & 2u) == 0u ? -0.5 : 0.5);
-    RtrHit h = rtrTrace(vec3(xy, 0.0), vec3(0.0, 0.0, -1.0), 100.0, 5u, false);
-    if (!h.hit) { probe[i * 2u] = vec4(-1.0); probe[i * 2u + 1u] = vec4(-1.0); return; }
-    RtInstance inst = rtInstances[h.custom];
-    RtMaterial m = rtMaterials[inst.materialIndex];
-    RtVertexData vd = rtrFetch(inst, h.prim, h.bc);
-    RtSurface sf = rtEvaluateMaterial(m, inst, vd.uv, vd.n, vd.t, vd.c, h.front, 0.0);
-    probe[i * 2u] = vec4(sf.base, float(h.custom));
-    probe[i * 2u + 1u] = vec4(h.t, vd.uv, sf.normal.z);
-}
-)";
-}
-
 float srgbToLinear(uint8_t v) { return rtSrgbDecode(float(v) / 255.0f); }
 
 struct Shot { std::vector<uint8_t> rgba; PrismaStats stats; };
@@ -302,25 +283,29 @@ int nemiMain(int, char**) {
         d.beginFrame(W, H);
         CHECK(tables.upload(d, capacity));
         d.endFrame();
-        const std::string src = probeKernel(tables.textureTableCapacity());
-        gfx::ComputeDesc cd;
-        cd.glsl = src.c_str();
-        cd.vulkanLayout = gfx::VulkanComputeLayout::TextureResourcesRayQuery;
-        cd.textureTableCapacity = tables.textureTableCapacity();
-        const gfx::ComputeHandle kernel = d.createCompute(cd);
+        const gfx::ComputeHandle kernel =
+            compute::createPipeline(d, compute::withTextures(compute::ray_asks::surfacesMet(), tables.textureTableCapacity()), "rt surfaces met");
         if (!kernel.valid()) std::printf("probe kernel: %s\n", d.lastError().c_str());
         CHECK(kernel.valid());
         gfx::BufferDesc ob; ob.type = gfx::BufferType::Storage; ob.size = 8 * 16;
         const gfx::BufferHandle out = d.createBuffer(ob);
+        const gfx::BufferHandle rays = d.createBuffer(ob);
+        float from[32] = {};   // (x, y, 0), how far; the way down -z
+        for (int i = 0; i < 4; ++i) {
+            from[i * 8] = (i & 1) ? 0.5f : -0.5f; from[i * 8 + 1] = (i & 2) ? 0.5f : -0.5f; from[i * 8 + 3] = 100.0f;
+            from[i * 8 + 6] = -1.0f;
+        }
+        d.updateBuffer(rays, from, sizeof from);
         if (kernel.valid() && scene) {
-            rtrefl::Uniforms u{};
-            u.glass[3] = float(tables.instances().records().size());   // table bounds (rtrRecordOk)
-            u.ao[3] = float(tables.materials().records().size());
+            struct { float clear[4]{}, corners[4]{}; uint32_t counts[4]{4, 5, 0, 0}; } u;   // rays, classes: opaque and alpha-tested
+            u.clear[3] = float(tables.instances().records().size());
+            u.corners[3] = float(tables.materials().records().size());
             d.beginFrame(W, H);
             CHECK(d.beginCompute(kernel));
-            d.setComputeBuffer(rtrefl::kBufMaterials, tables.materialBuffer());
-            d.setComputeBuffer(rtrefl::kBufInstances, tables.instanceBuffer());
-            d.setComputeBuffer(2, out);
+            d.setComputeBuffer(0, tables.materialBuffer());
+            d.setComputeBuffer(1, tables.instanceBuffer());
+            d.setComputeBuffer(2, rays);
+            d.setComputeBuffer(3, out);
             d.setComputeUniforms(&u, sizeof u);
             CHECK(d.bindComputeTextureTable(tables.textureTable()));
             CHECK(d.bindComputeAccel(0, scene->topLevel()));
@@ -347,6 +332,7 @@ int nemiMain(int, char**) {
         tables.releaseGpu(d);
         if (kernel.valid()) d.destroyCompute(kernel);
         d.destroyBuffer(out);
+        d.destroyBuffer(rays);
         r.shutdown();
         releaseModel(d, *quad);
     }
