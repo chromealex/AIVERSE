@@ -19242,19 +19242,6 @@ FL_STATIC_ASSERT(offsetof(NoiseForm, gain) == 4);
 FL_STATIC_ASSERT(offsetof(NoiseForm, ridged) == 8);
 FL_STATIC_ASSERT(offsetof(NoiseForm, warp) == 12);
 FL_STATIC_ASSERT(offsetof(NoiseForm, blocky) == 16);
-typedef struct MapPlace { int64_t x; int64_t y; } MapPlace; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(MapPlace) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(MapPlace) == 8);
-FL_STATIC_ASSERT(offsetof(MapPlace, x) == 0);
-FL_STATIC_ASSERT(offsetof(MapPlace, y) == 8);
-typedef struct MapFold { int32_t kind; int32_t n; int32_t wide; int32_t high; bool exact; } MapFold; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(MapFold) == 20);
-FL_STATIC_ASSERT(FL_ALIGNOF(MapFold) == 4);
-FL_STATIC_ASSERT(offsetof(MapFold, kind) == 0);
-FL_STATIC_ASSERT(offsetof(MapFold, n) == 4);
-FL_STATIC_ASSERT(offsetof(MapFold, wide) == 8);
-FL_STATIC_ASSERT(offsetof(MapFold, high) == 12);
-FL_STATIC_ASSERT(offsetof(MapFold, exact) == 16);
 typedef struct CaveShaftForm { uint64_t seed; int32_t spacing; int32_t radius; int32_t least; int32_t most; int32_t step; int32_t chance; } CaveShaftForm; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(CaveShaftForm) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(CaveShaftForm) == 8);
@@ -34505,10 +34492,6 @@ int32_t nemi_fdg_map_step(int32_t from, int32_t to, int32_t x);
 int64_t nemi_fdg_map_root(int64_t a);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_map_distances(int32_t wide, int32_t high, fl_arr_u8 sources, int32_t most);
-MapPlace nemi_fdg_map_image(MapFold m, int32_t part, int64_t x, int64_t y);
-int32_t nemi_fdg_map_part(MapFold m, int64_t x, int64_t y);
-MapPlace nemi_fdg_map_fold(MapFold m, int64_t x, int64_t y);
-int32_t nemi_fdg_map_share(fl_arr_int list, int32_t share);
 int64_t nemi_fdg_cave_at(CaveForm f, fl_arr_CaveShaft shafts, fl_arr_CaveBall balls, fl_arr_int index, int64_t x, int64_t y, int64_t z);
 bool nemi_fdg_cave_empty(CaveForm f, int64_t x, int64_t y, int64_t z);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -35208,7 +35191,6 @@ int32_t nemi_fdg_map_preset(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_str name,
 int32_t nemi_fdg_map_request(fl_arr_u8 texts, fl_arr_TextSpot spots, uint64_t match_seed, int32_t players, fl_arr_long numbers, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_map_prepared(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_fn_str__str read, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
-int32_t nemi_fdg_map_symmetry(fl_str name, int32_t players, int32_t wide, int32_t high, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_map_generate(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, MapFacts facts, fl_arr_MapThing things, fl_arr_str names, fl_arr_str resources, fl_arr_bool fields, fl_arr_str tags, fl_arr_u8 letters, fl_fn_int_long_long_long_long__long ask, fl_fn_str__str start, fl_str preset, fl_str symmetry, uint64_t seed, int32_t players, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
