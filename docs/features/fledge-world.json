@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/save.fdg",
+    "engine/fledge/generated/nemi_fdg_world.c",
     "engine/game/Internal.h",
     "engine/game/GameState.h",
     "engine/game/Save.cpp",
