@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tools/fledge/views/notices.fdg",
+    "tests/fledge/view_scripts.cpp",
+    "docs/agent-handoffs/fledge-apps-scripted-notices.md",
     "engine/fledge/cell_loads.fdg",
     "engine/fledge/game/arena_run.fdg",
     "docs/agent-handoffs/fledge-apps-actor-host.md",
