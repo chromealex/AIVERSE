@@ -606,6 +606,30 @@ int vDraw(lua_State* L, Vm& vm) {
     im.draw(image, layer, out);
     return 0;
 }
+// Keep a batch atomic even when a script supplies a non-finite vertex.
+template<class Read>
+const char* appendGround(ViewScripts::Impl& im, const std::string& image, int layer, size_t count, Read read) {
+    if (count > (size_t(1) << 20) - im.groundVerts) return "view.draw_ground: more than 1048576 vertices this frame";
+    std::vector<ViewGroundVertex> out;
+    out.reserve(count);
+    for (size_t v = 0; v < count; ++v) {
+        const auto w = read(v);
+        if (!std::isfinite(w.x) || !std::isfinite(w.y) || !std::isfinite(w.z) || !std::isfinite(w.u) || !std::isfinite(w.v))
+            return "view.draw_ground: non-finite vertex";
+        out.push_back(w);
+    }
+    if (im.groundDraws.empty() || im.groundDraws.back().image != image || im.groundDraws.back().layer != layer) {
+        im.groundDraws.push_back({});
+        im.groundDraws.back().image = image;
+        im.groundDraws.back().layer = layer;
+        im.groundDraws.back().verts = std::move(out);
+    } else {
+        auto& dst = im.groundDraws.back().verts;
+        dst.insert(dst.end(), out.begin(), out.end());
+    }
+    im.groundVerts += count;
+    return nullptr;
+}
 // view.draw_ground(verts [, {image =, layer =}]): world triangles, x, y, z, rgba (with image: x, y, z, u, v, rgba)
 int vDrawGround(lua_State* L, Vm& vm) {
     auto& im = viewOf(vm);
@@ -618,11 +642,8 @@ int vDrawGround(lua_State* L, Vm& vm) {
     const size_t stride = image.empty() ? 4 : 6, n = size_t(lua_rawlen(L, 1));
     if (n % (stride * 3) != 0) return fail(vm, "view.draw_ground: vertex data is not a whole number of triangles (" + std::to_string(stride) + " numbers a vertex)");
     const size_t count = n / stride;
-    if (im.groundVerts + count > (size_t(1) << 20)) return fail(vm, "view.draw_ground: more than 1048576 vertices this frame");
-    std::vector<ViewGroundVertex> out;
-    out.reserve(count);
     auto num = [&](size_t i) { lua_rawgeti(L, 1, lua_Integer(i)); double d = lua_tonumber(L, -1); lua_pop(L, 1); return d; };
-    for (size_t v = 0; v < count; ++v) {
+    const char* error = appendGround(im, image, layer, count, [&](size_t v) {
         const size_t b = v * stride + 1;
         ViewGroundVertex w;
         w.x = float(num(b)); w.y = float(num(b + 1)); w.z = float(num(b + 2));
@@ -630,17 +651,9 @@ int vDrawGround(lua_State* L, Vm& vm) {
         lua_rawgeti(L, 1, lua_Integer(b + stride - 1));
         w.rgba = uint32_t(lua_Integer(lua_isinteger(L, -1) ? lua_tointeger(L, -1) : lua_Integer(lua_tonumber(L, -1))));
         lua_pop(L, 1);
-        if (!std::isfinite(w.x) || !std::isfinite(w.y) || !std::isfinite(w.z) || !std::isfinite(w.u) || !std::isfinite(w.v))
-            return fail(vm, "view.draw_ground: non-finite vertex");
-        out.push_back(w);
-    }
-    if (im.groundDraws.empty() || im.groundDraws.back().image != image || im.groundDraws.back().layer != layer) {
-        im.groundDraws.push_back({});
-        im.groundDraws.back().image = image; im.groundDraws.back().layer = layer;
-    }
-    auto& dst = im.groundDraws.back().verts;
-    dst.insert(dst.end(), out.begin(), out.end());
-    im.groundVerts += count;
+        return w;
+    });
+    if (error) return fail(vm, error);
     return 0;
 }
 // view.entity_fx(h, {scale =, lift =, pitch =, roll =, opacity =, tint =, team_mix =, team_glow =, shadow =, shadow_scale =, time =, ease =})
@@ -951,19 +964,25 @@ int vSend(lua_State* L, Vm& vm) {
 }
 // view.progression_choose(card) / view.progression_reroll(): the local player's level-up card (rules "progression",
 // Progression.h) as a kCmdProgression command for the open offer's revision; a stale click is ignored by the sim.
-int vProgressionCmd(lua_State* L, Vm& vm, int64_t op) {
-    auto& im = viewOf(vm);
-    const ProgressionConfig* pg = vm.module && vm.sim ? progressionConfig(vm.sim->world()) : nullptr;
-    const auto* p = pg ? progressionProgress(*vm.sim, im.player) : nullptr;
-    if (!p || !p->offer.open) { lua_pushboolean(L, 0); return 1; }
-    int64_t card = 1;
-    if (op == kProgChoose && !argInt(L, vm, 1, card, "card")) return -1;
-    if (card < 1 || size_t(card) > p->offer.items.size()) { lua_pushboolean(L, 0); return 1; }
+const lib::mechanics::PlayerProgress* openOffer(ViewScripts::Impl& im) {
+    const auto* p = im.vm.module && im.vm.sim ? progressionProgress(*im.vm.sim, im.player) : nullptr;
+    return p && p->offer.open ? p : nullptr;
+}
+bool queueProgression(ViewScripts::Impl& im, const lib::mechanics::Offer& offer, int64_t op, int64_t card) {
+    if (card < 1 || size_t(card) > offer.items.size()) return false;
     Command c;
     c.type = kCmdProgression;
-    c.param = progressionParam(op, int(card - 1), p->offer.revision);
-    if (im.commands.size() < 64) im.commands.push_back(c);
-    lua_pushboolean(L, 1);
+    c.param = progressionParam(op, int(card - 1), offer.revision);
+    if (im.commands.size() < 64) im.commands.push_back(std::move(c));
+    return true;
+}
+int vProgressionCmd(lua_State* L, Vm& vm, int64_t op) {
+    auto& im = viewOf(vm);
+    const auto* p = openOffer(im);
+    if (!p) { lua_pushboolean(L, 0); return 1; }
+    int64_t card = 1;
+    if (op == kProgChoose && !argInt(L, vm, 1, card, "card")) return -1;
+    lua_pushboolean(L, queueProgression(im, p->offer, op, card));
     return 1;
 }
 int vProgressionChoose(lua_State* L, Vm& vm) { return vProgressionCmd(L, vm, kProgChoose); }

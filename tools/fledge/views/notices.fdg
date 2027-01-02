@@ -1,0 +1,66 @@
+// Scripted war panel. All counters here are local to the view.
+use game
+use json
+use state
+use ui
+use view
+
+struct State {
+	lost: long
+	match_state: state.Values
+}
+
+fn start() -> State {
+	view.listen("unit_died")
+	view.listen("message")
+	view.listen("ui.hide")
+	view.listen("frame")
+	if view.player()!=0 { ui.open("war") }
+	return State { lost: 0, match_state: state.values() }
+}
+
+// Consecutive slots starting at one form an array. A player can train
+// before any earlier slot, in which case the slot is an object key.
+fn trained(s: State, me: int) -> f64 {
+	let count = match state.value(s.match_state, "trained") {
+		json.Arr(items) => me>0&&me<=len(items) ? items[me-1] : json.Null
+		json.Obj(fields) => get(fields, str(me), json.Null)
+		_ => json.Null
+	}
+	return match count {
+		json.Num(n) => n
+		_ => 0.0
+	}
+}
+
+fn frame(s: State) {
+	let me = view.player()
+	if me==0 { return }
+	ui.number("trained", trained(s, me))
+	ui.number("lost", f64(s.lost))
+	let rate = int(view.number("tick_rate"))
+	if rate>0 { ui.number("chest", f64(30-game.tick()/rate%30)) }
+}
+
+fn on_event(s: State, event: str) -> bool {
+	match event {
+		"unit_died" => {
+			let me = view.player()
+			if me!=0&&int(view.number("owner"))==me {
+				s.lost += 1
+				if s.lost%10==0 { view.notice($"{s.lost} units lost") }
+			}
+		}
+		"message" => {
+			let to = int(view.number("player"))
+			if to==0||to==view.player() {
+				let text = view.text("text")
+				if text!=""||view.number("has_text")!=0.0 { view.notice(text) }
+			}
+		}
+		"ui.hide" => ui.close("war")
+		"frame" => frame(s)
+		_ => {}
+	}
+	return false
+}

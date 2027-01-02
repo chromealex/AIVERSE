@@ -397,7 +397,8 @@ int mToInteger(lua_State* L, Vm&) {
     else lua_pushnil(L);
     return 1;
 }
-int mType(lua_State* L, Vm&) {
+int mType(lua_State* L, Vm& vm) {
+    if (vm.mode == Mode::View) luaL_checkany(L, 1);
     if (lua_isinteger(L, 1)) lua_pushliteral(L, "integer");
     else if (testFx(L, 1)) lua_pushliteral(L, "fx");
     else if (lua_type(L, 1) == LUA_TNUMBER) lua_pushliteral(L, "float");
@@ -578,6 +579,12 @@ bool Vm::open(Mode m, size_t limit) {
     if (m == Mode::Sim) {
         lua_pushcfunction(L, bind<sbToNumber>); lua_setglobal(L, "tonumber");
         openSimMath(*this);
+    } else {
+        // Views keep floating-point math and also recognize the simulation's fixed-point values.
+        lua_getglobal(L, LUA_MATHLIBNAME);
+        lua_pushcfunction(L, bind<mType>);
+        lua_setfield(L, -2, "type");
+        lua_pop(L, 1);
     }
     // Both sandboxes install ordered iteration without exposing raw next.
     lua_pushcfunction(L, makeSortedPairs);

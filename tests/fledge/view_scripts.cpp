@@ -12,6 +12,9 @@
 #include "engine/data/Json.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
+#include "engine/game/Script.h"
+#include "engine/game/ScriptInternal.h"
+#include "engine/game/Progression.h"
 #include "engine/sim/Simulation.h"
 #include "engine/view/game/GameOverlayData.h"
 #include "engine/view/game/GameViewScript.h"
@@ -164,7 +167,7 @@ struct Match {
     game::ViewScripts view;
     Speech speech;
 
-    Match(const std::string& file, const std::string& text) {
+    Match(const std::string& file, const std::string& text, uint8_t player = 1, std::vector<SimEvent>* events = nullptr, bool levels = false) {
         rules = Json::parse(R"({"types":{"scout":{"health":{"max":10}},"tower":{"health":{"max":10}}},
             "resources":{"gold":{"name":"Gold","kind":"stock","start":500}},"nativeModules":[{"id":"ai_gather_lab"}],
             "commands":{"rally":{"args":[{"name":"at","type":"point"},{"name":"how","type":"enum","values":["walk","run"]}]}}})");
@@ -187,6 +190,19 @@ struct Match {
             "terrain":{"rows":["........","........","........","........","........","........","........","........"]},"entities":[
             {"type":"tower","owner":1,"pos":[3,3]},{"type":"scout","owner":1,"pos":[5,3]},
             {"type":"tower","owner":2,"pos":[3,6]},{"type":"tower","owner":1,"pos":[6,6]}]})");
+        if (levels) {
+            // Keep both seats alive for the actual command delivery after the input delay.
+            rules.set("victory", Json::string("noStructures"));
+            rules.member("types").member("tower").set("structure", Json::parse(R"({"footprint":[1,1]})"));
+            rules.member("types").set("gunbot", Json::parse(R"({"health":{"max":60},"move":{"speed":3,"radius":0.4}})"));
+            rules.set("progression", Json::parse(R"({
+                "players":[1],"units":[{"id":1,"type":"scout","hero":true},{"id":2,"type":"gunbot","cost":1}],
+                "perks":[{"id":1,"key":"swift"},{"id":2,"key":"armor"},{"id":3,"key":"rapid"},{"id":4,"key":"pierce"}],
+                "xp":{"toNext":[4,4,4]},"offers":{"default":["recruit","anyPerk","anyPerk"]},"offerRerolls":1,
+                "pickups":{"radius":1,"magnetRadius":1,"landing":0.3,"lifetime":30},
+                "summonPoints":[{"id":1,"position":[2000,0,5000],"radiusMilli":1250,"progressTicks":20,
+                                 "action":"restoreOrRecruit","singleUse":false}]})"));
+        }
         sim.setup(rules, map);
         view.setSound(&speech);
         view.setVisualPositionReader([](uint64_t unit, render::float3& at) {
@@ -197,7 +213,12 @@ struct Match {
         view.setUiCall([this](lua_State* L) { return menus.lua(L); });
         view.setMenus([this](const std::string& key) { return menus.there ? menus.text(key) : std::string(); },
                       [this](const std::string& action, const Json& args) { return menus.there ? menus.act(action, args) : Json(); });
-        CHECK(view.load(sim, rules, map, 1));
+        CHECK(view.load(sim, rules, map, player));
+        if (events) sim.addSystem(SystemAccess::named("test.notices").stage("presentation.collect").hasOrderedEffects(),
+            [events](Simulation& s) {
+                for (const auto& event : *events) s.emit(event);
+                events->clear();
+            });
         view.attach(sim);
     }
 
@@ -408,26 +429,331 @@ std::string run(const Script& script, const std::string& name, const std::string
     return out;
 }
 
+double frameTime(Match& m, int count) {
+    double best = 1e9;
+    for (int round = 0; round < 5; ++round) {
+        const auto begin = std::chrono::steady_clock::now();
+        for (int i = 0; i < count; ++i) m.view.update(m.sim, .016f);
+        best = std::min(best, std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - begin).count() / count);
+        m.asked();
+    }
+    return best;
+}
 double frameTime(const Script& script, const std::string& name, const std::string& text) {
     kit = script.kit;
     Match m(name, text);
     kit = nullptr;
     for (int i = 0; script.kit && i < 5; ++i) m.sim.step();
     m.speech.line = "Hello, traveller";
-    double best = 1e9;
-    for (int round = 0; round < 5; ++round) {
-        const auto begin = std::chrono::steady_clock::now();
-        for (int i = 0; i < 20000; ++i) m.view.update(m.sim, .016f);
-        best = std::min(best, std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - begin).count() / 20000);
-        m.asked();
+    return frameTime(m, 20000);
+}
+
+// Canonical ScriptStore table. Slot 2 alone is a sparse table, not a one-element array.
+void setTrained(Simulation& sim, bool sparse) {
+    auto* store = sim.world().resource<game::ScriptStore>();
+    CHECK(store);
+    if (!store) return;
+    std::string bytes;
+    const auto put = [&](char tag, uint64_t n) {
+        bytes += tag;
+        for (int i = 0; i < 8; ++i) bytes += char(uint8_t(n >> (8 * i)));
+    };
+    put('{', 1); put('s', 7); bytes += "trained";
+    put('{', sparse ? 1 : 2);
+    if (!sparse) { put('i', 1); put('i', 13); }
+    put('i', 2); put('i', sparse ? 7 : 21);
+    store->state = std::move(bytes);
+    store->userScripts = true;
+    ++store->serial;
+}
+
+std::string notices(const char* file, const std::string& text, uint8_t me) {
+    std::vector<SimEvent> events;
+    Match m(file, text, me, &events);
+    std::string all;
+    const auto check = [&](const std::string& got, const std::string& expected) {
+        if (got != expected) {
+            ++failures;
+            std::printf("notices player %u tick %u: expected [%s] got [%s]\n", unsigned(me), unsigned(m.sim.tick()),
+                        expected.c_str(), got.c_str());
+        }
+        all += got;
+    };
+    const auto show = [&](const char* panel, std::string messages = {}) {
+        std::string got;
+        const auto before = m.sim.checksum();
+        frame(m, got);
+        CHECK(m.sim.checksum() == before);
+        check(got, std::string("frame\n") + (me ? panel : "") + messages);
+    };
+    check(m.asked(), me ? "ui 1 war {}\n" : "");
+    show("ui 0 chest 30\nui 0 lost 0\nui 0 trained 0\n");
+    const auto message = [&](uint8_t to, const char* words) {
+        SimEvent e{game::kEvMessage, to};
+        e.value = -1;
+        if (words) e.message = std::make_shared<MatchMessage>(MatchMessage{words, "", 2.5f});
+        events.push_back(e);
+    };
+    message(0, "all");
+    message(1, "first");
+    message(2, "second");
+    message(0, nullptr);  // no text field
+    message(0, "");       // a present, empty string is truthy
+    for (uint8_t owner : {0, 1, 2}) events.insert(events.end(), 9, SimEvent{game::kEvDied, owner});
+    m.sim.step();
+    setTrained(m.sim, true);
+    std::string sent = "view 0 all 2.5 \n";
+    if (me) sent += me == 1 ? "view 0 first 2.5 \n" : "view 0 second 2.5 \n";
+    show(me == 2 ? "ui 0 lost 9\nui 0 trained 7\n" : "ui 0 lost 9\n", sent + "view 0  2.5 \n");
+    for (uint8_t owner : {0, 1, 2}) events.insert(events.end(), 11, SimEvent{game::kEvDied, owner});
+    m.sim.step();
+    setTrained(m.sim, false);
+    show(me == 2 ? "ui 0 lost 20\nui 0 trained 21\n" : "ui 0 lost 20\nui 0 trained 13\n",
+         me ? "view 0 10 units lost 2.5 \nview 0 20 units lost 2.5 \n" : "");
+    const auto advance = [&](uint32_t seconds) {
+        while (m.sim.tick() < seconds * m.sim.tickRate()) m.sim.step();
+    };
+    advance(1); show("ui 0 chest 29\n");
+    advance(29); show("ui 0 chest 1\n");
+    advance(30); show("ui 0 chest 30\n");
+    std::string hide;
+    press(m, hide, "hide", "[]");
+    check(hide, "hide=0\nui 2 war null\n");
+    return all;
+}
+
+void checkNotices(const std::filesystem::path& root, const char* legacy) {
+    const Script script{"tools/fledge/views/notices", nullptr, nullptr};
+    const std::string text = read(root / "tools/fledge/views/notices.fdg");
+    const std::string old = legacy ? read(legacy) : "";
+    for (uint8_t me : {1, 2, 0}) {
+        const auto got = notices("scripts/view/notices.fdg", text, me);
+        if (legacy) CHECK(got == notices("scripts/view/notices.lua", old, me));
     }
-    return best;
+    if (legacy) std::printf("notices frame %.0f ns, Lua %.0f ns\n",
+                            frameTime(script, "notices.fdg", text), frameTime(script, "notices.lua", old));
+}
+// Compare both menu transports at the boundary, before commands enter the simulation.
+Json levelArg(lua_State* L, int i) {
+    if (lua_isinteger(L, i)) return Json::number(int64_t(lua_tointeger(L, i)));
+    if (lua_isstring(L, i) && !lua_isnumber(L, i)) return Json::string(lua_tostring(L, i));
+    if (lua_istable(L, i)) {
+        const int at = lua_absindex(L, i);
+        const size_t n = lua_rawlen(L, at);
+        Json result = n ? Json::array() : Json::object();
+        if (n) {
+            for (size_t j = 1; j <= n; ++j) {
+                lua_rawgeti(L, at, lua_Integer(j));
+                result.push(levelArg(L, -1));
+                lua_pop(L, 1);
+            }
+        } else {
+            lua_pushnil(L);
+            while (lua_next(L, at)) {
+                if (lua_type(L, -2) == LUA_TSTRING) result.set(lua_tostring(L, -2), levelArg(L, -1));
+                else CHECK(false);
+                lua_pop(L, 1);
+            }
+        }
+        return result;
+    }
+    return Json::number(game::script::toDouble(L, i), 8);
+}
+
+struct CardPanel {
+    std::ostringstream trace;
+    int shows = 0, hides = 0, take = 0, bars = 0;
+    Json choice;
+    Json answer(const std::string& action, const Json& args) {
+        CHECK(args.isArray());
+        trace << action;
+        for (auto& arg : args.items()) {
+            if (arg.isArray()) for (auto& card : arg.items()) trace << sorted(card).dump(-1);
+            else trace << ' ' << arg.toDouble();
+        }
+        trace << '\n';
+        if (action == "LevelUp.show") {
+            ++shows;
+            CHECK(args.size() == 3 && args[0].size() == 3 && args[1].integer() > 0);
+            CHECK(args[2].integer() == (shows == 1 ? 1 : 0));
+            CHECK(args[0][0]["unit"].str() == "gunbot" && args[0][0]["letter"].str() == "R");
+            CHECK(args[0][1]["kind"].str() == "perk" && !args[0][1]["perk"].str().empty());
+        } else if (action == "LevelUp.hide") { ++hides; CHECK(args.size() == 0); }
+        else if (action == "LevelUp.xp") {
+            ++bars;
+            CHECK(args.size() == 2 && args[0].toDouble(-1) >= 0 && args[0].toDouble() <= 1);
+        } else if (action == "LevelUp.take") {
+            ++take;
+            CHECK(args.size() == 0);
+            return choice;
+        } else CHECK(false);
+        return Json::fromBool(true);
+    }
+    void bind(Match& m) {
+        m.view.setMenus({}, [this](const std::string& name, const Json& args) {
+            return answer(name.starts_with('?') ? name.substr(1) : name, args);
+        });
+        m.view.setUiCall([this](lua_State* L) {
+            Json args = Json::array();
+            for (int i = 2; i <= lua_gettop(L); ++i) args.push(levelArg(L, i));
+            auto result = answer(lua_tostring(L, 1), args);
+            lua_pushboolean(L, 1);
+            if (result.isString()) lua_pushstring(L, result.str().c_str());
+            else if (result.isNumber()) lua_pushinteger(L, result.integer());
+            else return 1;
+            return 2;
+        });
+    }
+};
+
+void levelStart(Match& m) {
+    auto& sim = m.sim;
+    auto* core = sim.module().getIf<game::GameCore>();
+    CHECK(core && game::progressionStore(sim));
+    if (!core || !game::progressionStore(sim)) return;
+    game::progressionStore(sim)->orbQueue.push_back({1, 2, {Real::fromRatio(3, 2), Real{}, Real::fromRatio(13, 2)}});
+    CHECK(game::progressionGrantXp(sim, *core, 1, 5, false));
+    sim.step();
+}
+
+std::string levelRun(const char* file, const std::string& text, uint8_t player, bool panel) {
+    CardPanel menus;
+    std::vector<SimEvent> events;
+    Match m(file, text, player, &events, true);
+    if (panel) menus.bind(m);
+    else { m.view.setMenus({}, {}); m.view.setUiCall({}); }
+    auto& sim = m.sim;
+    levelStart(m);
+    const auto* p = game::progressionProgress(sim, 1);
+    CHECK(p && p->offer.open);
+    if (!p || !p->offer.open) return {};
+    const auto first = p->offer.revision;
+    auto& out = menus.trace;
+    auto frameAt = [&](int64_t expected = 0, bool half = false) {
+        const auto before = sim.checksum();
+        m.view.update(sim, .016f);
+        CHECK(sim.checksum() == before);
+        auto commands = m.view.takeCommands();
+        CHECK(commands.size() == (expected ? 1 : 0));
+        for (auto& cmd : commands) {
+            CHECK(cmd.type == game::kCmdProgression && cmd.param == expected && cmd.units.empty());
+            out << "cmd " << cmd.type << ' ' << cmd.param << '\n';
+            cmd.player = player;
+            CHECK(sim.player(player) && sim.player(player)->alive);
+            CHECK(sim.submit(cmd) > sim.tick());
+        }
+        const auto batches = m.view.takeGroundDraws();
+        CHECK(batches.size() == 1);
+        for (auto& b : batches) {
+            CHECK(b.layer == 1 && b.image.empty() && b.verts.size() == 6 + 32 * 6);
+            if (b.verts.size() != 198) continue;
+            CHECK(b.verts[0].rgba == 0x55d8ffddu && b.verts[0].y == .06f);
+            CHECK(b.verts[6].y == .05f && (b.verts[6].rgba == 0x7dff9accu || b.verts[6].rgba == 0x88888888u));
+            CHECK(b.verts[0].z == 6.5f && b.verts[1].x == 1.5f);
+            CHECK(b.verts[7].x == 3.25f && b.verts[7].z == 5.f);
+            if (sim.tick() == 1) CHECK(b.verts[0].x == 1.36f);
+            if (half) {
+                CHECK(b.verts[0].x == 1.28f);
+                for (int i = 0; i < 32; ++i) {
+                    const auto& inner = b.verts[6 + i * 6];
+                    CHECK((inner.x == 2 && inner.z == 5) == (i < 16));
+                }
+            }
+            out << "ground " << b.layer << std::hexfloat;
+            for (auto& v : b.verts) out << ' ' << v.x << ',' << v.y << ',' << v.z << ',' << v.u << ',' << v.v << ',' << v.rgba;
+            out << std::defaultfloat << '\n';
+        }
+        auto requests = m.asked();
+        CHECK(requests.find("error ") == std::string::npos);
+        out << requests;
+        return requests;
+    };
+    const auto firstNotice = frameAt();
+    if (player == 1 && !panel) CHECK(firstNotice.find("Level 1 - 1: recruit gunbot  2: ") != std::string::npos);
+    else CHECK(firstNotice.empty());
+    // Duplicate and foreign events must not show or announce the same offer again.
+    events.push_back({game::kEvProgOffer, 2});
+    events.push_back({game::kEvProgOffer, 1});
+    sim.step();
+    CHECK(frameAt().empty());
+    if (!panel || player != 1) {
+        CHECK(!menus.shows && !menus.take && !menus.bars);
+        return out.str();
+    }
+    CHECK(menus.shows == 1 && menus.take == 2 && menus.bars == 2);
+    menus.choice = Json::string("reroll");
+    frameAt(game::progressionParam(game::kProgReroll, 0, first));
+    menus.choice = Json();
+    for (int i = 0; i < 5; ++i) sim.step();
+    frameAt();
+    p = game::progressionProgress(sim, 1);
+    CHECK(p && p->offer.open);
+    CHECK(p && p->offer.revision != first);
+    CHECK(menus.shows == 2);
+    if (!p) return out.str();
+    menus.choice = Json::number(int64_t(2));
+    frameAt(game::progressionParam(game::kProgChoose, 1, p->offer.revision));
+    menus.choice = Json();
+    for (int i = 0; i < 5; ++i) sim.step();
+    p = game::progressionProgress(sim, 1);
+    CHECK(p && !p->offer.open && p->level == 1);
+    // Closed offers are announced by progression_close; also exercise this notification after selection.
+    events.push_back({game::kEvProgOffer, 1});
+    sim.step();
+    frameAt();
+    CHECK(menus.hides == 1 && menus.bars == 6 && menus.take == 5);
+    // Inspect an exact half-charge at the same tick, with a landed orb.
+    auto* store = game::progressionStore(sim);
+    auto& point = store->summons.points[1];
+    point.occupant = 1;
+    point.progress = 10;
+    if (!store->pickups.orbs.empty()) store->pickups.orbs.front().readyAt = sim.tick();
+    frameAt(0, true);
+    return out.str();
+}
+
+double levelTime(const char* file, const std::string& text) {
+    Match m(file, text, 1, nullptr, true);
+    m.view.setMenus({}, {});
+    m.view.setUiCall({});
+    levelStart(m);
+    m.view.update(m.sim, .016f);
+    CHECK(!m.view.takeGroundDraws().empty());
+    return frameTime(m, 2000);
+}
+
+void checkLevel(const std::filesystem::path& root, const char* legacy) {
+    const auto text = read(root / "tools/fledge/views/levelup.fdg");
+    const auto old = legacy ? read(legacy) : "";
+    for (auto [player, panel] : {std::pair{1, true}, {1, false}, {0, true}, {2, true}}) {
+        const auto got = levelRun("scripts/view/levelup.fdg", text, player, panel);
+        if (!legacy) continue;
+        const auto want = levelRun("scripts/view/levelup.lua", old, player, panel);
+        if (got != want) {
+            ++failures;
+            const size_t at = std::mismatch(got.begin(), got.end(), want.begin(), want.end()).first - got.begin();
+            std::printf("levelup player %d panel %d differs at %zu: Fledge %.120s, Lua %.120s\n",
+                        player, int(panel), at, got.c_str() + at, want.c_str() + at);
+        }
+    }
+    if (legacy) std::printf("levelup frame %.0f ns, Lua %.0f ns\n",
+                            levelTime("levelup.fdg", text), levelTime("levelup.lua", old));
 }
 } // namespace
 
 int main(int count, char** given) {
+    if (count == 3 && std::string(given[1]) == "--levelup") {
+        checkLevel(".", given[2]);
+        return failures != 0;
+    }
+    if (count == 3 && std::string(given[1]) == "--notices") {
+        checkNotices(".", given[2]);
+        return failures != 0;
+    }
     const std::filesystem::path root = count > 1 ? given[1] : ".";
     const std::filesystem::path lua = count > 2 ? given[2] : "";
+    checkNotices(root, nullptr);
+    checkLevel(root, nullptr);
     for (const Script& script : kScripts) {
         const std::string text = read(root / (std::string(script.path) + ".fdg"));
         const std::string got = run(script, "scripts/view/a.fdg", text);

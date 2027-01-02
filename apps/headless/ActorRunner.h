@@ -7,12 +7,36 @@
 #include "engine/game/fledge/MatchCallback.h"
 #include <memory>
 
-// Fledge drives the schedule. The host owns both simulations and their content reader.
+// The native content reader also handles protected packs and split chunks.
 static int playFps(const Args& args) {
     auto data = actor::readProject([&](const std::string& file, std::string& text) { return readBytes(args.project + "/" + file, text); });
     if (!args.map.empty()) data.map = Json::parseFile((fs::path(args.project) / args.map).string());
     const auto reason = nemi_game_fdg_actor_mode(!args.record.empty(), !args.generate.empty());
     if (reason.len) throw std::runtime_error(copyText(reason));
+
+    std::exception_ptr error;
+    fl_str text{};
+    const auto finish = [&](int status) {
+        if (error) std::rethrow_exception(error);
+        if (status) throw std::runtime_error(nemi_game_fdg_error());
+        std::printf("%.*s\n", int(text.len), text.ptr);
+        return 0;
+    };
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
+    // Shared grids need their project callbacks. Keep VehicleRace on the
+    // existing host until a full race meets its simulation time budget.
+    if (game::GameCore::worldSpaceMap(data.map) && !game::GameCore::gridContent(data.rules, data.map) &&
+        !data.map.has("race")) {
+        auto reader = platform::makeContentReader(args.project);
+        std::string contents;
+        return finish(nemi_game_fdg_actor_arena(args, rawText(data.rules.dump(-1)), rawText(data.map.dump(-1)),
+            rawText(args.loadFile), rawText(args.saveFile), MatchCallback{error, [&](fl_str file, fl_arr_long ok) -> fl_str {
+                if (ok.len != 1 || !ok.ptr) throw std::runtime_error("invalid actor content status");
+                ok.ptr[0] = reader(copyText(file), contents) ? 1 : 0;
+                return ok.ptr[0] ? rawText(contents) : fl_cstr("");
+            }}, &text));
+    }
+#endif
 
     const SimConfig cfg{args.seed, actor::readConfig(data.rules).tickRate, 0};
     Simulation sim(cfg, std::make_unique<game::GameCore>());
@@ -27,8 +51,6 @@ static int playFps(const Args& args) {
     };
     std::unique_ptr<Verification> check;
     std::string bytes;
-    std::exception_ptr error;
-    fl_str text{};
     const auto status = nemi_game_fdg_actor_run(args, cfg.tickRate, rawText(args.loadFile), rawText(args.saveFile),
         MatchCallback{error, [&](fl_str saved) -> int64_t {
             std::string why;
@@ -57,8 +79,5 @@ static int playFps(const Args& args) {
         MatchCallback{error, [&] { bytes = sim.serialize(); return rawText(bytes); }},
         MatchCallback{error, [&] { return sim.result(); }},
         MatchCallback{error, [&](bool other) { return (other ? check->other : sim).checksum(); }}, &text);
-    if (error) std::rethrow_exception(error);
-    if (status) throw std::runtime_error(nemi_game_fdg_error());
-    std::printf("%.*s\n", int(text.len), text.ptr);
-    return 0;
+    return finish(status);
 }

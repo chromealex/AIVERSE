@@ -211,6 +211,7 @@ struct Loads[P] {
 }
 
 fn loads[P](room: Room, most_bytes: long, most_jobs: int, threads: bool, begin: fn(Place) -> fn() -> P!) -> Loads[P] {
+	if feature("serial_cell_loads") { assert !threads }
 	return Loads {
 		shelf: shelf(room), most_bytes, most_jobs, threads, begin, bytes: 0, active: [], waiting: [], flying: [], out: [], thrown: 0, wrong: "", closed: false, now: count()
 	}
@@ -277,7 +278,9 @@ fn _seen[P](l: Loads[P]) {
 			push(still, j)
 			continue
 		}
-		if len(j.running)>0 { _keep(j, wait(j.running[0])) }
+		if !feature("serial_cell_loads") {
+			if len(j.running)>0 { _keep(j, wait(j.running[0])) }
+		}
 		j.running = []
 		l.bytes -= j.bytes
 		if atomic_get(j.stop)!=0 {
@@ -297,13 +300,16 @@ fn _start[P](l: Loads[P], e: Entry) -> bool {
 	if (l.threads ? len(filter(l.flying, j => atomic_get(j.over)==0)) : len(l.waiting))>=l.most_jobs { return false }
 	let begin = l.begin
 	let j = _Job { at: e.at, bytes: e.bytes, work: begin(e.at), stop: atomic(0), over: atomic(0), running: [], got: [], wrong: "", taken: false }
-	if l.threads {
-		let work = j.work
-		let stop = j.stop
-		let over = j.over
-		let all: fn() -> P! = () => _do(work, stop, over)
-		push(j.running, spawn all())
-	} else { push(l.waiting, j) }
+	if feature("serial_cell_loads") { push(l.waiting, j) }
+	else {
+		if l.threads {
+			let work = j.work
+			let stop = j.stop
+			let over = j.over
+			let all: fn() -> P! = () => _do(work, stop, over)
+			push(j.running, spawn all())
+		} else { push(l.waiting, j) }
+	}
 	insert(l.active, _active_at(l, j.at), j)
 	push(l.flying, j)
 	l.bytes += j.bytes
@@ -346,7 +352,9 @@ fn renew[P](l: Loads[P], watchers: [Watcher], names: [Place], requests, most: in
 fn close_all[P](l: Loads[P], unload: fn(Place)) {
 	l.closed = true
 	for j in l.flying { atomic_set(j.stop, 1) }
-	for j in l.flying { if len(j.running)>0 { _keep(j, wait(j.running[0])) } }
+	if !feature("serial_cell_loads") {
+		for j in l.flying { if len(j.running)>0 { _keep(j, wait(j.running[0])) } }
+	}
 	for at in l.out { unload(at) }
 	l.out = []
 	l.active = []

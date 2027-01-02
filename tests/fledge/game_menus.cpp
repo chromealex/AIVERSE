@@ -378,6 +378,13 @@ std::string play(const Game& game, const Steps& steps, const std::string& meta, 
     ui.setViewport(1280, 720, 1);
     Player player(ui, game, meta, fledge ? &menus : nullptr);
     player.brief = brief;
+    if (fledge) {
+        const auto args = Json::array();
+        const auto ordinary = menus.act("wizard.hints_on", args);
+        const auto optional = menus.act("?wizard.hints_on", args);
+        if (ordinary.isNull() || optional.dump(-1) != ordinary.dump(-1) ||
+            !menus.act("?LevelUp.take", args).isNull()) player.out += "optional menu action failed\n";
+    }
     for (const char* step : steps) {
         player.run(step);
         player.look(step);
@@ -465,6 +472,10 @@ int main(int count, char** given) {
     const auto both = [&](const char* name, const Game& game, const Steps& steps, const Steps& expected, const Game* old = nullptr) {
         double fast[4], slow[4];
         const std::string got = play(game, steps, now, true, 400, fast, old != nullptr);
+        if (got.find("optional menu action failed") != std::string::npos) {
+            ++failures;
+            std::printf("%s: optional menu action failed\n", name);
+        }
         for (const char* some : expected)
             if (got.find(some) == std::string::npos) { ++failures; std::printf("%s: no '%s' in\n%s\n", name, some, got.substr(0, 6000).c_str()); return; }
         std::printf("%s: a change of the profile %.1f us, a screen and back %.1f us, two questions %.2f us, a tab %.1f us\n", name, fast[0], fast[1], fast[2], fast[3] < 1e9 ? fast[3] : 0);

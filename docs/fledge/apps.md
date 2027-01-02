@@ -1,5 +1,21 @@
 # Fledge in the engine: apps
 
+Restore the documented fixed-point type query in the reference view host so the unmodified stock script can supply numeric ground vertices. See [checks](../agent-handoffs/fledge-apps-perk-view.md).
+
+Support optional view menu calls so hosts without level-up menus can use the notice fallback without logging missing actions every frame. See [checks](../agent-handoffs/fledge-apps-perk-view.md).
+
+Migrate the Perk Arena level-up view to Fledge. Compare progression cards, command revisions, XP, ground geometry, notices and frame time with the original Lua script. See [checks](../agent-handoffs/fledge-apps-perk-view.md).
+
+Regenerate the view library with the engine compiler pin and normalize trailing blanks in generated loops. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
+
+Include migrated stock views in the default compiled script table so the native client can resolve their content hashes. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
+
+Carry the Scripted war panel and player notifications into migrated Fledge projects. Verify the pinned presentation source and compare host events and frame time with Lua. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
+
+Keep the actor timeline and standalone arena construction independent of grid-only modules so the same code can be linked as a library. See [checks](../agent-handoffs/fledge-apps-actor-host.md).
+
+Run pure actor projects inside the shared Fledge simulation even in the native headless host. Retain the native content reader and native shared grid extensions. Verify saves, restore and timing. See [checks](../agent-handoffs/fledge-apps-actor-host.md).
+
 Replace the scalar ScriptIeee implementation with the same Fledge arithmetic used by headless. Check exact bits and legacy host speed before switching. See [checks](../agent-handoffs/fledge-apps-ieee-scalar.md).
 
 Separate the standalone Fledge interpreter comparison from legacy Lua twin discovery and execution. Check report parity and timing against native Pulse. See [checks](../agent-handoffs/fledge-apps-parity-isolation.md).

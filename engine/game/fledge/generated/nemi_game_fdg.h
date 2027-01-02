@@ -181,6 +181,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__ReplayMark) == FL_ALIGNOF(void *));
 typedef struct { ReplayMark (*fn)(void *ctx, int64_t); void *ctx; } fl_fn_long__ReplayMark;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long__ReplayMark) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_str_arr_long__str
+#define FL_TYPE_fl_fn_str_arr_long__str
+typedef struct { fl_str (*fn)(void *ctx, fl_str, fl_arr_long); void *ctx; } fl_fn_str_arr_long__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_arr_long__str) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_fn_str__long
 #define FL_TYPE_fl_fn_str__long
 typedef struct { int64_t (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__long;
@@ -283,6 +288,8 @@ int32_t nemi_game_fdg_finish_match(fl_str timing, fl_str log, fl_str record, fl_
 fl_str nemi_game_fdg_play_recording(int64_t start, ReplayMark last, int64_t commands, int32_t count, fl_fn_int__ReplayMark get_mark, fl_fn_long__ReplayMark advance, fl_arr_long code);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_actor_mode(bool record, bool generate);
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_actor_arena(HeadlessFlags flags, fl_str rules, fl_str map_, fl_str load, fl_str save, fl_fn_str_arr_long__str read_asset, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 int32_t nemi_game_fdg_actor_run(HeadlessFlags flags, int64_t rate, fl_str load, fl_str save, fl_fn_str__long restore, fl_fn_void__bool prepare, fl_fn_bool__long advance, fl_fn_void__bool rewind, fl_fn_void__str serialize, fl_fn_void__int winner, fl_fn_bool__u64 sum, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */

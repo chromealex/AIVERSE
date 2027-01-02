@@ -302,6 +302,10 @@ def make(name, compiler, folder, made_by=""):
 
 def make_one(name, compiler, folder, made_by, features):
     source = LIBRARIES[name]
+    if name == "nemi_game_fdg":
+        # Native content callbacks are synchronous and borrowed for one call.
+        # Avoid emitting task capture descriptors for the whole match graph.
+        features = [*features, "--feature", "serial_cell_loads"]
     made_by = made_by or f"tools/fledge/generate.py from {source.relative_to(ROOT).as_posix()}"
     if (source / "fledge.lock").is_file():
         fledge(source, compiler, "fetch", "--locked")

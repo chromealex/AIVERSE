@@ -1,0 +1,95 @@
+// Pure actor sessions for the CLI and the native content host.
+// Serial initialization, snapshot verification and file I/O are SIMD/GPU exempt.
+use game/actor
+use game/actor_host as host
+use game/actor_land
+use game/actor_rules
+use game/actor_run
+use game/chance
+use game/match_new
+use game/match_run as run
+use game/nature_setup
+use game_data as data
+use headless_options as options
+use headless_clock
+use time
+
+struct Session { r:run.Run, h:host.Host }
+
+fn create(rules,map_text:str,seed:u64,rate,delay:long,record:bool,role:run.Role,map_:data.Node) -> Session! {
+	let r = run.new_run(seed,rate,delay,record,role)
+	r.g.chance = chance.make_random(seed, 0xda3e39cb94b95bdb)
+	match_new.seats(r.g, data.member(map_, "players"))
+	let h = actor.begin(r.g, rules, map_text, map(run.seats(r), s => s.team), none)?
+	actor_run.standalone(r, h)?
+	// Simulation::setup installs the map environment after the module
+	// registers its systems and before the save registry is sealed.
+	if data.has_name(map_,"physis") { nature_setup.setup(r,actor_rules.book(map_text)?)? }
+	run.finish_setup(r)
+	return Session {r,h}
+}
+
+// A streaming tick may stay in place until the collision data arrives.
+fn _attempt(r:run.Run) -> long {
+	run.step(r)
+	return r.g.tick
+}
+
+fn _continue(r, other: run.Run, ticks: long) -> ! {
+	if run.read(other, run.write(r))!="" { fail("FPS restore mismatch") }
+	let snapshot = run.moment(r)
+	let _ = headless_clock.actor_verify(r.g.tick,ticks,
+		second=>_attempt(second ? other : r),
+		second=>unchecked(u64(run.checksum(second ? other : r))))?
+	run.go_back(r, snapshot)
+}
+
+fn _check(r:run.Run,ticks:long,m:Session) -> bool! {
+	if let _ = _continue(r, m.r, ticks) { actor_land.close_land(m.h) }
+	else why { actor_land.close_land(m.h); fail(why) }
+	return true
+}
+
+fn _save(r:run.Run,path:str,write:fn(str,[u8])->bool) -> bool! {
+	let bytes = run.write(r)
+	return len(bytes)>0&&write(path,bytes)
+}
+
+fn _play(a: options.Args, r: run.Run, prepare:fn()->Session!, read: fn(str)->[u8]!, write: fn(str, [u8])->bool) -> str! {
+	if a.load_file!="" {
+		if let bytes = read(a.load_file) {
+			let why = run.read(r, bytes)
+			if why!="" { fail(why) }
+		} else { fail("cannot read FPS save") }
+	}
+	let start = time.monotonic()
+	let _ = headless_clock.actor(r.g.tick,r.g.tick_rate,a.max_seconds,a.verify_restore,a.restore_at,a.save_file!="",a.save_at,
+		()=>run.result(r),()=>_attempt(r),
+		()=>_check(r,a.restore_ticks,prepare()?)?,
+		()=>_save(r,a.save_file,write)?)?
+	let ms = (time.monotonic()-start)/1000000
+	let sum = unchecked(u64(run.checksum(r)))
+	return options.actor_result(run.result(r),r.g.tick,ms,sum)
+}
+
+// GameCore has selected a world-space map without a grid. Pass the
+// complete composed documents through to the actor content checksum.
+fn play_arena(a:options.Args,rules,map_text:str,world:fn(str)->str!,read:fn(str)->[u8]!,write:fn(str,[u8])->bool) -> str! {
+	let map_ = data.parse(map_text)?
+	let rate = actor_rules.read(rules)?.rate
+	let prepare:fn()->Session! = ()=>create(rules,map_text,a.seed,rate,0,true,run.Role.Offline,map_)
+	return play(a,prepare()?,prepare,world,read,write)?
+}
+
+fn _bind(m:Session,world:fn(str)->str!) -> Session! {
+	actor_land.reads(m.h,world,false)?
+	return m
+}
+
+fn play(a:options.Args,m:Session,prepare:fn()->Session!,world:fn(str)->str!,read:fn(str)->[u8]!,write:fn(str,[u8])->bool) -> str! {
+	actor_land.reads(m.h,world,false)?
+	if let answer = _play(a,m.r,()=>_bind(prepare()?,world),read,write) {
+		actor_land.close_land(m.h)
+		return answer
+	} else why { actor_land.close_land(m.h); fail(why) }
+}

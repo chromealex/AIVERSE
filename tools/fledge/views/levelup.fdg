@@ -1,0 +1,147 @@
+// Perk Arena presentation. The match owns offers, XP and the result of a click.
+use json
+use math
+use view
+
+const SIDES = 32
+
+struct State {
+	shown: long
+	info, items, points, circle: [f64]
+	colors: [u32]
+}
+
+fn start() -> State {
+	view.listen("progression_offer")
+	view.listen("frame")
+	// Compute the closing vertex too, using the same angle as the final segment.
+	let circle = array(2*(SIDES+1), 0.0)
+	for i in 0..SIDES+1 {
+		let a = f64(i)/f64(SIDES)*2.0*math.PI
+		circle[2*i] = math.cos(a)
+		circle[2*i+1] = math.sin(a)
+	}
+	return State { shown: -1, info: array(5, 0.0), items: [], points: [], colors: [], circle }
+}
+
+fn label(card: json.Value) -> str {
+	match card["perk"] {
+		json.Str(name) => return name
+		_ => {}
+	}
+	return match card["unit"] {
+		json.Str(unit) => "recruit "+unit
+		_ => "recruit ?"
+	}
+}
+
+fn show(s: State) {
+	if int(view.number("player"))!=view.player()||!view.progression(s.info)||s.info[0]==0.0 { return }
+	let offer = json.parse(view.offer())??json.Null
+	let revision = match offer["revision"] {
+		json.Num(n) => long(n)
+		_ => -1
+	}
+	if s.shown==revision { return }
+	s.shown = revision
+	if revision<0 {
+		let _ = view.menu("?LevelUp.hide", "[]")
+		return
+	}
+	let args = json.Arr([offer["cards"], offer["revision"], offer["rerolls"]])
+	if view.menu("?LevelUp.show", json.write(args))!="" { return }
+	let names: [str] = []
+	for card in json.items(offer["cards"]) {
+		push(names, str(len(names)+1)+": "+label(card))
+	}
+	view.notice("Level "+json.write(offer["level"])+" - "+join(names, "  "))
+}
+
+fn vertex(s: State, i: int, x, y, z: f64, color: long) {
+	s.points[i*3] = x
+	s.points[i*3+1] = y
+	s.points[i*3+2] = z
+	s.colors[i] = color
+}
+
+fn orb(s: State, i: int, x, z, r: f64) {
+	let color = long(0x55d8ffdd)
+	vertex(s,i,x-r,0.06,z,color)
+	vertex(s,i+1,x,0.06,z-r,color)
+	vertex(s,i+2,x+r,0.06,z,color)
+	vertex(s,i+3,x-r,0.06,z,color)
+	vertex(s,i+4,x+r,0.06,z,color)
+	vertex(s,i+5,x,0.06,z+r,color)
+}
+
+fn ring(s: State, first: int, x, z, r, fill: f64, color: long) {
+	for i in 0..SIDES {
+		let inner = f64(i)<f64(SIDES)*fill ? 0.0 : r-0.12
+		let ax = s.circle[i*2]
+		let az = s.circle[i*2+1]
+		let bx = s.circle[i*2+2]
+		let bz = s.circle[i*2+3]
+		let j = first+6*i
+		vertex(s,j,x+ax*inner,0.05,z+az*inner,color)
+		vertex(s,j+1,x+ax*r,0.05,z+az*r,color)
+		vertex(s,j+2,x+bx*r,0.05,z+bz*r,color)
+		vertex(s,j+3,x+ax*inner,0.05,z+az*inner,color)
+		vertex(s,j+4,x+bx*r,0.05,z+bz*r,color)
+		vertex(s,j+5,x+bx*inner,0.05,z+bz*inner,color)
+	}
+}
+
+fn ground(s: State) {
+	let orbs = int(s.info[3])
+	let points = int(s.info[4])
+	// Respect the host's per-frame vertex limit before sizing scratch arrays.
+	if orbs>1048576/6||points>(1048576/6-orbs)/SIDES {
+		view.log("view.draw_ground: more than 1048576 vertices this frame")
+		return
+	}
+	let n = 6*(orbs+SIDES*points)
+	if n==0 { return }
+	let size = 3*orbs+5*points
+	if len(s.items)<size { s.items = array(max(size,2*len(s.items)),0.0) }
+	if len(s.colors)<n {
+		let capacity = max(n,2*len(s.colors))
+		s.points = array(3*capacity,0.0)
+		s.colors = array(capacity,0)
+	}
+	view.progression_items(s.items,size)
+	let a = s.items
+	for i in 0..orbs {
+		orb(s,6*i,a[3*i],a[3*i+1],a[3*i+2]!=0.0 ? 0.22 : 0.14)
+	}
+	for i in 0..points {
+		let at = 3*orbs+5*i
+		let color = a[at+3]!=0.0 ? long(0x7dff9acc) : long(0x88888888)
+		ring(s,6*(orbs+i*SIDES),a[at],a[at+1],a[at+2],a[at+4],color)
+	}
+	view.draw_ground(s.points,s.colors,n,1)
+}
+
+fn frame(s: State) {
+	if !view.progression(s.info) { return }
+	ground(s)
+	if s.info[0]==0.0 { return }
+	if s.shown>=0 {
+		let answer = view.menu("?LevelUp.take","[]")
+		if answer!="" {
+			match json.parse(answer)??json.Null {
+				json.Str(action) => { if action=="reroll" { let _ = view.choose(0) } }
+				json.Num(card) => {
+					if card>=1.0&&card<=2147483647.0&&floor(card)==card { let _ = view.choose(int(card)) }
+				}
+				_ => {}
+			}
+		}
+	}
+	let _ = view.menu("?LevelUp.xp",json.write(json.Arr([json.Num(s.info[2]),json.Num(s.info[1])])))
+}
+
+fn on_event(s: State, event: str) -> bool {
+	if event=="frame" { frame(s) }
+	if event=="progression_offer" { show(s) }
+	return false
+}

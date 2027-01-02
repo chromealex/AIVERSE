@@ -582,7 +582,10 @@ fn call(m: Menus, name: str) {
 }
 
 // call('name', ...) of a document when the scripts of the game have no such function
-fn act(m: Menus, name: str, args: [json.Value]) {
+fn act(m: Menus, action: str, args: [json.Value]) {
+	// Views may supply a fallback for an optional menu action.
+	let optional = starts_with(action, "?")
+	let name = optional ? action[1..] : action
 	let id = text_arg(args, 0)
 	match name {
 		"ui.open" => { if !open(m, id, "{}", false) { no_screen(id) } }
@@ -640,7 +643,9 @@ fn act(m: Menus, name: str, args: [json.Value]) {
 			if what!="" { call(m, what) } else { nemi_menu_choice(popup, id) }
 		}
 		_ => {
-			if !starts_with(name, "wizard.")||!act_wizard(m, name[7..], args) { nemi_menu_log("call: no function "+name) }
+			if !starts_with(name, "wizard.")||!act_wizard(m, name[7..], args) {
+				if !optional { nemi_menu_log("call: no function "+name) }
+			}
 		}
 	}
 }
