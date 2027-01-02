@@ -1,0 +1,93 @@
+use game/command
+use game/components
+use game/computer_player_host as bot
+use game/headless_save as disk
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use relaunch
+
+fn _match()->run.Run! {
+	let wish = setup._small(@"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""hall"",""pos"":[3,3],""owner"":1},{""type"":""hall"",""pos"":[12,12],""owner"":2}]}")
+	wish.rules = @"{""victory"":{""mode"":""survive"",""seconds"":600},""types"":{""hall"":{""structure"":true,""health"":{""max"":500},""footprint"":[2,2],""produces"":[""guard""]},""guard"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4},""weapons"":[{""range"":3,""damage"":8,""cooldown"":1}]}}}"
+	return setup.begin(wish)?.run
+}
+
+fn _memory(r:run.Run)->str = bot.save_state(r.g,disk._bot(r,1))
+
+fn _play(r:run.Run)->long {
+	for i in 0..3 { assert run.step(r) }
+	assert len(r.executed)==1
+	let c = r.executed[0]
+	assert c.type_==components.CMD_TRAIN&&c.player==1&&c.tick==2&&c.seq==1&&len(c.units)==1
+	return run.checksum(r)
+}
+
+test "snapshot orders keep built-in training between the bot turn and simulation tick" {
+	for cow in [false,true] {
+		let r = _match()?
+		run.update_bot(r,1,7)
+		let after = _memory(r)
+		let snap = cow ? run.share_moment(r) : run.moment(r)
+		assert len(r.g.sent)==0&&len(snap.pending[2])==1&&snap.sequence[1]==1
+		let want = _play(r)
+		if !num.FLOAT { assert relaunch.hex16(want)=="6cc946bb438d2c5c" }
+		for _ in 0..2 {
+			run.go_back(r,snap)
+			assert _memory(r)==after
+			assert _play(r)==want
+		}
+	}
+}
+
+test "snapshot orders detach shared bot memory before the first bot decision" {
+	let r = _match()?
+	let before = _memory(r)
+	let snap = run.share_moment(r)
+	run.update_bot(r,1,7)
+	let after = _memory(r)
+	assert after!=before
+	let want = _play(r)
+	run.go_back(r,snap)
+	assert _memory(r)==before
+	run.update_bot(r,1,7)
+	assert _play(r)==want
+}
+
+test "snapshot orders retain staged bot commands and restore isolated arguments" {
+	let r = _match()?
+	bot.computer_player_update(r.g,1,7)
+	assert len(r.g.sent)==1
+	r.g.sent[0].args_ = [91,92]
+	let snap = run.moment(r)
+	let want = _play(r)
+	r.executed[0].args_[0] = 77
+	run.go_back(r,snap)
+	assert _play(r)==want
+	assert r.executed[0].args_[0]==91
+	r.executed[0].args_[0] = 55
+	run.go_back(r,snap)
+	assert r.g.sent[0].args_[0]==91
+	assert _play(r)==want
+	run.take_moment(r,snap)
+	assert len(snap.staged)==0
+}
+
+fn _send(sent:[command.Command],c:command.Command)->long {
+	push(sent,c)
+	return 2
+}
+
+test "snapshot orders deliver a built-in session order only once at update time" {
+	let r = _match()?
+	let sent:[command.Command] = []
+	r.session = true
+	r.sink = c=>_send(sent,c)
+	run.update_bot(r,1,7)
+	assert len(sent)==1&&sent[0].type_==components.CMD_TRAIN
+	let snap = run.moment(r)
+	assert run.step(r)
+	run.go_back(r,snap)
+	assert run.step(r)
+	assert len(sent)==1&&len(r.executed)==0
+}

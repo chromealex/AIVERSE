@@ -1,0 +1,135 @@
+// AetherEcs.h and Processes.cpp, including host transport bias. The shared
+// aether kernel owns diffusion and flux. PHYSIS retains wind and fire.
+// GPU-TWIN and SIMD exempt for serial ECS registration, archive and commit.
+use aether
+use archive as ar
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/match_run as run
+use game/persistent_ecs as registry
+use game/pools
+use game/process_map as doc
+use processes
+use world_saves as saves
+
+struct Runtime {
+	cells: world.Pool[aether.GasCell]
+	ducts: world.Pool[aether.GasDuct]
+	fluxes: world.Pool[aether.GasFlux]
+}
+
+fn _cell(a: ar.Archive, x: aether.GasCell) -> aether.GasCell {
+	let smoke = ar.wide(a,x.smoke,8)
+	let toxin = ar.wide(a,x.toxin,8)
+	let oxygen = ar.wide(a,x.oxygen,8)
+	let tick = ar.wide(a,x.tick,4)
+	if !a.writing&&(!processes.within(smoke,aether.CELL)||!processes.within(toxin,aether.CELL)||!processes.within(oxygen,aether.CELL)) { a.ok = false }
+	return aether.GasCell { smoke,toxin,oxygen,tick,on:ar.flag(a,x.on) }
+}
+
+fn _duct(a: ar.Archive, x: aether.GasDuct) -> aether.GasDuct {
+	let source = ar.entity(a,x.source)
+	let target = ar.entity(a,x.target)
+	let most = ar.wide(a,x.most,8)
+	let one_way = ar.flag(a,x.one_way)
+	if !a.writing&&!processes.within(most,aether.DUCT) { a.ok = false }
+	return aether.GasDuct { source,target,most,one_way,on:ar.flag(a,x.on) }
+}
+
+fn _flux(a: ar.Archive, x: aether.GasFlux) -> aether.GasFlux {
+	let cell = ar.entity(a,x.cell)
+	let smoke = ar.wide(a,x.smoke,8)
+	let toxin = ar.wide(a,x.toxin,8)
+	let oxygen = ar.wide(a,x.oxygen,8)
+	if !a.writing&&(!processes.near(smoke,aether.DUCT)||!processes.near(toxin,aether.DUCT)||!processes.near(oxygen,aether.DUCT)) { a.ok = false }
+	return aether.GasFlux { cell,smoke,toxin,oxygen,on:ar.flag(a,x.on) }
+}
+
+fn advance(p: Runtime, tick: long) -> bool = advance_with_lean(p,tick,none)
+
+fn advance_with_lean(p: Runtime,tick: long,bias: (fn([ecs.Entity],processes.Ways)->[long]?)?) -> bool {
+	let cells = p.cells
+	let room = len(p.ducts.owner)<=32768 ? 2*len(p.ducts.owner) : 0
+	let ways = processes.Ways { from:array(room,0),to:array(room,0),cap:array(room,long(0)),lean:[] }
+	let many = [0]
+	let turn = aether.ready(saves.column(cells),saves.column(p.ducts),len(p.fluxes.owner),ways,many,tick)
+	if turn!=processes.CHANGED { return turn!=processes.REFUSED }
+	let n = many[0]
+	let active = processes.Ways { from:ways.from[..n],to:ways.to[..n],cap:ways.cap[..n],lean:[] }
+	if let sample = bias {
+		if let values = sample(cells.owner,active) {
+			if len(values)!=0&&len(values)!=3*n { return false }
+			active.lean = values
+		} else { return false }
+	}
+	let next = ecs.Column { slot:cells.slot,owner:cells.owner,data:copy(cells.data) }
+	if !aether.advance(next,saves.column(p.fluxes),active,tick) { return false }
+	for i in 0..len(cells.data) {
+		world.changes(cells,i)
+		cells.data[i] = next.data[i]
+	}
+	return true
+}
+
+fn _tick(p: Runtime, tick: long) { advance(p,tick) }
+
+fn _link(p: Runtime, item: doc.Item, key: str) -> ecs.Entity! {
+	if !has(item.links,key) {
+		if !doc.flag(item.config,"enabled") { return ecs.nobody() }
+		fail("missing AETHER link "+key)
+	}
+	let e = pools.in_world(item.links[key])
+	if !world.has(p.cells,e) { fail("AETHER link requires a gas cell") }
+	return e
+}
+
+fn install(r: run.Run, items: [doc.Item]) -> ! {
+	if !any(items,x=>x.kind=="AetherGasCell"||x.kind=="AetherDuct"||x.kind=="AetherFlux") { return }
+	let p = bind(r,items)?
+	run.add(r,"aether.transport",false,g=>_tick(p,g.tick))
+}
+
+// The stratified variant shares these exact schemas and map links.
+fn bind(r: run.Run, items: [doc.Item]) -> Runtime! {
+	for id in ["aether.gas_cell","aether.duct","aether.flux"] {
+		if contains(registry.component_ids(r.parts),id) { fail("AETHER already installed") }
+	}
+	let w = r.g.world
+	let p = Runtime { cells:world.member(w),ducts:world.member(w),fluxes:world.member(w) }
+	// Resolve cells first even if the authored duct precedes its endpoints.
+	for x in items {
+		if x.kind!="AetherGasCell" { continue }
+		let e = pools.in_world(x.entity)
+		if !world.alive(w.entities,e)||world.has(p.cells,e) { fail("invalid AetherGasCell owner") }
+		let c = x.config
+		world.put(p.cells,e,aether.GasCell {
+			smoke:doc.integer(c,"smoke"),toxin:doc.integer(c,"toxin"),oxygen:doc.integer(c,"oxygen"),
+			tick:4294967295,on:doc.flag(c,"enabled")
+		})
+	}
+	for x in items {
+		if x.kind!="AetherDuct"&&x.kind!="AetherFlux" { continue }
+		let e = pools.in_world(x.entity)
+		let c = x.config
+		if x.kind=="AetherDuct" {
+			if !world.alive(w.entities,e)||world.has(p.ducts,e) { fail("invalid AetherDuct owner") }
+			let source = _link(p,x,"from")?
+			let target = _link(p,x,"to")?
+			world.put(p.ducts,e,aether.GasDuct {
+				source,target,most:doc.integer(c,"maximumPerTick"),one_way:doc.flag(c,"oneWay"),on:doc.flag(c,"enabled")
+			})
+		} else {
+			if !world.alive(w.entities,e)||world.has(p.fluxes,e) { fail("invalid AetherFlux owner") }
+			let cell = _link(p,x,"cell")?
+			world.put(p.fluxes,e,aether.GasFlux {
+				cell,smoke:doc.integer(c,"smoke"),toxin:doc.integer(c,"toxin"),oxygen:doc.integer(c,"oxygen"),on:doc.flag(c,"enabled")
+			})
+		}
+	}
+	let nobody = ecs.nobody()
+	parts.save_pool(r.g,r.parts,"aether.gas_cell",p.cells,aether.GasCell { smoke:0,toxin:0,oxygen:0,tick:4294967295,on:true },_cell)
+	parts.save_pool(r.g,r.parts,"aether.duct",p.ducts,aether.GasDuct { source:nobody,target:nobody,most:0,one_way:false,on:true },_duct)
+	parts.save_pool(r.g,r.parts,"aether.flux",p.fluxes,aether.GasFlux { cell:nobody,smoke:0,toxin:0,oxygen:0,on:true },_flux)
+	return p
+}

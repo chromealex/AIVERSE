@@ -1,0 +1,51 @@
+// PromptApi.cpp. Shared prompts owns menus, picks and command callbacks.
+// Serial VM conversion of ordered Lua values is SIMD/GPU-TWIN exempt.
+use game/game
+use game/prompts
+use game/twin_base as base
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _text(v:vm.Value) -> str = v.kind==vm.STRING ? split(v.text,"\0")[0] : ""
+
+fn _strings(h:vm.Hook,g:game.Game,table:vm.Value) -> [str]! {
+	let out:[str]=[]
+	if table.kind==vm.NIL { return out }
+	if !base._table(table) { fail("prompt.show: lines and options are lists of strings") }
+	// lua_rawgeti scans to the first nil, without consulting # or __index.
+	while true {
+		vm._spend(h)?
+		let v=vm._index(h,table,vm._number(len(out)+1))?
+		if v.kind==vm.NIL { break }
+		let text=vm._string_value(h,g,v,true)?.text
+		push(out,len(text)>200 ? text[..200] : text)
+	}
+	return out
+}
+
+fn _list(h:vm.Hook,texts:[str]) -> vm.Value {
+	let out=vm._record(h,{})
+	for text in texts { units.append(h,out,vm._text(split(text,"\0")[0])) }
+	return out
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	if name=="prompt.show"&&prompts.prompt_store(g)==none { fail("the game has no prompts (rules \"prompts\": true)") }
+	let slot=int(min(max(vm._lookup_index("player",vm._at(args,0))?,0),255))
+	if name=="prompt.get" {
+		if let p=prompts.prompt_of(g,slot) {
+			return [vm._record(h,{"id":vm._text(p.id),"title":vm._text(p.title),
+				"lines":_list(h,p.lines),"options":_list(h,p.options)})]
+		}
+		return [vm._nil()]
+	}
+	if name=="prompt.close" {
+		prompts.close_prompt(g,slot)
+		return []
+	}
+	if name!="prompt.show" { fail("unknown prompt query") }
+	let lines=_strings(h,g,vm._at(args,3))?
+	let options=_strings(h,g,vm._at(args,4))?
+	let p=prompts.Prompt {id:_text(vm._at(args,1)),title:_text(vm._at(args,2)),lines,options}
+	return [vm._bool(prompts.show_prompt(g,slot,p))]
+}

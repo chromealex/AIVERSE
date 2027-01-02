@@ -1,0 +1,23 @@
+// tests/livepatch/twins/income.twin.lua. GPU-TWIN and SIMD exempt for
+// a once-per-second ordered roster grant. Script grants respect capacity.
+use digests
+use game/game
+use game/twin_api as api
+use game_data as data
+
+fn matches(source:str) -> bool {
+	let bytes = data.bytes_of(replace(source,"\r\n","\n"))
+	return str(digests.hex(digests.sha256(bytes),false))=="0548af4182b4cc17be876116d0bee1c2e10c544f5173ea2c796fe992b07ae07a"
+}
+
+fn tick(g:game.Game,fields:{str:long}) -> ! {
+	if g.tick%g.tick_rate!=0 { return }
+	if !has(fields,"resource")||!has(fields,"amount") { fail("integer expected") }
+	let resource = api.resource_name(g,fields["resource"])??""
+	for slot in api.players(g) {
+		if api.player_alive(g,slot)? {
+			if resource=="" { fail("game.give: resource expected") }
+			api.give(g,slot,resource,fields["amount"])?
+		}
+	}
+}

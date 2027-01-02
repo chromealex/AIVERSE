@@ -1,0 +1,116 @@
+use game/headless_twins as twins
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use game/game
+use headless_options as cli
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+// Same two income sources as in the Script.cpp comparison.
+const GOOD=@"local VALUE=tonumber('  -z ',36)
+local ABS=math.abs(-7)
+function tick(s)
+  if game.tick()~=0 then return end
+  for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+  local x=fx(-7,2)
+  local function tail() return 'A',false,fx(1,2),nil end
+  print(VALUE,ABS,tonumber('0xFFFFFFFFFFFFFFFF'),tonumber(' +123 '),tonumber(' \tFF\t',16),tonumber('-11','2'),tonumber('+11',2),tonumber('17\n',8),tonumber('ff','16.0'))
+  print(tonumber('FFFFFFFFFFFFFFFF',16),tonumber('-8000000000000000',16),tonumber('0x1',16),tonumber(false),tonumber('20',1),tonumber('2',37),tonumber(7,2),tonumber(x,10),tonumber('42\0x'),tonumber('42\0x',10))
+  print(math.type(x),math.type(9),math.type('9'),math.tointeger(x),math.tointeger(fx(-2)),math.floor(x,9),math.ceil(x),math.abs(x),math.sqrt(9),math.min(5,4,x),math.max(-7,x,-4))
+  print(math.mininteger,math.maxinteger,math.abs(math.mininteger),math.type(math.max(fx(1),1)),math.type(math.min(1,fx(1))),type(x),type(print),type(s))
+  print('tail',tail())
+  print(select('#',print('a\0b',false,nil)),select('#',math.type()),select('#',tonumber()))
+  local o=setmetatable({},{__index={score=7},__metatable='sealed'})
+  print(o.score,getmetatable(o),type(o))
+end"
+const BAD=@"function tick(s)
+  local t=game.tick()
+  if t==0 then
+    for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+    tonumber('1.5')
+  elseif t==1 then math.min()
+  elseif t==2 then math.max(1,true)
+  elseif t==3 then math.sqrt()
+  elseif t==4 then math.floor('x')
+  elseif t==5 then math.min(math.maxinteger,2)
+  elseif t==6 then setmetatable({}, {__gc=false})
+  elseif t==7 then setmetatable({}, {__mode='k'})
+  end if t==8 then setmetatable({})
+  elseif t==9 then setmetatable(setmetatable({},{__metatable=false}),nil)
+  elseif t==10 then tonumber('9223372036854775808')
+  elseif t==11 then tonumber('0x1.8p+1')
+  elseif t==12 then math.abs()
+  elseif t==13 then math.ceil({})
+  elseif t==14 then math.sqrt('1')
+  end
+end"
+
+fn _read(path,source:str) -> str! {
+	if path=="p/game.json" { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if path=="p/rules.json" { return RULES }
+	if path=="p/a.json" { return MAP }
+	if path=="income.lua" { return source }
+	fail("unexpected "+path)
+}
+
+fn _run(source:str,code:int) -> [str]! {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--quiet","--seed","37","--twin-ticks","15"],"p")?
+	let lines:[str]=[]
+	let reply=twins.compare_logging(a,path=>_read(path,source)?,{"income":"income.lua"},line=>push(lines,line))?
+	if reply.code!=code||len(lines)==0||!contains(reply.out,"\"firstDivergence\":-1") { fail(reply.out) }
+	return lines
+}
+
+test "twin base reproduces all eight lines of sbPrint including NUL and expanded final arguments" {
+	let lines=_run(GOOD,0)?
+	let expected=[
+		"-35\t7\t-1\t123\t255\t-3\tnil\tnil\t255",
+		"-1\t-9223372036854775808\tnil\tnil\tnil\tnil\t7\t-3.5\t42\tnil",
+		"fx\tinteger\tnil\tnil\t-2\t-4\t-3\t3.5\t3\t-3.5\t-3.5",
+		"-9223372036854775808\t9223372036854775807\t-9223372036854775808\tfx\tinteger\tuserdata\tfunction\ttable",
+		"tail\tA\tfalse\t0.5\tnil","a\0b\tfalse\tnil","0\t1\t1","7\tsealed\ttable"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin base reports the C++ integer, fx and metatable errors with source locations" {
+	let lines=_run(BAD,1)?
+	let expected=[
+		"tonumber('1.5') is a float: use fx('1.5')","math.min/max: value expected",
+		"math.min/max: number expected, got boolean","math.sqrt: number expected, got no value",
+		"math.floor: integer expected","math.min/max: number out of range",
+		"setmetatable: __gc is not allowed in simulation scripts","setmetatable: __mode is not allowed in simulation scripts",
+		"setmetatable: nil or table expected","cannot change a protected metatable",
+		"tonumber('9223372036854775808') is a float: use fx('9223372036854775808')",
+		"tonumber('0x1.8p+1') is a float: use fx('0x1.8p+1')","math.abs: integer expected",
+		"math.ceil: integer expected","math.sqrt: number expected, got string"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] tick: income.twin.lua:"+str(i+5)+": "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin base aliases retain argument order and metatables forward through ordinary tables" {
+	let h=twin.prepare_all(syntax.hooks(@"function tick(s)
+		local conv=tonumber
+		local low=math.min
+		local function many() return 7,fx(-1),5 end
+		assert(low(9,many())==fx(-1))
+		assert(conv('101','2')==5 and conv('101',3,4)==10)
+		assert(conv('-9223372036854775808')==math.mininteger)
+		assert(conv('1e')==nil and conv('nan')==nil and conv('xyz')==nil)
+		local t={}
+		local x=setmetatable({},{__index=t,__newindex=t})
+		x.flag=true
+		assert(t.flag and x.flag)
+		assert(setmetatable(x,nil)==x and getmetatable(x)==nil and x.flag==nil)
+		local function tonumber(a) return a+2 end
+		assert(tonumber(3)==5)
+	end")?,{})?
+	twin.tick(h,game.new_game())
+	if h.errors!=0 { fail(h.last) }
+	assert len(h.meta)==0
+}

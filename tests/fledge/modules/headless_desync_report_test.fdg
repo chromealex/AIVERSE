@@ -1,0 +1,80 @@
+use fs
+use game/lockstep_reports as reports
+use headless_desync_report as native
+use match_bytes as bytes
+use replay_checks as checks
+
+fn _mark() -> checks.ReplayMark = checks.ReplayMark {tick:20,value:unchecked(long(u64(0xfedcba9876543210)))}
+
+fn _section(seen:[int],i:int,out:[u64]) -> str {
+	assert i==len(seen)&&len(out)>=3
+	push(seen,i)
+	out[0]=i==0 ? u64(0) : u64(0xffffffff00000001)
+	out[1]=i==0 ? u64(0x8123456789abcdef) : u64(0)
+	out[2]=u64(i+1)
+	return i==0 ? "sim.tick" : "native.ёж"
+}
+
+fn _check(r:reports.Report,state:[u8]) {
+	assert r.head.tick==20&&r.head.checksum==0xfedcba9876543210
+	assert r.head.seed==0xffffffffffffffff&&r.head.data_hash==0x8000000000000001
+	assert reports.build_id(r)=="this-host"&&reports.label(r)=="test replay.rpl"
+	assert r.head.entries==2&&r.head.detail==2&&!r.head.has_values
+	assert len(r.parts)==2&&len(r.labels)==0&&len(r.values)==0
+	let a=r.parts[0]
+	let b=r.parts[1]
+	assert a.level==1&&a.id==0&&a.hash==0x8123456789abcdef
+	assert b.level==2&&b.id==0xffffffff00000001&&b.hash==0
+	assert reports.text(r,a.name,a.size)=="sim.tick"&&reports.text(r,b.name,b.size)=="native.ёж"
+	assert bytes.same(r.state,state)
+}
+
+test "native desync report preserves the local build, label and section order" {
+	let state:[u8]=[0,255,1,128,0]
+	let seen:[int]=[]
+	let report=native.collect("folder/test replay.rpl","this-host",_mark(),0x8000000000000001,
+		0xffffffffffffffff,2,2,state,(i,out)=>_section(seen,i,out))
+	assert len(seen)==2
+	_check(report,state)
+	let encoded=reports.encode(report)
+	let decoded=reports.decode(encoded)?
+	_check(decoded,state)
+	assert bytes.same(reports.encode(decoded),encoded)
+}
+
+test "native desync report writes binary state and diagnoses a missing destination" {
+	let folder=fs.temp_dir()?
+	let path=folder+"/report.bin"
+	let code=[long(-1)]
+	let state:[u8]=[0,255,13,10,26,0]
+	let seen:[int]=[]
+	let line=native.report(path,"recordings/test replay.rpl","this-host",_mark(),
+		0x8000000000000001,0xffffffffffffffff,2,2,state,(i,out)=>_section(seen,i,out),code)
+	assert code[0]==0&&len(seen)==2
+	assert line=="Desync report: tick 20, checksum fedcba9876543210, 2 sections -> "+path
+	let raw=bytes.letters(fs.read(path,0,fs.info(path)?.size)?)
+	_check(reports.decode(raw)?,state)
+	let bad=folder+"/absent/report.bin"
+	let why=native.report(bad,"no.rpl","id",_mark(),1,7,1,0,[],(i,out)=>_section(seen,i,out),code)
+	assert code[0]==2&&why=="desync report: cannot write "+bad&&!fs.exists(bad)
+	fs.remove(folder)?
+}
+
+test "native desync report can store zero rows without state at tick zero" {
+	let seen:[int]=[]
+	let report=native.collect("start.rpl","id",checks.ReplayMark {tick:0,value:0},1,2,1,0,[],
+		(i,out)=>_section(seen,i,out))
+	let decoded=reports.decode(reports.encode(report))?
+	assert len(seen)==0&&len(decoded.parts)==0&&len(decoded.state)==0
+	assert decoded.head.tick==0&&decoded.head.detail==1&&reports.label(decoded)=="start.rpl"
+}
+
+test "fresh serialized match supplies its checksum in little endian order" {
+	let state:[u8]=[0,255,16,50,84,118,152,186,220,254]
+	let seen:[int]=[]
+	let report=native.collect("match.rpl","host",checks.ReplayMark {tick:20,value:0},0x8000000000000001,
+		0xffffffffffffffff,2,2,state,(i,out)=>_section(seen,i,out))
+
+	assert report.head.checksum==0xfedcba9876543210
+	assert bytes.same(report.state,state)
+}

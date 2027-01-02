@@ -1,0 +1,37 @@
+// AUTO checks all maps in one compiler invocation. Project bytes are data,
+// never compiler inputs. No registration callbacks or Lua scripts run here.
+use fs
+use game/headless_rules as attached
+use game/wizard_binding as wizard
+use game_data as data
+use required_files
+
+fn check(doc:data.Node) -> ! {
+	let sources = data.member(doc,"sources")
+	let used:{str:bool} = {}
+	for row in data.member(doc,"sequences").items {
+		let names = map(row.items,n=>n.text)
+		let f = attached.factory(names,none,sources,"headless")?
+		if let b = f.base {
+			for name in keys(b.hashes) { used[name] = true }
+		}
+		// Only the pinned handlers can name a data file. A require-like
+		// string inside generated data must never authorize extra Lua.
+		for name in names[wizard.prefix(names)..] {
+			used[name] = true
+			if wizard.is_data(name) { continue }
+			for path in required_files.paths(data.text_in(sources,name,"")) { used[path] = true }
+		}
+	}
+	if len(used)!=len(sources.names) { fail("simulation sources changed") }
+	for name in sources.names {
+		if !has(used,name) { fail("extra simulation source") }
+	}
+}
+
+fn main() {
+	let file = args()[0]
+	let doc = data.parse(fs.read(file,0,fs.info(file)?.size)?)?
+	check(doc)?
+	print("ok")
+}

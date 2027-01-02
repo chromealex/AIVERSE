@@ -1,0 +1,78 @@
+// Reference: tests/fledge/compare/old_sums/region_cold.cpp.
+use archive
+use game/pairs
+use hashes
+use region_cold as cold
+
+fn _fixture(fault:int)->[u8] {
+	let w = archive.writer()
+	archive.wide(w,1,4)
+	archive.wide(w,2,4)
+	for id in [42,7] {
+		archive.unsigned(w,fault==1 ? u64(42) : u64(id))
+		archive.signed(w,-id,4)
+		archive.signed(w,1,4)
+		archive.signed(w,-2,4)
+		archive.unsigned(w,fault==2 ? u64(0) : u64(18446744073709551615)-u64(id))
+		let parts = fault==3 ? 0 : (id==42 ? 2 : 1)
+		archive.wide(w,parts,4)
+		for i in 0..parts {
+			let name = i==0||fault==4 ? "z_engine" : "a_brain"
+			let long_name:[u8] = array(129,120)
+			archive.text(w,fault==5 ? str(long_name) : name)
+			archive.wide(w,fault==6 ? 0 : (i==0 ? 4294967295 : 1),4)
+			let payload:[u8] = [255,0,120]
+			archive.text(w,i==0 ? str(payload) : "")
+		}
+	}
+	return w.data
+}
+
+fn _reject(store:cold.Store,data:[u8]) {
+	let input = archive.reader(data)
+	cold.through(input,store)
+	assert !input.ok&&len(store.rows)==2&&store.rows[0].owner.id==7&&store.rows[1].owner.id==42
+}
+
+test "region cold archive matches C++ sorting and atomic failure" {
+	let data = _fixture(0)
+	assert len(data)==137&&hashes.fnv64_bytes(hashes.FNV64,data)==7500990746723180662
+	let store = cold.Store {rows:[]}
+	let input = archive.reader(data)
+	cold.through(input,store)
+	assert input.ok&&archive.left(input)==0&&len(store.rows)==2&&cold.find(store,8)==none
+	let parts = pairs.the(cold.find(store,42)).components
+	assert len(parts)==2&&parts[0].name=="a_brain"&&len(parts[0].data)==0
+	assert parts[1].name=="z_engine"&&parts[1].version==4294967295&&parts[1].data[0]==255
+	let o = pairs.the(cold.find(store,7)).owner
+	assert cold.matches(o,7,-7,1,-2,18446744073709551608)
+	assert !cold.matches(o,7,-7,1,-2,1)&&!cold.matches(o,8,-7,1,-2,o.revision)
+	for n in 0..len(data) { _reject(store,data[..n]) }
+	for fault in 1..7 { _reject(store,_fixture(fault)) }
+	// Schema, oversized entity and component counts, zero ID and oversized blob.
+	for offset in [0,6,8,36,58] {
+		let broken = copy(data)
+		if offset==8 { broken[offset] = 0 } else { broken[offset] = 255 }
+		_reject(store,broken)
+	}
+	let out = archive.writer()
+	cold.through(out,store)
+	assert out.ok&&len(out.data)==137&&hashes.fnv64_bytes(hashes.FNV64,out.data)==4269120863849955108
+}
+
+test "region cold budget covers metadata and starts at the resource boundary" {
+	let a = archive.reader([])
+	a.at = cold.MAX_TOTAL+80
+	assert cold._room(a,100,20)
+	assert !cold._room(a,100,21)
+	let store = cold.Store {rows:[]}
+	cold.through(archive.reader(_fixture(0)),store)
+	let parts = store.rows[1].components
+	for fault in 0..3 {
+		parts[0].version = fault==0 ? 0 : 1
+		parts[0].name = fault==1 ? "" : parts[1].name
+		let out = archive.writer()
+		cold.through(out,store)
+		assert !out.ok
+	}
+}

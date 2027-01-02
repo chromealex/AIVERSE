@@ -91,6 +91,36 @@ fn respawn(zones: [ZoneRoom], doors: [ZoneDoor], s: [int]) -> [int] {
 	return out
 }
 
+// The sequence is not part of the proof key. Keep it alongside the
+// existing packed row so the archive and exported row format stay stable.
+struct ZoneState {
+	row: [int]
+	last_command: u64
+}
+
+fn begin_zones(zones: [ZoneRoom], doors: [ZoneDoor], start, abilities: int) -> ZoneState? {
+	let row = begin(zones, doors, start, abilities)
+	if len(row)==0 { return none }
+	return ZoneState {row, last_command: 0}
+}
+
+fn _commit(s: ZoneState, row: [int], sequence: u64) -> bool {
+	if len(row)==0 { return false }
+	s.row = row
+	s.last_command = sequence
+	return true
+}
+
+fn move_zone(zones: [ZoneRoom], doors: [ZoneDoor], s: ZoneState, to: int, sequence: u64) -> bool {
+	if sequence<=s.last_command { return false }
+	return _commit(s, move(zones, doors, s.row, to), sequence)
+}
+
+fn respawn_zone(zones: [ZoneRoom], doors: [ZoneDoor], s: ZoneState, sequence: u64) -> bool {
+	if sequence<=s.last_command { return false }
+	return _commit(s, respawn(zones, doors, s.row), sequence)
+}
+
 const SAFE = 0
 const STUCK = 1
 const NO_FINAL = 2
@@ -151,9 +181,9 @@ fn prove(zones: [ZoneRoom], doors: [ZoneDoor], start: [int], respawns: bool, bud
 	}
 	if len(ends)==0 { return [NO_FINAL, len(states)] }
 	push(back, ends)
-	let found = graphs.bfs(back, len(states))
 	var far: [long] = []
-	if let f = found { far = f.distance }
+	if let f = graphs.bfs(back, len(states)) { far = f.distance }
+	else { return [INVALID, 0] }
 	for i in 0..len(far)-1 {
 		if far[i]!=graphs.INFINITE { continue }
 		let way: [int] = []
@@ -173,6 +203,28 @@ fn prove(zones: [ZoneRoom], doors: [ZoneDoor], start: [int], respawns: bool, bud
 		return out
 	}
 	return [SAFE, len(states)]
+}
+
+value struct ZoneWitness {
+	zone, abilities, checkpoint: int
+}
+
+struct ZoneProof {
+	status, explored: int
+	path: [ZoneWitness]
+}
+
+// The row API returns triples in order from the start to the first
+// reachable state that cannot reach a final zone.
+fn prove_zones(zones: [ZoneRoom], doors: [ZoneDoor], s: ZoneState, respawns: bool, budget: long) -> ZoneProof {
+	let result = prove(zones, doors, s.row, respawns, budget)
+	let path: [ZoneWitness] = []
+	var i = 2
+	while i<len(result) {
+		push(path, ZoneWitness {zone: result[i], abilities: result[i+1], checkpoint: result[i+2]})
+		i += 3
+	}
+	return ZoneProof {status: result[0], explored: result[1], path}
 }
 
 fn _said(s: [int]) -> str = join(map(s, x => str(x)), " ")

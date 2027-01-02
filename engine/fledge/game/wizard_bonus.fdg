@@ -1,0 +1,123 @@
+// tools/wizard/kit/scripts/wizard/meta_bonus.lua. The config describes
+// upgrades. Only match variables decide their levels, including on replay.
+use game/game
+use game/game_core as core
+use game/game_data as kinds
+use game/gameplay_actions as actions
+use game/num
+use game/outside
+use game/pools
+use game/rule_api as api
+use game/rule_scripts as rules
+use game/tables
+use game_data as data
+
+fn _number(x:data.Node,key:str,other:long) -> long {
+	let n = data.member(x,key)
+	return n.kind==data.NUMBER ? long(n.text) : other
+}
+
+// The wizard writes whole numbers. Keep level products representable
+// for the full initialVars range accepted by story_setup.
+fn _whole(n:data.Node) -> bool {
+	if n.kind!=data.NUMBER||len(n.text)==0||len(n.text)>9 { return false }
+	let first = n.text[0]=='-' ? 1 : 0
+	if first==len(n.text) { return false }
+	for i in first..len(n.text) { if n.text[i]<'0'||n.text[i]>'9' { return false } }
+	let v = long(n.text)
+	return v>=-1000000&&v<=1000000
+}
+
+fn valid(cfg:data.Node) -> bool {
+	if cfg.kind!=data.OBJECT { return false }
+	for key in cfg.names {
+		if key=="player" {
+			if !_whole(data.member(cfg,key)) { return false }
+			let player = _number(cfg,key,0)
+			if player<1||player>255 { return false }
+		} else if key!="upgrades" { return false }
+	}
+	let list = data.member(cfg,"upgrades")
+	if list.kind!=data.LIST { return list.kind==data.OBJECT&&len(list.items)==0 }
+	for u in list.items {
+		if u.kind!=data.OBJECT||data.text_in(u,"id","")=="" { return false }
+		let stat = data.has_name(u,"stat")
+		let resource = data.has_name(u,"resource")
+		if !stat&&!resource { return false }
+		if stat&&!kinds.parse_stat(data.text_in(u,"stat","")).known { return false }
+		if resource&&data.text_in(u,"resource","")=="" { return false }
+		for key in u.names {
+			if key=="id"||key=="stat"||key=="resource" { continue }
+			if !(stat&&(key=="percent"||key=="add")||resource&&key=="amount")||
+				!_whole(data.member(u,key)) { return false }
+		}
+	}
+	return true
+}
+
+struct _Upgrade {
+	variable,resource:str
+	stat:kinds.Stat?
+	percent,add:long?
+	amount:long
+}
+
+fn _upgrade(u:data.Node) -> _Upgrade {
+	var stat:kinds.Stat? = none
+	var percent:long? = none
+	var add:long? = none
+	if data.has_name(u,"stat") { stat = kinds.parse_stat(data.text_in(u,"stat","")).value }
+	if data.has_name(u,"percent") { percent = _number(u,"percent",0) }
+	if data.has_name(u,"add") { add = _number(u,"add",0) }
+	return _Upgrade {variable:"wiz_up_"+data.text_in(u,"id",""),resource:data.text_in(u,"resource",""),
+		stat,percent,add,amount:_number(u,"amount",50)}
+}
+
+fn _level(g:game.Game,u:_Upgrade) -> long = num.cut(api.variable(g,u.variable))
+
+fn _apply(g:game.Game,player:int,upgrades:[_Upgrade],e:pools.Entity) {
+	if !tables.flag(rules.state(g),"wiz_meta")||api.owner(g,e)!=player||
+		rules.has_data(g,e,"wiz_b")||!api.lives(g,e) { return }
+	tables.set_flag(rules.data(g,e),"wiz_b",true)
+	let hp = pools.get(g.unit,e).hp
+	let before = core.stat(g,e,kinds.Stat.MaxHp)
+	for u in upgrades {
+		if let stat = u.stat {
+			let level = _level(g,u)
+			if level<=0 { continue }
+			// Script.cpp fxNew divides two Real values. ratio would round fixed point.
+			if let p = u.percent { actions.add_buff(g,e,stat,num.zero(),num.of(100+p*level)/num.of(100),num.zero()) }
+			if let a = u.add { actions.add_buff(g,e,stat,num.of(a*level),num.one(),num.zero()) }
+		}
+	}
+	let after = core.stat(g,e,kinds.Stat.MaxHp)
+	if before>num.zero()&&after>before { api.set_hp(g,e,hp*after/before) }
+}
+
+fn _start(g:game.Game,player:int,upgrades:[_Upgrade]) {
+	for u in upgrades {
+		let level = _level(g,u)
+		if level<=0 { continue }
+		if u.stat!=none { tables.set_flag(rules.state(g),"wiz_meta",true) }
+		if u.resource!="" {
+			if outside.script_player_info_at(g,player)==none {
+				rules.mistake(g,$"unknown player {player}")
+				return
+			}
+			let id = api.resource(g,u.resource)
+			if id<0 { return }
+			core.add_resource(g,player,id,num.of(u.amount*level))
+		}
+	}
+	for e in api.units(g,api.of_owner(player)) { _apply(g,player,upgrades,e) }
+}
+
+// Called after valid() when selecting a compiled project binding.
+fn register(s:rules.Scripts,cfg:data.Node) {
+	let player = int(_number(cfg,"player",1))
+	let upgrades = map(data.member(cfg,"upgrades").items,u=>_upgrade(u))
+	rules.on(s,"start",(g,event)=>_start(g,player,upgrades))
+	for name in ["spawned","trained","built"] {
+		rules.on(s,name,(g,event)=>_apply(g,player,upgrades,event.unit))
+	}
+}

@@ -1,0 +1,123 @@
+use game/actor_admission as host
+use net_admission as auth
+use net_conn as net
+use fs
+
+const FILE = @"{""version"":1,""tickets"":[
+	{""token"":""a"",""player"":""alice"",""audience"":""match"",""slot"":1,""expires"":1000},
+	{""token"":""b"",""player"":""bob"",""audience"":""match"",""slot"":2,""expires"":1000}]}"
+
+fn _attach(peers:{int:net.Conn},slot:int,c:net.Conn) -> bool {
+	if has(peers,slot) { return false }
+	peers[slot] = c
+	return true
+}
+fn _poll(peers:{int:net.Conn},now:long) {
+	for slot in keys(peers) {
+		let p = peers[slot]
+		p.update(now)
+		if p.state()==net.ConnState.Closed { p.close(); remove(peers,slot) }
+	}
+}
+fn _slots(peers:{int:net.Conn},count:int) -> host.Slots =
+	host.Slots {count,occupied:i=>has(peers,i),attach:(i,c)=>_attach(peers,i,c),poll:now=>_poll(peers,now)}
+
+fn _file(name:str) -> str! = FILE
+fn _bad(name:str) -> str! = "bad document"
+fn _missing(name:str) -> str! { fail("missing file") }
+fn _short(name:str) -> str! = replace(FILE,"1000","960")
+fn _moved(name:str) -> str! = replace(FILE,"alice","ann")
+
+test "actor admission reserves each slot once across both listeners" {
+	let h = host.host("tickets","match")?
+	assert host.reload(h,0,900,_file)
+	let peers:{int:net.Conn} = {}
+	let slots = _slots(peers,1)
+	let udp = net.pair(net.usual_pair())
+	let ws = net.pair(net.usual_pair())
+	let other = net.pair(net.usual_pair())
+	let c = auth.client(udp[0],"a")
+	let duplicate = auth.client(ws[0],"a")
+	let beyond = auth.client(other[0],"b")
+	for x in [c,duplicate,beyond] { x.update(0) }
+	host.poll(h,slots,0,900,[udp[1]],[ws[1],other[1]])
+	c.update(0)
+	assert c.state()==net.ConnState.Connected&&len(peers)==1&&len(h.leases)==1
+	assert duplicate.state()==net.ConnState.Closed&&beyond.state()==net.ConnState.Closed
+	let another = net.pair(net.usual_pair())
+	let d = auth.client(another[0],"a")
+	d.update(1)
+	host.poll(h,slots,1,900,[another[1]],[])
+	assert d.state()==net.ConnState.Closed
+	c.close()
+	let fresh = net.pair(net.usual_pair())
+	let e = auth.client(fresh[0],"a")
+	e.update(2)
+	host.poll(h,slots,2,900,[],[fresh[1]])
+	e.update(2)
+	assert e.state()==net.ConnState.Connected
+	assert host.reload(h,1000,901,_file)&&len(h.leases)==1
+	e.close()
+}
+
+test "actor admission lease only shortens and revocation reaches the client" {
+	let peers:{int:net.Conn} = {}
+	let slots = _slots(peers,2)
+	let h = host.host("tickets","match")?
+	assert host.reload(h,0,900,_file)
+	let pair = net.pair(net.usual_pair())
+	let c = auth.client(pair[0],"a")
+	c.update(0)
+	host.poll(h,slots,0,900,[pair[1]],[])
+	c.update(0)
+	let a = h.leases[0].access
+	assert a.principal.expires==100000
+	assert host.reload(h,999,901,_missing)&&!a.revoked
+	assert host.reload(h,1000,901,_short)&&a.principal.expires==60000
+	assert host.reload(h,2000,902,_file)&&a.principal.expires==60000
+	assert host.reload(h,3000,903,_moved)&&a.revoked
+	host.poll(h,slots,3000,903,[],[])
+	assert c.state()==net.ConnState.Closed&&len(peers)==0&&len(h.leases)==0
+}
+
+test "actor admission invalid reload clears the entire table" {
+	let h = host.host("tickets","match")?
+	let peers:{int:net.Conn} = {}
+	let slots = _slots(peers,2)
+	assert host.reload(h,0,900,_file)
+	let pair = net.pair(net.usual_pair())
+	let c = auth.client(pair[0],"b")
+	c.update(0)
+	host.poll(h,slots,0,900,[pair[1]],[])
+	let a = h.leases[0].access
+	assert !host.reload(h,1000,901,_bad)&&len(h.table.entries)==0&&a.revoked
+	assert host.reload(h,2000,902,_file)&&len(h.table.entries)==2
+	assert !host.reload(h,3000,903,_missing)&&len(h.table.entries)==0
+	host.poll(h,slots,3000,903,[],[])
+	assert c.state()==net.ConnState.Closed
+}
+
+test "actor admission open server fills free seats in listener order" {
+	if let _ = host.host("tickets","") { assert false } else _ {}
+	if let _ = host.host("","match") { assert false } else _ {}
+	let h = host.host("","")?
+	let peers:{int:net.Conn} = {}
+	let s = _slots(peers,1)
+	let a = net.pair(net.usual_pair())
+	let b = net.pair(net.usual_pair())
+	host.poll(h,s,0,0,[a[1]],[b[1]])
+	assert a[0].state()==net.ConnState.Connected&&b[0].state()==net.ConnState.Closed
+	assert len(h.leases)==0&&len(h.gate.pending)==0
+	a[0].close()
+}
+
+test "actor admission reads bounded local file" {
+	let dir = fs.temp_dir()?
+	let name = dir+"/tickets.json"
+	let h = host.host(name,"match")?
+	fs.write(name,FILE)?
+	assert host.reload(h,1,900,host.read_file)&&len(h.table.entries)==2
+	fs.write(name,FILE+join(array(1024,join(array(1024," "),"")),""))?
+	assert !host.reload(h,1001,901,host.read_file)&&len(h.table.entries)==0
+	fs.remove(dir)?
+}

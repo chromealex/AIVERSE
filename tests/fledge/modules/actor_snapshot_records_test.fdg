@@ -1,0 +1,156 @@
+// Session.cpp snapshotRecords and Server::broadcast. Reuse the C++ actor
+// matches and the per-record digests from actor_wire_modes and grid.
+use game/actor_authority as auth
+use game/actor_host as host
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/shared_match as shared
+use game/vec
+use game_data as data
+use hashes
+use net_conn as net
+use snapshot_delta as delta
+
+fn _server() -> auth.Server! {
+	let lines = split(read_file("actor_matches.txt"),"\n")
+	for i in 0..len(lines)-2 {
+		if trim(lines[i])!="M 78 1 20 0"||!contains(lines[i+1],"locomotion") { continue }
+		let rules = lines[i+1]
+		let map_ = lines[i+2]
+		let w = setup.Wish {rules,map_,seed:78,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+		let doc = data.parse(map_)?
+		let game = arena.arena(w,doc,name=>"")?
+		return auth.server(game.r,game.h,wire.content(data.parse(rules)?,doc))
+	}
+	fail("missing movement fixture")
+}
+
+fn _equal(a,b:delta.Records) {
+	assert len(a.ids)==len(b.ids)&&len(a.bytes)==len(b.bytes)
+	for i in 0..len(a.ids) { assert a.ids[i]==b.ids[i]&&a.ends[i]==b.ends[i] }
+	for i in 0..len(a.bytes) { assert a.bytes[i]==b.bytes[i] }
+}
+
+fn _native(r:delta.Records,key:long,length:int,sum:u64) {
+	let i = delta.place(r,key)
+	let begin = delta.start(r,i)
+	assert r.ids[i]==key&&r.ends[i]-begin==length
+	if !num.FLOAT { assert hashes.fnv64_bytes(hashes.FNV64,r.bytes[begin..r.ends[i]])==sum }
+}
+
+fn _projectile(index:int) -> shared.GridObject {
+	let o = shared.new_grid_object()
+	o.entity = pools.Entity {index,gen:7}
+	o.owner = 2
+	o.flags = shared.PROJECTILE
+	o.pos = vec.V3 {x:num.one(),y:num.of(2),z:num.of(3)}
+	o.facing = vec.V3 {x:num.zero(),y:num.zero(),z:num.one()}
+	return o
+}
+
+test "actor authority snapshot records retain private movement, sparse traversal and grid" {
+	let s = _server()?
+	let full = pairs.the(wire.records(s.h,1,0))
+	let v = pairs.the(wire.snapshot(full))
+	_equal(full,wire.snapshot_records(v))
+	v.traversal[2] = wire.WALL_RUN
+	v.traversal[3] = wire.GRAPPLE
+	for i in 0..512 { push(v.grid,_projectile(512-i)) }
+	let r = wire.snapshot_records(v)
+	assert wire.full_size(r)<wire.MAX_BYTES
+	_native(r,wire.MOVEMENT,256,10230350207601840893)
+	_native(r,wire.GRID+121,63,7201066876503496274)
+	let got = pairs.the(wire.snapshot(r))
+	assert got.traversal[2]==wire.WALL_RUN&&got.traversal[3]==wire.GRAPPLE
+	assert len(got.grid)==512&&got.grid[0].entity.index==1&&got.grid[511].entity.index==512
+	_equal(r,wire.snapshot_records(got))
+	v.traversal[1] = wire.WALL_RUN
+	assert wire.snapshot(wire.snapshot_records(v))==none
+	v.traversal[1] = 0
+	v.grid[0].flags = 128
+	assert wire.snapshot(wire.snapshot_records(v))==none
+	v.grid[0] = _projectile(0x7fffffff)
+	assert wire.snapshot(wire.snapshot_records(v))==none
+	v.grid[0] = _projectile(512)
+	v.grid[0].pos = vec.V3 {x:num.of(2000000),y:num.zero(),z:num.zero()}
+	assert wire.snapshot(wire.snapshot_records(v))==none
+	auth.close(s)
+}
+
+test "actor authority snapshot records use the last object for repeated masked keys" {
+	let s = _server()?
+	let v = pairs.the(wire.snapshot(pairs.the(wire.records(s.h,1,0))))
+	v.shots = []
+	v.loot = []
+	v.cars = host.blank_car()
+	v.cars.w[0] = 6
+	for id in [99,5,5+wire.CHAR] {
+		let p = host.empty_shot()
+		p.w[0] = id
+		push(v.shots,p)
+		let item = host.blank_thing()
+		item.id = id
+		push(v.loot,item)
+	}
+	let before = wire.encode_snapshot(v)
+	let got = pairs.the(wire.snapshot(wire.snapshot_records(v)))
+	assert len(got.shots)==2&&got.shots[0].w[0]==5+wire.CHAR&&got.shots[1].w[0]==99
+	assert len(got.loot)==2&&got.loot[0].id==5+wire.CHAR&&got.loot[1].id==99
+	assert host.car_id(got.cars,0)==6
+	let after = wire.encode_snapshot(v)
+	assert len(before)>0&&len(before)==len(after)
+	for i in 0..len(before) { assert before[i]==after[i] }
+	auth.close(s)
+}
+
+test "actor authority snapshot records count emitted packets once and charge each full row" {
+	let s = _server()?
+	let pair = net.pair(net.usual_pair())
+	assert auth.attach(s,1,pair[1])
+	let c = auth.client(pair[0],s.content)
+	auth.update(c,0)
+	auth.poll(s,0)
+	auth.broadcast(s)
+	assert s.stats.packets==0
+	var actual:u64 = 0
+	var uncompressed:u64 = 0
+	for tick in 1..25 {
+		assert auth.step(s)
+		auth.broadcast(s)
+		auth.broadcast(s)
+		let n = c.conn.size()
+		assert n>wire.HEADER_BYTES
+		actual+=u64(n)
+		auth.update(c,tick)
+		let v = pairs.the(c.latest)
+		assert v.tick==tick&&c.conn.size()<0
+		let r = wire.snapshot_records(v)
+		uncompressed+=u64(len(r.bytes)+5*len(r.ids))
+		assert s.stats.packets==u64(tick)&&s.stats.full_packets==1
+		assert s.stats.bytes==actual&&s.stats.full_bytes==uncompressed
+		assert auth.submit(c,[0,0,0,0,0,0,0,0])
+		auth.poll(s,tick)
+	}
+	assert s.stats.bytes*2<s.stats.full_bytes&&s.stats.full_packets*10<s.stats.packets
+	auth.close(s)
+}
+
+test "actor authority snapshot records count an oversize attempt before the channel limit" {
+	let s = _server()?
+	let pair = net.pair(net.usual_pair())
+	assert auth.attach(s,1,pair[1])
+	assert auth.step(s)
+	let r = delta.no_records()
+	let row:[u8] = array(delta.MOST_RECORD,7)
+	for i in 0..2 { delta.add(r,i,row,0,len(row)) }
+	auth._send_snapshot(s,s.peers[0],r)
+	assert s.stats.packets==1&&s.stats.full_packets==1&&s.stats.bytes>u64(wire.MAX_BYTES)
+	assert s.stats.full_bytes==u64(2*(len(row)+5))
+	assert pair[0].size()<0
+	auth.close(s)
+}

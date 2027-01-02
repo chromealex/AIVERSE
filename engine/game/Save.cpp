@@ -399,7 +399,7 @@ void ioState(Archive& a, World& w, GameState& s) {
     ioRle(a, vision);
     a(visibleCells, s.fogMode);
     ioRle(a, s.visionBase); ioRle(a, s.visionOcc);
-    if (!a.writing()) s.visionToken = 0;   // a loaded state never matches a vision cache (Vision.cpp)
+    if (!a.writing()) s.visionToken = 0;   // Force vision.fdg to rebuild its cache after load.
     if (a.formatVersion < 20) ioLegacyRegions(a, w, s);
     if (!a.ok()) return;
     const auto wavePlayers = s.wavePlayers;

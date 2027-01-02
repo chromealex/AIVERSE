@@ -1,0 +1,56 @@
+use battle
+use game/bw_ai_commands as actions
+use game/bw_ai_state as bw
+use game/command
+use game/components
+use game/num
+use game/pools
+use game/vec
+
+fn _queue(cs:[command.Command],c:command.Command) -> long {
+	push(cs,c)
+	return long(len(cs))+7
+}
+fn _host(cs:[command.Command],events:[int],storm:bool) -> actions.Host {
+	let z = num.zero()
+	let s = battle.BwSpot {defense:z,next_defense:z,production:z,screen_time:z,kind:0,owner:2,role:1,level:0,units:11,room:20,leaving:0,on_screen:0}
+	let p = battle.BwPlan {upgrading:0,dominates:0,hill:0,next_level:1,to_house:0,to_tower:0,to_smithy:0,upgrade_cost:4,house_cost:0,tower_cost:0,smithy_cost:0,smithies:0}
+	let b = battle.Battle {
+		spots:[s],plans:[p],guns:[],sides:[],marches:[],
+		ways:battle.Ways[num.Num] {length:[],open:[],at:[],corners:[],cover:[],beside:[]},
+		allied:[],slots:3,me:2,time:z,row_distance:z,release:z,rows:false
+	}
+	return actions.Host {state:bw.create(2,7),b,points:[pools.unpacked(3),pools.unpacked(8)],
+		submit:c=>_queue(cs,c),blocked:()=>storm,prepare:(i,j)=>push(events,j),cost:k=>4,usable:k=>k==3}
+}
+
+test "bw commands reserve exact amounts and remember execution ticks" {
+	let cs:[command.Command] = []
+	let events:[int] = []
+	let h = _host(cs,events,false)
+	actions.send_units(h,0,0,5)
+	actions.send_units(h,0,1,0)
+	actions.send_units(h,0,1,8)
+	actions.upgrade(h,0,1)
+	assert len(events)==1&&events[0]==1&&len(cs)==2
+	assert cs[0].player==2&&cs[0].type_==components.CMD_SEND&&cs[0].units[0]==h.points[0]&&cs[0].target_==h.points[1]&&cs[0].param== -8
+	assert cs[1].type_==components.CMD_UPGRADE&&cs[1].param==1
+	assert h.b.spots[0].units==0&&h.b.plans[0].upgrading==1
+	let q = h.state.pending
+	assert len(q)==2&&q[0].until==8&&q[0].units==8&&!q[0].upgrade&&q[1].until==9&&q[1].units==4&&q[1].upgrade
+}
+
+test "bw commands percentages bypass storms and casts require an available ability" {
+	let cs:[command.Command] = []
+	let events:[int] = []
+	let h = _host(cs,events,true)
+	actions.send_units(h,0,1,11)
+	actions.send_percent(h,0,1,num.ratio(1,2))
+	actions.send_percent(h,0,1,num.zero())
+	assert len(events)==0&&len(cs)==2&&cs[0].param== -5&&cs[1].param== -1&&h.b.spots[0].units==5
+	var at = vec.new_v3()
+	at.z = num.of(6)
+	assert !actions.cast(h,2,at,h.points[0])&&actions.cast(h,3,at,h.points[1])
+	assert len(cs)==3&&cs[2].player==2&&cs[2].type_==components.CMD_PLAYER_ABILITY&&cs[2].param==3
+	assert cs[2].point==at&&cs[2].target_==h.points[1]&&len(h.state.pending)==2
+}

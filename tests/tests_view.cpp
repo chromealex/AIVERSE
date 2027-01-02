@@ -3082,7 +3082,6 @@ TEST(sphere_great_circle_steps) {
 // ---------------- terrain / map generator (agent-terrain-gen) ----------------
 #include "engine/game/gen/MapGen.h"
 #include "engine/game/gen/GenNoise.h"
-#include "engine/game/gen/GenField.h"
 #include "engine/spatial/CubeSphere.h"
 
 static const char* kGenRules = R"({
@@ -3126,27 +3125,6 @@ TEST(gen_noise_deterministic) {
     int lo = 0, hi = 0;
     for (int i = 0; i < 2000; ++i) { int v = gen::gradNoise2(int64_t(i) * 9973, int64_t(i) * 5003, 1); lo = std::min(lo, v); hi = std::max(hi, v); }
     CHECK(lo >= -65536 && hi <= 65536 && lo < -20000 && hi > 20000);
-}
-
-TEST(gen_symmetry_images) {
-    std::string err;
-    gen::Sym s;
-    CHECK(gen::Sym::make("auto", 4, 40, 40, s, &err) && s.kind == gen::Sym::Rot4);
-    CHECK(gen::Sym::make("auto", 4, 48, 32, s, &err) && s.kind == gen::Sym::Mirror4);
-    CHECK(!gen::Sym::make("mirror", 3, 40, 40, s, &err) && err.find("needs 2 players") != std::string::npos);
-    for (const char* k : {"point", "mirror", "mirror-y", "rot4", "mirror4"}) {
-        const int n = std::string(k) == "rot4" || std::string(k) == "mirror4" ? 4 : 2;
-        CHECK(gen::Sym::make(k, n, 40, 40, s, &err));
-        bool ok = true;
-        for (int y = 0; y < 40; ++y)
-            for (int x = 0; x < 40; ++x) {   // folding then imaging returns the cell
-                int fx, fy, ix, iy;
-                const int kk = s.foldCell(x, y, fx, fy);
-                s.imageCell(kk, fx, fy, ix, iy);
-                if (ix != x || iy != y || s.foldCell(fx, fy, ix, iy) != 0) ok = false;
-            }
-        CHECK(ok);
-    }
 }
 
 TEST(gen_golden_maps) {

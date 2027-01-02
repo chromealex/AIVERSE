@@ -1,0 +1,46 @@
+// apps/headless/main.cpp and engine/net/lockstep/Desync.cpp. The codec, section comparison
+// and value formatting live in desync. GPU-TWIN and SIMD exempt for serial replay and I/O.
+use desync as d
+use game/lockstep_reports as reports
+use game/lockstep_capture as live
+use game/hash_sections
+use game/offline_reports as offline
+use game/headless_project as projects
+use game/headless_paths as paths
+use game/headless_replay as files
+use game/match_run as sim
+use game/replay
+use headless_options as options
+use headless_desync_report as output
+
+fn _bad(error: str) -> files.Reply = files.Reply { code: 2, out: "", error }
+fn _text(r: reports.Report, at, size: int) -> str = reports.text(r,at,size)
+
+fn _sections(words:[long],detail:int,names:[u8])->[d.DesyncPart] =
+	hash_sections.collect(words,detail,false,names).parts
+
+fn capture(a: options.Args, rep: replay.Replay, build: str, with_values:bool, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> files.Reply! {
+	// Native replaySimulation uses the default offline role and submits each
+	// command by value, assigning missing ticks and sequence numbers.
+	let label = paths.filename(a.replay,target.os=="windows")
+	let report = live.from_named_replay(rep,build,label,a.desync_at,
+		record => projects.restore_role(record,read,-1,a.planet_hpa,a.vision_debug,sim.Role.Offline),
+		a.desync_detail,a.desync_state,with_values)?
+	return files.Reply { code: 0, out: output.save(report,a.desync_report,write)?, error: "" }
+}
+
+fn _load(path: str, read: fn(str) -> [u8]!) -> reports.Report! = reports.load(path,read)?
+
+fn run(a: options.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> files.Reply {
+	if a.desync_diff_a!="" {
+		let r = offline.compare(a.desync_diff_a,a.desync_diff_b,read)
+		return files.Reply {code:r.code,out:r.out,error:r.error}
+	}
+	let text: fn(str) -> str! = name => str(read(name)?)
+	if let data = read(a.replay) {
+		if let rep = files.validated(data, build, text) {
+			if let reply = capture(a, rep, build, false, text, write) { return reply } else why { return _bad("desync report: "+why) }
+		} else why { return _bad("replay: "+why) }
+	}
+	return _bad("replay: cannot open "+a.replay)
+}

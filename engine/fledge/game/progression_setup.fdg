@@ -1,6 +1,5 @@
 // Rules "progression" at the start of a match: seconds become ticks, every player gets a deck and the first perks.
 use game/battle_deck
-use game/chance
 use game/match_start as start
 use game/num
 use game/pairs
@@ -50,24 +49,32 @@ fn _read(s: start.Start, j: doc.At, player: int) -> battle_deck.BattleDeck! {
 	} else why { fail($"progression: deck of player {player}: {why}") }
 }
 
-// Joins a player with a deck that was checked; false if there is no room.
-fn add_player(d: perks.PerkDefinitions, s: perks.PerkState, deck: battle_deck.BattleDeck, tick: long) -> bool {
-	if has(s.players, deck.player)||len(s.players)>=_MOST_PLAYERS||!s.seeded { return false }
+// A caller that needs the native admission events can also inspect the
+// reason for a rejected deck. Empty means no join. Every accepted player
+// receives at least PlayerAdded.
+fn admit(d: perks.PerkDefinitions, s: perks.PerkState, deck: battle_deck.BattleDeck, tick: long) -> [perks.PerkEvent]! {
+	if has(s.players, deck.player)||len(s.players)>=perks.PERK_MAX_PLAYERS||!s.seeded { return [] }
+	let wrong = loading.deck_wrong(d,deck)
+	if wrong!="" { fail(wrong) }
 	let h = battle_deck.hand(perks.new_call_rows(), deck)
 	let told = engine_perks.first_perks(perks.book(perks.new_call_rows(), d, loading.new_perk_config()), h.slots, h.deck)
-	if len(told)==0 { return false }
-	let p = perks.PlayerProgress {
-		deck, xp: 0, xp_remainder_milli: 0, level: 0, offer: perks.Offer { open: false, revision: 0, level: 0, rerolls_left: 0, items: [] }, mods: [], next_occurrence: 1,
-		recruits: {}
-	}
+	if len(told)==0 { return [] }
+	let p = perks.new_player_progress()
+	p.deck = battle_deck.clone_battle_deck(deck)
 	if d.deck.hero_slot0 { p.recruits[0] = 1 }
-	for e in perks.events(d, deck.player, told) {
+	let events = perks.events(d, deck.player, told)
+	for e in events {
 		if e.kind!=perks.PerkEventKind.InitialPerk { continue }
 		push(p.mods, perks.ModOccurrence { id: p.next_occurrence, perk: e.perk, scope: d.perks[e.perk].scope, slot: e.slot, tick, initial: true })
 		p.next_occurrence += 1
 	}
 	s.players[deck.player] = p
-	return true
+	return events
+}
+
+fn add_player(d: perks.PerkDefinitions, s: perks.PerkState, deck: battle_deck.BattleDeck, tick: long) -> bool {
+	if let added = admit(d,s,deck,tick) { return len(added)>0 }
+	return false
 }
 
 fn _ticks(s: start.Start, ms: long) -> long = progression.ms_to_ticks(ms, s.g.tick_rate)
@@ -114,9 +121,8 @@ fn setup(s: start.Start) -> ! {
 	for wrong in [loading.pickups_wrong(c.pickup), loading.summons_wrong(c.summon)] { if wrong!="" { fail("progression."+wrong) } }
 	c.points = _circles(s, p.points)?
 	g.progression_config = c
-	let r = chance.make_random(s.seed^0x50524f47, 0x5045524b)
 	let store = progression.ProgressionStore {
-		perks: perks.PerkState { players: {}, rng_state: unchecked(u64(chance.state(r))), rng_inc: unchecked(u64(chance.inc(r))), seeded: true },
+		perks: perks.new_state(s.seed^0x50524f47),
 		pickups: xp_pickups.PickupState { orbs: [], next_id: 1, last_tick: 0, initialized: false },
 		summons: summons.SummonState { points: {}, allies: {}, players: {}, last_tick: 0, initialized: false }, orb_queue: []
 	}
@@ -125,9 +131,9 @@ fn setup(s: start.Start) -> ! {
 	for info in start.players(g) {
 		if len(p.players)>0&&!contains(p.players, info.slot) { continue }
 		let deck = _deck_for(s, p, info.slot)?
-		let wrong = loading.deck_wrong(p.defs, deck)
-		if wrong!="" { fail($"progression: deck of player {info.slot}: {wrong}") }
-		if !add_player(p.defs, store.perks, deck, 0) { fail($"progression: player {info.slot} could not join (too many perks?)") }
+		if let added = admit(p.defs, store.perks, deck, 0) {
+			if len(added)==0 { fail($"progression: player {info.slot} could not join (too many perks?)") }
+		} else why { fail($"progression: deck of player {info.slot}: {why}") }
 		if info.slot>0&&len(store.summons.players)<_MOST_PLAYERS { store.summons.players[info.slot] = summons.PlayerSummons { charges: c.summon.charges, next_charge_at: 0 } }
 	}
 	progression.adopt_heroes(g, store)

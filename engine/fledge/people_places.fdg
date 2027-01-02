@@ -299,21 +299,27 @@ const CAR = 6 // numbers of a car: x, y, z, its turn, half its width and what is
 // Three circles along each of two cars: where they are deepest in each other. True if they are; `out` is then the way out for the first
 // one (x, z), as long as they are deep.
 fn cars_meet[T: real.Real](out, a, b: [T]) -> bool {
-	let zero = real.whole(a[0], 0)
-	let x = a[0]-b[0]
-	let z = a[2]-b[2]
-	if real.whole(zero, 2)<real.size(a[1]-b[1]) { return false }
-	let reach = a[5]+a[4]+b[5]+b[4]
+	return car_contact(out,a[0],a[1],a[2],a[3],a[4],a[5],b[0],b[1],b[2],b[3],b[4],b[5])
+}
+
+// The standalone actor already has both controller poses. Do not pack
+// two temporary rows per pair just to unpack them in the narrow phase.
+fn car_contact[T: real.Real](out:[T],ax0,ay0,az0,yaw_a,radius_a,half_a,bx0,by0,bz0,yaw_b,radius_b,half_b:T) -> bool {
+	let zero = real.whole(ax0, 0)
+	let x = ax0-bx0
+	let z = az0-bz0
+	if real.whole(zero, 2)<real.size(ay0-by0) { return false }
+	let reach = half_a+radius_a+half_b+radius_b
 	if reach<real.size(x)||reach<real.size(z)||!(x*x+z*z<reach*reach) { return false }
-	let ax = real.sine(a[3])
-	let az = real.cosine(a[3])
-	let bx = real.sine(b[3])
-	let bz = real.cosine(b[3])
-	let least = a[4]+b[4]
+	let ax = real.sine(yaw_a)
+	let az = real.cosine(yaw_a)
+	let bx = real.sine(yaw_b)
+	let bz = real.cosine(yaw_b)
+	let least = radius_a+radius_b
 	var deepest = zero
 	for i in 0..9 {
-		let of_a = i/3==0 ? real.minus(a[5]) : i/3==1 ? zero : a[5]
-		let of_b = i%3==0 ? real.minus(b[5]) : i%3==1 ? zero : b[5]
+		let of_a = i/3==0 ? real.minus(half_a) : i/3==1 ? zero : half_a
+		let of_b = i%3==0 ? real.minus(half_b) : i%3==1 ? zero : half_b
 		let vx = x+ax*of_a-bx*of_b
 		let vz = z+az*of_a-bz*of_b
 		let far = real.root(vx*vx+vz*vz)

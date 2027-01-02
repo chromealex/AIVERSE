@@ -1,0 +1,64 @@
+use game/native_hot as hot
+
+fn _host() -> hot.HostLayout = hot.HostLayout {module_size:1024,state_size:128,toolchain:"host toolchain"}
+
+fn _table() -> hot.Abi = hot.Abi {abi:3,module_size:1024,state_size:128,toolchain:"host toolchain",
+	id:"pulse",version:7,create:true,destroy:true}
+
+fn _error(host:hot.HostLayout,id:str,exported:bool,a:hot.Abi?) -> str {
+	if let _=hot.check_abi(host,id,exported,a) { return "" } else why { return why }
+}
+
+test "NativeHotReload ABI distinguishes symbol, table and module versions" {
+	let h=_host()
+	assert hot.ABI_SYMBOL=="aiverse_native_module_abi_v1"
+	assert _error(h,"pulse",false,none)=="no aiverse_native_module_abi_v1 export"
+	assert _error(h,"pulse",true,none)=="missing native module ABI table"
+	let a=_table()
+	a.version=0
+	assert hot.check_abi(h,"pulse",true,a)?==0
+	a.version=4294967295
+	assert hot.check_abi(h,"pulse",true,a)?==4294967295
+	a.abi=2
+	a.destroy=false
+	a.module_size=0
+	assert _error(h,"pulse",true,a)=="native module ABI 2 is incompatible, rebuild with the AIVERSE 5.0 SDK (ABI 3)"
+	a.abi=3
+	assert _error(h,"pulse",true,a)=="NativeModule layout differs from this engine"
+	a.module_size=1024
+	a.state_size=0
+	assert _error(h,"pulse",true,a)=="NativeModule layout differs from this engine"
+}
+
+test "NativeHotReload ABI compares C string fields and preserves the full expected id" {
+	let h=_host()
+	let a=_table()
+	let zero:[u8]=[0]
+	let suffix=str(zero)+"suffix"
+	a.id="pulse"+suffix
+	a.toolchain=h.toolchain+suffix
+	assert hot.check_abi(h,"pulse",true,a)?==7
+	assert _error(h,"pulse"+suffix,true,a)=="module id differs"
+	a.id=none
+	assert _error(h,"",true,a)=="module id differs"
+	a.id=""
+	assert hot.check_abi(h,"",true,a)?==7
+	a.toolchain=none
+	assert _error(h,"",true,a)=="built with another compiler or standard library"
+	a.toolchain="host toolchain "
+	assert _error(h,"",true,a)=="built with another compiler or standard library"
+}
+
+test "NativeHotReload ABI rejects either missing callback before the factory result" {
+	let h=_host()
+	let a=_table()
+	a.create=false
+	assert _error(h,"pulse",true,a)=="incomplete ABI table"
+	a.create=true
+	a.destroy=false
+	assert _error(h,"pulse",true,a)=="incomplete ABI table"
+	a.destroy=true
+	assert hot.check_abi(h,"pulse",true,a)?==7
+	if let _=hot.check_instance(false) { assert false } else why { assert why=="factory returned null" }
+	hot.check_instance(true)?
+}

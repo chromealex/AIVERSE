@@ -1,14 +1,12 @@
 // The nature of a map ("physis", docs/physis.md) in a match: climate, storms, tornadoes, fires, snow. Its step comes after all others and does not stand
 // still with the clock of the game. Tornadoes harm units and carry what is light.
-use archive
 use ecs
 use ecs_world
-use game/combat
+use field_changes
 use game/game
 use game/game_core
 use game/map_grid
 use game/match_run
-use game/match_start as start
 use game/num
 use game/pairs
 use game/persistent_ecs
@@ -22,16 +20,12 @@ use nature_world
 use real
 use rules_doc
 use space
-use world_saves
 
 // Of these a match has one, not one of each entity.
 let _WHOLE = [
 	"physis.gravity_settings", "physis.tornado_debris", "physis.tornado_embers", "physis.ground_scour", "physis.weather_air", "physis.lightning", "physis.state",
 	"physis.disaster_state", "physis.snowpack_state", "physis.active_chunks"
 ]
-
-// An entity of a field that the map gives a name.
-struct Named { id: str, kind: int, e: ecs.Entity }
 
 fn _place(g: game.Game, e: ecs.Entity) -> space.Three[num.Num] {
 	let r = pools.row(g.transform, pools.of_world(e))
@@ -48,14 +42,17 @@ fn _move(g: game.Game, e: ecs.Entity, to: space.Three[num.Num]) {
 	g.transform.data[r] = t
 }
 
-fn _host(g: game.Game) -> tornadoes.Host[num.Num] = tornadoes.Host {
-	seconds: num.ratio(1, max(long(1), g.tick_rate))
-	things: () => map(g.transform.owner, e => pools.in_world(e))
-	place: e => _place(g, e)
-	move: (e, to) => _move(g, e, to)
-	harms: true
-	hurt: (e, much, by) => combat.environment_damage(g, pools.of_world(e), much, pools.of_world(by))
-	depth: (x, z) => combat.environment_water_depth(g, x, z)
+fn _host(r: match_run.Run) -> tornadoes.Host[num.Num] {
+	let g = r.g
+	return tornadoes.Host {
+		seconds: num.ratio(1, max(long(1), g.tick_rate))
+		things: () => map(g.transform.owner, e => pools.in_world(e))
+		place: e => _place(g, e)
+		move: (e, to) => _move(g, e, to)
+		harms: true
+		hurt: (e, much, by) => match_run.environment_damage(r, pools.of_world(e), much, pools.of_world(by))
+		depth: (x, z) => match_run.environment_water_depth(r, x, z)
+	}
 }
 
 // The kelvins of the air at a place for matter that melts; none outside the grid of the climate.
@@ -70,37 +67,21 @@ fn kelvins(g: game.Game, at: space.Three[num.Num]) -> f32? {
 	return none
 }
 
-fn _track(n: nature_parts.Nature[num.Num], fields: [nature_map.Field], all: [Named]) {
-	for f in fields { push(all, Named { id: f.name, kind: f.kind, e: nature_map.spawn_field(n, f) }) }
-}
-
-fn _write_names(a: archive.Archive, all: [Named]) {
-	let size = archive.count(a, len(all), 13)
-	if !a.writing {
-		for _ in 0..len(all) { pop(all) }
-		for _ in 0..size { push(all, Named { id: "", kind: 0, e: ecs.nobody() }) }
-	}
-	for i in 0..size {
-		let id = archive.text(a, all[i].id)
-		let kind = int(archive.wide(a, all[i].kind, 1))
-		all[i] = Named { id, kind, e: archive.entity(a, all[i].e) }
-	}
-}
-
-fn _names(all: [Named]) -> world_saves.Part = world_saves.Part { name: "physis.authored_field_registry", version: 1, go: a => _keep(a, all) }
-fn _keep(a: archive.Archive, all: [Named]) { if !world_saves.once(a, true, () => _write_names(a, all)) { a.ok = false } }
-
 // `map_`: a book of the map alone.
-fn setup(s: start.Start, run: match_run.Run, map_: rules_doc.Book[num.Num]) -> ! {
-	let g = s.g
+fn setup(run: match_run.Run, map_: rules_doc.Book[num.Num]) -> ! {
+	let g = run.g
 	let n = nature_parts.nature(g.world, num.zero())
-	let named: [Named] = []
-	let all = nature_map.install(n, map_, g.tick_rate, (x, z) => combat.environment_water_depth(g, x, z), fields => _track(n, fields, named))?
+	let named = field_changes.tracked()
+	let all = field_changes.auto_install(n, named, map_, g.tick_rate, (x, z) => match_run.environment_water_depth(run, x, z))?
 	if !all.there { return }
-	g.nature = n
+	publish(run, n, all)
+	if all.tracked { persistent_ecs.part(run.parts, field_changes.tracked_part(named), persistent_ecs.RESOURCE) }
+}
+
+fn publish(run: match_run.Run, n: nature_parts.Nature[num.Num], all: nature_map.Installed[num.Num]) {
+	run.g.nature = n
 	for p in nature_parts.parts(n, nature_world.kept(all.options)) { persistent_ecs.part(run.parts, p, contains(_WHOLE, p.name) ? persistent_ecs.RESOURCE : persistent_ecs.COMPONENT) }
-	if all.tracked { persistent_ecs.part(run.parts, _names(named), persistent_ecs.RESOURCE) }
-	let host = _host(g)
+	let host = _host(run)
 	match_run.add(run, "physis", true, g => _step(g, n, all, host))
 	return
 }

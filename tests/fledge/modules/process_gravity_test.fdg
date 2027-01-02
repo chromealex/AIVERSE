@@ -1,0 +1,57 @@
+use ecs_world as world
+use game/archive as save
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use real
+use game/match_run as run
+use game/num
+use game/process_gravity as gravity
+use game/vec
+use nature_parts as nature
+
+test "process gravity samples current PHYSIS fields and fallback" {
+	let g = run.new_run(1,20,0,true,run.Role.Offline).g
+	let origin = vec.new_v3()
+	assert gravity.at(g,origin).y==num.ratio(-981,100)
+	let n = nature.nature(g.world,num.zero())
+	g.nature = n
+	assert gravity.at(g,origin).y==num.ratio(-981,100)
+	n.common[1] = num.of(-2)
+	assert gravity.at(g,origin).y==num.of(-2)
+	let e = world.create(g.world.entities)
+	world.put(n.pull,e,nature.Pull { x:0,y:0,z:0,radius:0,even_x:0,even_y:real.bits(num.of(3)),even_z:0,
+		strength:0,rank:1,kind:0,alone:true,on:true })
+	assert gravity.at(g,origin).y==num.of(3)
+	world.destroy(g.world,e)
+	assert gravity.at(g,origin).y==num.of(-2)
+}
+
+fn _match(relative: bool) -> run.Run! {
+	let rows = join(array(12,"\"............\""),",")
+	let node = "{\"MorphNode\":{\"restX\":0,\"restY\":0,\"restZ\":0,\"drag\":0,\"anchored\":false,\"enabled\":true,\"gravityImpulseMilli\":1000,\"gravityRelative\":"+str(relative)+"}}"
+	let p = setup.begin(setup.Wish {
+		rules:"{\"nativeModules\":[{\"id\":\"world_processes\"}],\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1,\"components\":"+node+"},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return p.run
+}
+
+test "process gravity projects absolute and relative MORPH loads and restores bindings" {
+	for relative in [false,true] {
+		let r = _match(relative)?
+		assert len(r.project_parts.all)==5
+		let binding = r.project_parts.all[kept._find(r.project_parts,"morph.gravity_binding")]
+		assert len(kept._chunk(binding).bytes)==30
+		assert run.step(r)
+		let node = r.project_parts.all[kept._find(r.project_parts,"morph.node")]
+		let a = save.reader(kept._chunk(node).bytes)
+		assert save.half(a,0)==1
+		save.wide(a,0,8)
+		assert save.wide(a,0,8)==0
+		assert save.wide(a,0,8)==(relative ? 0 : -9)
+		let peer = _match(relative)?
+		assert run.read(peer,run.write(r))==""&&run.step(peer)&&run.step(r)
+		assert run.checksum(peer)==run.checksum(r)
+	}
+}

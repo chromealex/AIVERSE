@@ -167,3 +167,48 @@ TEST(fid_group_teleport_chronosphere_and_recall) {
     run(*sim, 0.5);
     CHECK(near(t1, 30, 4, 3) && near(t2, 30, 4, 3));
 }
+
+TEST(fid_placement_match_calls) {
+    const char* rules = R"({"resources":{"ore":{"kind":"stock","start":0}},"types":{
+        "hall":{"structure":{"footprint":[2,2]},"health":{"max":500}},
+        "worker":{"move":{"speed":2},"health":{"max":40},"buildMode":"walk"},
+        "seam":{"structure":{"footprint":[2,2]},"resourceNode":{"resource":"ore","amount":73}},
+        "mine":{"structure":{"footprint":[2,2],"on":"seam","takesOverNode":true},"health":{"max":200}}
+    }})";
+    auto sim = makeSimJson(rules, flatMap(24, 24, R"(,"entities":[
+        {"type":"hall","owner":1,"pos":[8,8]},{"type":"worker","owner":1,"pos":[2,2]}])"));
+    auto& m = mod(*sim);
+    const Entity hall = findType(*sim, "hall", 1), worker = findType(*sim, "worker", 1);
+    const auto kind = uint16_t(m.rules().findType("hall"));
+    CHECK(hall.valid() && worker.valid());
+    const Vec3 first = m.freeSpotNear(*sim, hall, game::kLayerGround);
+    CHECK(first.x == Real::fromRatio(13, 2) && first.y == Real{} && first.z == Real::fromRatio(13, 2));
+    const Vec3 rally{Real::fromInt(21), Real{}, Real::fromInt(8)};
+    const Vec3 facing = m.freeSpotNear(*sim, hall, game::kLayerGround, &rally);
+    CHECK(facing.x == Real::fromRatio(19, 2) && facing.y == Real{} && facing.z == Real::fromRatio(15, 2));
+    Vec3 at = rally;
+    CHECK(!m.findAutoSpot(*sim, 2, kind, at));
+    CHECK(at.x == rally.x && at.y == rally.y && at.z == rally.z);
+    CHECK(m.findAutoSpot(*sim, 1, kind, at));
+    // Four centres tie at distance three. The north side wins in row order.
+    CHECK(at.x == Real::fromInt(8) && at.y == Real{} && at.z == Real::fromInt(5));
+    const Entity site = m.placeStructure(*sim, 1, kind, at, worker, false);
+    const auto build = sim->world().get<game::Construction>(site);
+    CHECK(build.builder == worker && !build.selfBuild && build.paid == Real::fromInt(1));
+    const auto placed = sim->events().back();
+    CHECK(placed.type == game::kEvBuildPlaced && placed.a == site && placed.b == worker && placed.value == kind);
+
+    const Entity seam = spawnAt(*sim, "seam", 0, 16, 16);
+    sim->world().get<game::ResourceStock>(seam).amount = Real::fromRatio(35, 2);
+    const Vec3 centre{Real::fromRatio(65, 4), Real::fromInt(4), Real::fromInt(16)};
+    const Entity mine = m.placeStructure(*sim, 1, uint16_t(m.rules().findType("mine")), centre, kNullEntity, true);
+    auto& w = sim->world();
+    CHECK(!w.alive(seam) && w.alive(mine) && !w.has<game::Construction>(mine));
+    const auto stock = w.get<game::ResourceStock>(mine);
+    const auto extractor = w.get<game::Extractor>(mine);
+    CHECK(stock.res == m.rules().findResource("ore") && stock.amount == Real::fromRatio(35, 2) && !stock.infinite);
+    CHECK(extractor.nodeType == m.rules().findType("seam") && extractor.remaining == stock.amount);
+    const auto done = sim->events().back();
+    CHECK(done.type == game::kEvBuildDone && done.a == mine && !done.b.valid() && done.player == 1);
+    CHECK(done.pos.x == Real::fromInt(16) && done.pos.y == Real{} && done.pos.z == Real::fromInt(16));
+}

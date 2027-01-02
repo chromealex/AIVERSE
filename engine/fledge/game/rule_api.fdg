@@ -21,7 +21,6 @@ use game/outside
 use game/pairs
 use game/pools
 use game/rule_scripts
-use game/saved_parts
 use game/sides
 use game/simulation
 use game/skills
@@ -266,17 +265,27 @@ fn heal(g: game.Game, e: pools.Entity, amount: num.Num) -> bool {
 	return true
 }
 
+// UnitVitals.h reads the unit row even when there is no transform.
+fn _vital_row(g: game.Game, e: pools.Entity) -> int {
+	let row = pools.row(g.unit,e)
+	if row<0||!pools.alive(g.living,e) { return -1 }
+	let kind = pools.at(g.unit,row).type_
+	return kind>=0&&kind<len(game_core.rules(g).types) ? row : -1
+}
+
 // 0 kills, as a death of the game does.
 fn set_hp(g: game.Game, e: pools.Entity, hp: num.Num) -> bool {
-	if !lives(g, e) { return false }
+	let row = _vital_row(g,e)
+	if row<0 { return false }
 	let most = game_core.stat(g, e, game_data.Stat.MaxHp)
-	g.unit.data[pools.row(g.unit, e)].hp = num.within(hp, num.zero(), most)
+	g.unit.data[row].hp = num.within(hp, num.zero(), most)
 	return true
 }
 fn set_energy(g: game.Game, e: pools.Entity, energy: num.Num) -> bool {
-	if !lives(g, e) { return false }
+	let row = _vital_row(g,e)
+	if row<0 { return false }
 	let most = type_of(g, e).max_energy
-	g.unit.data[pools.row(g.unit, e)].energy = num.within(energy, num.zero(), most>num.zero() ? most : energy)
+	g.unit.data[row].energy = num.within(energy, num.zero(), most>num.zero() ? most : energy)
 	return true
 }
 // May be more than the building grows to.
@@ -533,17 +542,14 @@ fn set_defeat_guard(g: game.Game, player: int, on: bool) {
 fn set_deformation(g: game.Game, e: pools.Entity, s: object_deformation.DeformationShape?, flat_picture: bool) -> bool {
 	if !lives(g, e) { return false }
 	if let shape = s {
-		if !saved_parts.is_sound(shape)||flat_picture&&any(shape.points, p => !_on_picture(p)) {
+		if !object_deformation.set_object_deformation(g, e, shape, flat_picture) {
 			rule_scripts.mistake(g, "set_deformation: invalid control")
 			return false
 		}
-		return _own(g, g.object_deformation, e, object_deformation.ObjectDeformation { shape })
+	} else {
+		object_deformation.clear_object_deformation(g, e)
 	}
-	return _own(g, g.object_deformation, e, none)
-}
-fn _on_picture(p: object_deformation.DeformationPoint) -> bool {
-	let one = num.of(1)
-	return p.x>=num.zero()&&p.y>=num.zero()&&p.x<=one&&p.y<=one&&p.radius>=num.ratio(15, 100)&&p.radius<=one&&num.size(p.dx)<=one&&num.size(p.dy)<=one&&p.strength<=one
+	return true
 }
 
 // --- land that belongs to players, on flat maps

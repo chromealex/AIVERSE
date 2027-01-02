@@ -1,0 +1,114 @@
+// The original workshop archive and command timings in mechanics520_actions_tests.cpp.
+use ecs_world as world
+use fs
+use game/command
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/vec
+use game/workshop_fields as fields
+use game/workshop_time as timing
+use game_data as data
+use process
+use workshop_chunks as chunks
+
+test "workshop time reads all thirteen C++ schemas including the active double" {
+	let m=chunks.world()
+	let b=chunks.bindings(m)?
+	let r=timing.install(m,b)?
+	assert len(m.parts.all)==8&&len(r.clips.data)==0
+	timing.actions(r,b)?
+	assert len(m.parts.all)==13
+	kept.seal(m.parts)
+	for tick in [8,13,31] {
+		chunks.roundtrip(m.parts,tick)?
+		assert r.sources.data[0].player==1&&r.sources.data[0].limit==2
+		assert r.policies.data[0].limits[3]==num.ratio(5,2)&&!r.policies.data[0].density
+		if tick<31 {
+			assert len(r.clips.data)==0&&len(r.budgets.data)==0&&len(r.claims.data)==0
+			assert r.structures.data[0].pieces[0].health==80
+			continue
+		}
+		assert len(r.clips.data)==2&&len(r.motors.data)==1
+		assert r.clips.data[0].words[5]==15&&r.clips.data[1].words[5]==14
+		assert r.clips.data[1].words[6]==8&&r.clips.data[1].words[7]==30&&r.clips.data[1].words[8]==1
+		assert r.motors.data[0].ticks[0]==30&&r.origins.data[0].first==16
+		assert r.budgets.data[0][0]==22&&r.budgets.data[0][1]==1
+		assert r.claims.data[0].sample==17&&r.claims.data[0].debris==1
+		assert r.histories.data[0].ticks[1]==17&&len(r.structures.data[0].pieces)==0
+		assert r.planks.data[0].numbers[1]==num.of(2)&&r.poses.data[0].point.z==num.of(8)
+	}
+}
+
+fn _text(file:str)->str! {
+	let path=(process.env("CPATH")??"../..")+"/examples/native/mechanics520/"+file
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+fn _install(m:run.Run,map_:data.Node,placed:[pools.Entity],found:[timing.Runtime])->! {
+	let b=fields.read(map_,placed,e=>pools.alive(m.g.living,e))?
+	let r=timing.install(m,b)?
+	timing.actions(r,b)?
+	push(found,r)
+}
+fn _fixture()->timing.Runtime! {
+	let found:[timing.Runtime]=[]
+	let p=setup.begin_with(setup.Wish {
+		rules:_text("rules.json")?,map_:_text("maps/workshop.json")?,seed:41,rate:20,ways:-1,
+		host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	},(m,s,r,map_,placed)=>_install(m,map_,placed,found))?
+	assert len(p.placed)==6
+	return found[0]
+}
+fn _order(r:timing.Runtime,i:int)->command.Command {
+	let c=command.new_command()
+	c.tick=r.m.g.tick
+	c.player=1
+	c.units=[chunks.placed()[i]]
+	return c
+}
+
+test "workshop time panel rejects stale or unauthorized changes and only restores inside its history window" {
+	let r=_fixture()?
+	let c=_order(r,3)
+	c.player=2
+	assert !timing.action(r,"palimpsest_break",c)
+	c.player=1
+	assert timing.action(r,"palimpsest_break",c)&&!timing.action(r,"palimpsest_break",c)
+	assert timing.action(r,"parallax_far",c)&&!timing.action(r,"parallax_far",c)
+	assert r.planks.data[0].numbers[1]==num.of(2)&&r.planks.data[0].numbers[0]==num.of(5)
+	assert timing.action(r,"parallax_near",c)
+	assert r.planks.data[0].numbers[1]==num.one()
+	let cross=_order(r,1)
+	cross.target_=c.units[0]
+	assert timing.action(r,"fold_toggle",c)&&!timing.action(r,"fold_cross",cross)
+	assert timing.action(r,"fold_toggle",c)&&timing.action(r,"fold_cross",cross)
+	assert pools.get(r.m.g.transform,cross.units[0]).pos.x>num.of(19)
+	assert len(r.budgets.data)==1
+	let saved=run.write(r.m)
+	for _ in 0..60 { assert run.step(r.m) }
+	assert !timing.action(r,"palimpsest_restore",_order(r,3))
+	assert run.read(r.m,saved)==""
+	assert timing.action(r,"palimpsest_restore",c)
+	assert len(r.claims.data)==0&&r.structures.data[0].pieces[0].health==80
+}
+
+test "workshop time recording follows live commands and idle ticks and the echo has no unit rights" {
+	let r=_fixture()?
+	let c=_order(r,0)
+	c.point=vec.V3 { x:num.of(5),y:num.zero(),z:num.of(4) }
+	assert timing.action(r,"chronos_move",c)&&!timing.action(r,"chronos_move",c)
+	for _ in 0..3 { assert run.step(r.m) }
+	assert r.clips.data[0].words[5]==3
+	assert !timing.action(r,"chronos_echo",c)
+	assert timing.action(r,"chronos_echo",_order(r,0))
+	let actor=pools.of_world(r.motors.owner[0])
+	let g=r.m.g
+	assert !pools.has(g.unit,actor)&&!pools.has(g.owner,actor)
+	assert run.step(r.m)&&pools.get(g.transform,actor).pos.x>num.of(4)
+	assert r.clips.data[0].words[5]==4&&r.clips.data[1].words[5]==3
+	g.owner.data[pools.row(g.owner,c.units[0])].player=2
+	assert run.step(r.m)
+	assert !pools.alive(g.living,actor)&&!world.has(r.motors,pools.in_world(actor))
+}

@@ -1,0 +1,26 @@
+use game/voxel_content as content
+use game/voxel_world as v
+use game/voxel_stream as stream
+use game/num as n
+use game/vec
+use game_data as data
+
+test "voxel stream keeps spawn, loads closest columns and evicts distant edits" {
+	let rules = data.parse("{\"blocks\":[{\"name\":\"stone\"},{\"name\":\"water\",\"fluid\":1,\"fluidSpread\":7,\"fluidTicks\":5}],\"voxelGen\":{\"stone\":\"stone\",\"water\":\"water\",\"biomes\":[{\"surface\":\"stone\",\"filler\":\"stone\"}]},\"voxelGame\":{\"simRadius\":2,\"keepRadius\":3,\"world\":{\"minChunkY\":-1,\"maxChunkY\":1}}}")?
+	let c = content.read(rules)?
+	let s = stream.stream(c)
+	let w = v.world(c.low,c.high,len(c.solid))?
+	let start = stream.spawn(s,w,-1,4)
+	assert n.steps(start.y)==2097152&&len(w.chunks)==39
+	assert v.hash(w)==14532451593874575765
+	let far = vec.V3 { x:n.of(160),y:start.y,z:n.of(160) }
+	assert !stream.step(s,w,[start,far])
+	assert len(w.chunks)==45&&v.hash(w)==531692300240229251
+	assert stream.step(s,w,[start])
+	assert len(w.chunks)==39&&v.hash(w)==14532451593874575765
+	assert !stream.step(s,w,[start,far,far])
+	assert v.set(w,160,20,160,1,7)>=0
+	assert stream.step(s,w,[start])&&len(w.parked)==1
+	assert !stream.step(s,w,[start,far])
+	assert v.meta(w,160,20,160)==7&&len(w.parked)==0
+}

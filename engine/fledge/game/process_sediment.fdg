@@ -1,0 +1,165 @@
+// NereidPlanetSedimentTransport.h. GPU-TWIN and SIMD exempt for this
+// serial ECS transaction with ordered reservations at shared targets.
+// Surface supplies adjacency, NEREID supplies water samples and shore.leaves
+// owns the fixed-point transport kernel.
+use game/ai_policy_parts as parts
+use game/archive as ar
+use game/game
+use game/game_state
+use game/match_run as run
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/process_bank as bank
+use game/process_water as water
+use game/surface
+use game/vec
+use processes
+use shore
+
+const USUAL:u64 = 1000000000
+const MAX_BANKS = 4096
+
+struct Transport { carry,tick:long }
+struct Transfer { source,target:pools.Entity, volume:u64 }
+struct Receipt { before,after,moved:u64, transfers:[Transfer] }
+
+fn fresh() -> Transport = Transport { carry:0,tick:processes.NEVER }
+
+fn io(a:ar.Archive, x:Transport) -> Transport {
+	let carry = ar.half(a,x.carry)
+	let tick = ar.half(a,x.tick)
+	if !processes.within(carry,999999)||!processes.within(tick,processes.NEVER) { ar.fail(a) }
+	return Transport { carry,tick }
+}
+
+fn install(r:run.Run) -> pools.Pool[Transport] {
+	let rows = pools.pool(fresh)
+	parts._component(r.g,r.parts,"nereid.planet_bank_transport",rows,io)
+	return rows
+}
+
+struct Sample {
+	entity:pools.Entity
+	body:int
+	soil:bank.Soil
+	transport:Transport
+	wet:bool
+	flow:vec.V3
+	incoming,outgoing:u64
+}
+
+fn _before(a,b:Sample) -> bool {
+	if a.body!=b.body { return a.body<b.body }
+	if a.soil.cell!=b.soil.cell { return a.soil.cell<b.soil.cell }
+	return pools.packed(a.entity)<pools.packed(b.entity)
+}
+
+struct Edge { cell:int, speed:num.Num, cm:int }
+
+// The destination's local axes may be rotated at a face seam. Pick the
+// strongest downstream tangent before asking whether that bank participates.
+fn _edge(s:surface.Surface, src:Sample) -> Edge? {
+	let radial = surface.cell_dir(s,src.soil.cell)
+	var target = -1
+	var best = num.zero()
+	var distance = num.zero()
+	for k in 0..4 {
+		let cell = surface.neighbor(s,src.soil.cell,k)
+		if cell<0 { continue }
+		let chord = surface.cell_dir(s,cell)-radial
+		let tangent = chord-radial*vec.dot(chord,radial)
+		if vec.square(tangent)<=num.zero() { continue }
+		let speed = vec.dot(src.flow,outside.fixed_math_fx_normalize(tangent))
+		if speed>best||(speed==best&&speed>num.zero()&&cell<target) {
+			target = cell
+			best = speed
+			distance = vec.length(chord)*s.bodies[src.body].radius
+		}
+	}
+	if target<0||distance<=num.zero() { return none }
+	return Edge { cell:target,speed:best,cm:int(max(long(1),(num.steps(distance)*100+32768)/65536)) }
+}
+
+fn _plan(s:surface.Surface, banks:[Sample], ms:int, limit:u64) -> Receipt? {
+	pairs.sort_with(banks,_before)
+	// Surface cell IDs are global and body() validated the pair.
+	let index:{int:int} = {}
+	let result = Receipt { before:0,after:0,moved:0,transfers:[] }
+	for i in 0..len(banks) {
+		let b = banks[i]
+		if get(index,b.soil.cell,-1)>=0 { return none }
+		index[b.soil.cell] = i
+		result.before += b.soil.suspended
+	}
+	for src in banks {
+		if !src.wet||src.soil.suspended==0||limit==0 { continue }
+		if let edge = _edge(s,src) {
+			let row = get(index,edge.cell,-1)
+			if row<0 { continue }
+			let dst = banks[row]
+			if dst.body!=src.body||!dst.wet||dst.soil.water!=src.soil.water { continue }
+			let rest = [src.transport.carry]
+			let wanted = shore.leaves(long(src.soil.suspended),num.steps(edge.speed),edge.cm,ms,rest,0)
+			src.transport.carry = rest[0]
+			let room = bank.CAPACITY-dst.soil.suspended-dst.incoming
+			let amount = min(min(limit,u64(wanted)),min(src.soil.suspended,room))
+			if amount==0 { continue }
+			src.outgoing = amount
+			dst.incoming += amount
+			result.moved += amount
+			push(result.transfers,Transfer { source:src.entity,target:dst.entity,volume:amount })
+		}
+	}
+	for b in banks {
+		b.soil.suspended = b.soil.suspended-b.outgoing+b.incoming
+		result.after += b.soil.suspended
+	}
+	if result.before!=result.after { return none }
+	return result
+}
+
+// The caller provides the flat-bank ownership check. No soil
+// or transport row is changed until every sample and the mass check pass.
+fn move(g:game.Game, s:surface.Surface, soils:pools.Pool[bank.Soil], rows:pools.Pool[Transport],
+	tick,dt_ms:long, seconds:num.Num, limit:u64, flat:fn(pools.Entity)->bool) -> Receipt? {
+	if s.tab==none||tick<0||tick>=processes.NEVER||dt_ms<1||dt_ms>1000||limit>bank.CAPACITY||len(rows.owner)>MAX_BANKS { return none }
+	let banks:[Sample] = []
+	for entity in rows.owner {
+		if !pools.alive(g.living,entity) { continue }
+		if !pools.has(soils,entity)||flat(entity) { return none }
+		let soil = pools.get(soils,entity)
+		let old = pools.get(rows,entity)
+		if soil.tick!=tick||old.tick<0||!processes.within(old.carry,999999)||(old.tick!=processes.NEVER&&old.tick>=tick) { return none }
+		let body = bank.body(g,s,soil)
+		if body<0 { return none }
+		if let shore_ = water.shore(g,s,surface.cell_center(s,soil.cell),seconds,0,0,0) {
+			let sample = shore_.water
+			push(banks,Sample {
+				entity,body,soil:bank.copy_soil(soil),transport:Transport { carry:old.carry,tick },
+				wet:sample.submerged&&sample.body==soil.water,flow:sample.flow,incoming:0,outgoing:0
+			})
+		} else { return none }
+	}
+	if let receipt = _plan(s,banks,int(dt_ms),limit) {
+		for b in banks {
+			pools.put(soils,b.entity,b.soil)
+			pools.put(rows,b.entity,b.transport)
+		}
+		return receipt
+	}
+	return none
+}
+
+fn move_current(g:game.Game, expected:u64, soils:pools.Pool[bank.Soil], rows:pools.Pool[Transport],
+	tick,dt_ms:long, seconds:num.Num, limit:u64, flat:fn(pools.Entity)->bool) -> Receipt? {
+	if let state = g.state {
+		if let s = state.grid.surf {
+			if game_state.planet_surface_state2(g).revision==expected {
+				return move(g,s,soils,rows,tick,dt_ms,seconds,limit,flat)
+			}
+		}
+	}
+	return none
+}

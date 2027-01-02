@@ -1,0 +1,127 @@
+use game/match_run as run
+use game/num as n
+use game/vec
+use game/voxel_content as rules
+use game/voxel_player as motor
+use game/voxel_roster as roster
+use game/voxel_world as world
+use game/voxel_session as session
+use game_data as data
+use match_bytes
+use net_conn as net
+
+fn _rules() -> data.Node! {
+	return data.parse(@"{""blocks"":[{""name"":""stone""},{""name"":""glass""}],
+	""voxelGen"":{""baseHeight"":3,""heightAmplitude"":0,""octaves"":1,""seaLevel"":0,""stone"":""stone"",""caves"":false,""biomes"":[{""surface"":""stone"",""filler"":""stone""}]},
+	""voxelGame"":{""simRadius"":2,""keepRadius"":3,""viewRadius"":2,""tickRate"":30,""snapshotRate"":15,""world"":{""minChunkY"":0,""maxChunkY"":0}}}")?
+}
+
+fn _input() -> motor.Input = motor.Input {forward:1000,right:-200,buttons:0,slot:2,yaw:n.ratio(1,4),pitch:n.zero(),sequence:99}
+
+test "voxel session snapshot wire layout, bounds and strict range" {
+	assert session.content_id(data.parse("{\"k\": 7}")?,data.parse("{}")?)==0xbdd513f1949b3757
+	let c = rules.read(_rules()?)?
+	let r = roster.start(c,vec.new_v3(),3)
+	let own = r.players[0]
+	own.last_sequence = 4278190081
+	r.players[1].active = true
+	r.players[1].hotbar[0].block = 2
+	r.players[2].active = true
+	r.players[2].body.pos.x = n.of(32)
+	let m = roster.mob()
+	m.id = 4294967295
+	m.hurt_at = 9
+	push(r.mobs,m)
+	let shot = session._shot(r,own,19,2)
+	assert len(shot.players)==1&&len(shot.mobs)==1&&shot.players[0].holding==2
+	let encoded = session.encode_snapshot(shot)
+	assert len(encoded)==329&&encoded[0]=='S'&&encoded[1]==19&&encoded[5]==1&&encoded[8]==255
+	let copy_ = session.decode_snapshot(encoded,c)?
+	assert copy_.own.last_sequence==own.last_sequence&&copy_.ack==own.last_sequence
+	assert copy_.players[0].slot==2&&copy_.mobs[0].id==4294967295&&copy_.mobs[0].hurt_at==9
+	assert match_bytes.same(encoded,session.encode_snapshot(copy_))
+	assert session.decode_snapshot(encoded[0..328],c)==none
+	push(encoded,0)
+	assert session.decode_snapshot(encoded,c)==none
+	pop(encoded)
+	encoded[0] = 'I'
+	assert session.decode_snapshot(encoded,c)==none
+	encoded[0] = 'S'
+	encoded[231] = 1
+	assert session.decode_snapshot(encoded,c)==none
+}
+
+test "voxel session input wire, prediction and bounded pending queue" {
+	let ends = net.pair(net.usual_pair())
+	let c = session.client(_rules()?,data.parse("{}")?,ends[1])?
+	let i = _input()
+	assert !session.submit(c,i)
+	session.poll_client(c,1)
+	let hello = net.hear(ends[0])?
+	assert len(hello)==13&&hello[0]=='H'&&hello[1]==1
+	net.say(ends[0],['W',1])
+	session.poll_client(c,2)
+	assert c.ready&&session.submit(c,i)&&i.sequence==99
+	let input = net.hear(ends[0])?
+	assert len(input)==34&&input[0]=='I'&&input[1]==232&&input[2]==3&&input[5]==56&&input[8]==255
+	assert input[10]==64&&input[29]==2&&input[30]==1
+	let shot = session._snapshot(c.stream_.c)
+	shot.tick = 20
+	shot.own.slot = 1
+	net.show(ends[0],session.encode_snapshot(shot))
+	session.poll_client(c,3)
+	assert c.predicted.body.yaw==i.yaw&&c.latest.own.body.yaw==n.zero()&&len(c.pending)==1
+	shot.tick = 19
+	shot.ack = 1
+	net.show(ends[0],session.encode_snapshot(shot))
+	session.poll_client(c,4)
+	assert len(c.pending)==1&&c.latest.tick==20
+	shot.tick = 20
+	net.show(ends[0],session.encode_snapshot(shot))
+	session.poll_client(c,5)
+	assert len(c.pending)==0&&c.predicted.body.yaw==n.zero()
+	c.predicted.health = 0
+	for _ in 0..121 { assert session.submit(c,i) }
+	assert len(c.pending)==120&&c.pending[0].sequence==3&&c.pending[119].sequence==122
+}
+
+test "voxel session loopback replicates edits and rebases unacknowledged movement" {
+	let r = _rules()?
+	let map_ = data.parse(@"{""players"":[{},{}],""spawn"":[1,1]}")?
+	let s = session.server(r,map_,1)?
+	assert s.session.m.g.tick_rate==20&&s.session.h.s.c.tick_rate==30
+	let ends = net.pair(net.usual_pair())
+	let c = session.client(r,map_,ends[1])?
+	assert !session.attach(s,0,ends[0])&&!session.attach(s,3,ends[0])
+	assert session.attach(s,1,ends[0])&&!session.attach(s,1,ends[0])
+	session.poll_client(c,1)
+	session.poll_server(s,1)
+	session.poll_client(c,1)
+	assert c.ready&&c.slot==1&&s.sent==6
+	for _ in 0..10 { assert session.submit(c,_input()) }
+	net.say(ends[1],['I',0])
+	session.poll_server(s,2)
+	assert len(s.peers[0].inputs)==8&&s.peers[0].inputs[0].sequence==3
+	assert session.step(s)
+	session.poll_client(c,2)
+	assert c.chunks==13&&c.latest.tick==0
+	let h = s.session.h
+	assert world.set(h.w,1,8,2,2,0)>=0
+	assert session.step(s)
+	session.poll_client(c,3)
+	assert c.latest.tick==2&&c.latest.ack==4&&len(c.pending)==6
+	assert world.block(c.mirror,1,8,2)==2&&len(h.w.edits)==0&&!h.w.overflow
+	for i in 0..6 { assert session.step(s); session.poll_client(c,4+i) }
+	assert len(c.pending)==0&&c.latest.ack==10&&c.predicted.body.pos==h.r.players[0].body.pos
+	let checksum = run.checksum(s.session.m)
+	assert world.set(c.mirror,1,8,2,0,0)==2&&world.block(h.w,1,8,2)==2
+	assert run.checksum(s.session.m)==checksum
+	let more = net.pair(net.usual_pair())
+	assert session.attach(s,2,more[0])
+	let wrong = session.client(r,data.parse("{}")?,more[1])?
+	session.poll_client(wrong,15)
+	session.poll_server(s,15)
+	assert !session.connected(wrong)&&!wrong.ready&&!session.occupied(s,2)
+	ends[1].close()
+	assert session.attach(s,1,net.pair(net.usual_pair())[0])&&len(s.peers)==1
+}

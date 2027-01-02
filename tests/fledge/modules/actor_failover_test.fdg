@@ -1,0 +1,110 @@
+// Session.cpp and tests/actor/transport.cpp::continuity on in-process links.
+use game/actor_authority as auth
+use game/actor_people as people
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game_data as data
+use net_conn as net
+use net_tickets as tickets
+use shared_arena_fixture as scene
+
+const ID="11111111111111111111111111111111"
+
+fn _game(role:run.Role) -> arena.Match! {
+	let w=setup.Wish {rules:scene.RULES,map_:scene.MAP,seed:1,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role}
+	return arena.mixed(w,data.parse(scene.MAP)?,name=>"")?
+}
+
+fn _greeting(conn:net.Conn,hex:str) {
+	let b=pairs.the(net.hear(conn))
+	assert tickets.hex(b)==hex
+}
+
+test "authority failover validates exact nonzero world id and the dial window" {
+	let pair=net.pair(net.usual_pair())
+	let c=auth.client(pair[1],1)
+	let dial:fn()->net.Conn?=()=>none
+	for bad in ["","00000000000000000000000000000000",ID+"1","z"+ID[1..],ID[1..]] {
+		assert !auth.enable_failover(c,bad,500,dial)
+	}
+	assert !auth.enable_failover(c,ID,499,dial)
+	assert !auth.enable_failover(c,ID,60001,dial)
+	assert auth.enable_failover(c,"aB"+ID[2..],60000,dial)
+	assert pairs.the(c.backup).world[0]==171
+	assert !auth.enable_failover(c,ID,500,dial)
+	pair[0].close()
+	let b=net.pair(net.usual_pair())
+	let other=auth.client(b[1],1)
+	auth.update(other,0)
+	assert !auth.enable_failover(other,ID,500,dial)
+	b[0].close()
+}
+
+fn _dial(tries:[int],conn:net.Conn) -> net.Conn? {
+	tries[0]+=1
+	if tries[0]==1 { return none }
+	return conn
+}
+
+test "authority failover preserves the last confirmed state and accepts standby progress" {
+	let first=net.pair(net.usual_pair())
+	let standby=net.pair(net.usual_pair())
+	let r=_game(run.Role.Authority)?
+	let content=wire.content(data.parse(scene.RULES)?,data.parse(scene.MAP)?)
+	let c=auth.replica(first[1],content,_game(run.Role.ReplicaClient)?)?
+	let tries=[0]
+	let dial:fn()->net.Conn?=()=>_dial(tries,standby[1])
+	assert auth.enable_failover(c,ID,500,dial)
+	let v=pairs.the(wire.snapshot(pairs.the(wire.records(r.h,1,0))))
+	v.tick=3
+	v.ack=1
+	net.say(first[0],wire.encode_snapshot(v))
+	auth.update(c,1)
+	_greeting(first[0],"3153504606000000058528e941a110b7a5111111111111111111111111111111110000000000000000")
+	let p=pairs.the(c.predicted)
+	let before=people.pos(p.h.people,1)
+	let input:[long]=[1000,0,0,0,0,0,0,0]
+	assert c.ready&&auth.submit(c,input)&&len(p.pending)==1
+	assert people.pos(p.h.people,1)!=before
+	auth.update(c,500)
+	assert c.ready
+	auth.update(c,501)
+	assert !c.ready&&auth.reconnecting(c)&&len(p.pending)==0&&!auth.submit(c,input)
+	assert people.pos(p.h.people,1)==before&&c.seq==1
+	auth.update(c,750)
+	assert tries[0]==0
+	auth.update(c,751)
+	auth.update(c,1000)
+	assert tries[0]==1
+	auth.update(c,1001)
+	assert auth.reconnecting(c)&&pairs.the(c.backup).retries==2
+	_greeting(standby[0],"3153504606000000058528e941a110b7a5111111111111111111111111111111110300000001000000")
+	net.say(standby[0],wire.encode_snapshot(v))
+	auth.update(c,1002)
+	assert !c.ready
+	v.tick=4
+	v.ack=0
+	net.say(standby[0],wire.encode_snapshot(v))
+	v.ack=1
+	v.slot=2
+	net.say(standby[0],wire.encode_snapshot(v))
+	auth.update(c,1002)
+	assert !c.ready&&!auth.submit(c,input)
+	v.slot=1
+	v.ack=3
+	net.say(standby[0],wire.encode_snapshot(v))
+	auth.update(c,1003)
+	assert c.ready&&!auth.reconnecting(c)&&c.seq==3
+	assert auth.submit(c,input)&&c.seq==4
+	v.tick=5
+	v.ack=5
+	net.say(standby[0],wire.encode_snapshot(v))
+	auth.update(c,1004)
+	assert pairs.the(c.latest).tick==4
+	standby[0].close()
+	auth.update(c,1005)
+	assert auth.reconnecting(c)&&c.seq==3&&len(p.pending)==0
+}

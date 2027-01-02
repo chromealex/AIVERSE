@@ -1,0 +1,240 @@
+// The standalone game's compiled rules, in nativeModules declaration order.
+use game/courtyard_rules
+use game/director_module
+use game/fog_tour
+use game/gather_lab
+use game/gather_module
+use game/game
+use game/game_core
+use game/match_run
+use game/outpost_rules
+use game/pairs
+use game/pools
+use game/native
+use game/script_projection as projection
+use game/native_registry as registry
+use game/native_system
+use game/num
+use game_rows as doc
+use rules_doc as book
+use game/process_module
+use game/resource_goal
+use game/rule_scripts
+use game/selection_rules
+use game/wave_rules
+use game/waypoint_module
+use game/twin_hook
+use game/workshop_module
+use game_data as data
+use project_native
+
+struct _Plan { def:registry.Definition, config:data.Node, command:int }
+
+fn _ignore(a,b:int,k,v:str) {}
+
+fn _command(n:data.Node,prefix:str) -> int! {
+	let error = prefix+"command must be an integer in [32768, 65535]"
+	if n.kind!=data.NUMBER { fail(error) }
+	let d = doc.read(data.bytes_of(n.text))?
+	let b = book.Book {doc:d,one:num.one(),hears:false,tell:_ignore,given:len(d.rows)}
+	let at = doc.At {row:0}
+	let v = book.as_whole(b,at,0)?
+	if v<32768||v>65535||book.as_real(b,at,num.zero())?!=num.of(v) { fail(error) }
+	return int(v)
+}
+
+fn _unchanged(fields, saved: {str: long}) -> bool {
+	for k in keys(fields) { if !has(saved, k)||saved[k]!=fields[k] { return false } }
+	return len(fields)==len(saved)
+}
+
+fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: data.Node, command: int, placed: [pools.Entity]) -> native.Entry! {
+	let waves = wave_rules.handles(id)
+	var valid: fn({str:long},{str:long})->bool = _unchanged
+	var fields: {str: long} = {}
+	if id=="ai_director_lab" {
+		director_module.install(r, config, placed)?
+	} else if id=="ai_waypoints" {
+		waypoint_module.install(r, placed, config)?
+	} else if id==process_module.ID {
+		process_module.install(r,config,map_,placed)?
+	} else if id==workshop_module.ID {
+		workshop_module.install(r,s,config,map_,placed)?
+	} else if id=="selection_range" {
+		fields = selection_rules.setup(r.g,config)?
+		let world = r.g
+		rule_scripts.on_native_order(s,id,o=>selection_rules.order(world,fields,o))
+	} else if id=="courtyard" {
+		fields = courtyard_rules.setup(r.g,config)?
+		valid = courtyard_rules.valid
+		let world = r.g
+		rule_scripts.on_native_order(s,id,o=>courtyard_rules.order(world,fields,o))
+		match_run.add(r,"native."+id,false,g=>courtyard_rules.tick(g,fields))
+	} else if id=="encounter" {
+		fields = outpost_rules.setup(r.g,config)?
+		valid = outpost_rules.valid
+		match_run.add(r,"native."+id,false,g=>outpost_rules.tick(g,fields))
+	} else if id=="fogtour" {
+		fields = fog_tour.setup(r.g,config)?
+		valid = fog_tour.valid
+		match_run.add(r,"native."+id,false,g=>fog_tour.tick(g,fields))
+	} else if waves {
+		valid = wave_rules.valid
+		fields = wave_rules.setup(r.g, id, config)?
+		let world = r.g
+		rule_scripts.on_native_order(s, id, o => wave_rules.order(world, fields, o))
+		match_run.add(r, "native."+id, false, g => wave_rules.tick(g, id, fields))
+	} else {
+		fields = resource_goal.setup(r.g, id, config)?
+		if id=="income" {
+			r.g.core.native.legacy_ticks[id] = true
+			if feature("interpreter") { r.g.core.native.projections[id] = projection.income() }
+			let count = len(game_core.rules(r.g).resources)
+			r.g.core.native.can_tick[id] = ()=>has(fields,"amount")&&has(fields,"resource")&&fields["resource"]>=0&&fields["resource"]<count
+		}
+		match_run.add(r, "native."+id, false, g => resource_goal.tick(g, id, fields))
+	}
+	return native.Entry {
+		id, config: data.write(config), version: 1, command, fields,
+		valid
+	}
+}
+
+fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity]) -> ! {
+	attach_with(r,s,rules,map_,placed,gather_lab.connect)?
+}
+
+fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
+	attach_collect(r,s,rules,map_,placed,connect,[])?
+}
+
+fn _tick(r:match_run.Run,id:str) -> ! {
+	for t in r.systems {
+		if t.name=="native."+id { t.access = native_system.tick(id,resource_goal.handles(id),wave_rules.handles(id))? }
+	}
+}
+
+fn _gather(x:registry.Context,connect:fn(gather_module.Lab)->gather_module.Hooks!,found:[gather_module.Lab]) -> native.Entry! {
+	push(found,gather_module.install(x.r,x.placed,x.config,connect)?)
+	_tick(x.r,x.id)?
+	return native.Entry {id:x.id,config:data.write(x.config),version:1,command:x.command,fields:{},valid:_unchanged}
+}
+
+// The local authority uses the same factory without linking other projects.
+fn gather_definition(connect:fn(gather_module.Lab)->gather_module.Hooks!,found:[gather_module.Lab]) -> registry.Definition =
+	registry.Definition {id:"ai_gather_lab",version:1,create:x=>_gather(x,connect,found)}
+
+fn _standard(x:registry.Context) -> native.Entry! {
+	let r = x.r
+	let id = x.id
+	let entry = _install(r,x.s,id,x.config,x.map_,x.command,x.placed)?
+	if id==workshop_module.ID { native_system.workshop(r)? }
+	if id=="courtyard"||id=="selection_range"||wave_rules.handles(id) { native_system.card(r,id)? }
+	_tick(r,id)?
+	return entry
+}
+
+fn _staged(x:registry.Context) -> native.Entry! =
+	project_native.install(x.r,x.s,x.id,x.config,x.map_,x.placed,x.command)?
+
+// Gathering is always installed. The community hook is optional.
+fn attach_collect(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!, found:[gather_module.Lab]) -> ! {
+	let all_ = registry.registry()
+	let gather = gather_definition(connect,found)
+	let standard = [process_module.ID,"fogtour","encounter","courtyard","selection_range",workshop_module.ID,
+		gather.id,"ai_director_lab","ai_waypoints"]
+	for id in wave_rules.ids() { push(standard,id) }
+	for id in resource_goal.ids() { push(standard,id) }
+	for id in standard {
+		if project_native.handles(id) { continue }
+		if id==gather.id { registry.register(all_,[gather]) }
+		else { registry.register(all_,[registry.Definition {id,version:1,create:_standard}]) }
+	}
+	// The staged project owns its ids, including overrides. Its existing
+	// installer returns the version as part of the validated entry.
+	for item in data.member(rules,"nativeModules").items {
+		let id = data.text_in(item,"id","")
+		if id!=""&&project_native.handles(id)&&!any(all_.definitions,d=>d.id==id) {
+			registry.register(all_,[registry.Definition {id,version:0,create:_staged}])
+		}
+	}
+	attach_registered(r,s,rules,map_,placed,registry.compiled(all_))?
+}
+
+fn attach_registered(r:match_run.Run,s:rule_scripts.Scripts,rules,map_:data.Node,placed:[pools.Entity],defs:[registry.Definition]) -> ! {
+	let list = data.member(rules, "nativeModules")
+	let start = len(r.g.core.native.entries)
+	if data.has_name(rules, "nativeModules")&&list.kind!=data.LIST { fail("nativeModules: expected an array") }
+	let ids: {str: bool} = {}
+	let commands: {int: bool} = {}
+	let plans:[_Plan] = []
+	for item in list.items {
+		let id = data.text_in(item, "id", "")
+		if item.kind!=data.OBJECT||id=="" { fail("nativeModules: expected object with id") }
+		let prefix = "native module '"+id+"': "
+		if has(ids, id) { fail(prefix+"duplicate id") }
+		ids[id] = true
+		let def = registry.resolve(defs,id)?
+		let config = data.has_name(item, "config") ? data.member(item, "config") : data.new_object()
+		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }
+		var command = 0
+		if data.has_name(item, "command") {
+			command = _command(data.member(item,"command"),prefix)?
+			if command==61696||command==61697 { fail(prefix+"commands 61696 and 61697 (0xF100, 0xF101) are the top-down hero commands") }
+			if has(commands, command) { fail(prefix+"duplicate command") }
+			commands[command] = true
+		}
+		push(plans,_Plan {def,config,command})
+	}
+	// Every declaration has passed admission before the first setup.
+	// Installers may append their own ECS systems. Hold the per-module
+	// ticks until all installers have run, retaining rules order.
+	let pending:[match_run.System] = []
+	for plan in plans {
+		let id = plan.def.id
+		let config = plan.config
+		let command = plan.command
+		let prefix = "native module '"+id+"': "
+		let label = "native."+id
+		if any(r.systems,t=>t.name==label) { fail(prefix+"ambiguous native tick") }
+		let create = pairs.the(plan.def.create)
+		let entry = create(registry.Context {r,s,id,config:data.twin(config),map_,placed,command})?
+		if entry.id!=id||entry.command!=command||entry.version<1||entry.version>4294967295||
+			plan.def.version!=0&&entry.version!=plan.def.version||entry.config!=data.write(config) {
+			fail(prefix+"inconsistent project registration")
+		}
+		// NativeModules::load flushes deferred ECS changes after each setup.
+		game.flush(r.g)
+		let modules = r.g.core.native
+		var mask = get(modules.declared,id,long(0))
+		if has(modules.scene.legacy,id) { mask |= native.HOOK_SCENE }
+		if has(modules.filters,id) { mask |= native.NATIVE_HOOK_COMMAND }
+		modules.declared[id] = mask
+		modules.hooks |= mask
+		push(modules.entries,entry)
+		var scheduled = false
+		for t in r.systems {
+			if t.name!=label { continue }
+			if scheduled { fail(prefix+"ambiguous native tick") }
+			scheduled = true
+			if get(r.g.core.native.legacy_ticks,id,false) { t.access = native_system.legacy(t.access)? }
+			if let a = t.access { a.name = t.name }
+			push(pending,t)
+		}
+		if scheduled { pairs.drop_where(r.systems,t=>t.name==label) }
+	}
+	for t in pending { push(r.systems,t) }
+	// Resolve overlays after all module setup, as in NativeModules::load.
+	for i in 0..len(list.items) {
+		let source = data.text_in(list.items[i],"modTwin","")
+		let e = r.g.core.native.entries[start+i]
+		if get(r.g.core.native.legacy_ticks,e.id,false) {
+			twin_hook.register(r,e,source)?
+		} else if source!="" {
+			rule_scripts.wrong(s,r.g.tick,"[mods] native module '"+e.id+"': mod logic skipped: typed ECS state")
+		}
+	}
+	for c in s.commands {
+		if c.native!=""&&!has(ids, c.native) { fail("commands."+c.id+".native: module '"+c.native+"' is not listed in rules nativeModules") }
+	}
+}

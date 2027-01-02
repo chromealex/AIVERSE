@@ -16,17 +16,47 @@ import tempfile
 from pathlib import Path
 
 from progress import READY
+from build_battle import stage_ai_modules
 
 ROOT = Path(__file__).resolve().parents[2]
 IN_PLACE = {"build_queue": ROOT / "engine/gfx/gl/fledge/opengl/build_queue.fdg"}
 
 
-def test(compiler, folder, name, *options):
+def _report(line):
+    try:
+        value = json.loads(line)
+    except json.JSONDecodeError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _no_tests(result, earlier):
+    # Fledge also runs tests in imports. Only the compiler knows whether the entire graph is empty.
+    if result.get("ok") is not False or result.get("passed") != 0 or result.get("failed") != 0:
+        return False
+    errors = result.get("errors")
+    if not isinstance(errors, list) or len(errors) != 1 or not isinstance(errors[0], dict):
+        return False
+    if errors[0].get("code") != "FDG0031":
+        return False
+    for line in earlier:
+        warning = _report(line)
+        if warning.get("ok") is not True or not warning.get("warnings") or warning.get("errors"):
+            return False
+    return True
+
+
+def test(compiler, folder, name, *options, discovered=False):
     # CPATH: tests/fledge/system/*.c and SoundDevice.c take headers of the engine
     run = subprocess.run([compiler, "test", *options, name], cwd=folder, env={**os.environ, "CPATH": str(ROOT)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines = run.stdout.splitlines()
-    good = run.returncode == 0 and bool(lines) and json.loads(lines[-1]).get("ok")
-    print(f"{' '.join([str(name), *options])}: {'passed' if good else run.stdout}")
+    result = _report(lines[-1]) if lines else {}
+    label = " ".join([str(name), *options])
+    if discovered and run.returncode == 2 and _no_tests(result, lines[:-1]):
+        print(f"{label}: skipped (no tests, FDG0031)")
+        return True
+    good = run.returncode == 0 and result.get("ok") is True
+    print(f"{label}: {'passed' if good else run.stdout or f'exit {run.returncode}'}")
     return good
 
 
@@ -37,6 +67,14 @@ def waiting():
         for line in re.findall(r"^- `[^`]+`: (.*)$", part, re.M):
             names |= {(folder, x) for x in re.findall(r"`([\w/]+\.fdg)`", line) for folder in ("engine/fledge", "apps/editor/fledge") if (ROOT / folder / x).is_file()}
     return sorted(names)
+
+
+def waiting_tests(compiler, staged, modules):
+    for home, name in modules:
+        # Project decisions are available only in the staged package.
+        folder = staged if name.startswith("game/bw_ai_") else ROOT / home
+        for options in [(), ("--feature", "float")] if name.startswith("game/") else [()]:
+            yield test(compiler, folder, name, *options, discovered=True)
 
 
 def main():
@@ -52,16 +90,31 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *(ROOT / "engine/fledge").glob("*.c"), *tests.glob("*.fdg"), *tests.glob("*.c"), *tests.glob("*.txt")]:
             shutil.copy(path, folder)
+        if {"headless_lab", "project_attrition", "project_programs", "twin_fields"}.intersection(names):
+            # Only these historical tests need the pre-migration project.
+            sys.path.insert(0, str(ROOT / "tests/tools"))
+            try:
+                from fledge_legacy_lab import materialize
+            finally:
+                sys.path.pop(0)
+            materialize(Path(folder) / "legacy_lab")
+        if "actor_authority_stress" in names:
+            # Keep the native stress workload and Fledge on identical data.
+            for name in ("rules", "map"):
+                shutil.copyfile(ROOT / "examples/actor/last-standing" / f"{name}.json",
+                                Path(folder) / f"authority_{name}.json")
         if of_system & set(names):
             for path in [*(ROOT / "engine/system/fledge").glob("*.fdg"), *(ROOT / "engine/system/fledge").glob("*.c"), *system.glob("*.*"), ROOT / "tests/data/audio/tone.ogg"]:
                 shutil.copy(path, folder)
         shutil.copytree(ROOT / "engine/fledge/game", Path(folder) / "game")
+        if any(name.startswith("bw_ai_") for name in names):
+            stage_ai_modules(Path(folder), ROOT / "games/bunker-wars/native/project_ai.fdg")
         subprocess.run([compiler, "fetch"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
         for name in names:
             failed |= not test(compiler, folder, IN_PLACE.get(name, f"{name}_test.fdg"))
-    for home, name in [] if sys.argv[1:] else waiting():
-        for options in [(), ("--feature", "float")] if name.startswith("game/") else [()]:
-            failed |= not test(compiler, ROOT / home, name, *options)
+        if not sys.argv[1:]:
+            for passed in waiting_tests(compiler, Path(folder), waiting()):
+                failed |= not passed
     sys.exit(failed)
 
 

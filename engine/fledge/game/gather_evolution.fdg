@@ -1,0 +1,308 @@
+// CommunityEvolution.h and the trial archives of BehaviorEvolutionEcs.h.
+// The depot owns one population. Workers keep just their assignment and
+// completed slots. strategies owns the fitness updates and generation change.
+// GPU-TWIN and SIMD exempt for ordered receipt processing and archive IO.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/gather_module as gather
+use game/match_run as run
+use game/num
+use game/persistent_ecs as registry
+use game/pools
+use mind_turns as turns
+use strategies
+use world_saves as saves
+
+const COUNT = 3
+const CREDITS = 4096
+
+struct Population {
+	small: [u16]
+	mid, ids: [u32]
+	big: [u64]
+	before, sums: [long]
+	genes: [i16]
+}
+struct Trial { group: ecs.Entity, assignment: u64, generation, genome, started: long, active: bool }
+struct History { generation: long, completed: int }
+struct Facts { worker, member, may_work: fn(pools.Entity) -> bool, depot, board: fn() -> bool }
+struct Evolution {
+	m: run.Run
+	t: turns.Turns
+	base: ecs.Entity
+	actors: [pools.Entity]
+	progress: world.Pool[gather.Progress]
+	facts: Facts
+	populations: world.Pool[Population]
+	trials: world.Pool[Trial]
+	histories: world.Pool[History]
+}
+
+// Offsets match the views consumed by strategies.fdg, including the unused
+// slots between fields. The archive below contains no padding.
+fn initial() -> Population {
+	let p = Population {
+		small:[1,2,500,400], mid:array(12,0), big:[0,0,0x434f4d4d554e4954,0,0],
+		before:[0,0,0], ids:array(8*COUNT,0), sums:array(4*COUNT,0), genes:array(16*COUNT,0)
+	}
+	p.mid[2] = COUNT
+	for i in 0..COUNT { p.ids[8*i] = i+1 }
+	p.genes[18] = 1000
+	p.genes[19] = -1000
+	p.genes[34] = -1000
+	p.genes[35] = 1000
+	return p
+}
+
+// Keep existing snapshot rows immutable when advancing or recording.
+fn _copy(p: Population) -> Population = Population {
+	small:p.small, mid:copy(p.mid), ids:copy(p.ids), big:copy(p.big),
+	before:copy(p.before), sums:copy(p.sums), genes:copy(p.genes)
+}
+
+fn _sound(p: Population) -> bool = strategies.sound(p.small,p.mid,p.big,p.before,p.ids,p.genes,p.sums)
+fn _ready(p: Population) -> bool = strategies.ready(p.small,p.mid,p.big,p.before,p.ids,p.genes,p.sums)
+fn _trial() -> Trial = Trial { group:ecs.nobody(), assignment:0, generation:0, genome:0, started:0, active:false }
+fn _history() -> History = History { generation:0, completed:0 }
+fn _valid(t: Trial) -> bool {
+	if t.active { return t.group.index>=0&&t.assignment!=0&&t.genome>0&&t.genome<=32 }
+	return t.group.index<0&&t.generation==0&&t.genome==0&&t.started==0
+}
+
+fn population_part(a: ar.Archive, old: Population) -> Population {
+	let p = a.writing ? old : initial()
+	if a.writing&&!_sound(p) { a.ok = false; return p }
+	for i in 0..4 { p.small[i] = ar.wide(a,p.small[i],2) }
+	p.mid[2] = ar.wide(a,p.mid[2],4)
+	for i in 2..5 { p.big[i] = ar.unsigned(a,p.big[i]) }
+	for i in 10..12 { p.mid[i] = ar.wide(a,p.mid[i],4) }
+	p.before[0] = ar.flag(a,p.before[0]!=0) ? 1 : 0
+	for i in 1..3 { p.before[i] = ar.wide(a,p.before[i],8) }
+	let count = ar.count(a,len(p.sums)/4,32)
+	if !a.ok||count<2||count>32 { a.ok = false; return p }
+	if !a.writing {
+		p.ids = array(8*count,0)
+		p.sums = array(4*count,0)
+		p.genes = array(16*count,0)
+	}
+	for i in 0..count {
+		p.ids[8*i] = ar.wide(a,p.ids[8*i],4)
+		p.ids[8*i+5] = ar.wide(a,p.ids[8*i+5],4)
+		p.sums[4*i+3] = ar.wide(a,p.sums[4*i+3],8)
+		for j in 16*i+2..16*i+10 { p.genes[j] = ar.signed(a,p.genes[j],2) }
+	}
+	if !_sound(p) { a.ok = false }
+	return p
+}
+
+fn trial_part(a: ar.Archive, old: Trial) -> Trial {
+	let group = ar.entity(a,old.group)
+	let assignment = ar.unsigned(a,old.assignment)
+	let generation = ar.wide(a,old.generation,4)
+	let genome = ar.wide(a,old.genome,4)
+	let started = ar.wide(a,old.started,4)
+	let t = Trial { group,assignment,generation,genome,started,active:ar.flag(a,old.active) }
+	if !_valid(t) { a.ok = false }
+	return t
+}
+
+fn history_part(a: ar.Archive, old: History) -> History {
+	let generation = ar.wide(a,old.generation,4)
+	let completed = int(ar.wide(a,old.completed,1))
+	if completed&~7!=0 { a.ok = false }
+	return History { generation,completed }
+}
+
+fn validate(e: Evolution) -> str {
+	let w = e.t.world
+	if !world.alive(w.entities,e.base) { return "" }
+	let row = world.row(e.populations,e.base)
+	if row<0 { return "Community strategy population invalid" }
+	let p = e.populations.data[row]
+	if !_sound(p)||len(p.sums)!=COUNT*4||p.mid[2]!=COUNT { return "Community strategy population invalid" }
+	let completed = array(COUNT,0)
+	let pending = array(COUNT,0)
+	var all_present = true
+	for who in e.actors {
+		let actor = pools.in_world(who)
+		if !world.alive(w.entities,actor) { all_present = false; continue }
+		let i = world.row(e.histories,actor)
+		let j = world.row(e.trials,actor)
+		let k = world.row(e.progress,actor)
+		if i<0||j<0||k<0 { return "Community strategy trial invalid" }
+		let h = e.histories.data[i]
+		let t = e.trials.data[j]
+		if !_valid(t)||h.generation>p.mid[10]||h.completed&~7!=0 { return "Community strategy trial invalid" }
+		if t.active {
+			if !e.progress.data[k].in_flight||!ecs.same(t.group,e.base)||t.generation!=p.mid[10]||
+				t.genome>COUNT||h.generation!=t.generation||h.completed&(1<<int(t.genome-1))!=0 {
+				return "Community strategy trial invalid"
+			}
+			pending[int(t.genome)-1]++
+		}
+		if h.generation==p.mid[10] {
+			for slot in 0..COUNT { if h.completed&(1<<slot)!=0 { completed[slot]++ } }
+		}
+	}
+	for i in 0..COUNT {
+		let n = p.ids[8*i+5]
+		if completed[i]>n||all_present&&completed[i]!=n||n+pending[i]>p.mid[2] {
+			return "Community strategy allocation invalid"
+		}
+	}
+	return ""
+}
+
+fn install(m: run.Run, t: turns.Turns, base: ecs.Entity, actors: [pools.Entity], progress: world.Pool[gather.Progress], facts: Facts) -> Evolution! {
+	let w = t.world
+	let e = Evolution { m,t,base,actors,progress,facts,populations:world.member(w),trials:world.member(w),histories:world.member(w) }
+	let p = initial()
+	if !_sound(p) { fail("Invalid community strategy population") }
+	world.put(e.populations,base,p)
+	for who in actors {
+		world.put(e.trials,pools.in_world(who),_trial())
+		world.put(e.histories,pools.in_world(who),_history())
+	}
+	registry.part(m.parts,saves.Part { name:"ai.evolution.population",version:1,
+		go:a=>saves.pool(a,w,e.populations,initial(),(actor,x)=>population_part(a,x)) },registry.COMPONENT)
+	registry.part(m.parts,saves.Part { name:"ai.evolution.trial",version:1,
+		go:a=>saves.pool(a,w,e.trials,_trial(),(actor,x)=>trial_part(a,x)) },registry.COMPONENT)
+	registry.part(m.parts,saves.Part { name:"demo.ai.community.trial-history",version:1,
+		go:a=>saves.pool(a,w,e.histories,_history(),(actor,x)=>history_part(a,x)) },registry.COMPONENT)
+	registry.validator(m.parts,"demo.ai.community.evolution",()=>validate(e))
+	return e
+}
+
+fn setup(l: gather.Lab, facts: Facts) -> Evolution! {
+	return install(l.m,l.planner.turns,pools.in_world(l.base),map(l.agents,a=>a.actor),l.progress,facts)?
+}
+
+fn active(e: Evolution, who: pools.Entity) -> bool {
+	let i = world.row(e.trials,pools.in_world(who))
+	return i>=0&&e.trials.data[i].active
+}
+
+fn cancel(e: Evolution, who: pools.Entity) {
+	let i = world.row(e.trials,pools.in_world(who))
+	if i<0||!e.trials.data[i].active||!_valid(e.trials.data[i]) { return }
+	let next = _trial()
+	next.assignment = e.trials.data[i].assignment
+	world.put(e.trials,pools.in_world(who),next)
+}
+
+fn _receipt(now: long, ordinal: int) -> u64 = u64((now+1)*256+ordinal)
+
+fn begin(e: Evolution, ordinal: int) {
+	let who = e.actors[ordinal]
+	let actor = pools.in_world(who)
+	let r = world.row(e.populations,e.base)
+	let i = world.row(e.trials,actor)
+	let j = world.row(e.histories,actor)
+	let k = world.row(e.progress,actor)
+	if r<0||i<0||j<0||k<0 { return }
+	let p = e.populations.data[r]
+	let v = e.progress.data[k]
+	let old = e.trials.data[i]
+	let worker = e.facts.worker
+	let may_work = e.facts.may_work
+	let member = e.facts.member
+	if !_sound(p)||v.delivered%4==0||v.in_flight||old.active||!worker(who)||!may_work(who) { return }
+	if e.histories.data[j].generation!=p.mid[10] {
+		world.put(e.histories,actor,History { generation:p.mid[10],completed:0 })
+	}
+	let h = e.histories.data[j]
+	for step in 0..COUNT {
+		let slot = (ordinal+step+int(p.mid[10]%COUNT))%COUNT
+		if h.completed&(1<<slot)!=0 { continue }
+		var reserved = 0
+		for other in e.actors {
+			let row = world.row(e.trials,pools.in_world(other))
+			if row<0 { continue }
+			let t = e.trials.data[row]
+			if t.active&&t.generation==p.mid[10]&&t.genome==slot+1 { reserved++ }
+		}
+		if p.ids[8*slot+5]+reserved>=p.mid[2] { continue }
+		let assignment = _receipt(e.m.g.tick,ordinal)
+		if _valid(old)&&assignment>old.assignment&&member(who) {
+			world.put(e.trials,actor,Trial { group:e.base,assignment,generation:p.mid[10],genome:slot+1,started:e.m.g.tick,active:true })
+		}
+		return
+	}
+}
+
+fn utility(e: Evolution, who: pools.Entity, key: long) -> int {
+	if key<1||key>2 { return 0 }
+	let i = world.row(e.trials,pools.in_world(who))
+	let j = world.row(e.populations,e.base)
+	if i<0||j<0 { return 0 }
+	let t = e.trials.data[i]
+	let p = e.populations.data[j]
+	let member = e.facts.member
+	if !t.active||!_valid(t)||!ecs.same(t.group,e.base)||!member(who)||!_sound(p)||
+		t.generation!=p.mid[10]||t.genome>COUNT { return 0 }
+	return int(p.genes[16*int(t.genome-1)+2+int(key-1)])/5
+}
+
+// deposited identifies an actual current-tick receipt at this depot.
+// An empty failed trip needs independent confirmation from the ECS.
+fn finish(e: Evolution, ordinal: int, deposited, success: bool) -> bool {
+	let who = e.actors[ordinal]
+	if !active(e,who) { return true }
+	let actor = pools.in_world(who)
+	let i = world.row(e.trials,actor)
+	let j = world.row(e.histories,actor)
+	let r = world.row(e.populations,e.base)
+	let t = e.trials.data[i]
+	let g = e.m.g
+	let worker = e.facts.worker
+	if r<0||j<0||!worker(who)||t.generation!=e.populations.data[r].mid[10]||
+		e.histories.data[j].generation!=t.generation||g.tick<=t.started {
+		cancel(e,who)
+		return true
+	}
+	let member = e.facts.member
+	let k = world.row(e.progress,actor)
+	if !member(who)||!_valid(t)||!ecs.same(t.group,e.base)||k<0||!e.progress.data[k].in_flight||success!=deposited { return false }
+	if !success&&(!pools.has(g.cargo,who)||pools.get(g.cargo,who).amount!=num.zero()||
+		!pools.has(g.orders,who)||len(pools.get(g.orders,who).queue)!=0) { return false }
+	let p = _copy(e.populations.data[r])
+	let reward = success ? 1000-int(min(g.tick-t.started,999)) : -1000
+	if !strategies.record(p.small,p.mid,p.big,p.before,p.ids,p.genes,p.sums,p.big[3],_receipt(g.tick,ordinal),
+		t.generation,t.genome,reward,g.tick) { return false }
+	world.put(e.populations,e.base,p)
+	let completed = e.histories.data[j].completed|(1<<int(t.genome-1))
+	world.put(e.histories,actor,History { generation:t.generation,completed })
+	cancel(e,who)
+	return true
+}
+
+fn sample(e: Evolution) {
+	let worker = e.facts.worker
+	for who in e.actors { if !worker(who) { cancel(e,who) } }
+	let r = world.row(e.populations,e.base)
+	let depot = e.facts.depot
+	if r<0||!depot()||!_ready(e.populations.data[r])||any(e.actors,who=>active(e,who)) { return }
+	let i = world.row(e.t.thinkers,e.base)
+	if i>=0 {
+		world.changes(e.t.thinkers,i)
+		e.t.thinkers.data[i].seen = e.m.g.tick
+		e.t.thinkers.data[i].revision = u64(e.m.g.tick)+1
+	}
+}
+
+fn advance(e: Evolution) {
+	let r = world.row(e.populations,e.base)
+	let depot = e.facts.depot
+	let board = e.facts.board
+	if r<0||!_ready(e.populations.data[r])||!depot()||!board()||!e.t.shared||
+		!turns.use_turn(e.t,e.base,e.m.g.tick,turns.EVOLUTION,CREDITS) { return }
+	let worker = e.facts.worker
+	for who in e.actors {
+		if !worker(who)||!world.has(e.trials,pools.in_world(who))||active(e,who) { return }
+	}
+	let p = _copy(e.populations.data[r])
+	if strategies.advance(p.small,p.mid,p.big,p.before,p.ids,p.genes,p.sums,p.big[3],e.m.g.tick,CREDITS) {
+		world.put(e.populations,e.base,p)
+	}
+}

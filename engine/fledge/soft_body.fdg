@@ -219,6 +219,36 @@ fn _pressed(q, c, r: Point, ball: bool) -> Point {
 	return out
 }
 
+fn press() -> Press = Press { shape: 0, x: 0.0, y: 0.0, z: 0.0, a: 0.1, b: 0.1, c: 0.1 }
+
+fn point(b: Body, i: int) -> vec3 {
+	let p = b.points[i]
+	return vec3(f32(p.x)/f32(UNIT), f32(p.y)/f32(UNIT), f32(p.z)/f32(UNIT))
+}
+
+fn centre(b: Body) -> vec3 {
+	var x: long = 0
+	var y: long = 0
+	var z: long = 0
+	for p in b.points {
+		x += p.x
+		y += p.y
+		z += p.z
+	}
+	let n = f64(len(b.points))*f64(UNIT)
+	return vec3(f32(f64(x)/n), f32(f64(y)/n), f32(f64(z)/n))
+}
+
+fn extent(b: Body) -> vec3 {
+	var lo = b.points[0]
+	var hi = lo
+	for p in b.points {
+		lo = Point { x: min(lo.x, p.x), y: min(lo.y, p.y), z: min(lo.z, p.z) }
+		hi = Point { x: max(hi.x, p.x), y: max(hi.y, p.y), z: max(hi.z, p.z) }
+	}
+	return vec3(f32(long(hi.x)-lo.x)/f32(UNIT), f32(long(hi.y)-lo.y)/f32(UNIT), f32(long(hi.z)-lo.z)/f32(UNIT))
+}
+
 fn mass(b: Body) -> f32 = b.c.width*b.c.height*b.c.length*b.m.density
 
 // One tick. The first of `weight` gets the millinewtons on the ground. Gives the upward force on the presses, newtons.

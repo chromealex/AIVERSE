@@ -1,0 +1,105 @@
+// Script.cpp integer parsing and Q16 rendering. GPU-TWIN and SIMD exempt
+// for serial conversion of individual script values.
+// Each 32-byte row maps input bytes to digit+48. Tilde rejects all
+// non-digits, including embedded NULs, for every supported radix.
+const DIGITS = "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"+
+	"~~~~~~~~~~~~~~~~0123456789~~~~~~"+
+	"~:;<=>?@ABCDEFGHIJKLMNOPQRS~~~~~"+
+	"~:;<=>?@ABCDEFGHIJKLMNOPQRS~~~~~"+
+	"~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"+
+	"~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"+
+	"~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"+
+	"~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+fn digit(c:int) -> int = DIGITS[c&255]-48
+
+fn _space(c:int,explicit:bool) -> bool = c==' '||c==9||!explicit&&c>=10&&c<=13
+
+struct Scan {
+	valid:bool
+	value:long
+	start:int
+	next:int
+	end:int
+	hex:bool
+}
+
+// The default Lua path needs the cursor to distinguish floats from junk.
+fn scan(s:str,base:int) -> Scan {
+	let explicit = base!=0
+	if explicit&&(base<2||base>36) { return Scan {valid:false,value:0,start:0,next:0,end:0,hex:false} }
+	var radix = explicit ? base : 10
+	var i = 0
+	var end = len(s)
+	while i<end&&_space(s[i],explicit) { i++ }
+	while end>i&&_space(s[end-1],explicit) { end-- }
+	if i==end { return Scan {valid:false,value:0,start:0,next:0,end:0,hex:false} }
+	let negative = s[i]=='-'
+	if negative||!explicit&&s[i]=='+' { i++ }
+	let hex = !explicit&&i+1<end&&s[i]=='0'&&(s[i+1]|32)=='x'
+	if hex { i+=2; radix=16 }
+	let start = i
+	let limit:u64 = negative ? 0x8000000000000000 : 0x7fffffffffffffff
+	var overflow = false
+	var n:u64 = 0
+	while i<end {
+		let d = digit(s[i])
+		if d>=radix { break }
+		if !hex&&!explicit&&n>(limit-u64(d))/10 { overflow = true }
+		n = unchecked(n*u64(radix)+u64(d))
+		i++
+	}
+	if i==end&&i>start&&!overflow { return Scan {start,next:i,end,hex,valid:true,value:negative ? unchecked(long(u64(0)-n)) : unchecked(long(n))} }
+	return Scan {start,next:i,end,hex,valid:false,value:0}
+}
+
+// Borrow the VM buffer directly. An explicit base wraps on overflow,
+// so it needs neither float diagnostics nor the default decimal limit.
+fn parse_base(s:[u8],base:int,out:[long]) -> bool {
+	if base<2||base>36||len(out)==0 { return false }
+	var i = 0
+	let end = len(s)
+	while i<end&&(s[i]==32||s[i]==9) { i++ }
+	let negative = i<end&&s[i]==45
+	if negative { i++ }
+	let start = i
+	var n:u64 = 0
+	while i<end {
+		let d = digit(s[i])
+		if d>=base { break }
+		n = unchecked(n*u64(base)+u64(d))
+		i++
+	}
+	if i==start { return false }
+	while i<end&&(s[i]==32||s[i]==9) { i++ }
+	if i!=end { return false }
+	out[0] = negative ? unchecked(long(u64(0)-n)) : unchecked(long(n))
+	return true
+}
+// Write backwards. The longest result needs a sign, 15 whole digits,
+// a decimal point and four fractional digits. No terminator is required.
+fn fx_text(raw:long,out:[u8]) -> int {
+	if len(out)<24 { return -1 }
+	let bits = unchecked(u64(raw))
+	let magnitude = raw<0 ? unchecked(u64(0)-bits) : bits
+	var whole = magnitude>>16
+	var fraction = int(((magnitude&65535)*10000+32768)>>16)
+	if fraction==10000 { whole+=1; fraction=0 }
+	var at = 24
+	if fraction!=0 {
+		for j in 0..4 {
+			let d = fraction%10
+			if d!=0||at!=24 { at-=1; out[at] = (48+d) }
+			fraction/=10
+		}
+		at-=1; out[at] = 46
+	}
+	let negative = raw<0&&(whole!=0||at!=24)
+	at-=1; out[at] = (48+int(whole%10))
+	whole/=10
+	while whole!=0 {
+		at-=1; out[at] = (48+int(whole%10))
+		whole/=10
+	}
+	if negative { at-=1; out[at] = 45 }
+	return at
+}

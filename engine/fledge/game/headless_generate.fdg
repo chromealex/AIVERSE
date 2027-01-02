@@ -1,0 +1,93 @@
+// apps/headless/main.cpp: keep the request for replay and optionally export
+// the generated map. The game generator is invoked only by match_setup.
+use fs
+use game_data as data
+use game/headless_json
+use game/headless_paths as paths
+use hashes
+use headless_options as cli
+use generation_cli as gen
+use time
+
+fn _request(a: cli.Args, source, name: str) -> data.Node! = _from_map(a,data.parse(source)?,name)
+
+fn _from_map(a:cli.Args,m:data.Node,name:str) -> data.Node! {
+	if m.kind!=data.OBJECT { fail("generate: expected a map object") }
+	let g = gen.request(a.generate,a.symmetry,a.gen_params,name,a.players,len(data.member(m,"players").items))?
+	data.put(m, "generate", g)
+	return m
+}
+
+fn _save(write: fn(str, [u8]) -> bool, path: str, m: data.Node) -> ! {
+	if !write(path, data.bytes_of(data.indented(m, 2))) { fail("cannot write "+path) }
+}
+
+// fs::relative on the existing project and map. Injected file readers
+// can also supply virtual names, so keep a lexical fallback.
+fn _absolute(path:str) -> str {
+	let normal = paths.generic(path,target.os=="windows")
+	let rooted = starts_with(normal,"/")||target.os=="windows"&&len(normal)>2&&normal[1]==':'&&normal[2]=='/'
+	let resolved = fs.real(normal)??(rooted ? normal : fs.join(fs.real(".")??".",normal))
+	return data.clean(paths.generic(resolved,target.os=="windows"))
+}
+
+fn relative(project,path:str) -> str {
+	let root = _absolute(project)
+	let file = _absolute(path)
+	let a = filter(split(root,"/"),x=>x!=""&&x!=".")
+	let b = filter(split(file,"/"),x=>x!=""&&x!=".")
+	var i = 0
+	if target.os=="windows"&&(len(root)>1&&root[1]==':'||len(file)>1&&file[1]==':') {
+		if len(a)==0||len(b)==0||lower(a[0])!=lower(b[0]) { return "" }
+		i = 1
+	}
+	while i<len(a)&&i<len(b)&&a[i]==b[i] { i++ }
+	let names = array(len(a)-i,"..")
+	for k in i..len(b) { push(names,b[k]) }
+	return len(names)==0 ? "." : join(names,"/")
+}
+
+fn stage_from(a: cli.Args, source: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> ! {
+	if a.generate=="" { return }
+	let name = relative(a.project,source)
+	let request = _from_map(a, headless_json.parse_file(source,read)?, name)?
+	var path = a.record+".map.json"
+	if a.record=="" {
+		let safe = replace(replace(a.generate, "/", "_"), "\\", "_")
+		path = fs.join(fs.temp_dir()?, $"nemi_gen_{safe}_{a.seed}_{time.monotonic()}.json")
+	}
+	_save(write, path, request)?
+	a.generated_path = path
+}
+
+// A native compact dump is exactly what gen::mapHash hashed. For a
+// standalone caller normalize whitespace while retaining numeric tokens.
+fn report_to(generated, path: str, quiet, compact: bool, write: fn(str, [u8]) -> bool, emit: fn(str) -> bool) -> bool! {
+	if generated==""||quiet&&path=="" { return true }
+	let m = data.parse(generated)?
+	if !quiet {
+		let world = data.member(m,"world")
+		let planet = world.kind==data.OBJECT
+		let dimensions = planet ? data.member(world,"bodies") : data.member(m,"size")
+		let summary = gen.summary(data.member(m,"generated"),dimensions,planet,
+			long(len(data.member(m,"entities").items)),hashes.fnv64(compact ? generated : data.write(m)))
+		// Native stdout receives the summary even if --gen-out fails.
+		if !emit(summary) { return false }
+	}
+	if path!="" {
+		_save(write, path, m)?
+		if !quiet&&!emit("Generated map written: "+path) { return false }
+	}
+	return true
+}
+
+fn _collect(lines:[str],line:str) -> bool {
+	push(lines,line)
+	return true
+}
+
+fn report(a: cli.Args, generated: str, write: fn(str, [u8]) -> bool) -> str! {
+	let lines: [str] = []
+	let _ = report_to(generated,a.gen_out,a.quiet,false,write,line=>_collect(lines,line))?
+	return join(lines, "\n")
+}

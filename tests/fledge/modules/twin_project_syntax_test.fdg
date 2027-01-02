@@ -1,0 +1,49 @@
+use game/lua_tokens as lex
+use game/twin_syntax as syntax
+
+fn _body(source,parameter:str) -> syntax.Node! {
+	let lines:[int]=[]
+	let tokens=lex.located(source+" end)",true,lines)?
+	let p=syntax.project_body(tokens,lines,0,parameter)?
+	assert tokens[p.next]==")"
+	return p.body
+}
+
+test "project table assignments retain aliases, nested fields and both target orders" {
+	let b=_body(@"
+		local id=game.units{owner=1,limit=1}[1]
+		local a,d=state,game.data(id)
+		state.nested={ row={1,2} }
+		game.data(id).field = a.nested.row
+		game.data(id).field[1],state.nested.row[2] = a.nested.row[2],d.field[1]
+		state.x,game.data(id)['v'] = 1,2
+		d.field[1]=state.x
+		game.data(id)
+		return game.has_data(id,'v')","")?
+	let handle=b.args[0].args[0]
+	assert handle.op=="index"&&handle.args[0].op=="query"&&handle.args[0].text=="game.units"
+	assert handle.args[0].args[0].op=="record"&&handle.args[1].text=="1"
+	let aliases=b.args[1].args[1].args
+	assert aliases[0].op=="project_state"&&aliases[1].text=="game.data"
+	assert b.args[2].op=="edit"&&b.args[2].args[0].op=="project_state"
+	assert b.args[3].op=="edit"&&b.args[3].args[0].text=="game.data"
+	let swap=b.args[4]
+	assert swap.op=="parallel"&&len(swap.args[1].args)==2
+	let targets=swap.args[0].args
+	assert targets[0].op=="edit"&&targets[0].args[0].args[0].text=="game.data"
+	assert targets[1].op=="edit"&&targets[1].args[0].args[0].args[0].op=="project_state"
+	let more=b.args[5].args[0].args
+	assert more[0].args[0].op=="project_state"&&more[1].args[0].text=="game.data"
+	assert b.args[6].args[0].args[0].text=="d"
+	assert b.args[7].op=="query"&&b.args[8].args[0].text=="game.has_data"
+}
+
+test "project table syntax prevents state rebinding and does not add native access" {
+	for code in ["state={}","state.x,state=1,2","local state={}","local function f(state) end",
+		"game.data(1)={}","game.data(1).a,state=1,2","local x=game.units{type='a'"] {
+		if let _=_body(code,"") { assert false }
+	}
+	if let _=_body("state.foo=1","state") { assert false }
+	if let _=syntax.module_chunk("function tick(s) game.data(1).foo=1 end","income") { assert false }
+	if let _=syntax.module_chunk("function tick(s) local x=game.units{owner=1} end","income") { assert false }
+}

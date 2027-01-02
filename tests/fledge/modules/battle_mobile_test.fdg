@@ -1,0 +1,229 @@
+// Fixed-point hosted matches from tests/net_mobile/battle_tests.cpp.
+// Randomness here only supplies repeatable synthetic test credentials.
+use battle_options
+use encoding
+use game/battle_duel as duel
+use game/battle_duel_host as duels
+use game/battle_load as load
+use game/chance
+use game/command
+use game/components
+use game/direct_control_input as dc
+use game/hero_input as input
+use game/match_client as client
+use game/match_join as joiner
+use game/num
+use game_data as data
+use hero_input as sticks
+use map_info
+use match_bytes as bytes
+use match_host as host
+use net_air
+use net_conn
+use net_pace as pace
+use net_secure
+use net_sim
+use net_tickets as tickets
+use net_udp
+use sealing
+
+const WALL:u64 = 1800000000000
+const COMPAT = "1.0|protocol:3|map:x"
+
+fn _fill(rng:chance.Random,out:[u8]) {
+	for i in 0..len(out) { out[i] = int(chance.next(rng)&255) }
+}
+
+fn _claims(id:u64,player:str,slot:int) -> tickets.Claims = tickets.Claims {
+	game:id, player, slot, build:tickets.compat_hash(COMPAT), until:WALL+600000, to_server:[], to_client:[]
+}
+
+test "crypto_aead_detects_tampering" {
+	let key:[u8] = array(32,7)
+	let nonce:[u8] = array(net_secure.NONCE,0)
+	nonce[0] = 7
+	let plain = encoding.bytes("attack at dawn")
+	let sealed:[u8] = array(len(plain)+sealing.MARK,0)
+	let out:[u8] = array(len(plain),0)
+	sealing.seal(sealed,key,nonce,[1,2,3],plain)
+	assert sealing.unseal(out,key,nonce,[1,2,3],sealed)&&bytes.same(out,plain)
+	let bad = sealed[..]
+	bad[2] ^= 1
+	assert !sealing.unseal(out,key,nonce,[1,2,3],bad)
+	assert !sealing.unseal(out,array(32,8),nonce,[1,2,3],sealed)
+	assert !sealing.unseal(out,key,nonce,[1,2,4],sealed)
+	assert len(tickets.hex(key))==64&&bytes.same(tickets.key_of(tickets.hex(key))?,key)
+}
+
+test "ticket_opens_only_with_the_server_key_and_in_time" {
+	let rng = chance.make_random(77,3)
+	let key:[u8] = array(32,9)
+	let t = tickets.issue(to=>_fill(rng,to),key,_claims(42,"alice",2),"10.0.0.1:27017")
+	let c = tickets.open(key,t.sealed,WALL)?
+	assert c.game==42&&c.player=="alice"&&c.slot==2
+	assert bytes.same(c.to_server,t.claims.to_server)&&bytes.same(c.to_client,t.claims.to_client)
+	assert tickets.open(key,t.sealed,WALL+600000)==none
+	assert tickets.open(array(32,8),t.sealed,WALL)==none
+	let forged = t.sealed[..]
+	forged[8] ^= 1
+	assert tickets.open(key,forged,WALL)==none
+	let back = tickets.decode(tickets.encode(t))?
+	assert back.server==t.server&&bytes.same(back.sealed,t.sealed)&&bytes.same(back.claims.to_server,c.to_server)&&back.claims.player=="alice"
+	assert tickets.decode("aivt1.zz")==none
+	assert tickets.compat_key("1.2.3",14,"square",true)=="1.2.3|protocol:14|map:square"
+	assert tickets.compat_hash("a")!=tickets.compat_hash("b")
+}
+
+test "hero_input_is_one_command_scheme" {
+	let ids = duels.host().commands
+	assert ids[0]==components.CMD_DIRECT_CONTROL&&ids[1]==components.CMD_DIRECT_CONTROL_ABILITY
+	let stick = sticks.HeroStick {way:16384,length:1000,aim_way:32768,aim:true,fire:true}
+	let x = input.unpack(sticks.pack(stick))
+	assert input.pack(x)==sticks.pack(stick)&&x.move_angle==16384&&x.move_mag==1000&&x.aim&&x.aim_angle==32768&&x.fire
+	let v = dc.direct_control_direction(x.move_angle)
+	assert v.x>num.ratio(99,100)&&v.z>num.ratio(-1,100)&&v.z<num.ratio(1,100)
+	assert dc.direct_control_direction(x.aim_angle).z<num.ratio(-99,100)
+	let h = sticks.hands()
+	let first = input.unpack(sticks.moved(h,1.0,0.0,0.0,0.0,false)?)
+	assert first.move_mag==1000&&first.move_angle==input.quantize_angle(16384,45)&&!first.aim
+	assert sticks.moved(h,0.99,0.01,0.0,0.0,false)==none
+	let next = input.unpack(sticks.moved(h,0.0,1.0,0.0,-1.0,true)?)
+	assert next.move_angle==0&&next.aim&&next.aim_angle==32768&&next.fire
+	assert input.unpack(sticks.moved(h,0.01,0.0,0.0,0.0,false)?).move_mag==0
+	let commands:[command.Command] = []
+	duel._send(commands,2,ids[1],sticks.button_said(3,2,12000,640,false))
+	let button = input.unpack_ability(commands[0].param)
+	assert commands[0].type_==components.CMD_DIRECT_CONTROL_ABILITY&&commands[0].player==2
+	assert button.index==3&&button.phase==input.Phase.Release&&button.has_angle&&!button.has_point&&button.angle==12000&&button.distance==640
+	let tap = input.unpack_ability(1)
+	assert tap.index==1&&tap.phase==input.Phase.Tap&&!tap.has_angle
+	assert input.unpack_ability(-1).index==-1&&input.unpack_ability(long(1)<<50).index==-1
+	assert input.unpack(-1).move_mag<=input.MAG_MAX
+}
+
+test "correction_smoother_blends_and_snaps" {
+	let s = pace.smooth()
+	pace.shift(s,1,1.0,0.0)
+	assert pace.shown(s,1).x==1.0&&pace.shown(s,1).y==0.0
+	pace.later(s,50.0)
+	assert pace.shown(s,1).x>0.49&&pace.shown(s,1).x<0.51
+	pace.shift(s,2,10.0,0.0)
+	assert pace.shown(s,2).x==0.0
+	for i in 0..40 { pace.later(s,16.0) }
+	assert s.count==0
+}
+
+fn _config(matches,seconds:int,profile:str) -> battle_options.Config {
+	let cfg = battle_options.usual()
+	cfg.matches = matches
+	cfg.players = 2
+	cfg.seconds = seconds
+	let known = [false]
+	cfg.link = net_air.link(profile,known)
+	assert known[0]
+	return cfg
+}
+
+fn _run(cfg:battle_options.Config) -> load.Result! {
+	let rng = chance.make_random(77,3)
+	return load.run(cfg,duels.host(),to=>_fill(rng,to))
+}
+
+test "hosted_battles_on_a_bad_mobile_link" {
+	if num.FLOAT { return }
+	let r = _run(_config(3,15,"bad"))?
+	assert r.matches==3&&r.finished==3&&r.consensus==3&&len(r.reports)==3
+	assert r.desyncs==0&&r.broken_sessions==0&&r.rollbacks>0&&r.max_rollback<=host.battle_rules(20).window
+	for rep in r.reports {
+		assert len(rep.players)==2&&len(rep.report)>0&&rep.result!=0
+		for p in rep.players { assert p.joined&&p.here&&bytes.same(p.report,rep.report)&&p.dropped==0 }
+	}
+}
+
+test "hosted_battle_survives_suspend_and_network_change" {
+	if num.FLOAT { return }
+	let cfg = _config(1,20,"4g")
+	cfg.suspend_one = true
+	cfg.suspend_ms = 6000
+	cfg.rebind_one = true
+	let r = _run(cfg)?
+	assert r.finished==1&&r.consensus==1&&r.desyncs==0&&r.broken_sessions==0
+	assert r.reconnects>=1&&r.migrations>=1&&r.handshakes>=3
+}
+
+test "hosted_battle_reports_desync" {
+	if num.FLOAT { return }
+	let cfg = _config(1,8,"wifi")
+	cfg.desync_one = true
+	let r = _run(cfg)?
+	assert r.desyncs>=1&&len(r.reports)==1&&r.reports[0].desync&&!r.reports[0].agreed
+}
+
+fn _connect(n:net_sim.Network,home:[u8],t:tickets.Ticket,opened:[int]) -> net_conn.Conn? {
+	opened[0]++
+	let port = net_sim.open(n,net_sim.address(10,1,0,9,40999+opened[0]),net_air.link("wifi",[false]))
+	return net_udp.connect_safe(port,home,t,net_udp.safe_times(),net_udp.SAFE_REPEAT)
+}
+
+fn _why(text:str,w:joiner.Wish) -> str {
+	if let _ = joiner.join(text,w) { return "" } else why { return why }
+}
+
+test "battle_join_by_ticket_payload_and_compat" {
+	if num.FLOAT { return }
+	let n = net_sim.new_network(5)
+	n.now = 1000
+	let rng = chance.make_random(77,3)
+	let random:fn([u8]) = to=>_fill(rng,to)
+	let key:[u8] = array(32,7)
+	let home = net_sim.address(10,0,0,1,27015)
+	let opened = [0]
+	let w = joiner.wish("Alice","g",COMPAT,()=>WALL+u64(n.now),t=>_connect(n,home,t,opened))
+	let address = "10.0.0.1:27015"
+	assert _why("not a ticket",w)=="ticket"
+	let old = _claims(31,"u1",1)
+	old.until = WALL-1
+	assert _why(tickets.encode(tickets.issue(random,key,old,address)),w)=="expired"
+	let other = _claims(31,"u1",1)
+	other.build = tickets.compat_hash("0.9|protocol:3|map:x")
+	assert _why(tickets.encode(tickets.issue(random,key,other,address)),w)=="compat"&&opened[0]==0
+	let cfg = host.usual(random)
+	cfg.udp_port = 0
+	cfg.web_port = 0
+	cfg.logs = false
+	cfg.hosted_only = true
+	let s = host.new_server(cfg)
+	host.attach(s,net_sim.open(n,home,net_sim.clean()),key,()=>WALL+u64(n.now),net_udp.safe_times(),net_udp.SAFE_REPEAT)
+	let a = host.allocation(31,"g",COMPAT,"x",map_info.MapInfo {file:"heroduel",title:"",sum:1,teams:[1,2]})
+	a.rules = host.battle_rules(20)
+	a.data = encoding.bytes(@"{""mode"":""pve""}")
+	let deck = encoding.bytes(@"{""deck"":{""units"":[""scout"",""tank""],""tech"":2}}")
+	push(a.players,host.AllocatedPlayer {id:"u1",slot:1,team:1,kind:1,name:"",loadout:deck})
+	push(a.players,host.AllocatedPlayer {id:"",slot:2,team:2,kind:2,name:"",loadout:[]})
+	host.allocate(s,a)?
+	let c = joiner.join(tickets.encode(tickets.issue(random,key,_claims(31,"u1",1),address)),w)?
+	assert opened[0]==1
+	for i in 0..500 {
+		if client.is_match_ready(c) { break }
+		n.now += 10
+		host.update(s,n.now)
+		client.update(c,n.now)
+	}
+	assert client.is_match_ready(c)&&c.start?.slot==1
+	let p = c.payload?
+	assert p.id==31&&joiner.is_ours(p,COMPAT)&&joiner.is_ours(p,"")&&!joiner.is_ours(p,"2.0|protocol:3|map:x")
+	let m = data.parse(@"{""size"":[8,8],""players"":[{""name"":""A"",""team"":1},{""name"":""B"",""team"":2}]}")?
+	joiner.put_payload(m,p)
+	let players = data.member(m,"players").items
+	let own = data.member(players[0],"deck")
+	assert len(data.member(own,"units").items)==2&&data.member(own,"tech").text=="2"
+	assert data.text_in(players[0],"name","")=="A"&&!data.has_name(players[1],"deck")
+	assert data.text_in(data.member(m,"battle"),"mode","")=="pve"
+	p.players[0].loadout = [1,2,3]
+	p.data = []
+	let raw = data.parse(@"{""players"":[{""team"":1},{""team"":2}]}")?
+	joiner.put_payload(raw,p)
+	assert !data.has_name(data.member(raw,"players").items[0],"deck")&&!data.has_name(raw,"battle")
+	client.close(c)
+	host.close(s)
+}

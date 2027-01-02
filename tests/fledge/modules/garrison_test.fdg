@@ -1,0 +1,78 @@
+use game/components
+use game/economy
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/routes
+
+fn _scene() -> setup.Played! {
+	let rows = join(array(12, "\"............\""), ",")
+	let w = setup._small("{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":1}]}")
+	w.rules = "{\"types\":{\"hall\":{\"health\":{\"max\":500},\"structure\":{\"footprint\":[2,2]}}},\"statuses\":{\"receiver\":{\"collect\":{}}}}"
+	return setup.begin(w)?
+}
+
+test "garrison empty world still retires obsolete route groups" {
+	let g = _scene()?.g
+	let rules = pairs.the(g.core.rules)
+	let state = pairs.the(g.state)
+	assert len(g.garrison.owner)==0
+	push(state.routes.groups,routes.new_send_group())
+	rules.routes.groups = false
+	economy.sys_garrison(g)
+	assert len(state.routes.groups)==1
+	rules.routes.groups = true
+	economy.sys_garrison(g)
+	assert len(state.routes.groups)==0
+}
+
+test "garrison without collectors grows, caps and refunds a lost target" {
+	let m = _scene()?
+	let g = m.g
+	let rules = pairs.the(g.core.rules)
+	rules.types[0].spawn_interval = g.dt
+	rules.types[0].garrison_max = 2
+	let e = m.placed[0]
+	let i = pools.put(g.garrison,e,components.new_garrison())
+	for mode in 0..3 {
+		rules.advanced_effects = mode!=0
+		rules.any_collect = mode==2
+		g.garrison.data[i].count_ = 0
+		for _ in 0..3 { economy.sys_garrison(g) }
+		assert g.garrison.data[i].count_==2
+		assert g.garrison.data[i].growth==num.zero()
+		g.garrison.data[i].pending_out = 4
+		economy.sys_garrison(g)
+		assert g.garrison.data[i].count_==6&&g.garrison.data[i].pending_out==0
+	}
+}
+
+test "garrison collector accumulates into the original status on the newest entity" {
+	let m = _scene()?
+	let g = m.g
+	let rules = pairs.the(g.core.rules)
+	rules.any_collect = true
+	rules.advanced_effects = true
+	g.tick = 8
+	let states: [components.StatusInst] = []
+	for e in m.placed {
+		pools.put(g.garrison,e,components.new_garrison())
+		let status = components.new_status_inst()
+		status.owner = 1
+		status.until = 100
+		status.acc = num.one()
+		push(states,status)
+		let list = components.new_statuses()
+		push(list.list,status)
+		pools.put(g.statuses,e,list)
+	}
+	economy.sys_garrison(g)
+	assert states[0].acc==num.zero()&&states[0].until==8
+	assert states[1].acc==num.of(2)&&states[1].until==100
+	states[0].until = 101
+	states[0].acc = num.one()
+	economy.sys_garrison(g)
+	assert states[0].acc==num.of(3)&&states[0].until==101
+	assert states[1].acc==num.zero()&&states[1].until==8
+}

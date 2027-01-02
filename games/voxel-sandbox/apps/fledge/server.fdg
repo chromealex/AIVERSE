@@ -1,0 +1,53 @@
+// Dedicated voxel server. GPU-TWIN and SIMD exempt for console and socket I/O.
+use c
+use cli
+use fs
+use game/standalone_templates
+use game/voxel_server as server
+use net_udp
+use net_ways
+use time
+
+link "SocketHost.c"
+link "NativeCall.c"
+link "AppleCalls.c"
+
+extern fn _stderr(text:str) = "fdg_cli_eprint"
+extern fn _flush(stream:ptr) -> int = "fflush"
+
+fn _out(text:str) {
+	print(text)
+	_flush(c.null())
+}
+
+fn _read(file:str) -> str! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return fs.read(file,0,info.size)?
+}
+
+fn _close(udp:net_udp.Door,web:net_ways.WebDoor) {
+	net_udp.close(udp)
+	net_ways.close_web(web)
+}
+
+fn _listen(port,ws:int,loopback:bool) -> server.Listeners? {
+	let udp = net_ways.udp_door(net_ways.udp_port(port,loopback)?)
+	if let web = net_ways.web_door(ws,loopback) {
+		return server.Listeners {
+			udp:t=>map(net_udp.poll(udp,t,0),guest=>guest.conn),
+			web:t=>net_ways.poll_web(web,t),
+			close:()=>_close(udp,web)
+		}
+	}
+	net_udp.close(udp)
+	return none
+}
+
+fn main() {
+	let h = server.Host {
+		read:_read,listen:_listen,now:()=>long(time.monotonic()/1000000),sleep:ms=>time.sleep(ms),
+		out:_out,err:text=>_stderr(text+"\n")
+	}
+	exit(server.run(h,args(),fs.join(standalone_templates.folder(),"voxel_sandbox")))
+}

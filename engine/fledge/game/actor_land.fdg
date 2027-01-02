@@ -17,6 +17,8 @@ use rules_doc as rules
 use world_papers
 
 struct Land {
+	identity: str
+	check_files: fn() -> str
 	papers: rules.Book[num.Num]
 	walls: walls.Walls? // none until somebody can read the files
 	warm: bool // what is ahead of the first tick came, too
@@ -29,7 +31,18 @@ fn begin(h: host.Host, papers: rules.Book[num.Num]) -> ! {
 	h.land = none
 	if !walls.has_pieces(papers) { return }
 	world_papers.files(papers)?
-	h.land = Land { papers, walls: none, warm: false, rooms: -1, no_room: "", no_rooms: "" }
+	h.land = Land { identity:"",check_files:()=>"world: server content reader required", papers, walls: none, warm: false, rooms: -1, no_room: "", no_rooms: "" }
+}
+
+// Only region-owned worlds need the additional identity. Use the same
+// canonical rules and map which built this host, including unpinned cells.
+fn bind_identity(h:host.Host,rules_text,map_text:str) -> ! {
+	if let l=h.land { l.identity=walls.identity(rules_text,map_text)? }
+}
+
+fn _verify(papers:rules.Book[num.Num],read:fn(str)->str!) -> str {
+	let file=walls.first_wrong(papers,read)
+	return file=="" ? "" : "world asset missing, oversized or SHA-256 mismatch: "+file
 }
 
 // `read` gives the bytes of a file of the world; with `threads` it is called on other threads.
@@ -42,7 +55,24 @@ fn reads(h: host.Host, read: fn(str) -> str!, threads: bool) -> ! {
 		l.no_room = ""
 		l.no_rooms = ""
 		l.walls = walls.open(l.papers, read, threads, h.solids, h.made, 0, 0)?
+		let papers=l.papers
+		l.check_files=()=>_verify(papers,read)
 	}
+}
+
+// A load can fail before the selection reports a failed chunk. An
+// integrity error is terminal even when a later request was successful.
+fn admission_error(l:Land) -> str {
+	if let w=l.walls {
+		if atomic_get(w.broken)!=0 { return "persistent world asset read/hash failure" }
+		if l.no_room!="" { return l.no_room }
+		if l.no_rooms!="" { return l.no_rooms }
+		if w.loads.now.failed!=0 {
+			return w.loads.wrong=="" ? "persistent collision preparation failed" : w.loads.wrong
+		}
+		return ""
+	}
+	return "world: server content reader required"
 }
 
 // Nothing is made ready after this.
@@ -52,6 +82,17 @@ fn close_land(h: host.Host) { if let l = h.land { if let w = l.walls { walls.clo
 fn is_open(h: host.Host) -> bool {
 	if let l = h.land { return l.walls!=none }
 	return false
+}
+
+// A replica needs two regions, independently of server bots, respawns and
+// weapons. Keep confirmed ground for reconciliation while looking ahead.
+fn prepare_client(h:host.Host,predicted,confirmed:vec.V3) {
+	if let l = h.land {
+		if let w = l.walls {
+			let radius = num.most(num.of(32),h.rules.motor.sprint*num.ratio(256,h.rules.rate)+num.of(16))
+			walls.bring(w,[walls.around(predicted,radius),walls.around(confirmed,radius)],[])
+		}
+	}
 }
 
 // All of it from low to high.

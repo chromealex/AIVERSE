@@ -1,0 +1,107 @@
+use game/archive
+use game/command
+use game/components
+use game/crossing
+use game/digest
+use game/game
+use game/game_core as core
+use game/match_setup as setup
+use game/num
+use game/outside
+use game/planets
+use game/pools
+use game/save
+use game/shared_match
+use game/system_registration as systems
+use game/vec
+
+fn _point(y: int) -> vec.V3 = vec.V3 { x:num.of(4), y:num.of(y), z:num.of(-1) }
+
+fn _hurt(hp: [int], slot, amount: int) {
+	assert slot==1
+	hp[0] -= amount
+}
+
+fn _through(a: archive.Archive, hp: [int]) -> bool {
+	hp[0] = archive.signed(a,hp[0],4)
+	return a.ok
+}
+
+fn _host(hp: [int], orders: [long]) -> systems.SystemRegistration = systems.SystemRegistration {
+	binding:none,
+	characters: () => [systems.HostCharacter {slot:1,health:hp[0],pos:_point(5),yaw:num.zero()}],
+	hurt_character: (slot,amount)=>_hurt(hp,slot,amount),
+	line_clear: (a,b)=>a==_point(3)&&b==_point(6),
+	result: ()=>hp[0],
+	minimum_save_version: ()=>long(14),
+	declare_result:none, declare_characters:none,
+	owns_command: c=>c.type_==36000&&len(c.args_)==1,
+	apply_command: c=>push(orders,c.args_[0]),
+	touch_save_pools: ()=>7,
+	serialize_state: a=>_through(a,hp),
+	hash_state: h=>digest.signed_narrow(h,hp[0])
+}
+
+test "shared registration forwards character health and both chest points without a script host" {
+	let g = game.new_game()
+	let hp = [80]
+	let host = _host(hp,[])
+	g.core.systems = host
+	let e = game.create(g)
+	assert shared_match.character_in_sight(g,_point(1),e)
+	pools.put(g.character_unit,e,components.CharacterUnit {slot:1})
+	assert shared_match.character_in_sight(g,_point(2),e)
+	assert !shared_match.character_in_sight(g,_point(3),e)
+	outside.system_registration_hurt_character(g,host,1,7)
+	outside.system_registration_hurt_character(g,host,1,-2)
+	assert outside.system_registration_characters(g,host)[0].health==75
+	assert core.result(g)==75
+}
+
+test "shared registration callback identity survives crossing and routes only owned grid orders" {
+	let m = setup.begin(setup._small("{\"size\":[12,12],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[]}"))?
+	let g = m.g
+	let hp = [40]
+	let orders: [long] = []
+	let host = _host(hp,orders)
+	let before: [long] = []
+	crossing.save(g,before,[])
+	g.core.systems = host
+	let after: [long] = []
+	crossing.save(g,after,[])
+	assert len(after)==len(before)
+	for i in 0..len(before) { assert after[i]==before[i] }
+	let row = crossing.Row { w:before,at:0 }
+	crossing.refresh(g,row)
+	assert row.at==len(before)
+	let c = command.new_command()
+	c.player = 1
+	c.type_ = 36000
+	core.apply_command(g,c)
+	assert len(orders)==0
+	c.args_ = [-8]
+	core.apply_command(g,c)
+	assert len(orders)==1&&orders[0] == -8
+	assert outside.system_registration_touch_save_pools(g,host)==7
+	assert planets.minimum_save_version(g)>=14
+}
+
+test "shared registration forwards the host archive and checksum without borrowing a second match" {
+	let g = game.new_game()
+	let hp = [60]
+	g.core.systems = _host(hp,[])
+	let w = archive.writer()
+	assert save.serialize_state(g,w)&&len(w.data)==4
+	hp[0] = 4
+	assert save.serialize_state(g,archive.reader(w.data))&&hp[0]==60
+	let expected = digest.new_hasher()
+	digest.signed_narrow(expected,60)
+	let actual = digest.new_hasher()
+	core.hash_state(g,actual)
+	assert digest.value_of(expected)==digest.value_of(actual)
+	assert !save.serialize_state(g,archive.reader([1]))
+	let empty = systems.empty()
+	assert outside.system_registration_line_clear(empty,_point(1),_point(2))
+	assert !outside.system_registration_owns_command(empty,command.new_command())
+	assert !outside.system_registration_serialize_state(g,empty,archive.writer())
+}

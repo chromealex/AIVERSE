@@ -30,7 +30,7 @@ let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for
 '''+host.replace("@export(nemi_game_fdg_match)","// `standard`: which of the standard functions of a script are the engine's own rules, a bit each. `host` answers for the scripts and native modules.\n@export(nemi_game_fdg_match)")+rest+"// The numbers are those of MatchSystem in engine/game/fledge/MatchSession.h.\nfn _run_at(g: game.Game, i: int) {\n"+"\n".join(f'\tif i=={i} {{ {v}(g) }}' for i,v in enumerate(S.values()))+"\n}\n"
 open(R+"/engine/fledge/nemi_game_fdg.fdg","w").write(main)
 enum=[ "".join(p[:1].upper()+p[1:] for p in re.split(r"[._]",k)) for k in S]
-CALLS="DealDamage CastAbility AddHeroXp EnvironmentDamage CommerceAct ApplyPayload MembersAlive CastPlayerAbility CastPlayerAbilityFree OrderUnits ProgressionGrantXp ProgressionGrantPerk ProgressionChoose ProgressionReroll ProgressionOpen RaidExtract VictoryRules WaveRules AutoBuild SellStructure SpawnOnCell MoveTo Steer OrbRange PickupGoal Reachable EscapeBudget EscapeAllowed AimCandidates".split()
+CALLS="DealDamage CastAbility AddHeroXp EnvironmentDamage CommerceAct ApplyPayload MembersAlive CastPlayerAbility CastPlayerAbilityFree OrderUnits ProgressionGrantXp ProgressionGrantPerk ProgressionChoose ProgressionReroll ProgressionOpen RaidExtract VictoryRules WaveRules AutoBuild SellStructure SpawnOnCell MoveTo Steer OrbRange PickupGoal Reachable EscapeBudget EscapeAllowed AimCandidates GridBenchmark GroupBenchmark HeadlessReport".split()
 def wrap(l):
     o=[];c="   "
     for x in l:

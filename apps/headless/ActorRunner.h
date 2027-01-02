@@ -3,33 +3,62 @@
 #include "engine/game/GameCore.h"
 #include "engine/actor/Project.h"
 #include "engine/platform/ContentReader.h"
-#include <thread>
-// Included after Args; keeps the RTS runner's behavior and checksums unchanged.
+#include "engine/game/fledge/generated/nemi_game_fdg.h"
+#include "engine/game/fledge/MatchCallback.h"
+#include <memory>
+
+// Fledge drives the schedule. The host owns both simulations and their content reader.
 static int playFps(const Args& args) {
-    auto data=actor::readProject([&](const std::string& file,std::string& text){std::ifstream f(args.project+"/"+file);if(!f)return false;text.assign(std::istreambuf_iterator<char>(f),{});return true;});
-    if(!args.map.empty())data.map=Json::parseFile((fs::path(args.project)/args.map).string());
-    if(!args.record.empty()||!args.generate.empty())throw std::runtime_error("FPS runner: recording and RTS map generation are not supported");
-    auto cfg=actor::readConfig(data.rules);Simulation sim({args.seed,cfg.tickRate,0},std::make_unique<game::GameCore>());sim.setup(data.rules,data.map);
-    auto contentReader=platform::makeContentReader(args.project);
-    actor::host(sim).setContentReader(contentReader);
-    auto step=[](Simulation& target){auto before=target.tick();auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
-        do{target.step();if(target.tick()!=before)return;if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("world: collision loading stalled (budget, missing/corrupt asset or incompatible terrain seam)");std::this_thread::sleep_for(std::chrono::milliseconds(1));}while(true);};
-    auto read=[](const std::string& path){std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("cannot read FPS save");return std::string(std::istreambuf_iterator<char>(f),{});};
-    if(!args.loadFile.empty()){std::string error;if(!sim.deserialize(read(args.loadFile),&error))throw std::runtime_error(error);}
-    const auto start=std::chrono::steady_clock::now();bool saved=false,verified=false;
-    uint64_t limit=uint64_t(args.maxSeconds)*cfg.tickRate;
-    while(sim.tick()<limit&&!sim.result()) {
-        step(sim);
-        if(args.verifyRestore&&!verified&&sim.tick()>=uint64_t(args.restoreAt)*cfg.tickRate) {
-            auto bytes=sim.serialize();Simulation check({args.seed,cfg.tickRate,0},std::make_unique<game::GameCore>());check.setup(data.rules,data.map);
-            actor::host(check).setContentReader(contentReader);
-            if(!check.deserialize(bytes)||check.checksum()!=sim.checksum())throw std::runtime_error("FPS restore mismatch");
-            SimSnapshot snapshot;sim.saveState(snapshot);
-            for(uint32_t i=0;i<args.restoreTicks;++i){step(sim);step(check);if(sim.checksum()!=check.checksum())throw std::runtime_error("FPS continuation mismatch");}
-            sim.loadState(snapshot);verified=true;
-        }
-        if(!args.saveFile.empty()&&!saved&&sim.tick()>=uint64_t(args.saveAt)*cfg.tickRate) {std::ofstream out(args.saveFile,std::ios::binary);out<<sim.serialize();if(!out)throw std::runtime_error("cannot write FPS save");saved=true;}
-    }
-    auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();
-    std::printf("Result: winner=%d ticks=%u sim=%lld ms\nChecksum: %llu\n",sim.result(),sim.tick(),(long long)ms,(unsigned long long)sim.checksum());return 0;
+    auto data = actor::readProject([&](const std::string& file, std::string& text) { return readBytes(args.project + "/" + file, text); });
+    if (!args.map.empty()) data.map = Json::parseFile((fs::path(args.project) / args.map).string());
+    const auto reason = nemi_game_fdg_actor_mode(!args.record.empty(), !args.generate.empty());
+    if (reason.len) throw std::runtime_error(copyText(reason));
+
+    const SimConfig cfg{args.seed, actor::readConfig(data.rules).tickRate, 0};
+    Simulation sim(cfg, std::make_unique<game::GameCore>());
+    sim.setup(data.rules, data.map);
+    auto reader = platform::makeContentReader(args.project);
+    actor::host(sim).setContentReader(reader);
+
+    struct Verification {
+        Simulation other;
+        SimSnapshot snapshot;
+        explicit Verification(SimConfig config) : other(config, std::make_unique<game::GameCore>()) {}
+    };
+    std::unique_ptr<Verification> check;
+    std::string bytes;
+    std::exception_ptr error;
+    fl_str text{};
+    const auto status = nemi_game_fdg_actor_run(args, cfg.tickRate, rawText(args.loadFile), rawText(args.saveFile),
+        MatchCallback{error, [&](fl_str saved) -> int64_t {
+            std::string why;
+            if (!args.loadFile.empty() && !sim.deserialize(copyText(saved), &why)) throw std::runtime_error(why);
+            return sim.tick();
+        }, -1},
+        MatchCallback{error, [&] {
+            auto state = sim.serialize();
+            check = std::make_unique<Verification>(cfg);
+            check->other.setup(data.rules, data.map);
+            actor::host(check->other).setContentReader(reader);
+            if (!check->other.deserialize(state)) return false;
+            sim.saveState(check->snapshot);
+            return true;
+        }},
+        MatchCallback{error, [&](bool other) -> int64_t {
+            auto& target = other ? check->other : sim;
+            target.step();
+            return target.tick();
+        }, -1},
+        MatchCallback{error, [&] {
+            sim.loadState(check->snapshot);
+            check.reset();
+            return true;
+        }},
+        MatchCallback{error, [&] { bytes = sim.serialize(); return rawText(bytes); }},
+        MatchCallback{error, [&] { return sim.result(); }},
+        MatchCallback{error, [&](bool other) { return (other ? check->other : sim).checksum(); }}, &text);
+    if (error) std::rethrow_exception(error);
+    if (status) throw std::runtime_error(nemi_game_fdg_error());
+    std::printf("%.*s\n", int(text.len), text.ptr);
+    return 0;
 }

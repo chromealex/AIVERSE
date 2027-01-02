@@ -1,0 +1,47 @@
+// The .ai file is an ordered JSON object. The controller host owns its
+// opaque archive bytes. Only standalone controllers expose continuations.
+// GPU-TWIN and SIMD exempt for serial file and seat archive handling.
+use encoding
+use game_data as data
+
+struct Seat { raw, extra:str }
+
+fn put(doc:data.Node,slot:int,raw,extra:str) {
+	data.put(doc,str(slot),data.text_of(encoding.hex(raw)))
+	if extra!="" { data.put(doc,"continuation."+str(slot),data.text_of(encoding.hex(extra))) }
+}
+
+fn read(doc:data.Node,slot:int,extensions:bool) -> Seat! {
+	let text = data.text_in(doc,str(slot),"")
+	if text=="" { return Seat {raw:"",extra:""} }
+	let raw = encoding.from_hex(text)??""
+	if raw=="" { fail($"Load failed: bot {slot} encoding") }
+	var extra = ""
+	if extensions {
+		let key = "continuation."+str(slot)
+		if data.has_name(doc,key) {
+			extra = encoding.from_hex(data.text_in(doc,key,""))??""
+			if extra=="" { fail($"Load failed: bot {slot} encoding") }
+		}
+	}
+	return Seat {raw,extra}
+}
+
+fn archive(slots:[long],states:[str]) -> str {
+	let doc = data.new_object()
+	for i in 0..len(slots) { put(doc,int(slots[i]),states[i],"") }
+	return data.indented(doc,2)
+}
+
+// Parse failures propagate to the native exception handler. Seat errors
+// are ordinary stdout diagnostics, in player order even for mixed errors.
+fn restore(text:str,slots:[long],apply:fn(int,str)->bool) -> str! {
+	let doc = data.parse(text)?
+	for i in 0..len(slots) {
+		let slot = int(slots[i])
+		if let seat = read(doc,slot,false) {
+			if seat.raw!=""&&!apply(i,seat.raw) { return $"Load failed: bot {slot} state" }
+		} else why { return why }
+	}
+	return ""
+}

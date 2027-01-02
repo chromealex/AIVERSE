@@ -1,0 +1,163 @@
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/rule_api as rules
+use game/traffic as tr
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use game/vec
+
+const MAP = @"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""hero"",""owner"":1,""pos"":[6,6]},{""type"":""hero"",""owner"":2,""pos"":[13,13]},{""type"":""sedan"",""owner"":0,""pos"":[6,7]},{""type"":""sedan"",""owner"":0,""pos"":[6,5]}],""decks"":[{""id"":""over"",""width"":2,""path"":[[2,7,0],[10,7,4],[12,7,0]]}],""tiles"":{""rows"":["".......RR......."","".......RR......."","".......RR......."","".......RR......."","".......RR......."","".......RR......."","".......RR......."",""RRRRRRRRRRRRRRRR"",""RRRRRRRRRRRRRRRR"","".......RR......."","".......RR......."","".......RR......."","".......RR......."","".......RR......."","".......RR......."","".......RR.......""]}}"
+const RULES = @"{""types"":{""hero"":{""health"":{""max"":100},""move"":{""speed"":4,""radius"":0.3}},""sedan"":{""health"":{""max"":400},""move"":{""speed"":0,""radius"":0.5}}},""victory"":{""mode"":""survive"",""seconds"":600},""topDown"":{""heroes"":[""hero""]},""driving"":{""metersPerCell"":4,""vehicles"":{""sedan"":{""length"":1.1,""width"":0.5}}},""traffic"":{""roads"":{""tiles"":""R""},""cars"":{""types"":[""sedan""],""max"":2},""signals"":{""green"":2,""offset"":""none""}},""objectDeformation"":true,""resources"":{""gold"":{""kind"":""stock"",""start"":0}}}"
+
+fn _match() -> setup.Played! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	return setup.begin(w)?
+}
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin modifiers read crossroads and ignore stale units under native Income" {
+	let h=_hook(@"function tick(s)
+		if game.traffic_light(0,0)~=nil then error('outside') end
+		if not game.traffic_light(7,7,'x') or not game.traffic_light(7,7,'z') then error('light') end
+		if game.traffic_light(7,6)~=game.traffic_light(7,6,'z') then error('axis') end
+		local gang,history=game.traffic_gang()
+		if gang~=nil or history.robberies~=0 or history.caught~=0 or history.loot~=0 then error('gang') end
+		if game.traffic_clock()~=nil or game.traffic_citizen(0)~=nil or game.traffic_kind(0)~=nil then error('citizen') end
+		if #game.traffic_incidents()~=0 or game.traffic_report('crime',2,3)~=nil then error('witness') end
+		if game.set_speed_modifier(nil,false) or game.set_upgrade_modifier(nil,3) then error('stale') end
+		if game.tick()%game.tick_rate()==0 then
+			for _,p in ipairs(game.players()) do
+				if game.player_alive(p) then game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+			end
+		end
+	end")?
+	let m=_match()?
+	h.fields={"resource":0,"amount":327680}
+	for i in 0..42 { m.g.tick=i; twin.tick(h,m.g) }
+	if h.errors!=0 { fail(h.last) }
+}
+
+test "twin modifiers publish validated controls and merge traffic reports" {
+	let h=_hook(@"function tick(s)
+		local e=game.units({owner=1})[1]
+		if not game.set_speed_modifier(e,2,3) or game.stat(e,'speed')~=fx(18) then error('speed') end
+		if not game.set_send_gate(e,0,false) or not game.set_damage_taken(e,0) then error('gate') end
+		if not game.set_defeat_guard(1,true) or not game.set_garrison_growth(e,2,2147483648) then error('growth') end
+		if not game.set_upgrade_modifier(e,{type='sedan',time=2,refuse=true}) then error('upgrade') end
+		if not game.set_deformation(e,{columns=4,points={{x=1,dy=2},{z=3}}}) then error('shape') end
+		if not game.set_deformation(e,{rows=9,byHealth=true}) then error('patch') end
+		local a=game.traffic_report('injured',2,3,e)
+		local b=game.traffic_report('injured',2,3)
+		local list=game.traffic_incidents()
+		if a==nil or a~=b or #list~=1 or list[1].id~=a or list[1].fatal~=false then error('merge') end
+		if list[1].kind~='injured' or list[1].state~='open' or list[1].x~=fx(2) then error('incident') end
+	end")?
+	let m=_match()?
+	let g=m.g
+	let e=m.placed[0]
+	twin.tick(h,g)
+	if h.errors!=0 { fail(h.last) }
+	assert pools.get(g.send_gate,e).refuse_incoming==1&&pools.get(g.damage_taken,e).mul==num.zero()
+	assert pools.get(g.garrison_growth_mod,e).cap==2147483647
+	let mod=pools.get(g.upgrade_modifier,e)
+	assert mod.cost==num.one()&&mod.replace_type==rules.unit_type(g,"sedan")&&mod.refuse==1
+	let bad=_hook("function tick(s) game.set_deformation(game.units()[1],{rows=8,points={{radius=0}}}) end")?
+	twin.tick(bad,g)
+	assert bad.errors==1
+	let shape=pairs.the(pools.get(g.object_deformation,e).shape)
+	assert shape.columns==4&&shape.rows==9&&shape.by_health&&len(shape.points)==2
+	assert shape.points[0].dy==num.of(2)&&shape.points[1].dy==num.one()
+	let clear=_hook(@"function tick(s)
+		local e=game.units({owner=1})[1]
+		game.set_speed_modifier(e)
+		game.set_send_gate(e)
+		game.set_damage_taken(e)
+		game.set_defeat_guard(1,false)
+		game.set_garrison_growth(e,nil,false)
+		game.set_upgrade_modifier(e,nil)
+		if select('#',game.set_deformation(e,nil))~=0 then error('clear') end
+	end")?
+	twin.tick(clear,g)
+	if clear.errors!=0 { fail(clear.last) }
+	assert !pools.has(g.speed_modifier,e)&&!pools.has(g.send_gate,e)&&!pools.has(g.damage_taken,e)
+	assert !pools.has(g.garrison_growth_mod,e)&&!pools.has(g.upgrade_modifier,e)&&!pools.has(g.object_deformation,e)
+	assert !pools.has(g.defeat_guard,g.side_roster.by_slot[1])
+}
+
+test "twin modifiers expose car commute work shift and active gang" {
+	let m=_match()?
+	let t=tr.traffic_data_of(m.g)
+	let st=pairs.the(m.g.traffic_store)
+	let p=t.rules.population
+	p.count_=1
+	p.start_minute=480
+	p.day_ticks=1440
+	push(p.kinds,tr.TrafficPlaceKind {id:"shop",lives:1,jobs:1,children:0,live_within:0,shifts:[pairs.Pair {a:480,b:1020}]})
+	push(t.places,tr.TrafficPlace {kind:len(p.kinds)-1,pos:vec.V2 {x:num.one(),y:num.of(4)},cell:0,object:pools.nobody(),stop:-1,piece:-1,dir:0,along:num.zero()})
+	let car=tr.new_traffic_car()
+	car.e=m.placed[2]
+	car.citizen=len(st.citizens)
+	car.kind=tr.TRAFFIC_EMERGENCY
+	pools.put(m.g.traffic_car,car.e,car)
+	let citizen=tr.new_traffic_citizen()
+	citizen.work=len(t.places)-1
+	citizen.state=tr.CITIZEN_TO_WORK
+	citizen.commute=1
+	citizen.leg=4
+	push(st.citizens,citizen)
+	st.gang.target_=citizen.work
+	st.gang.state=4
+	st.gang.car=car.e
+	push(st.gang.members,0)
+	let h=_hook(@"function tick(s)
+		local e=game.units({type='sedan'})[1]
+		local c=game.traffic_citizen(e)
+		if game.traffic_kind(e)~='emergency' or c.state~='to_work' or c.commute~='car' or c.leg~='drive' then error('travel') end
+		if c.work.kind~='shop' or c.work.open or c.shift.from~=fx(8) or c.shift.to~=fx(17) then error('work') end
+		local gang,stats=game.traffic_gang()
+		if gang.state~='rob' or gang.car~=e or gang.size~=1 or game.traffic_clock()~=fx(8) then error('gang') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+}
+
+test "twin modifiers reject invalid controls and handle disabled traffic" {
+	let m=setup.begin(setup._small(@"{""size"":[8,8],""players"":[{}]}"))?
+	let h=_hook(@"function tick(s)
+		if game.traffic_light(1,1)~=nil or game.traffic_report('wreck',1,1)~=nil or #game.traffic_incidents()~=0 then error('traffic') end
+		if select('#',game.traffic_gang())~=1 then error('arity') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	let active=_match()?
+	for expr in ["game.set_deformation(e)","game.set_deformation(e,{rows=1})","game.set_deformation(e,{byHealth=0})",
+		"game.set_deformation(e,{points={1}})","game.set_damage_taken(e,-1)","game.set_garrison_growth(e,1,fx(2))",
+		"game.set_upgrade_modifier(e,{cost=-1})","game.set_upgrade_modifier(e,{type='absent'})","game.set_defeat_guard(0,true)",
+		"game.traffic_report('other',1,1)","game.traffic_light(true,1)"] {
+		let bad=_hook("function tick(s) local e=game.units()[1] "+expr+" end")?
+		twin.tick(bad,active.g)
+		assert bad.errors==1
+	}
+}
+
+test "twin modifiers inherit recipes without enabling collision for a mesh or ground sprite" {
+	let w=setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""mesh"",""owner"":1,""pos"":[2,2]},{""type"":""flat"",""owner"":1,""pos"":[4,4]}]}")
+	w.rules=@"{""types"":{""mesh"":{""view"":{""deformation"":{""collision"":false,""columns"":6,""points"":[{""dy"":2}]}}},""flat"":{""view"":{""sprite"":{""mode"":""ground"",""deformation"":{""columns"":7}}}}}}"
+	let m=setup.begin(w)?
+	let h=_hook(@"function tick(s)
+		game.set_deformation(game.units({type='mesh'})[1],{rows=3})
+		game.set_deformation(game.units({type='flat'})[1],{points={{dy=1}}})
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	let contacts=pairs.the(m.g.deformation_contacts)
+	assert !contacts.types[0].enabled&&!contacts.types[1].enabled
+	let mesh=pairs.the(pools.get(m.g.object_deformation,m.placed[0]).shape)
+	let flat=pairs.the(pools.get(m.g.object_deformation,m.placed[1]).shape)
+	assert mesh.rows==3&&mesh.columns==6&&len(mesh.points)==1&&mesh.points[0].dy==num.of(2)
+	assert flat.columns==7&&flat.points[0].x==num.ratio(1,2)
+}

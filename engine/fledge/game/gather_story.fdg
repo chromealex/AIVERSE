@@ -1,0 +1,517 @@
+// CommunityStory.h. The gather owner projects deposits from SimEvents,
+// then this independent cursor records them in original event order. Story
+// and dialogue use the same grants and action stamps as other commands.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/ai_llm_bridge as llm
+use game/ai_policy_parts as policy
+use game/gather_journal as journal
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools
+use memories
+use mind_plans as mind
+use mind_turns as turns
+use small_talk as talk
+use story_scenes as scenes
+use tales
+
+const STORY_CREDITS = 16514
+const DIALOGUE_CREDITS = 256
+const _MAX: u64 = 9223372036854775807
+
+// The caller obtains these observations from the current community.
+// Trust is the best live contact from agent 0 to 1, -1 if absent. Agent 0
+// supplies the knowledge, personality and memory. Disclosure is the
+// intersection of its share mask and the listener's receive mask.
+struct Context {
+	worker: fn(pools.Entity) -> bool
+	leader: bool
+	trust: int
+	knowledge, disclosure: u64
+	participants, fresh, idle: bool
+	traits: [u16]
+	own, head: [u64]
+	limits: [u32]
+	episodes: [memories.MindEpisode]
+}
+
+struct Proposal {
+	status, target: int
+	rule, work, score: long
+	event, subject, object, id: u64
+}
+
+struct History {
+	cursor: long
+	initialized: bool
+	big: [u64]
+	mid: [u32]
+	events: [tales.MindEvent]
+	attempts: [u32]
+	tried: [u64]
+	proposal: Proposal
+	observed, revision: u64
+	tick: long
+	sampled: bool
+}
+
+struct Dialogue {
+	listener: ecs.Entity
+	tick: long
+	revision, conversation, turn: u64
+	sampled: bool
+	status: int
+	choice, topics: u64
+	score, work: long
+}
+
+struct Runtime {
+	planner: mind.Planner
+	base: ecs.Entity
+	agents: [pools.Entity]
+	defs: journal.Definitions
+	histories: world.Pool[History]
+	journals: world.Pool[journal.Journal]
+	dialogues: world.Pool[Dialogue]
+	advice: Advice?
+}
+
+fn _proposal() -> Proposal = Proposal { status: 0, target: 0, rule: 0, work: 0, score: 0, event: 0, subject: 0, object: 0, id: 0 }
+fn _history() -> History = History {
+	cursor: 0, initialized: false, big: [0, 0], mid: [0, 0, 0, 0, 0], events: [], attempts: [], tried: [],
+	proposal: _proposal(), observed: 0, revision: 0, tick: 0, sampled: false
+}
+fn _dialogue() -> Dialogue = Dialogue {
+	listener: ecs.nobody(), tick: 0, revision: 0, conversation: 0, turn: 0, sampled: false,
+	status: 0, choice: 0, topics: 0, score: 0, work: 0
+}
+
+fn _valid(h: History) -> bool {
+	let p = h.proposal
+	if !tales.sound(h.big, h.mid, h.events, h.attempts, h.tried)||!h.initialized&&h.cursor!=0||p.status>tales.CHOSEN||p.target>1 { return false }
+	if p.work>2000000||p.score< -1003000||p.score>1003000||h.revision>h.big[0] { return false }
+	if !h.sampled&&(h.observed!=0||h.revision!=0||h.tick!=0||p.status!=tales.INVALID||p.work!=0) { return false }
+	if p.status==tales.CHOSEN { return p.rule!=0&&p.event!=0&&p.event<=h.big[1]&&p.subject!=0&&p.id!=0&&p.id<=_MAX }
+	return p.rule==0&&p.event==0&&p.subject==0&&p.object==0&&p.id==0&&p.score==0
+}
+
+fn _history_part(a: ar.Archive, old: History) -> History {
+	let h = a.writing ? old : _history()
+	h.cursor = ar.wide(a, h.cursor, 4)
+	h.initialized = ar.flag(a, h.initialized)
+	h.big[0] = ar.unsigned(a, h.big[0])
+	h.big[1] = ar.unsigned(a, h.big[1])
+	h.mid[4] = ar.wide(a, h.mid[4], 4)
+	let n = ar.count(a, len(h.events), 34)
+	if !a.ok||n>tales.EVENTS {
+		a.ok = false
+		return h
+	}
+	let empty = tales.MindEvent { id: 0, subject: 0, object: 0, tick: 0, kind: 0, intensity: 0 }
+	for i in 0..n {
+		let row = a.writing ? h.events[i] : empty
+		let id = ar.unsigned(a, row.id)
+		let subject = ar.unsigned(a, row.subject)
+		let object = ar.unsigned(a, row.object)
+		let tick = ar.wide(a, row.tick, 4)
+		let kind = ar.wide(a, row.kind, 4)
+		let intensity = ar.wide(a, row.intensity, 2)
+		if !a.writing { push(h.events, tales.MindEvent { id, subject, object, tick, kind, intensity }) }
+	}
+	let count = ar.count(a, len(h.tried)/2, 16)
+	if !a.ok||count>tales.RULES {
+		a.ok = false
+		return h
+	}
+	if !a.writing {
+		h.attempts = array(4*count, 0)
+		h.tried = array(2*count, 0)
+	}
+	for i in 0..count {
+		h.attempts[4*i] = ar.wide(a, h.attempts[4*i], 4)
+		h.attempts[4*i+1] = ar.wide(a, h.attempts[4*i+1], 4)
+		h.tried[2*i+1] = ar.unsigned(a, h.tried[2*i+1])
+	}
+	let p = h.proposal
+	p.status = int(ar.wide(a, p.status, 1))
+	p.rule = ar.wide(a, p.rule, 4)
+	p.work = ar.wide(a, p.work, 4)
+	p.event = ar.unsigned(a, p.event)
+	p.subject = ar.unsigned(a, p.subject)
+	p.object = ar.unsigned(a, p.object)
+	p.id = ar.unsigned(a, p.id)
+	p.target = int(ar.wide(a, p.target, 1))
+	p.score = ar.wide(a, p.score, 8)
+	h.observed = ar.unsigned(a, h.observed)
+	h.revision = ar.unsigned(a, h.revision)
+	h.tick = ar.wide(a, h.tick, 4)
+	h.sampled = ar.flag(a, h.sampled)
+	if !_valid(h) { a.ok = false }
+	return h
+}
+
+fn _valid_dialogue(d: Dialogue) -> bool {
+	if d.status>talk.CHOSEN||d.work>131072||d.choice>_MAX||d.score< -1020000||d.score>1020000 { return false }
+	if !d.sampled {
+		return d.listener.index<0&&d.tick==0&&d.revision==0&&d.conversation==0&&d.turn==0&&d.status==talk.INVALID&&d.choice==0&&d.topics==0&&d.score==0&&d.work==0
+	}
+	if d.listener.index<0||d.conversation==0||d.turn==0 { return false }
+	return d.status==talk.CHOSEN ? d.choice!=0 : d.choice==0&&d.topics==0&&d.score==0
+}
+
+fn _dialogue_part(a: ar.Archive, old: Dialogue) -> Dialogue {
+	let d = a.writing ? old : _dialogue()
+	d.listener = ar.entity(a, d.listener)
+	d.tick = ar.wide(a, d.tick, 4)
+	d.revision = ar.unsigned(a, d.revision)
+	d.conversation = ar.unsigned(a, d.conversation)
+	d.turn = ar.unsigned(a, d.turn)
+	d.sampled = ar.flag(a, d.sampled)
+	d.status = int(ar.wide(a, d.status, 1))
+	d.choice = ar.unsigned(a, d.choice)
+	d.topics = ar.unsigned(a, d.topics)
+	d.score = ar.wide(a, d.score, 8)
+	d.work = ar.wide(a, d.work, 4)
+	if !_valid_dialogue(d) { a.ok = false }
+	return d
+}
+
+fn _load_fault(r: Runtime) -> str {
+	if !world.alive(r.planner.turns.world.entities, r.base) { return "" }
+	let i = world.row(r.journals, r.base)
+	if i<0||scenes.state_fault(r.defs.world, r.defs.limits, r.journals.data[i].scene)!="" { return "Community narrative state invalid" }
+	return ""
+}
+
+fn install(m: run.Run, p: mind.Planner, base: pools.Entity, agents: [pools.Entity]) -> Runtime! {
+	let caps = p.turns.budget.settings
+	if caps[2+turns.STORY]<STORY_CREDITS||caps[2+turns.DIALOGUE]<DIALOGUE_CREDITS { fail("gatherLab.community: Story and Dialogue caps insufficient") }
+	if len(agents)!=3 { fail("Community demo requires three workers and 1-16 slots") }
+	let defs = journal.definitions()
+	let state = journal.begin(defs)?
+	let w = m.g.world
+	let r = Runtime {
+		planner: p, base: pools.in_world(base), agents: copy(agents), defs,
+		histories: world.member(w), journals: world.member(w), dialogues: world.member(w), advice:none
+	}
+	policy.save_pool(m.g, m.parts, "ai.story.opportunity", r.histories, _history(), _history_part)
+	policy.save_pool(m.g, m.parts, "demo.ai.community.story", r.journals, journal.blank(), journal.part)
+	policy.save_pool(m.g, m.parts, "ai.dialogue.proposal", r.dialogues, _dialogue(), _dialogue_part)
+	kept.validator(m.parts, "demo.ai.community.story", () => _load_fault(r))
+	world.put(r.histories, r.base, _history())
+	world.put(r.journals, r.base, state)
+	for actor in agents { world.put(r.dialogues, pools.in_world(actor), _dialogue()) }
+	return r
+}
+
+// Ordinals index the entire validated event stream, before filtering the
+// deposits. Empty ticks advance the cursor without changing the history.
+fn collect(r: Runtime, now: long, ordinals: [int], actors: [pools.Entity]) -> bool {
+	let i = world.row(r.histories, r.base)
+	if i<0||len(ordinals)!=len(actors)||len(actors)>tales.EVENTS { return false }
+	let h = r.histories.data[i]
+	if !_valid(h)||h.initialized&&now<=h.cursor { return false }
+	let batch: [tales.MindEvent] = []
+	for k in 0..len(actors) {
+		let ordinal = ordinals[k]
+		if ordinal<0||ordinal>=4096||!any(r.agents, a => a==actors[k]) { return false }
+		let id = (u64(now)<<32)+u64(ordinal+1)
+		push(batch, tales.MindEvent { id, subject: pools.packed(actors[k]), object: turns.packed(r.base), tick: now, kind: 1, intensity: 1000 })
+	}
+	world.changes(r.histories, i)
+	let drop = tales.note(h.big, h.mid, h.events, h.attempts, h.tried, h.big[0], batch, now)
+	if drop<0 { return false }
+	if drop>0 { h.events = h.events[drop..] }
+	for e in batch { push(h.events, e) }
+	h.initialized = true
+	h.cursor = now
+	return true
+}
+
+fn _fresh(h: History, now: long) -> bool = len(h.events)>0&&h.events[len(h.events)-1].tick==now
+
+fn sample(r: Runtime, now: long, leader: bool) {
+	let i = world.row(r.histories, r.base)
+	let j = world.row(r.journals, r.base)
+	let thinkers = r.planner.turns.thinkers
+	let k = world.row(thinkers, r.base)
+	if i<0||j<0||k<0||!leader||!_fresh(r.histories.data[i], now) { return }
+	let state = r.journals.data[j]
+	if len(state.log.quests)>0&&(!journal.completed(state)||state.scene.begun!=0) { return }
+	world.put(thinkers, r.base, turns.MindThinker { revision: u64(now+1), channels: thinkers.data[k].channels, seen: now })
+}
+
+fn pending(r: Runtime, actor: pools.Entity, ctx: Context) -> bool {
+	let i = world.row(r.journals, r.base)
+	if i<0||actor!=r.agents[0]||!ctx.participants||ctx.trust<0 { return false }
+	let s = r.journals.data[i].scene
+	let worker = ctx.worker
+	return s.inside&&s.node==1&&worker(actor)&&worker(r.agents[1])
+}
+
+fn _admit(r: Runtime, h: History, ctx: Context, now, at: long) -> long {
+	let e = h.events[int(at)]
+	let worker = ctx.worker
+	return e.object==turns.packed(r.base)&&e.tick==now&&worker(pools.unpacked(e.subject)) ? 0 : tales.DENIED
+}
+
+fn _choose(r: Runtime, h: History, ctx: Context, now: long, missing: bool) -> Proposal {
+	// Native AiStoryRule: one trigger kind, ten million tick window, default
+	// cooldown. Starting the quest requires two deposits by the same worker.
+	let ids: [u32] = array(14, 0)
+	ids[0] = missing ? 1 : 2
+	ids[1] = 1
+	ids[3] = 10000000
+	ids[4] = 600
+	let small: [i16] = array(28, 0)
+	small[10] = missing ? 2 : 1
+	small[12] = missing ? 1 : 0
+	let out: [long] = [0, 0, 0, 0]
+	let p = _proposal()
+	p.status = tales.choose(h.big, h.mid, h.events, h.attempts, h.tried, ids, array(14, 0), small, [0, 0, 0, 0, 1, 0, 0], false, [], [], [], now, STORY_CREDITS, at => _admit(r, h, ctx, now, at), out)
+	if p.status!=tales.INVALID { p.work = out[3] }
+	if p.status==tales.CHOSEN {
+		let e = h.events[int(out[1])]
+		p.rule = ids[0]
+		p.event = e.id
+		p.subject = e.subject
+		p.object = e.object
+		p.id = 1
+		p.target = missing ? 1 : 0
+		p.score = out[2]
+	}
+	return p
+}
+
+fn _commit(r: Runtime, h: History, ctx: Context, s: scenes.StoryState, orders: [long], commands: [scenes.StoryCommand]) -> bool {
+	let p = h.proposal
+	let at = tales.tried_it(h.big, h.mid, h.events, h.attempts, h.tried, h.revision, p.rule, p.event, p.subject, p.object, h.tick)
+	if at<0 { return false }
+	if at>=1000 {
+		let i = at-1000
+		for k in 0..4 { insert(h.attempts, 4*i+k, k==0 ? p.rule : k==1 ? h.tick : 0) }
+		insert(h.tried, 2*i, 0)
+		insert(h.tried, 2*i+1, p.event)
+	}
+	let worker = ctx.worker
+	if !ctx.leader||!worker(pools.unpacked(p.subject))||p.object!=turns.packed(r.base) { return false }
+	if p.rule==1&&p.target==1 {
+		push(orders, 0)
+		push(orders, 1)
+		push(orders, 0)
+		return true
+	}
+	if p.rule!=2||p.target!=0||s.inside||s.command>=_MAX { return false }
+	push(commands, scenes.StoryCommand { id: s.command+1, kind: 0, value: 1 })
+	return true
+}
+
+fn _offer(r: Runtime, h: History, j: journal.Journal, ctx: Context, now: long, orders: [long], commands: [scenes.StoryCommand]) {
+	let t = r.planner.turns
+	let at = turns.seen_now(t, r.base, now)
+	if at<0||!ctx.leader||!_fresh(h, now) { return }
+	let missing = len(j.log.quests)==0
+	let worker = ctx.worker
+	if !missing&&(!journal.completed(j)||j.scene.begun!=0||!worker(r.agents[0])||!worker(r.agents[1])||ctx.trust<0) { return }
+	if !turns.use_turn(t, r.base, now, turns.STORY, STORY_CREDITS) { return }
+	h.proposal = _choose(r, h, ctx, now, missing)
+	h.observed = t.thinkers.data[at].revision
+	h.revision = h.big[0]
+	h.tick = now
+	h.sampled = true
+	let gate = world.row(r.planner.gates, r.base)
+	if gate>=0&&h.proposal.status==tales.CHOSEN&&turns.thought(t, r.base, now, turns.STORY) {
+		turns.attempt(r.planner.gates, gate, turns.STORY, u64(h.proposal.rule), now, h.observed, () => _commit(r, h, ctx, j.scene, orders, commands))
+	}
+}
+
+// CommunityStory.h. Both advice purposes share one bridge on the first
+// worker. The review itself has one persistent bit and never retries.
+const DIALOGUE_CATALOG: u64 = 0x434f4d4d4c4c4d31
+struct Advice {
+	bridge: llm.Runtime
+	ticks: long
+	attempted: world.Pool[bool]
+}
+
+fn _attempted_part(a: ar.Archive, x: bool) -> bool = ar.flag(a,x)
+
+fn enable_advice(r: Runtime, m: run.Run, bridge: llm.Runtime, ticks: long) {
+	if ticks==0 { return }
+	let attempted: world.Pool[bool] = world.member(m.g.world)
+	policy.save_pool(m.g,m.parts,"demo.ai.community.llm-dialogue",attempted,false,_attempted_part)
+	world.put(attempted,pools.in_world(r.agents[0]),false)
+	r.advice = Advice { bridge,ticks,attempted }
+}
+
+fn awaiting(r: Runtime) -> bool {
+	if let a = r.advice {
+		if let b = llm.state(a.bridge,r.agents[0]) { return llm.pending(b)&&b.request.purpose==llm.DIALOGUE }
+	}
+	return false
+}
+
+// Only trust, sociability and allowed firsthand success counts enter the
+// vocabulary. The depot identity stays in routing metadata.
+fn _snapshot(r: Runtime, ctx: Context, s: scenes.StoryState, revision: u64) -> llm.Request? {
+	if turns.packed(r.base)==0||!pending(r,r.agents[0],ctx)||len(ctx.traits)<2||len(ctx.head)<5||len(ctx.limits)<3 { return none }
+	if !memories.sound(ctx.head,ctx.limits,ctx.episodes,len(ctx.episodes)) { return none }
+	let facts = [llm.Fact { key:1,value:ctx.trust },llm.Fact { key:2,value:int(ctx.traits[1]) }]
+	let options: [long] = [1]
+	let available = scenes.choices(r.defs.world,s)
+	let allowed = ctx.knowledge&ctx.disclosure
+	for node in 1..3 {
+		if ctx.trust<500||allowed>>(node-1)&1==0||!contains(available,long(node+1)) { continue }
+		push(options,node+1)
+		var count = 0
+		for e in ctx.episodes {
+			if e.origin==0&&e.subject==u64(node)&&e.topic==1 { count++ }
+		}
+		push(facts,llm.Fact { key:node+2,value:count })
+	}
+	return llm.Request {
+		id:0,revision,scope:turns.packed(r.base),catalog:DIALOGUE_CATALOG,issued:0,expires:0,purpose:llm.DIALOGUE,facts,options
+	}
+}
+
+fn _matches(r: Runtime, ctx: Context, s: scenes.StoryState, q: llm.Request) -> bool {
+	let t = r.planner.turns
+	let i = world.row(t.thinkers,pools.in_world(r.agents[0]))
+	if i<0||t.thinkers.data[i].revision!=q.revision { return false }
+	if let snapshot = _snapshot(r,ctx,s,q.revision) { return llm.matches(q,snapshot) }
+	return false
+}
+
+// -1 waits without consuming a dialogue grant. Zero means local scoring.
+fn _preference(r: Runtime, a: Advice, ctx: Context, s: scenes.StoryState, now: long, revision: u64) -> long {
+	let actor = r.agents[0]
+	let i = world.row(a.attempted,pools.in_world(actor))
+	if i<0 { return 0 }
+	if let b = llm.state(a.bridge,actor) {
+		if llm.pending(b) {
+			let q = b.request
+			if q.purpose!=llm.DIALOGUE||now>=q.expires||!_matches(r,ctx,s,q) {
+				llm.cancel(a.bridge,actor)
+				return 0
+			}
+			if b.phase==llm.WAITING { return -1 }
+			if let id = llm.consume(a.bridge,actor,q.scope,q.catalog,
+				(request,choice)=>_matches(r,ctx,s,request)&&(choice==0||contains(request.options,choice))) { return id }
+			llm.cancel(a.bridge,actor)
+			return 0
+		}
+		if a.attempted.data[i]||b.last_request>=_MAX||a.ticks>turns.NEVER-now { return 0 }
+		if let q = _snapshot(r,ctx,s,revision) {
+			if len(q.options)<2 { return 0 }
+			world.changes(a.attempted,i)
+			a.attempted.data[i] = true
+			q.id = b.last_request+1
+			q.issued = now
+			q.expires = now+a.ticks
+			if llm.request(a.bridge,actor,q,a.ticks,request=>_matches(r,ctx,s,request)) { return -1 }
+		}
+	}
+	return 0
+}
+
+// Scene 1 has exactly three choices. small_talk reads the packed option
+// columns: either acknowledge unconditionally or disclose one known topic.
+fn _line(r: Runtime, s: scenes.StoryState, ctx: Context, now: long, revision: u64, preference: long) -> Dialogue {
+	let d = _dialogue()
+	d.listener = pools.in_world(r.agents[1])
+	d.tick = now
+	d.revision = revision
+	d.conversation = u64(s.begun)
+	d.turn = s.command
+	d.sampled = true
+	let available = scenes.choices(r.defs.world, s)
+	let ids: [u64] = array(3*talk.LINE, 0)
+	let words = array(6*talk.LINE, 0)
+	let topics: [u32] = array(6*talk.LINE, 0)
+	let weights: [i16] = array(12*talk.LINE, 0)
+	for i in 0..3 {
+		let k = i*talk.LINE
+		ids[k] = u64(i+1)
+		weights[4*k+32] = contains(available, long(i+1)) ? 1 : 0
+		if i+1==preference { words[2*k+8] = 10000 }
+		if i==0 { continue }
+		ids[k+1] = u64(1)<<(i-1)
+		ids[k+2] = ids[k+1]
+		weights[4*k+14] = 500
+		words[2*k+8] += 100
+		weights[4*k+23] = 100 // sociability
+	}
+	let big: [u64] = [d.conversation, d.turn, turns.packed(d.listener), ctx.knowledge, ctx.disclosure]
+	let small: [u16] = array(23, 0)
+	small[20] = ctx.trust
+	small[21] = 500
+	let out: [long] = [0, 0, 0]
+	let person = len(ctx.traits)>=24&&len(ctx.own)>=5
+	let recalls = len(ctx.head)>=5&&len(ctx.limits)>=3
+	d.status = talk.choose(big, small, person, ctx.traits, ctx.own, recalls, ctx.head, ctx.limits, ctx.episodes, ids, words, topics, weights, u64(now), DIALOGUE_CREDITS, out)
+	if d.status!=talk.INVALID { d.work = out[2] }
+	if d.status==talk.CHOSEN {
+		let k = int(out[0])*talk.LINE
+		d.choice = ids[k]
+		d.topics = ids[k+2]
+		d.score = out[1]
+	}
+	return d
+}
+
+fn _reply(r: Runtime, s: scenes.StoryState, d: Dialogue, ctx: Context, commands: [scenes.StoryCommand]) -> bool {
+	if !pending(r, r.agents[0], ctx)||d.topics&~ctx.disclosure!=0||s.command!=d.turn||u64(s.begun)!=d.conversation { return false }
+	if !contains(scenes.choices(r.defs.world, s), long(d.choice)) { return false }
+	push(commands, scenes.StoryCommand { id: s.command+1, kind: 2, value: long(d.choice) })
+	return true
+}
+
+fn _speak(r: Runtime, s: scenes.StoryState, ctx: Context, now: long, commands: [scenes.StoryCommand]) {
+	if !ctx.fresh||!ctx.idle||ctx.trust>1000||s.command==0||s.command>=_MAX||!pending(r, r.agents[0], ctx) { return }
+	let t = r.planner.turns
+	let speaker = pools.in_world(r.agents[0])
+	let listener = pools.in_world(r.agents[1])
+	let i = turns.seen_now(t, speaker, now)
+	if i<0||ecs.same(speaker, listener)||!world.alive(t.world.entities, listener)||turns.packed(listener)==0||!world.has(r.dialogues, speaker) { return }
+	var preference: long = 0
+	if let a = r.advice {
+		preference = _preference(r,a,ctx,s,now,t.thinkers.data[i].revision)
+		if preference<0 { return }
+	}
+	if !turns.use_turn(t, speaker, now, turns.DIALOGUE, DIALOGUE_CREDITS) { return }
+	let d = _line(r, s, ctx, now, t.thinkers.data[i].revision, preference)
+	world.put(r.dialogues, speaker, d)
+	let gate = world.row(r.planner.gates, speaker)
+	if gate>=0&&d.status==talk.CHOSEN&&d.topics&~ctx.knowledge==0&&turns.thought(t, speaker, now, turns.DIALOGUE) {
+		turns.attempt(r.planner.gates, gate, turns.DIALOGUE, d.choice, now, d.revision, () => _reply(r, s, d, ctx, commands))
+	}
+}
+
+// Run after grant allocation and only while the depot remains live.
+// Decide what already counted before generating this tick's commands.
+fn advance(r: Runtime, now: long, ctx: Context) -> bool {
+	let i = world.row(r.histories, r.base)
+	let j = world.row(r.journals, r.base)
+	if i<0||j<0 { return true }
+	let h = r.histories.data[i]
+	let state = r.journals.data[j]
+	if state.started&&now<=state.tick { return false }
+	let orders: [long] = []
+	let deposits: [long] = []
+	let commands: [scenes.StoryCommand] = []
+	if journal.active(state) {
+		for e in h.events {
+			if e.tick==now&&e.kind==1&&e.object==turns.packed(r.base) {
+				push(deposits, 1)
+				push(deposits, 1)
+			}
+		}
+	}
+	world.changes(r.histories, i)
+	_offer(r, h, state, ctx, now, orders, commands)
+	_speak(r, state.scene, ctx, now, commands)
+	world.changes(r.journals, j)
+	return journal.step(r.defs, state, now, orders, deposits, commands)
+}

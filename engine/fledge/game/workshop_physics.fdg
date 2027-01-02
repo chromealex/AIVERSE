@@ -1,0 +1,311 @@
+// PhysicsBindings.h and PhysicsActions.h. Only the controlling entity owns
+// the link. GameCore retains the transform, route and collision decisions.
+// GPU-TWIN and SIMD exempt for sparse, ordered commands and status leases.
+// magnets, resonance and umbra own the numeric work and their GPU twins.
+use game/archive as ar
+use game/command
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/map_grid as grid
+use game/match_run as run
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/units
+use game/vec
+use game/workshop_fields as fields
+use magnets
+use real
+use resonance
+use space
+use umbra
+
+struct Resonator { natural, width, damping, threshold: num.Num }
+struct Projection { points: [num.Num] }
+struct Grip { target: pools.Entity, player: int, held: bool }
+struct Pin { target: pools.Entity, player: int }
+struct Drive { frequency, level: num.Num, rises: long, player: int }
+struct Runtime {
+	m: run.Run
+	magnets_: pools.Pool[magnets.Magnet[num.Num]]
+	resonators: pools.Pool[Resonator]
+	projections: pools.Pool[Projection]
+	grips: pools.Pool[Grip]
+	pins: pools.Pool[Pin]
+	drives: pools.Pool[Drive]
+}
+
+fn _magnet() -> magnets.Magnet[num.Num] = magnets.Magnet { pole:0,answer:num.zero(),reach:num.one(),strongest:num.one() }
+fn _resonator() -> Resonator = Resonator { natural:num.zero(),width:num.zero(),damping:num.zero(),threshold:num.zero() }
+fn _projection() -> Projection = Projection { points:array(13,num.zero()) }
+fn _grip() -> Grip = Grip { target:pools.nobody(),player:0,held:false }
+fn _pin() -> Pin = Pin { target:pools.nobody(),player:0 }
+fn _drive() -> Drive = Drive { frequency:num.zero(),level:num.zero(),rises:0,player:0 }
+
+fn _pulse(r: Resonator, d: Drive) -> [num.Num] =
+	[d.frequency,d.player!=0 ? num.one() : num.zero(),r.natural,r.width,r.damping,r.threshold,d.level]
+
+fn _magnet_part(a: ar.Archive, x: magnets.Magnet[num.Num]) -> magnets.Magnet[num.Num] {
+	let pole = ar.small(a,x.pole&255,1)
+	let answer = ar.number(a,x.answer)
+	let reach = ar.number(a,x.reach)
+	let strongest = ar.number(a,x.strongest)
+	let m = magnets.Magnet { pole:pole==255 ? -1 : pole,answer,reach,strongest }
+	if !a.writing&&!magnets.sound(m) { ar.fail(a) }
+	return m
+}
+fn _resonator_part(a: ar.Archive, x: Resonator) -> Resonator {
+	let natural = ar.number(a,x.natural)
+	let width = ar.number(a,x.width)
+	let damping = ar.number(a,x.damping)
+	let r = Resonator { natural,width,damping,threshold:ar.number(a,x.threshold) }
+	if !a.writing&&!resonance.sound(_pulse(r,_drive())) { ar.fail(a) }
+	return r
+}
+fn _projection_part(a: ar.Archive, x: Projection) -> Projection {
+	let p = a.writing ? x : _projection()
+	for i in 0..13 { p.points[i] = ar.number(a,x.points[i]) }
+	if !a.writing&&!umbra.shadow(p.points,array(6,num.zero())) { ar.fail(a) }
+	return p
+}
+fn _grip_part(a: ar.Archive, x: Grip) -> Grip {
+	let target = ar.entity(a,x.target)
+	let player = ar.small(a,x.player,1)
+	let held = ar.flag(a,x.held)
+	if !a.writing&&((target.index!=pools.NONE)!=(player!=0)||held&&player==0) { ar.fail(a) }
+	return Grip { target,player,held }
+}
+fn _pin_part(a: ar.Archive, x: Pin) -> Pin {
+	let target = ar.entity(a,x.target)
+	let player = ar.small(a,x.player,1)
+	if !a.writing&&(target.index!=pools.NONE)!=(player!=0) { ar.fail(a) }
+	return Pin { target,player }
+}
+fn _drive_part(a: ar.Archive, x: Drive) -> Drive {
+	let frequency = ar.number(a,x.frequency)
+	let level = ar.number(a,x.level)
+	let rises = ar.half(a,x.rises)
+	let player = ar.small(a,x.player,1)
+	if !a.writing&&(!real.in_range(frequency,num.zero(),num.of(20000))||!real.in_range(level,num.zero(),num.one())||
+		(frequency>num.zero())!=(player!=0)) { ar.fail(a) }
+	return Drive { frequency,level,rises,player }
+}
+
+// The same component can occur on several objects. Register at the first
+// valid binding and keep an earlier value when a binding repeats.
+fn _attach[T](m: run.Run, pool: pools.Pool[T], e: pools.Entity, value: T, id: str, io: fn(ar.Archive,T)->T) {
+	if len(pool.owner)==0 {
+		push(m.g.world.leave,i=>pools.drop_index(pool,i))
+		kept.component(m.parts,m.g.living,pool,id,1,io)
+	}
+	if !pools.has(pool,e) { pools.put(pool,e,value) }
+}
+
+fn install(m: run.Run, bindings: [fields.Binding]) -> Runtime! {
+	let r = Runtime {
+		m,magnets_:pools.pool(_magnet),resonators:pools.pool(_resonator),projections:pools.pool(_projection),
+		grips:pools.pool(_grip),pins:pools.pool(_pin),drives:pools.pool(_drive)
+	}
+	for b in bindings {
+		let e = b.e
+		if !pools.alive(m.g.living,e)||!fields.valid(b) { continue }
+		let v = b.values
+		if b.id=="Polaris" {
+			let x = magnets.Magnet { pole:int(v[0]),answer:num.ratio(v[1],100),reach:num.ratio(v[2],100),strongest:num.of(v[3]) }
+			_attach(m,r.magnets_,e,x,"polaris.magnet",_magnet_part)
+		} else if b.id=="Resonance" {
+			let x = Resonator { natural:num.of(v[0]),width:num.of(v[1]),damping:num.ratio(v[2],100),threshold:num.ratio(v[3],100) }
+			_attach(m,r.resonators,e,x,"resonance.resonator",_resonator_part)
+		} else if b.id=="Umbra" {
+			let y = num.ratio(v[2],100)
+			let h = num.ratio(v[3],100)
+			let z = num.zero()
+			let x = Projection { points:[num.ratio(v[0],100),num.ratio(v[1],100),z,-h,y,-h,h,y,-h,z,y,h,z] }
+			_attach(m,r.projections,e,x,"umbra.projection",_projection_part)
+		}
+	}
+	return r
+}
+
+fn _bounded(x: num.Num) -> bool = real.in_range(x,num.of(-100000),num.of(100000))
+fn _pos(g: game.Game, e: pools.Entity) -> vec.V3 = pools.get(g.transform,e).pos
+fn available(g: game.Game, e: pools.Entity, player: int) -> bool {
+	if player<=0||!pools.has(g.owner,e)||pools.get(g.owner,e).player!=player||!pools.has(g.unit,e)||!pools.has(g.transform,e) { return false }
+	let u = pools.get(g.unit,e)
+	let p = _pos(g,e)
+	let blocked = unit.UNIT_OFF_MAP|unit.UNIT_HIDDEN|unit.UNIT_IN_TRANSIT|unit.UNIT_UNDER_CONSTRUCTION|unit.UNIT_DISABLED
+	return u.hp>num.zero()&&(u.flags&blocked)==0&&_bounded(p.x)&&_bounded(p.y)&&_bounded(p.z)
+}
+fn _mobile(g: game.Game, e,target: pools.Entity, player: int) -> bool =
+	e!=target&&available(g,target,player)&&pools.has(g.mobile,target)&&pools.has(g.buffs,target)&&!pools.has(g.lane_walker,target)&&
+	(pools.get(g.unit,target).flags&(unit.UNIT_POSSESSED|unit.UNIT_FOLLOWER))==0
+
+fn _attraction(r: Runtime, e,target: pools.Entity) -> vec.V3 {
+	let g = r.m.g
+	if pools.has(r.magnets_,e)&&pools.has(r.magnets_,target) {
+		let a = pools.get(r.magnets_,e)
+		let gap = _pos(g,e)-_pos(g,target)
+		if a.pole!=0 {
+			if let pair = magnets.pair(pools.get(r.magnets_,target),a,space.Three { x:gap.x,y:gap.y,z:gap.z }) {
+				let force = magnets.force(pair)
+				return vec.V3 { x:force.x,y:force.y,z:force.z }
+			}
+		}
+	}
+	return vec.new_v3()
+}
+
+fn _supported(r: Runtime, e,target: pools.Entity) -> bool {
+	let g = r.m.g
+	if !pools.has(r.projections,e) { return false }
+	let points = pools.get(r.projections,e).points
+	let local = _pos(g,target)-_pos(g,e)
+	let t = pools.get(g.unit,target).type_
+	let types = core.rules(g).types
+	if t<0||t>=len(types)||num.size(local.y-points[12])>num.ratio(1,2) { return false }
+	let shape = array(15,num.zero())
+	if !umbra.shadow(points,shape) { return false }
+	for i in 0..6 { shape[i+6] = shape[i] }
+	shape[12] = local.x
+	shape[13] = local.z
+	shape[14] = types[t].radius
+	return umbra.carried(shape,array(2,num.zero()))
+}
+
+fn action(r: Runtime, id: str, c: command.Command) -> bool {
+	let g = r.m.g
+	if len(c.units)!=1||c.tick!=g.tick||c.point!=vec.new_v3() { return false }
+	let e = c.units[0]
+	let target = c.target_
+	if !available(g,e,c.player) { return false }
+	if id=="resonance_drive"||id=="resonance_stop" {
+		if !pools.has(r.drives,e)||!pools.has(r.resonators,e)||target.index!=pools.NONE { return false }
+		let d = pools.get(r.drives,e)
+		if d.player!=0&&d.player!=c.player { return false }
+		if id=="resonance_drive" {
+			if len(c.args_)!=1||c.args_[0]<1||c.args_[0]>20000 { return false }
+			d.frequency = num.of(c.args_[0])
+			d.player = c.player
+		} else {
+			if len(c.args_)!=0||d.player==0 { return false }
+			d.frequency = num.zero()
+			d.player = 0
+		}
+		return true
+	}
+	if len(c.args_)!=0 { return false }
+	if id=="polaris_release"||id=="umbra_release" {
+		if target.index!=pools.NONE { return false }
+		if id=="polaris_release" {
+			if !pools.has(r.grips,e)||pools.get(r.grips,e).player!=c.player { return false }
+			pools.put(r.grips,e,_grip())
+		} else {
+			if !pools.has(r.pins,e)||pools.get(r.pins,e).player!=c.player { return false }
+			pools.put(r.pins,e,_pin())
+		}
+		return true
+	}
+	if id!="polaris_engage"&&id!="umbra_pin" { return false }
+	if !_mobile(g,e,target,c.player)||any(r.grips.data,x=>x.target==target)||any(r.pins.data,x=>x.target==target) { return false }
+	if g.state==none||core.state(g).grid.surf!=none { return false }
+	if id=="polaris_engage" {
+		let motion = pools.get(g.mobile,target)
+		if !pools.has(r.grips,e)||pools.get(r.grips,e).player!=0||motion.moving||motion.path_wait!=0||
+			core.rules(g).movement.async_paths||vec.ground(_attraction(r,e,target))==vec.new_v2() { return false }
+		pools.put(r.grips,e,Grip { target,player:c.player,held:false })
+	} else {
+		if !pools.has(r.pins,e)||pools.get(r.pins,e).player!=0||!_supported(r,e,target) { return false }
+		pools.put(r.pins,e,Pin { target,player:c.player })
+	}
+	return true
+}
+
+fn _hold(g: game.Game, target: pools.Entity) {
+	let b = pools.get(g.buffs,target)
+	if g.tick<4294967295 { b.stun_until = max(b.stun_until,g.tick+1) }
+}
+fn _guide(r: Runtime, e: pools.Entity, grip: Grip) -> bool {
+	let g = r.m.g
+	let target = grip.target
+	if !available(g,e,grip.player)||!_mobile(g,e,target,grip.player) { return false }
+	let force = _attraction(r,e,target)
+	let planar = vec.ground(force)
+	if planar==vec.new_v2() { return false }
+	let delta = vec.ground(_pos(g,e)-_pos(g,target))
+	if vec.dot2(planar,delta)>num.zero()&&vec.length2(delta)<=num.one() {
+		grip.held = true
+		_hold(g,target)
+		return true
+	}
+	let motion = pools.get(g.mobile,target)
+	let length = vec.length2(planar)
+	if motion.moving||motion.path_wait!=0||length<=num.zero() { return false }
+	grip.held = false
+	let distance = num.least(num.one(),length*g.dt)
+	let goal = _pos(g,target)+vec.V3 { x:force.x,y:num.zero(),z:force.z }/length*distance
+	let map_ = core.state(g).grid
+	if !grid.inside(map_,grid.cell_x(map_,goal.x),grid.cell_y(map_,goal.z)) { return false }
+	units.move_to(g,target,goal,num.zero())
+	return true
+}
+
+fn _step(r: Runtime) {
+	let g = r.m.g
+	for i in 0..len(r.drives.owner) {
+		let d = r.drives.data[i]
+		if d.player==0&&d.level<=num.zero() { continue }
+		let e = r.drives.owner[i]
+		if !pools.has(r.resonators,e)||d.player!=0&&!available(g,e,d.player) {
+			r.drives.data[i] = _drive()
+			continue
+		}
+		let pulse = _pulse(pools.get(r.resonators,e),d)
+		let crossed = resonance.swung(pulse)
+		d.level = pulse[6]
+		if crossed {
+			if d.rises<4294967295 { d.rises++ }
+			if let m = pools.find(r.magnets_,e) { m.pole = -m.pole }
+		}
+	}
+	for i in 0..len(r.pins.owner) {
+		let pin = r.pins.data[i]
+		if pin.player==0 { continue }
+		let e = r.pins.owner[i]
+		if available(g,e,pin.player)&&_mobile(g,e,pin.target,pin.player)&&_supported(r,e,pin.target) {
+			_hold(g,pin.target)
+		} else { r.pins.data[i] = _pin() }
+	}
+	for i in 0..len(r.grips.owner) {
+		let grip = r.grips.data[i]
+		if grip.player!=0&&!_guide(r,r.grips.owner[i],grip) { r.grips.data[i] = _grip() }
+	}
+}
+
+fn _finish(r: Runtime) {
+	let g = r.m.g
+	for grip in r.grips.data {
+		if grip.player!=0&&!grip.held&&pools.alive(g.living,grip.target) { units.stop_moving(g,grip.target) }
+	}
+}
+
+fn actions(r: Runtime, bindings: [fields.Binding]) -> ! {
+	let m = r.m
+	for b in bindings {
+		let e = b.e
+		if !pools.alive(m.g.living,e) { continue }
+		if b.id=="Polaris"&&pools.has(r.magnets_,e) { _attach(m,r.grips,e,_grip(),"polaris.grip",_grip_part) }
+		if b.id=="Resonance"&&pools.has(r.resonators,e) { _attach(m,r.drives,e,_drive(),"resonance.drive",_drive_part) }
+		if b.id=="Umbra"&&pools.has(r.projections,e) { _attach(m,r.pins,e,_pin(),"umbra.hold",_pin_part) }
+	}
+	if len(r.grips.owner)+len(r.drives.owner)+len(r.pins.owner)==0 { return }
+	for i in 0..len(m.systems) {
+		if m.systems[i].name!="movement" { continue }
+		insert(m.systems,i,run.System { access:none, name:"project.physics.prepare",always:false,run:g=>_step(r) })
+		if len(r.grips.owner)>0 {
+			insert(m.systems,i+2,run.System { access:none, name:"project.physics.finish",always:false,run:g=>_finish(r) })
+		}
+		return
+	}
+	fail("Project physics requires GameCore movement")
+}

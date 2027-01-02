@@ -1,10 +1,11 @@
-// What units see on planets (engine/fledge/planet_sight.fdg behind engine/game/Vision.cpp): hills, undug rock and walls that change while units move, also over
+// What units see on planets (engine/fledge/planet_sight.fdg via game/vision.fdg): hills, undug rock and walls that change while units move, also over
 // the edges of the cube. The digests are those of the C++ before. Prints times with an argument.
 #include "by_order.h"
 #include "engine/core/Hash.h"
 #include "engine/core/Random.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/GameState.h"
+#include "engine/game/fledge/MatchSession.h"
 #include "engine/sim/Simulation.h"
 #include <chrono>
 #include <cstdio>
@@ -13,7 +14,6 @@
 #include <vector>
 
 using namespace nemi;
-namespace nemi::game { void sysVision(Simulation& sim); }
 namespace {
 std::string number(uint32_t v) { return std::to_string(v); }
 std::string bodyOf(Random& r, const char* id, int side, int radius, bool rock) {
@@ -81,7 +81,7 @@ uint64_t play(bool sight, uint64_t seed) {
     Hasher all;
     for (int t = 0; t < 40; ++t) {
         if (t % 3 == 0) change(*sim, r, t % 2);
-        game::sysVision(*sim);
+        game::runMatchSystem(*sim, game::MatchSystem::Vision);
         for (size_t p = 1; p < game::sideCount<game::SideVision>(sim->world()); ++p) {
             for (const uint8_t v : game::sideOf<game::SideVision>(sim->world(), p).cells) all.u32(v);
             for (const int32_t c : game::sideOf<game::SideVisibleCells>(sim->world(), p).cells) all.i32(c);
@@ -89,6 +89,7 @@ uint64_t play(bool sight, uint64_t seed) {
     }
     return all.value();
 }
+// Measure the whole match handoff and vision pass at tick zero. Only step() advances the clock.
 void times() {
     for (int sight = 0; sight < 2; ++sight)
         for (int what = 0; what < 3; ++what) {
@@ -98,7 +99,7 @@ void times() {
             for (int t = 0; t < 40; ++t) {
                 if (what) change(*sim, r, what == 2);
                 const auto from = std::chrono::steady_clock::now();
-                game::sysVision(*sim);
+                game::runMatchSystem(*sim, game::MatchSystem::Vision);
                 if (t > 1) sum += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count();
             }
             std::printf("%s, %-12s %8.1f us\n", sight ? "sight" : "hills", what == 0 ? "nothing" : what == 1 ? "units" : "ground too", sum / 38);

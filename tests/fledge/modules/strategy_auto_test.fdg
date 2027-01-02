@@ -1,0 +1,42 @@
+use game/command
+use game/match_run as run
+use game/match_setup as setup
+use project_native
+
+fn _match(modules:str) -> run.Run! {
+	let wish = setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}")
+	wish.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":["+modules+"]}"
+	wish.seed = 3
+	wish.delay = 0
+	let played = setup.begin(wish)?
+	return played.run
+}
+
+test "strategy v4 activates through nativeModules only and respects project replacement" {
+	let plain = _match("")?
+	assert len(plain.g.core.native.entries)==0&&len(plain.project_parts.all)==0
+	let item = @"{""id"":""strategy_demo"",""command"":32768,""config"":{""rate"":1}}"
+	if !project_native.handles("strategy_demo") {
+		if let _ = _match(item) { assert false } else why { assert contains(why,"not compiled into this build") }
+		return
+	}
+	let active = _match(item)?
+	assert len(active.g.core.native.entries)==1
+	let e = active.g.core.native.entries[0]
+	assert e.id=="strategy_demo"&&e.version==4&&e.command==32768
+	assert any(active.systems,t=>t.name=="native.strategy_demo")
+	assert !any(active.systems,t=>t.name=="native.library_demo")
+	let c = command.new_command()
+	c.player = 2
+	c.type_ = 32768
+	c.seq = 1
+	c.param = 1
+	assert run.submit(active,c)==0&&run.step(active)
+	let bytes = run.write(active)
+	let restored = _match(item)?
+	assert run.read(restored,bytes)==""
+	assert run.step(restored)&&run.step(active)&&run.checksum(restored)==run.checksum(active)
+	assert run.step(plain)&&len(plain.g.core.native.entries)==0
+	if let _ = _match(@"{""id"":""strategy_demo"",""config"":{""rate"":0}}") { assert false }
+	else why { assert contains(why,"strategy_demo.rate: expected 1..1000") }
+}

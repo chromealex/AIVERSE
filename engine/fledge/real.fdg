@@ -95,8 +95,11 @@ impl Real for Fix {
 	fn float(a: Fix) -> f64 = f64(a.raw)/65536.0
 	fn read(a: Fix, s: [u8], from, end: int) -> Fix? {
 		let d = _digits(s, from, end, 9)?
-		if d.large>=140737488355327.0 { return none }
-		let raw = d.whole*65536+(d.rest*65536+d.scale/2)/d.scale
+		// Fixed::parse rejects only a fraction that would carry past INT64_MAX.
+		if d.large>140737488355327.0 { return none }
+		let fraction = (d.rest*65536+d.scale/2)/d.scale
+		if d.whole==140737488355327&&fraction==65536 { return none }
+		let raw = d.whole*65536+fraction
 		return Fix { raw: d.below ? -raw : raw }
 	}
 	fn sine(a: Fix) -> Fix = Fix { raw: _wave(a.raw) }
@@ -137,13 +140,15 @@ fn _digits(s: [u8], from, end, most: int) -> _Digits? {
 	let below = from<end&&s[from]=='-'
 	let first = below||from<end&&s[from]=='+' ? from+1 : from
 	var i = first
+	while i<end&&s[i]=='0' { i++ }
+	let significant = i
 	var whole: long = 0
-	while i<end&&i<first+18&&s[i]>='0'&&s[i]<='9' {
+	while i<end&&i<significant+18&&s[i]>='0'&&s[i]<='9' {
 		whole = whole*10+(int(s[i])-'0')
 		i++
 	}
 	var large = f64(whole)
-	if i==first+18 { // too many for a long: once more from the start, as C++ counted them
+	if i>=significant+17 { // FloatReal accumulates long literals in double, one digit at a time
 		large = 0.0
 		i = first
 		while i<end&&s[i]>='0'&&s[i]<='9' {

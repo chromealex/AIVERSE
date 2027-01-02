@@ -1,0 +1,19 @@
+// apps/headless/main.cpp attachScriptLog. Serial console output is exempt from SIMD and GPU-TWIN.
+use game/rule_scripts as scripts
+use game/match_run as sim
+
+fn _emit(lines:[str], quiet, live:bool, e:scripts.Said) {
+	if quiet&&!e.wrong { return }
+	let error = e.wrong ? " error" : ""
+	let when = live ? $" t={e.tick}" : ""
+	push(lines, $"[script{error}{when}] {e.text}")
+}
+
+fn listen(s:scripts.Scripts, quiet:bool, lines:[str]) {
+	for e in s.said { _emit(lines,quiet,false,e) }
+	s.listen = e => _emit(lines,quiet,true,e)
+}
+
+fn attach(r:sim.Run, quiet:bool, lines:[str]) {
+	if let s=scripts.of(r.g) { listen(s,quiet,lines) }
+}

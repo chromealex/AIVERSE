@@ -1,0 +1,41 @@
+// NativeLua.cpp pushCommand, flattened for a script callback. Packing one
+// command in order and checking its declarations are SIMD/GPU-TWIN exempt.
+use game/command
+use game/num
+use game/pools
+
+const TICK: int = 1
+const DIRECT: int = 2
+const SCRIPTED: int = 4
+const FILTER: int = 8
+
+fn validate(mask:int,filter_declared,script_host:bool) -> ! {
+	if mask==0||(mask&(TICK|DIRECT|SCRIPTED|FILTER))!=mask { fail("invalid script hook mask") }
+	if (mask&FILTER)!=0&&!filter_declared {
+		fail("filter_command: the C++ module does not declare this hook in hooks(), the engine never calls it")
+	}
+	if (mask&SCRIPTED)!=0&&!script_host { fail("missing script host") }
+}
+
+// Keep the full bit pattern of packed entities, including high generations.
+// Both array lengths precede their contents. The recipient owns its copy.
+fn words(c:command.Command) -> [long] {
+	let units = len(c.units)
+	let args = len(c.args_)
+	let out = array(12+units+args,long(0))
+	out[0] = c.type_
+	out[1] = c.player
+	out[2] = c.param
+	out[3] = c.flags
+	out[4] = c.tick
+	out[5] = c.seq
+	out[6] = unchecked(long(pools.packed(c.target_)))
+	out[7] = num.steps(c.point.x)
+	out[8] = num.steps(c.point.y)
+	out[9] = num.steps(c.point.z)
+	out[10] = units
+	out[11] = args
+	for i in 0..units { out[12+i] = unchecked(long(pools.packed(c.units[i]))) }
+	for i in 0..args { out[12+units+i] = c.args_[i] }
+	return out
+}

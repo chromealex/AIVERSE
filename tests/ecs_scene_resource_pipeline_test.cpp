@@ -1,4 +1,4 @@
-#include "engine/scene/SceneResourcePipeline.h"
+#include "engine/scene/SceneResourceBackend.h"
 #include "tests/AlwaysCheck.h"
 #include <atomic>
 #include <chrono>
@@ -12,19 +12,6 @@
 using namespace nemi;
 namespace sc = nemi::scene;
 
-static const char* kPersistent = R"json({
- "version":1,"id":"scenes/global",
- "dependencies":["render/shared"],"objects":[]})json";
-static const char* kVillage = R"json({
- "version":1,"id":"scenes/village",
- "dependencies":["collision/village","render/shared"],"objects":[]})json";
-static const char* kLake = R"json({
- "version":1,"id":"scenes/lake",
- "dependencies":["render/shared","water/lake"],"objects":[]})json";
-static const char* kUnknown = R"json({
- "version":1,"id":"scenes/unknown",
- "dependencies":["render/not-catalogued"],"objects":[]})json";
-
 template<class F>
 static void until(F condition) {
     const auto deadline = std::chrono::steady_clock::now()+std::chrono::seconds(5);
@@ -34,9 +21,10 @@ static void until(F condition) {
     }
     NEMI_TEST_CHECK(false && "timed out waiting for scene resource fixture");
 }
-static void testPipeline() {
+static void testBackendWorkerAndOwnerHooks() {
     const auto owner=std::this_thread::get_id();
-    std::map<std::string, int> prepared, published, retired;
+    std::atomic<int> prepared=0;
+    std::map<std::string, int> published, retired;
     sc::SceneResourceBackend resources({
         .stagingBytes=64, .residentBytes=96, .maxConcurrent=2, .maxEntries=64
     });
@@ -44,7 +32,7 @@ static void testPipeline() {
         sc::SceneResourceHooks hooks;
         hooks.prepare = [&,owner](const std::string& key,std::string&) {
             NEMI_TEST_CHECK(std::this_thread::get_id()!=owner);
-            // Each request is prepared once in this fixture.
+            ++prepared;
             return std::static_pointer_cast<void>(
                 std::make_shared<std::string>(key));
         };
@@ -76,129 +64,67 @@ static void testPipeline() {
     NEMI_TEST_CHECK(!resources.define("render/shared",
         {sc::SceneResourceKind::Render,32,32,16}));
 
-    World w;
-    const auto files=std::make_shared<const std::map<std::string,std::string>>(
-        std::map<std::string,std::string>{
-          {"scenes/global",kPersistent},{"scenes/village",kVillage},
-          {"scenes/lake",kLake},{"scenes/unknown",kUnknown}
-        });
-    sc::SceneLoadCoordinator loader(
-        w,
-        [files](const std::string& key,std::string& output,std::string& error) {
-            const auto it=files->find(key);
-            if(it==files->end()) { error="missing manifest";return false; }
-            output=it->second;
-            return true;
-        },
-        resources.coordinatorAdapter(),
-        {});
-    sc::SceneResourcePipeline pipeline(loader,resources);
-    sc::SceneRuntime scenes(w);
-
-    const auto global=pipeline.request("scenes/global",sc::LoadMode::Additive,true);
-    const auto village=pipeline.request("scenes/village");
-    NEMI_TEST_CHECK(global.valid()&&village.valid());
-    NEMI_TEST_CHECK(scenes.record(global.scene)->phase==sc::ScenePhase::Loading);
-    NEMI_TEST_CHECK(!pipeline.commit(global)); // Must not commit before publication.
-    // Bounded publication: one 16-byte estimated upload per frame.
+    const auto adapter=resources.coordinatorAdapter();
+    std::string error;
+    NEMI_TEST_CHECK(!resources.pin("render/not-catalogued",&error));
+    NEMI_TEST_CHECK(error=="missing scene resource catalog entry: render/not-catalogued");
+    NEMI_TEST_CHECK(resources.phase("render/not-catalogued")==sc::SceneResourcePhase::Unknown);
+    NEMI_TEST_CHECK(resources.pin("render/shared"));
+    NEMI_TEST_CHECK(resources.pin("render/shared"));
+    NEMI_TEST_CHECK(resources.pin("collision/village"));
+    NEMI_TEST_CHECK(resources.pinCount("render/shared")==2);
     until([&]{
-        pipeline.poll(2,1,16);
-        return pipeline.ready(global) && pipeline.ready(village);
+        resources.poll(2);
+        return resources.status().prepared==2;
     });
-    auto stat=resources.status();
-    NEMI_TEST_CHECK(stat.stagingReserved==0 && stat.residentReserved==64);
-    NEMI_TEST_CHECK(published["render/shared"]==1);
-    NEMI_TEST_CHECK(published["collision/village"]==1);
-    NEMI_TEST_CHECK(pipeline.commit(global));
-    NEMI_TEST_CHECK(pipeline.commit(village));
-    NEMI_TEST_CHECK(scenes.count()==2);
-    NEMI_TEST_CHECK(resources.leaseCount("render/shared")==1);
-    NEMI_TEST_CHECK(loader.resourceRefCount("render/shared")==2);
-    NEMI_TEST_CHECK(resources.pinCount("render/shared")==0);
-
-    // Invalid resource catalog key rejects the new transition without
-    // destroying existing active scenes.
-    const auto unknown=pipeline.request("scenes/unknown",sc::LoadMode::Replace);
-    until([&]{
-        pipeline.poll(2,2,64);
-        return !pipeline.error(unknown).empty();
-    });
-    NEMI_TEST_CHECK(!pipeline.commit(unknown));
-    NEMI_TEST_CHECK(scenes.record(village.scene)!=nullptr);
-    NEMI_TEST_CHECK(pipeline.cancel(unknown));
-
-    // Replacement keeps the persistent scene, and retains its shared GPU
-    // dependency through lease refcounts while collision is retired.
-    const auto lake=pipeline.request("scenes/lake",sc::LoadMode::Replace);
-    until([&]{
-        pipeline.poll(2,1,16);
-        return pipeline.ready(lake);
-    });
-    NEMI_TEST_CHECK(resources.leaseCount("render/shared")==1);
-    NEMI_TEST_CHECK(loader.resourceRefCount("render/shared")==2);
-    NEMI_TEST_CHECK(pipeline.commit(lake));
-    NEMI_TEST_CHECK(scenes.record(village.scene)==nullptr);
-    NEMI_TEST_CHECK(scenes.record(global.scene)!=nullptr);
-    NEMI_TEST_CHECK(retired["collision/village"]==1);
-    NEMI_TEST_CHECK(resources.leaseCount("render/shared")==1);
-    NEMI_TEST_CHECK(loader.resourceRefCount("render/shared")==2);
-    NEMI_TEST_CHECK(resources.status().residentReserved==64);
-
-    // Restore a World snapshot: ECS entities/registry are restored, not
-    // re-created. Rollback diffs residency: scenes still Active in the
-    // restored World keep their leases (no restream); only the scene that
-    // the rollback removed releases its private dependency.
-    w.enableCowSnapshots(true);
-    World before=w;
-    const auto villageAgain=pipeline.request("scenes/village");
-    until([&]{
-        pipeline.poll(2,2,64);
-        return pipeline.ready(villageAgain);
-    });
-    NEMI_TEST_CHECK(pipeline.commit(villageAgain));
-    NEMI_TEST_CHECK(scenes.count()==3);
-    NEMI_TEST_CHECK(resources.status().residentReserved==96);
-    World withVillage=w;
-    w.copyFrom(before);
-    pipeline.invalidateAfterRestore();
-    NEMI_TEST_CHECK(resources.status().residentReserved==64);
-    NEMI_TEST_CHECK(retired["collision/village"]==2);
-    NEMI_TEST_CHECK(retired["render/shared"]==0);
-    NEMI_TEST_CHECK(scenes.count()==2);
-    NEMI_TEST_CHECK(pipeline.queueRestoredResidency().empty());
-    NEMI_TEST_CHECK(resources.leaseCount("render/shared")==1);
-    NEMI_TEST_CHECK(loader.resourceRefCount("render/shared")==2);
-
-    // Forward restore to a World where village is Active again: only the
-    // missing scene gets a residency job; shared render stays published.
-    w.copyFrom(withVillage);
-    pipeline.invalidateAfterRestore();
-    NEMI_TEST_CHECK(resources.status().residentReserved==64);
-    auto jobs=pipeline.queueRestoredResidency();
-    NEMI_TEST_CHECK(jobs.size()==1 && jobs[0].scene==villageAgain.scene);
-    until([&]{
-        pipeline.poll(2,2,64);
-        for(const auto& ticket:jobs) if(!pipeline.ready(ticket))return false;
-        return true;
-    });
-    for(const auto& ticket:jobs)
-        NEMI_TEST_CHECK(pipeline.commit(ticket));
-    NEMI_TEST_CHECK(published["render/shared"]==1);
-    NEMI_TEST_CHECK(loader.resourceRefCount("render/shared")==3);
-    NEMI_TEST_CHECK(pipeline.unload(villageAgain.scene));
-    NEMI_TEST_CHECK(retired["collision/village"]==3);
-    NEMI_TEST_CHECK(resources.leaseCount("render/shared")==1);
-    NEMI_TEST_CHECK(loader.resourceRefCount("render/shared")==2);
-    NEMI_TEST_CHECK(scenes.count()==2);
-    NEMI_TEST_CHECK(pipeline.unload(global.scene));
-    NEMI_TEST_CHECK(resources.leaseCount("render/shared")==1);
-    NEMI_TEST_CHECK(loader.resourceRefCount("render/shared")==1);
-    NEMI_TEST_CHECK(pipeline.unload(lake.scene));
-    NEMI_TEST_CHECK(loader.resourceRefCount("render/shared")==0);
+    NEMI_TEST_CHECK(prepared==2 && resources.status().stagingReserved==64);
+    NEMI_TEST_CHECK(!adapter.acquire("render/shared",error));
+    NEMI_TEST_CHECK(error=="scene resource not yet published: render/shared");
     NEMI_TEST_CHECK(resources.leaseCount("render/shared")==0);
-    // Shared render survived both rollbacks: published and retired once.
-    NEMI_TEST_CHECK(retired["render/shared"]==1);
-    NEMI_TEST_CHECK(published["render/shared"]==1);
+    // Each publication consumes one operation and 16 bytes of bandwidth.
+    NEMI_TEST_CHECK(resources.publish(2,16)==1);
+    NEMI_TEST_CHECK(resources.status().residentReserved==32 && resources.status().stagingReserved==32);
+    NEMI_TEST_CHECK(!resources.ready({"render/shared","collision/village"}));
+    NEMI_TEST_CHECK(resources.publish(1,16)==1);
+    NEMI_TEST_CHECK(resources.ready({"render/shared","collision/village"}));
+    NEMI_TEST_CHECK(resources.status().residentReserved==64 && resources.status().stagingReserved==0);
+    NEMI_TEST_CHECK(published["render/shared"]==1 && published["collision/village"]==1);
+    error.clear();
+    NEMI_TEST_CHECK(adapter.acquire("render/shared",error));
+    resources.unpin("render/shared");
+    resources.unpin("render/shared");
+    NEMI_TEST_CHECK(resources.pinCount("render/shared")==0 && resources.leaseCount("render/shared")==1);
+    NEMI_TEST_CHECK(adapter.acquire("collision/village",error));
+    resources.unpin("collision/village");
+
+    // Keep the shared lease while retiring and reloading the private dependency.
+    NEMI_TEST_CHECK(resources.pin("water/lake"));
+    until([&]{
+        resources.update(2,1,16);
+        return resources.ready({"water/lake"});
+    });
+    NEMI_TEST_CHECK(adapter.acquire("water/lake",error));
+    resources.unpin("water/lake");
+    NEMI_TEST_CHECK(resources.status().residentReserved==96 && published["water/lake"]==1);
+    for(int i=1;i<=3;++i) {
+        adapter.release("collision/village");
+        NEMI_TEST_CHECK(retired["collision/village"]==i && published["collision/village"]==i);
+        NEMI_TEST_CHECK(resources.status().residentReserved==64);
+        NEMI_TEST_CHECK(resources.leaseCount("render/shared")==1 && retired["render/shared"]==0);
+        if(i==3) break;
+        NEMI_TEST_CHECK(resources.pin("collision/village"));
+        until([&]{
+            resources.update(2,1,16);
+            return resources.ready({"collision/village"});
+        });
+        NEMI_TEST_CHECK(adapter.acquire("collision/village",error));
+        resources.unpin("collision/village");
+    }
+    adapter.release("water/lake");
+    adapter.release("render/shared");
+    NEMI_TEST_CHECK(prepared==5 && retired["water/lake"]==1);
+    NEMI_TEST_CHECK(retired["render/shared"]==1 && published["render/shared"]==1);
+    NEMI_TEST_CHECK(resources.leaseCount("render/shared")==0);
     NEMI_TEST_CHECK(resources.status().residentReserved==0);
     NEMI_TEST_CHECK(resources.status().stagingReserved==0);
     NEMI_TEST_CHECK(resources.status().published==0);
@@ -300,8 +226,8 @@ static void testRepinCancelledEntry() {
 }
 
 int main() {
-    testPipeline();
+    testBackendWorkerAndOwnerHooks();
     testBudgetAndLateCancellation();
     testRepinCancelledEntry();
-    std::cout<<"PASS scene resource pipeline budgets, cross-system leases, replace and rollback\n";
+    std::cout<<"PASS scene resource backend worker and owner hooks, leases, budgets and cancellation\n";
 }

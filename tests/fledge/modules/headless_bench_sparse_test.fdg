@@ -1,0 +1,54 @@
+// apps/headless/main.cpp::benchPaths and benchNav use different attempt budgets.
+use game/headless_bench as bench
+use game/map_grid as grid
+use headless_options as options
+
+fn _sparse()->grid.MapGrid {
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,8,8)
+	// Adjacent ground cells (4,3) and (5,3), row-major indices 28 and 29.
+	for i in 0..64 {
+		if i!=28&&i!=29 { g.flags[i] = 0 }
+	}
+	return g
+}
+
+test "sparse paths preserve the first and second native pair beyond navigation limits" {
+	let a = options.usual("p")
+	a.seed = 7
+	for count in [1,2] {
+		a.bench_paths = count
+		let reply = bench._paths(_sparse(),a)
+		assert reply.code==0
+		// PCG32 with seed 7 accepts (29,28) at attempt 1287, then
+		// (29,29) at attempt 3032. Only the first contributes distance.
+		let lines = split(reply.out,"\n")
+		for i in [1,3,4,5] {
+			assert contains(lines[i],$"{count} queries: found={count} ")
+			assert ends_with(lines[i]," length=1")
+		}
+	}
+}
+
+test "sparse paths retain bounded nav queries and blocked flat failure" {
+	let a = options.usual("p")
+	a.seed = 7
+	a.bench_nav = 1
+	let nav = bench._nav(_sparse(),a)
+	assert nav.code==0&&starts_with(nav.out,"Map 8x8, 0 queries (ground layer)")
+	let g = _sparse()
+	grid.block(g,4,3,2,1,1)
+	a.bench_paths = 1
+	let blocked = bench._paths(g,a)
+	assert blocked.code==1&&blocked.out=="no passable ground"
+}
+
+test "sparse paths consume whole quartets from the original PCG stream" {
+	let g = _sparse()
+	let rng = bench._random(7)
+	let q = bench._flat(g,rng,2,0,0,g.w,g.h,false,0)
+	assert len(q)==2
+	assert grid.cell_of(g,q[0].from)==29&&grid.cell_of(g,q[0].to)==28
+	assert grid.cell_of(g,q[1].from)==29&&grid.cell_of(g,q[1].to)==29
+	assert rng.state[0]==-6488312387245524099
+}

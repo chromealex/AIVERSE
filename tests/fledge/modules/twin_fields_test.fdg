@@ -1,0 +1,98 @@
+use game/headless_cli as cli
+use game/num
+use game/lab_rules
+use game/match_setup as setup
+use game/match_run as run
+use game/rule_scripts as rules
+use game/twin_tick as vm
+use game/twin_syntax as syntax
+use fs
+use match_bytes as bytes
+
+const MAP=@"{""size"":[10,10],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""tree"",""pos"":[4.5,4.5],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES=@"{""victory"":{""mode"":""survive"",""seconds"":600},""scripts"":[""scripts/fire.lua"",""scripts/probe.lua""],""types"":{""pawn"":{""health"":{""max"":40}},""tree"":{""health"":{""max"":20}}},""fields"":{""fire"":{""type"":""int"",""min"":0,""max"":100},""fuel"":{""type"":""int"",""min"":0,""max"":100},""heat"":{""type"":""fixed"",""min"":0,""max"":10,""perPlayer"":true,""resolution"":2}}}"
+const PROBE=@"on(""start"",function()
+  game.log(""fuel"", field.get(""fuel"",4,4), field.get_cell(""fuel"",1,1))
+  game.log(""total"",field.sum(""fuel"",0,0,10,10),field.count(""fuel"",9,9,0,0,1))
+  game.log(""max"",field.max(""fuel"",0,0,10,10))
+  game.log(""outside"", field.cell(""fuel"",-1,-1),field.get(""fuel"",-1,0))
+  game.log(""fixed"",field.set_cell(""heat"",0,0,fx(3,2),1),field.add_cell(""heat"",0,0,2,2),field.get(""heat"",0,0),field.get(""heat"",0,0,1))
+  game.log(""fill"",field.fill_rect(""fire"",0,0,1,1,2),field.fill_circle(""fire"",3,3,2,1,""max""),field.sum(""fire"",0,0,10,10))
+end)
+on(""tick"",function(t) if t==1 then field.set(""fuel"",4,4,0) end end)
+on(""tick"",function(t) if t==3 then game.log(""trees"",state.fire_stats.trees) end end)"
+
+fn _run(probe:str,seconds:str) -> cli.Reply! {
+	let path="legacy_lab/scripts/fire.lua"
+	let files={
+		"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),
+		"p/a.json":bytes.letters(MAP),
+		"p/scripts/fire.lua":bytes.letters(fs.read(path,0,fs.info(path)?.size)?),
+		"p/scripts/probe.lua":bytes.letters(probe)}
+	return cli.run(["--seed","7","--max-seconds",seconds],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+}
+
+// Native GameCore with the original fire.lua and a second independent
+// handler. The pair cannot select the hash-pinned six-script Lab binding.
+test "project field API runs fire.lua, threshold events and sustained reporting" {
+	let r=_run(PROBE,"61")?
+	if r.code!=0 { fail(r.error+r.out) }
+	for line in ["[script t=0] fuel 20 8","[script t=0] total 812 100","[script t=0] max 20 4.5 4.5",
+		"[script t=0] outside nil 0","[script t=0] fixed boolean boolean 2 1.5","[script t=0] fill 4 12 20",
+		"[script t=3] trees 1","[script t=1200] fire: burning=16 trees=1",
+		num.FLOAT ? "Checksum: 5a58cc9fde40b1e2" : "Checksum: 462973a2cefc4ca2"] {
+		if !contains(r.out,line) { fail("missing "+line+"\n"+r.out[..min(520,len(r.out))]) }
+	}
+}
+
+const SEARCH=@"on(""start"",function()
+  local info=field.info(""heat"")
+  game.log(table.concat(field.ids(),"",""),info.w,info.h,info.layers,info.type,info.resolution)
+  local function strong(v,x,z) return v>=20 end
+  local t=field.find(""fuel"",strong,{above=1})
+  game.log(""strong"",#t,t[1].v,t[1].cx,t[1].cz)
+  local rows=field.find(""fuel"",{below=12,limit=2,radius=2,x=3,z=3})
+  game.log(""rows"",#rows,rows[1].x,rows[1].z,rows[2].x,rows[2].z)
+  game.log(""empty"",field.fill_rect(""fuel"",-2,-2,-1,-1,50),field.max(""fuel"",99,99,100,100))
+  local get=field.get_cell
+  local field={get=get}
+  game.log(field.get(""fuel"",4,4))
+end)
+on(""tick"",function(t) if t==1 then field.add(""heat"",0,0,1) end end)
+on(""tick"",function(t) if t==2 then field.count(""no"",0,0,2,2,1) end end)
+on(""tick"",function(t) if t==3 then field.find(""fuel"",function() error(""boom"") end) end end)"
+
+test "project field API preserves search order, player layers and error locations" {
+	let r=_run(SEARCH,"1")?
+	if r.code!=0 { fail(r.error+r.out) }
+	for line in ["[script t=0] fire,fuel,heat 5 5 3 fixed 2","[script t=0] strong 1 20 4 4",
+		"[script t=0] rows 2 2.5 1.5 3.5 1.5","[script t=0] empty 0 nil","[script t=0] 20",
+		"[script error t=1] scripts/probe.lua:14: field 'heat' is per player: pass the player slot",
+		"[script error t=2] scripts/probe.lua:15: unknown field 'no' (rules \"fields\" / map \"gridFields\")",
+		"[script error t=3] scripts/probe.lua:16: find predicate: scripts/probe.lua:16: boom"] {
+		if !contains(r.out,line) { fail("missing "+line+"\n"+r.out) }
+	}
+}
+
+test "compiled Lab and NativeLua field API share the grid and fire statistics" {
+	let w=setup._small(MAP)
+	w.rules=replace(RULES,"\"scripts\":[\"scripts/fire.lua\",\"scripts/probe.lua\"],","")
+	let s=rules.scripts()
+	lab_rules.fire(s)
+	w.script=s
+	let m=setup.begin(w)?
+	assert run.step(m.run)
+	let body=@"function tick(s)
+		assert(field.get('fuel',4,4)==20)
+		assert(field.fill_rect('fire',0,0,1,1,2)==4)
+		assert(field.fill_circle('fire',3,3,2,1,'max')==12)
+		assert(field.set('fuel',4,4,0))
+	end"
+	let h=vm.prepare_all(syntax.hooks(body)?,{})?
+	vm.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	for _ in 0..3 { assert run.step(m.run) }
+	lab_rules.report_fire(m.g,rules._event(m.g,"tick"))
+	assert any(s.said,x=>x.text=="fire: burning=16 trees=1")
+}

@@ -543,3 +543,85 @@ test "the first tick that differs" {
 		}
 	}
 }
+
+// Both hosts use the same order, ownership of the first differing label
+// and display limits. Text ranges refer to the original report buffers.
+fn read_problem(fate:int) -> str {
+	let issues=["","not a desync report","unsupported desync report version","corrupt desync report","truncated desync report"]
+	return issues[fate]
+}
+
+fn problem(tick_a,tick_b:long,data_a,data_b,seed_a,seed_b:u64) -> str {
+	if tick_a!=tick_b { return "reports are for different ticks" }
+	if data_a!=data_b { return "reports are for different game data" }
+	if seed_a!=seed_b { return "reports are for different match seeds" }
+	return ""
+}
+
+value struct DesyncLine {
+	a,b:DesyncValue
+	id:u64
+	kind,index,count_a,count_b:int
+	has_value:bool
+}
+
+value struct DesyncChange {
+	line:DesyncLine
+	hash_a,hash_b:u64
+	name,size,label,label_size:int
+	name_b,label_b:bool
+}
+
+fn _empty_value() -> DesyncValue = DesyncValue {bits:0,number:0,label:0,kind:0}
+
+fn changes(a_text:[u8],a:[DesyncPart],a_labels:[DesyncLabel],a_values:[DesyncValue],
+	b_text:[u8],b:[DesyncPart],b_labels:[DesyncLabel],b_values:[DesyncValue],values:bool) -> [DesyncChange] {
+	let found:[DesyncFound] = array(len(a)+len(b),DesyncFound {a:0,b:0,number:0})
+	let count = differences(a_text,a,a_labels,a_values,b_text,b,b_labels,b_values,values,found)
+	let blank = DesyncLine {id:0,kind:0,index:0,count_a:0,count_b:0,has_value:false,a:_empty_value(),b:_empty_value()}
+	let out = array(count,DesyncChange {line:blank,hash_a:0,hash_b:0,name:0,size:0,label:0,label_size:0,name_b:false,label_b:false})
+	for i in 0..count {
+		let f = found[i]
+		let p = f.a>=0 ? a[f.a] : b[f.b]
+		let kind = f.a<0 ? 2 : f.b<0 ? 1 : 0
+		var line = DesyncLine {id:p.id,kind,index:0,count_a:0,count_b:0,has_value:false,a:_empty_value(),b:_empty_value()}
+		var label = DesyncLabel {at:0,size:0}
+		var label_b = false
+		if values&&kind==0 {
+			let other = b[f.b]
+			line.count_a = p.count
+			line.count_b = other.count
+			let n = f.number
+			if n>=0 {
+				line.has_value = true
+				line.index = n
+				if n<p.count { line.a = a_values[p.first+n] }
+				if n<other.count { line.b = b_values[other.first+n] }
+				label_b = n>=p.count
+				let k = label_b ? line.b.label : line.a.label
+				let names = label_b ? b_labels : a_labels
+				if k>=0&&k<len(names) { label = names[k] }
+			}
+		}
+		out[i] = DesyncChange {line,hash_a:f.a>=0 ? p.hash : 0,hash_b:f.b>=0 ? b[f.b].hash : 0,
+			name:p.name,size:p.size,label:label.at,label_size:label.size,name_b:f.a<0,label_b}
+	}
+	return out
+}
+
+fn format_changes(comparable:bool,why:str,changed:bool,count,limit:int,line:fn(int)->DesyncLine,name:fn(int,bool)->str) -> str {
+	let out:[str]=[]
+	if !comparable { push(out,"not comparable: "+why+"\n") }
+	if count==0 {
+		push(out,changed ? "checksums differ but no section does (state outside the sectioned pass)\n" : "no difference\n")
+	} else {
+		push(out,$"{count} section(s) differ (in hashing order):\n")
+		for i in 0..min(count,limit) {
+			let x = line(i)
+			push(out,part_text(x.kind,name(i,false),x.id))
+			if x.has_value { push(out,difference_text(name(i,true),x.index,x.a,x.b,x.index<x.count_a,x.index<x.count_b)) }
+		}
+		if count>limit { push(out,"...\n") }
+	}
+	return join(out,"")
+}

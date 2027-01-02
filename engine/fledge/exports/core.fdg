@@ -486,11 +486,6 @@ fn _ground(size, beside: [int], open: [u8], level: [i8], ramp: [u8], by_level: b
 	map_steps.find_round_steps(_ground([len(steps), 1], beside, open, level, ramp, by_level), steps, changed)
 }
 
-// `area`: corners included; nothing for the whole map
-@export(nemi_fdg_map_room) fn map_room(width: int, beside: [int], closed: [u8], area: [int], room: [u8]) {
-	if len(area)==4 { map_steps.find_room_in(width, closed, room, area[0], area[1], area[2], area[3]) } else { map_steps.find_room(width, beside, closed, room) }
-}
-
 fn _ball[T: real.Real](n: [int], steps, open, room, taken: [u8], beside: [int], edges, middles: [T]) -> map_steps.Ball[T] =
 	map_steps.Ball { land: _land(n, steps, beside), body: _walker(n, room, taken), open: open, row: n[7], size: n[8], edges: edges, middles: middles }
 

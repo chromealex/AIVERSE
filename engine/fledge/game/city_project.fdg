@@ -1,0 +1,179 @@
+// Startup and file accounts for the city server (engine/net/city/CityNet.cpp).
+// GPU-TWIN and SIMD exempt for ordered documents and account persistence.
+use city
+use data_fields as fields
+use fs
+use game/digest
+use game/num
+use game_data as data
+use json_tree as json
+use time
+
+const PROTOCOL=7
+let EMPTY_PREMISE=city.CityPremise {net:0,total:0,served:0,cash:0,business:-1,owner:0,tenant:0,staff:0,flags:0,attendance:255}
+
+fn content_id(rules,world:data.Node) -> u64 {
+	let h=digest.new_hasher()
+	digest.narrow(h,PROTOCOL)
+	for name in ["types","resources"] {
+		let list=data.member(rules,name)
+		if list.kind==data.OBJECT { for key in list.names { digest.text(h,key) } }
+	}
+	for name in ["size","players","entities"] { digest.text(h,data.write(data.member(world,name))) }
+	return unchecked(u64(digest.value_of(h)))
+}
+
+fn account_id(player:str) -> u64 {
+	let h=digest.new_hasher()
+	digest.text(h,"city-account")
+	digest.text(h,player)
+	let x=unchecked(u64(digest.value_of(h)))
+	return x==0 ? 1 : x
+}
+
+fn _integer(n:data.Node) -> long! {
+	if n.kind==data.NUMBER&&contains(n.text,".") { return num.cut(fields.number(n,num.zero())?) }
+	return fields.whole(n,0)
+}
+
+fn _coordinate(n:data.Node) -> data.Node! {
+	let value=fields.number(n,num.zero())?
+	return data._plain(data.NUMBER,json.places(num.float(value),5))
+}
+
+fn _point(x,z:data.Node) -> data.Node! {
+	let p=data.new_list()
+	push(p.items,_coordinate(x)?)
+	push(p.items,_coordinate(z)?)
+	return p
+}
+
+fn _item(a:data.Node,i:int) -> data.Node =
+	a.kind==data.LIST&&i<len(a.items) ? a.items[i] : data.nothing()
+
+// The host supplies private, mutable copies of the project documents.
+fn prepare(rules,world:data.Node,seats:int) -> ! {
+	let commerce=data.member(rules,"commerce")
+	if commerce.kind==data.OBJECT { data.put(commerce,"accounts",data.text_of("external")) }
+	let players=data.member(world,"players")
+	let entities=data.member(world,"entities")
+	if players.kind!=data.LIST||entities.kind!=data.LIST { fail("city: the map needs players and entities") }
+	var hero=""
+	for e in entities.items {
+		if _integer(data.member(e,"owner"))?==1&&hero=="" { hero=data.text_in(e,"type","") }
+	}
+	if hero=="" { fail("city: player 1 has no hero on the map") }
+	let spots:[data.Node]=[]
+	let junctions=data.member(data.member(world,"city"),"junctions")
+	if junctions.kind==data.LIST {
+		for j in junctions.items { push(spots,_point(data.member(j,"x"),data.member(j,"z"))?) }
+	}
+	let premises=data.member(world,"premises")
+	if len(spots)<seats&&premises.kind==data.LIST {
+		for p in premises.items {
+			let at=data.member(p,"at")
+			push(spots,_point(_item(at,0),_item(at,1))?)
+		}
+	}
+	for i in 1..seats {
+		if len(spots)==0||len(players.items)>=250 { fail($"city: no room for {seats} seats") }
+		let player=data.new_object()
+		data.put(player,"name",data.text_of($"Citizen {i+1}"))
+		data.put(player,"team",data.number_of(1))
+		push(players.items,player)
+		let e=data.new_object()
+		data.put(e,"type",data.text_of(hero))
+		data.put(e,"owner",data.number_of(len(players.items)))
+		data.put(e,"pos",data.twin(spots[int(long(i)*len(spots)/seats)]))
+		push(entities.items,e)
+	}
+}
+
+struct FileAccounts { path:str, clock:fn()->long, records:data.Node }
+struct Account { player:str, value:data.Node }
+
+// CityNet.h AccountStore. City host maintenance (e.g. absent) belongs
+// to the selected backend, outside the authoritative match loop.
+struct Accounts {
+	enter:fn(str)->data.Node!
+	save:fn(str,data.Node,bool)->!
+	known:fn()->[Account]!
+}
+
+fn _known_file(a:FileAccounts) -> [Account]! = known(a)
+
+fn files(a:FileAccounts) -> Accounts = Accounts {
+	enter:player=>enter(a,player),
+	save:(player,value,leaving)=>save(a,player,value,leaving),
+	known:()=>_known_file(a)
+}
+
+fn open_at(path:str,clock:fn()->long) -> FileAccounts! {
+	var records=data.new_object()
+	if path!=""&&fs.exists(path) {
+		let size=fs.info(path)?.size
+		if size>2147483647 { fail("JSON text is too large") }
+		if size>0 {
+			let value=data.parse(fs.read(path,0,size)?)?
+			if value.kind==data.OBJECT { records=value }
+		}
+	}
+	return FileAccounts {path,clock,records}
+}
+
+fn open(path:str) -> FileAccounts! = open_at(path,()=>time.now()/1000)
+
+fn _flush(a:FileAccounts) -> ! {
+	if a.path=="" { return }
+	let tmp=a.path+".tmp"
+	if fs.is_link(tmp) { fail("city: refusing to write through a link") }
+	fs.write(tmp,data.indented(a.records,1))?
+	fs.rename(tmp,a.path)?
+}
+
+fn _record(a:FileAccounts,player:str) -> data.Node {
+	let old=data.member(a.records,player)
+	if old.kind==data.OBJECT { return old }
+	let r=data.new_object()
+	data.put(a.records,player,r)
+	return r
+}
+
+fn _touch(a:FileAccounts,r:data.Node,online:bool) -> ! {
+	data.put(r,"seen",data._plain(data.NUMBER,str(a.clock())))
+	data.put(r,"online",data._plain(data.TRUTH,str(online)))
+	_flush(a)?
+}
+
+fn enter(a:FileAccounts,player:str) -> data.Node! {
+	let r=_record(a,player)
+	_touch(a,r,true)?
+	return data.twin(data.member(r,"account"))
+}
+
+fn save(a:FileAccounts,player:str,value:data.Node,leaving:bool) -> ! {
+	let r=_record(a,player)
+	data.put(r,"account",data.twin(value))
+	_touch(a,r,!leaving)?
+}
+
+fn known(a:FileAccounts) -> [Account] {
+	let out:[Account]=[]
+	for i in 0..len(a.records.names) {
+		let r=a.records.items[i]
+		if data.has_name(r,"account") {
+			push(out,Account {player:a.records.names[i],value:data.twin(data.member(r,"account"))})
+		}
+	}
+	return out
+}
+
+fn absent(a:FileAccounts,seconds:long) -> [str]! {
+	let out:[str]=[]
+	let now=a.clock()
+	for i in 0..len(a.records.names) {
+		let r=a.records.items[i]
+		if !fields.flag_in(r,"online",false)&&now-_integer(data.member(r,"seen"))?>seconds { push(out,a.records.names[i]) }
+	}
+	return out
+}

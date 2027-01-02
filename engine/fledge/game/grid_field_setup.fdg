@@ -5,25 +5,22 @@ use game/grid_fields as fields
 use game/map_grid
 use game/match_start as start
 use game/num
-use game/num_packet
 use game/outside
 use game/pairs
 use game/rule_book as book
 use game/rules_match
 use game/sides
 use game_rows as doc
-use packet
 use rules_data
 use rules_fields
-use rules_packets
 
 const _PARTS = 65536
 
 fn _defs(s: start.Start) -> [rules_data.GridFieldDef[num.Num]]! {
-	let to = packet.new_packet()
-	for d in s.read.grid_fields { rules_packets.put_grid_field_def(s.r.b, to, d) }
-	let from = packet.opened(to.n)
-	let out = map(s.read.grid_fields, _ => rules_packets.take_grid_field_def(from, num.one()))
+	// The views in s.read refer to the resolved rules book. Only map
+	// overrides may supply a row in s.r.b, the combined match document.
+	let out = map(s.read.grid_fields, d => rules_data.copy_grid_field_def(d))
+	for d in out { d.view = doc.At {row:-1} }
 	rules_fields.apply_map_grid_fields(s.r.b, out, s.map_, s.read)?
 	return out
 }
@@ -79,6 +76,10 @@ fn setup(s: start.Start) -> ! {
 	if len(read)==0 { return }
 	let d = fields.new_grid_fields_data()
 	d.defs = map(read, x => rules_match.grid_field_def(s.r.b, x))
+	let original = start.rules_of(s).grid_fields
+	for i in 0..len(original) {
+		if read[i].view.row<0 { d.defs[i].view = original[i].view }
+	}
 	g.grid_fields_config = fields.GridFieldsConfig { data: d, scratch: fields.new_grid_fields_scratch() }
 	let grid = pairs.the(g.state).grid
 	d.map_w = grid.w

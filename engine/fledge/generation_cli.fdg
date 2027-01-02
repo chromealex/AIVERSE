@@ -1,0 +1,45 @@
+// The same request and summary for native and standalone map generators.
+// Both runners hash the compact map before formatting the optional export.
+use game_data as data
+use relaunch
+
+fn request(preset,symmetry,params,name:str,players,slots:int) -> data.Node! {
+	let g = data.new_object()
+	data.put(g, "preset", data.text_of(preset))
+	data.put(g, "seed", data.text_of("match"))
+	data.put(g, "players", data.number_of(players>0 ? players : max(2,slots)))
+	data.put(g, "symmetry", data.text_of(symmetry))
+	if params!="" { data.put(g, "params", data.parse(params)?) }
+	data.put(g, "template", data.text_of(name))
+	return g
+}
+
+fn _text(m: data.Node, k: str) -> str = data.text_in(m, k, "")
+fn _number(m: data.Node, k: str) -> str {
+	let n = data.member(m, k)
+	return n.kind==data.NUMBER ? n.text : "0"
+}
+
+fn _size(info,dimensions:data.Node,planet:bool) -> str {
+	if planet {
+		var size = _text(info, "layout")
+		for body in dimensions.items {
+			if data.has_name(body, "faceSize") { size += " "+_text(body, "id")+":"+_number(body, "faceSize") }
+		}
+		return size
+	}
+	let pair = dimensions.items
+	return len(pair)>=2 ? pair[0].text+"x"+pair[1].text : "0x0"
+}
+
+fn summary(info,dimensions:data.Node,planet:bool,count:long,digest:u64) -> str {
+	let hash = relaunch.hex16(unchecked(long(digest)))
+	let size = _size(info,dimensions,planet)
+	let lines = ["Generated: preset="+_text(info, "preset")+" seed="+_number(info, "seed")+" players="+_number(info, "players")+" symmetry="+_text(info, "symmetry")+$" size={size} objects={count} hash={hash}"]
+	if data.has_name(info, "paths") {
+		let connected = data.member(info, "connected").text=="true" ? "1" : "0"
+		push(lines, "  paths "+data.write(data.member(info, "paths"))+"  connected="+connected)
+	}
+	for warning in data.member(info, "warnings").items { push(lines, "  warning: "+warning.text) }
+	return join(lines, "\n")
+}

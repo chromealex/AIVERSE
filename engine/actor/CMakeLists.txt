@@ -76,7 +76,7 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core AND NOT EMSCRIPTEN)
 endif()
 
 if(TARGET nemi_headless)
-    target_link_libraries(nemi_headless PRIVATE nemi_actor nemi_content_reader)
+    nemi_link_headless_actor(${_use_fledge_headless})
 endif()
 
 if(NEMI_BUILD_TESTS)

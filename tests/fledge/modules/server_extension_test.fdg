@@ -1,0 +1,73 @@
+use game/server_session as session
+use game_data as data
+use match_host as host
+use server_options as options
+
+fn _read(file:str) -> str! {
+	if file=="cfg" { return @"{""n"":1}" }
+	fail("unexpected read")
+}
+fn _random(out:[u8]) {}
+
+fn _start(s:host.Server,events:[str],i:int) -> ! {
+	assert s.settings.name=="room12"
+	push(events,"start"+str(i))
+}
+fn _configure(doc:data.Node,cfg:host.Settings,events:[str],i:int) -> session.Extension! {
+	assert data.write(doc)==(i==1 ? "{\"n\":1}" : "null")
+	cfg.name += str(i)
+	push(events,"cfg"+str(i))
+	return session.Extension {start:s=>_start(s,events,i),update:t=>push(events,"update"+str(i)),close:()=>push(events,"release"+str(i))}
+}
+fn _create(events:[str],count:[int]) -> session.Factory? {
+	count[0]++
+	let i = count[0]
+	return session.Factory {name:"ext",configure:(doc,cfg)=>_configure(doc,cfg,events,i)}
+}
+fn _listen(events:[str]) -> session.Listeners! {
+	push(events,"listen")
+	return session.Listeners {udp:0,web:0,secure:0,control:0,fence:()=>push(events,"control"),
+		update:t=>push(events,"server"),close:()=>push(events,"close")}
+}
+fn _clock(events:[str]) -> long {
+	push(events,"clock")
+	return 120000
+}
+
+test "server extension map retains unavailable names without opening their config" {
+	let r = session.registry([])
+	let events:[str] = []
+	let calls = [0]
+	session.register(r,"ext",()=>_create(events,calls))
+	session.register(r,"a",()=>none)
+	session.register(r,"ext",()=>none)
+	assert join(session.names(r),",")=="a,ext"
+	assert session.make(r,"missing")==none&&session.make(r,"ext")==none
+	let a = options.parse(["--extension","ext=missing"],_read,_random)?
+	let status = [0]
+	if let _ = session.open_registered(a,r,_read,"build",()=>_clock(events),(s,x)=>_listen(events),line=>push(events,line),status) { assert false }
+	else why { assert why=="error: no server extension 'ext' in this build (have: a, ext)" }
+	assert status[0]==2&&len(events)==0&&calls[0]==0
+}
+
+test "server extension starts each instance before measuring stats and outlives the judge" {
+	let r = session.registry([])
+	let events:[str] = []
+	let lines:[str] = []
+	let calls = [0]
+	session.register(r,"ext",()=>_create(events,calls))
+	let a = options.parse(["--extension","ext=cfg","--extension","ext"],_read,_random)?
+	a.settings.name = "room"
+	let status = [0]
+	let s = session.open_registered(a,r,_read,"build",()=>_clock(events),(srv,x)=>_listen(events),line=>push(lines,line),status)?
+	assert status[0]==0&&calls[0]==2&&join(events,",")=="cfg1,cfg2,listen,start1,start2,clock"
+	assert len(lines)==3
+	session.update(s,179999,line=>push(lines,line))
+	assert len(lines)==3
+	session.update(s,180000,line=>push(lines,line))
+	assert len(lines)==4&&starts_with(lines[3],"stats: ")
+	push(s.server.judging,host._Asked {id:1,work:host.Judging {ready:()=>none,stop:()=>push(events,"stop")}})
+	session.close(s)
+	session.close(s)
+	assert join(events,",")=="cfg1,cfg2,listen,start1,start2,clock,control,server,update1,update2,control,server,update1,update2,stop,release1,release2,close"
+}

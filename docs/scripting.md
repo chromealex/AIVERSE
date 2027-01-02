@@ -652,10 +652,9 @@ Victory, waves, triggers, automatic buildings and selling work in every game wit
 | `scripts/std/victory.lua` | `std.victory(tick)` | "victory" system | `engine/game/StdRules.cpp`, every 10 ticks |
 | `scripts/std/waves.lua` | `std.waves(tick)` | "waves" system | `StdRules.cpp`, only in games with waves |
 | `scripts/std/commands.lua` | `std.auto_build(tick, player, type)`, `std.sell(tick, player, unit)` | commands `kCmdAutoBuild`, `kCmdSell` | `StdRules.cpp` |
-| `scripts/std/triggers.lua` | `std.triggers(tick)` | "triggers" system | `engine/game/lua/triggers.lua`, only in games with triggers |
+| `scripts/std/triggers.lua` | `std.triggers(tick)` | "triggers" system | `engine/fledge/game/triggers.fdg`, only in games with triggers |
 
-`StdRules.cpp` reads the world and does what the rules say. The rules are Fledge (`engine/fledge/match_rules.fdg`). The triggers
-are still Lua, compiled into the engine by `embed.cmake`.
+`StdRules.cpp` reads the world and does what the rules say. The rules are Fledge (`engine/fledge/match_rules.fdg`). The trigger system runs in Fledge. A direct Lua call to `std.triggers(tick)` uses that same implementation unless the game supplies an override.
 
 - List the file in the rules `"scripts"` of the game. It has to define every function of its row. Its changes are then the
   game's own rules.

@@ -210,15 +210,16 @@ fn lanes_between(g: game.Game, a: pools.Entity, b: pools.Entity) -> [int] {
 
 fn connecting_lanes(g: game.Game, a: pools.Entity, b: pools.Entity) -> [int] {
 	let out: [int] = []
+	let lines = game_state.lane_network2(g).lanes
 	// SIMD: exempt — endpoint matching selects indices for a stable, offset-ordered list.
 	// GPU-TWIN: exempt — existing sparse lookup for an individual route query.
-	for i in 0..len(game_state.lane_network2(g).lanes) {
-		let l = game_state.lane_network2(g).lanes[i]
+	for i in 0..len(lines) {
+		let l = lines[i]
 		if l.a==a&&l.b==b||l.a==b&&l.b==a {
 			push(out, i)
 		}
 	}
-	pairs.sort_with(out, (x, y) => abs(game_state.lane_network2(g).lanes[x].offset)<abs(game_state.lane_network2(g).lanes[y].offset))
+	pairs.sort_with(out, (x, y) => abs(lines[x].offset)==abs(lines[y].offset) ? x<y : abs(lines[x].offset)<abs(lines[y].offset))
 	return out
 }
 

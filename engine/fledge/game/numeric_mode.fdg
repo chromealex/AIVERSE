@@ -1,4 +1,6 @@
-fn numeric_mode() -> NumericMode = 0!=0 ? NumericMode.Float : NumericMode.Deterministic
+use game/num
+
+fn numeric_mode() -> NumericMode = num.FLOAT ? NumericMode.Float : NumericMode.Deterministic
 fn deterministic_simulation() -> bool = numeric_mode()==NumericMode.Deterministic
 
 enum NumericMode { Deterministic, Float }

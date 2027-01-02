@@ -2,25 +2,25 @@
 version = "1"
 
 [root]
-geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:daf7494932fd4fcf507c0c8a6584fdedb72497b1", id = "geometry" }
-atlas = { spec = "git+https://github.com/chromealex/fledge dir:packages/atlas@ref:daf7494932fd4fcf507c0c8a6584fdedb72497b1", id = "atlas" }
-graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:daf7494932fd4fcf507c0c8a6584fdedb72497b1", id = "graphs" }
-noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:daf7494932fd4fcf507c0c8a6584fdedb72497b1", id = "noise" }
+geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "geometry" }
+atlas = { spec = "git+https://github.com/chromealex/fledge dir:packages/atlas@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "atlas" }
+graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "graphs" }
+noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "noise" }
 
 [[package]]
 id = "geometry"
 name = "geometry"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/geometry"
-rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1"
-hash = "sha256-b82a8a0bfb6bba08bc949b5a2f37337cfdf0464874db33a84b9e94caa54a7c23"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
+hash = "sha256-c7417645867b46a2864c425cfe89867e25c378452b9522c2845dd3049d4c1377"
 
 [[package]]
 id = "atlas"
 name = "atlas"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/atlas"
-rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
 hash = "sha256-d4555adf7a9dd8c358a1abe1078ca8067e7e30027e77c27c0000d8ded5019de6"
 
 [[package]]
@@ -28,7 +28,7 @@ id = "graphs"
 name = "graphs"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/graphs"
-rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
 hash = "sha256-6ea0f20112e5f9b9532d3feb16079b94019f91b68d0d01f088b41e859087833b"
 
 [[package]]
@@ -36,5 +36,5 @@ id = "noise"
 name = "noise"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/noise"
-rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
 hash = "sha256-b32b37d3ce2eb408a4db9c5661bef5db0f2460fa6ee6e54b877dafbc4075fe30"

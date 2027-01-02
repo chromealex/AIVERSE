@@ -711,6 +711,21 @@ fn _io_ground[T: real.Real](a: archive.Archive, v: Solver[T], size: [int], at: [
 	return _io_groups(a, values, 1, at[0])
 }
 
+// Saves hold metres, obtained by multiplying the solver sample by h.
+// Multiplying back by the rounded reciprocal can move that sample by one
+// ULP. Keep the usual result when it writes the same metres. Otherwise use
+// division if it gives the exact inverse for this sample.
+fn _restore_samples[T: real.Real](v: Solver[T], metres: [T]) {
+	let h = v.s.h
+	if real.bits(real.whole(h, 1))==65536 { return }
+	let values = v.solid.values
+	for i in 0..len(metres) {
+		if values[i]*h==metres[i] { continue }
+		let x = metres[i]/h
+		if x*h==metres[i] { values[i] = x }
+	}
+}
+
 fn _io_volume[T: real.Real](a: archive.Archive, old: Volume[T], version: int) -> Volume[T] {
 	let v = old.v
 	let zero = real.whole(v.s.h, 0)
@@ -735,6 +750,7 @@ fn _io_volume[T: real.Real](a: archive.Archive, old: Volume[T], version: int) ->
 		a.ok = false
 		return old
 	}
+	if !a.writing&&ready&&!a.from_steps { _restore_samples(own, ground) }
 	let out = a.writing ? old : Volume { v: own, substeps, enabled, flip, blocked, steps, lost }
 	if version<5||!archive.flag(a, own.twisted) { return out }
 	if !a.ok { return old }

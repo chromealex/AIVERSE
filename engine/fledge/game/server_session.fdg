@@ -1,0 +1,144 @@
+// apps/server/main.cpp. GPU-TWIN and SIMD exempt for host orchestration.
+use game/server_data
+use game/pairs
+use game_data as data
+use match_host as host
+use server_options as options
+
+struct Extension {
+	start:fn(host.Server)->!
+	update:fn(long)
+	close:fn()
+}
+
+struct Factory {
+	name:str
+	configure:fn(data.Node,host.Settings)->Extension!
+}
+
+struct Listeners {
+	udp,web,secure,control:int
+	fence:fn()
+	update:fn(long)
+	close:fn()
+}
+
+struct Session {
+	server:host.Server
+	ports:Listeners
+	all:[Extension]
+	last:long
+	closed:bool
+}
+
+// ServerExtension.cpp uses a map. Registering a name twice replaces
+// the previous constructor. A disabled factory remains in diagnostics.
+struct Registry { entries:{str:fn()->Factory?} }
+
+fn register(r:Registry,name:str,create:fn()->Factory?) { r.entries[name] = create }
+fn make(r:Registry,name:str) -> Factory? {
+	if !has(r.entries,name) { return none }
+	let create = r.entries[name]
+	return create()
+}
+fn names(r:Registry) -> [str] = pairs.in_order_of_keys(r.entries)
+
+fn _add(r:Registry,f:Factory) { register(r,f.name,()=>f) }
+fn registry(items:[Factory]) -> Registry {
+	let r = Registry {entries:{}}
+	for f in items { _add(r,f) }
+	return r
+}
+
+fn _configure(a:options.Args,r:Registry,read:fn(str)->str!,all:[Extension]) -> ! {
+	for arg in a.extensions {
+		let made = make(r,arg.name)
+		if made==none {
+			var known = ""
+			for name in names(r) { known += (known=="" ? "" : ", ")+name }
+			if known=="" { known = "none" }
+			fail($"error: no server extension '{arg.name}' in this build (have: {known})")
+		}
+		let configure = pairs.the(made).configure
+		let prefix = "extension "+arg.name+": "
+		var config = data.parse("null")?
+		if arg.file!="" {
+			let text = match read(arg.file) { ok(s)=>s,err(why)=>fail(prefix+why) }
+			config = match data.parse(text) { ok(doc)=>doc,err(why)=>fail(prefix+why) }
+		}
+		if let ext = configure(config,a.settings) { push(all,ext) } else why { fail(prefix+why) }
+	}
+}
+
+fn _release(all:[Extension]) {
+	for e in all { e.close() }
+}
+
+fn close(s:Session) {
+	if s.closed { return }
+	s.closed = true
+	// The native server is destroyed before the extensions that back its callbacks.
+	host.close(s.server)
+	_release(s.all)
+	s.ports.close()
+}
+
+fn open(a:options.Args,items:[Factory],read:fn(str)->str!,build:str,now:long,
+	listen:fn(host.Server,options.Args)->Listeners!,out:fn(str),status:[int]) -> Session! =
+	open_registered(a,registry(items),read,build,()=>now,listen,out,status)?
+
+fn open_registered(a:options.Args,r:Registry,read:fn(str)->str!,build:str,clock:fn()->long,
+	listen:fn(host.Server,options.Args)->Listeners!,out:fn(str),status:[int]) -> Session! {
+	status[0] = 2
+	let cfg = a.settings
+	cfg.build = build
+	cfg.judge = server_data.arbiter(cfg.games,read,4)
+	cfg.log = out
+	// Match the native extension owners on partial configuration and
+	// listener failure, before a Session exists to own the cleanup.
+	let all:[Extension] = []
+	if let _ = _configure(a,r,read,all) {} else why {
+		_release(all)
+		fail(why)
+	}
+	let server = host.new_server(cfg)
+	status[0] = 1
+	let ports = match listen(server,a) {
+		ok(p)=>p
+		err(why)=>{
+			host.close(server)
+			_release(all)
+			fail(why)
+		}
+	}
+	let s = Session {server,ports,all,last:0,closed:false}
+	if a.battle_port!=0 {
+		let mode = cfg.hosted_only ? ", hosted only" : ""
+		out($"battle mode: secure udp {ports.secure}, control {ports.control}, capacity {a.max_matches} matches{mode}")
+	}
+	for i in 0..len(all) {
+		let name = a.extensions[i].name
+		if let _ = all[i].start(server) { out($"extension {name}: started") } else why {
+			close(s)
+			fail($"error: extension {name}: {why}")
+		}
+	}
+	let folder = cfg.replays=="" ? "" : ", replays in "+cfg.replays
+	out($"{cfg.name}: udp {ports.udp}, websocket {ports.web}, {len(cfg.queues)} queue(s){folder}")
+	// Native lastStats is sampled after listener and extension startup.
+	s.last = clock()
+	status[0] = 0
+	return s
+}
+
+fn update(s:Session,now:long,out:fn(str)) {
+	if s.closed { return }
+	s.ports.fence()
+	s.ports.update(now)
+	for e in s.all { e.update(now) }
+	if now-s.last>=60000 {
+		s.last = now
+		let n = host.stats(s.server)
+		out($"stats: {n.clients} clients, {n.rooms} rooms, {n.matches} matches running, {n.queued} queued, {n.started} started, {n.finished} finished, {n.desyncs} desyncs")
+	}
+}

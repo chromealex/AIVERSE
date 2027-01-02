@@ -1,0 +1,163 @@
+// examples/native/strategy/SessionProbe.cpp::authority. No socket is opened.
+use game/actor_authority as auth
+use game/actor_people as people
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game_data as data
+use match_people as m
+use net_admission as gate
+use net_conn as net
+use net_sim as sim
+use net_udp as udp
+
+const RULES = @"{""actor"":{""mode"":""deathmatch"",""maxPlayers"":2,""tickRate"":60,""snapshotRate"":20,""interestRadius"":200}}"
+const MAP = @"{""players"":[{""name"":""Alice"",""team"":1},{""name"":""Bob"",""team"":2}],""spawns"":[[0,1,0],[10,1,0]],""colliders"":[{""id"":1,""min"":[-100,-2,-100],""max"":[100,0,100]}]}"
+
+fn _server() -> auth.Server! {
+	let map_ = data.parse(MAP)?
+	let w = setup.Wish {rules:RULES,map_:MAP,seed:1,rate:60,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+	let match_ = arena.arena(w,map_,name=>"")?
+	return auth.server(match_.r,match_.h,wire.content(data.parse(RULES)?,map_))
+}
+
+struct Fixture {
+	s:auth.Server, g:gate.Gate, lease:gate.Access?
+	links:sim.Network, door:udp.Door?, address:[u8]
+}
+
+fn _random(b:[u8]) { for i in 0..len(b) { b[i] = i%251+1 } }
+
+fn _link(f:Fixture,now:long) -> net.Conn {
+	if f.door!=none {
+		let from = sim.address(127,0,0,1,20000+int(now))
+		return udp.connect(sim.open(f.links,from,sim.clean()),f.address,_random)
+	}
+	let setup_ = net.usual_pair()
+	setup_.delay = 10
+	setup_.uneven = 3
+	setup_.seed = 42
+	let pair = net.pair(setup_)
+	assert gate.enqueue(f.g,pair[1],now)
+	return pair[0]
+}
+
+fn _accept(f:Fixture,now:long) {
+	if let d = f.door {
+		for guest in udp.poll(d,now,0) { assert gate.enqueue(f.g,guest.conn,now) }
+	}
+}
+
+fn _verify(f:Fixture,token,audience:str,at:long) -> gate.Principal? {
+	if token!="test-only-token"||auth.occupied(f.s,1) { return none }
+	return gate.Principal {player:"alice",audience,slot:1,expires:at+20000}
+}
+
+fn _pump(f:Fixture,begin,end:long) -> auth.Client {
+	f.links.now = begin
+	let c = auth.client(gate.client(_link(f,begin),"test-only-token"),f.s.content)
+	var now = begin
+	while now<end {
+		f.links.now = now
+		auth.update(c,now)
+		_accept(f,now)
+		for a in gate.poll(f.g,now,(t,n,at)=>_verify(f,t,n,at)) {
+			f.lease = a.access
+			assert auth.attach(f.s,a.access.principal.slot,a.connection)
+		}
+		auth.poll(f.s,now)
+		if now%20==0 {
+			auth.submit(c,[0,100,0,0,0,0,0,0])
+			assert auth.step(f.s)
+		}
+		now+=5
+	}
+	assert c.conn.state()==net.ConnState.Connected&&auth.occupied(f.s,1)
+	let v = pairs.the(c.latest)
+	assert v.slot==1&&v.characters.count==2
+	assert people.arm(v.characters,1,m.ROUNDS)>0&&people.arm(f.s.h.people,2,m.ROUNDS)>0
+	assert people.arm(v.characters,2,m.ROUNDS)==0&&people.arm(v.characters,2,m.RESERVE)==0&&len(v.characters.bags[1])==0
+	assert wire.last(v.characters,1)==v.ack
+	assert people.key(f.s.h.people,1,m.I_ASIDE)==100
+	return c
+}
+
+fn _disconnect(f:Fixture,c:auth.Client,begin:long) {
+	c.conn.close()
+	var now = begin
+	while now<begin+200 {
+		f.links.now = now
+		_accept(f,now)
+		auth.poll(f.s,now)
+		assert auth.step(f.s)
+		now+=5
+	}
+	assert !auth.occupied(f.s,1)&&people.key(f.s.h.people,1,m.I_ASIDE)==0
+}
+
+fn _authority(datagrams:bool) -> ! {
+	let f = Fixture {s:_server()?,g:gate.gate("match"),lease:none,links:sim.new_network(19),door:none,address:sim.address(127,0,0,1,27015)}
+	if datagrams {
+		// One lossy endpoint applies 10 percent loss once in each direction.
+		var air = sim.clean()
+		air.loss = 10
+		f.door = udp.new_door(sim.open(f.links,f.address,air),none,_random)
+	}
+	let a = _pump(f,0,3000)
+	let first = pairs.the(a.latest).ack
+	assert first>40
+	assert _verify(f,"test-only-token","match",3000)==none
+	_disconnect(f,a,3000)
+	let b = _pump(f,3200,6000)
+	assert pairs.the(b.latest).ack>first+40
+	_disconnect(f,b,6000)
+	let saved = run.write(f.s.m)
+	let sum = run.checksum(f.s.m)
+	f.s = _server()?
+	assert len(saved)>0&&run.read(f.s.m,saved)==""&&run.checksum(f.s.m)==sum
+	let c = _pump(f,6200,9000)
+	assert pairs.the(c.latest).ack>first+80
+	let lease = pairs.the(f.lease)
+	lease.revoked = true
+	auth.poll(f.s,9001)
+	assert !auth.occupied(f.s,1)&&len(f.s.peers)==0
+	c.conn.close()
+	if let d = f.door { assert f.links.counts.dropped>0; udp.close(d) }
+}
+
+test "strategy session authority over loopback with jitter" { _authority(false)? }
+test "strategy session authority over UDP with simulated loss" { _authority(true)? }
+
+test "strategy session rejects invalid authority traffic and redacts private fields" {
+	let s = _server()?
+	let pair = net.pair(net.usual_pair())
+	assert auth.attach(s,1,pair[1])
+	assert !auth.attach(s,1,net.pair(net.usual_pair())[1])
+	net.say(pair[0],wire.hello(s.content^1))
+	auth.poll(s,0)
+	assert s.rejected==1&&!auth.occupied(s,1)
+	let link = net.pair(net.usual_pair())
+	assert auth.attach(s,1,link[1])
+	net.say(link[0],wire.hello(s.content))
+	let args:[long] = [0,100,0,0,0,0,0,0]
+	net.say(link[0],wire.input_packet(257,args))
+	net.say(link[0],wire.input_packet(1,args))
+	net.say(link[0],wire.input_packet(1,args))
+	args[5] = 100
+	net.say(link[0],wire.input_packet(2,args))
+	auth.poll(s,5)
+	assert s.rejected==4&&auth.step(s)&&wire.last(s.h.people,1)==1
+	let p = s.h.people
+	p.money[0] = 33
+	push(p.bags[0],people.Thing {kind:1,count:2})
+	people.set_arm(p,1,m.HITS,7)
+	let r = pairs.the(wire.records(s.h,2,0))
+	let v = pairs.the(wire.snapshot(r))
+	assert v.characters.money[0]==0&&len(v.characters.bags[0])==0&&people.arm(v.characters,1,m.HITS)==0
+	assert people.key(v.characters,1,m.I_ASIDE)==0&&people.key(p,1,m.I_ASIDE)==100
+	assert p.money[0]==33&&len(p.bags[0])==1&&people.arm(p,1,m.HITS)==7
+	r.ids[1] = r.ids[2]
+	assert wire.snapshot(r)==none
+}

@@ -1,0 +1,71 @@
+// Reproduce the original tests/fledge/playtest_report.cpp matrix.
+use playtest_report as reports
+use game_data as data
+use game_rows as rows
+
+let INCIDENTS = [
+	"[]",
+	@"[{""kind"":""stuck"",""second"":12.25,""player"":1,""detail"":""a|b\nc"",""frame"":""f/1.png""}]",
+	@"[{""kind"":""crash"",""second"":3,""failure"":true,""detail"":""<b>""},{""kind"":""stuck""},{""kind"":""stuck""}]",
+	@"[{""kind"":""script-error""}]",
+	@"[{""kind"":""nondeterministic""}]"
+]
+
+fn _run(i:int) -> data.Node! {
+	let place = i%3!=0 ? "arena" : "valley & co"
+	let result = i%5!=0 ? 1 : i%2!=0 ? -1 : 0
+	let n = str(i)
+	let incident = INCIDENTS[i%9!=0 ? i%2 : (i/9)%5]
+	let first = i%7==0
+	return data.parse(@"{""map"":"""+place+@""",""seed"":"+n+@",""result"":"+str(result)+@",""seconds"":"+n+
+		@".35,""winner"":""Орки"",""replay"":""r/"+n+@".rep"",""incidents"":"+incident+
+		@",""players"":[{""slot"":0,""team"":1,""name"":""Люди"",""won"":"+(first ? "true" : "false")+
+		@",""commands"":40,""objectsPeak"":12.5,""counters"":{""kills"":"+n+
+		@",""built"":2}},{""slot"":1,""team"":2,""name"":""\""O\"""",""won"":"+(first ? "false" : "true")+
+		@",""commands"":7},{""slot"":2,""passive"":true}],""frames"":[{""label"":""t-40"",""path"":""f/40.png""},{""label"":""incident-1"",""path"":""f/1.png""}]}")
+}
+
+fn _mix(initial:u64,text:str) -> u64 {
+	var h = initial
+	unchecked { for i in 0..len(text) { h=(h^u64(text[i]))*1099511628211 } }
+	return h
+}
+
+test "playtest reports match native classification, summaries and pages for all 50 prefixes" {
+	let runs:[data.Node] = []
+	var state:u64 = 0xcbf29ce484222325
+	for i in 0..50 {
+		let run = _run(i)?
+		push(runs,run)
+		state = _mix(state,reports.classify(run)?)
+		let b = reports.batch(runs)
+		let info = reports.summarize(b)?
+		if i%2!=0 {
+			data.put(info,"softlock",data.parse(@"{""status"":""stuck"",""summary"":""one way"",""findings"":[{""steps"":[{""what"":""take the lever""},{""do"":""enter""}],""frame"":""f/s.png""}],""notModelled"":[""wind""]}")?)
+		}
+		state = _mix(state,data.write(info))
+		let page = reports.pages(b,info)?
+		state = _mix(state,reports.markdown_page(page)?)
+		state = _mix(state,reports.html_page(page)?)
+	}
+	assert reports.classify(data.new_object())?=="timeout"
+	assert data.text_in(reports.summarize(reports.batch([]))?,"headline","")=="0 runs:"
+	let headline = data.text_in(reports.summarize(reports.batch(runs))?,"headline","")
+	assert headline=="50 runs: crash=1 draw=5 error=1 nondeterministic=1 timeout=5 win=37; findings: crash=1 nondeterministic=1 script-error=1 stuck=25; imbalance: Люди (slot 0) wins 16%, expected 50% (+1)"
+	assert state==0x8c6537d1c2564a17
+}
+
+test "playtest reports leave native row input and repeated page generation unchanged" {
+	let x = _run(1)?
+	let b = reports.batch([x])
+	let info = reports.summarize(b)?
+	let old = rows.read(data.bytes_of("["+data.write(x)+"]"))?
+	assert data.write(info)==reports.summary(old)?
+	let pair = rows.read(data.bytes_of("["+data.write(info)+",["+data.write(x)+"]]"))?
+	let page = reports.pages(b,info)?
+	assert reports.html_page(page)?==reports.html(pair)?
+	assert reports.markdown_page(page)?==reports.markdown(pair)?
+	assert reports.html_page(page)?==reports.html(pair)?
+	if let _ = reports.classify(data.parse(@"{""result"":1e2}")?) { assert false }
+	else why { assert starts_with(why,"number '1e2'") }
+}

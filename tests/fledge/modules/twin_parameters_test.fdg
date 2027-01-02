@@ -1,0 +1,38 @@
+use game/lua_tokens as lex
+use game/twin_syntax as syntax
+
+test "indexed project arguments preserve Lua positions and both veto values" {
+	let lines:[int]=[]
+	let tokens=lex.located("return false, 'reason' end function nextHook() end",true,lines)?
+	let params=["player","_","x","_","builder","extra"]
+	let parsed=syntax.project_parameters(tokens,lines,0,params)?
+	assert tokens[parsed.next]=="function"
+	let body=parsed.body.args
+	assert len(body)==7
+	for i in 0..len(params) {
+		let slot=body[i]
+		assert slot.op=="local"&&slot.text==params[i]
+		let value=slot.args[0]
+		assert value.op=="project_arg"&&value.text==str(i)&&len(value.args)==0
+	}
+	let result=body[6]
+	assert result.op=="return"&&len(result.args)==2
+	assert result.args[0].op=="bool"&&result.args[0].text=="false"
+	assert result.args[1].op=="string"&&result.args[1].text=="reason"
+	let empty=syntax.project_parameters(tokens,lines,parsed.next+4,[])?
+	assert tokens[empty.next]==""&&len(empty.body.args)==0
+}
+
+test "indexed project parameters retain old timer nodes and guard reserved names" {
+	let lines:[int]=[]
+	let tokens=lex.located("return p end",true,lines)?
+	let legacy=syntax.project_function(tokens,lines,0,"p")?
+	let indexed=syntax.project_parameters(tokens,lines,0,["p"])?
+	assert legacy.body.args[0].args[0].text==""&&indexed.body.args[0].args[0].text=="0"
+	for name in ["","state","end","game","x.y","a,b","..."] {
+		if let _=syntax.project_parameters(tokens,lines,0,["p",name]) { assert false }
+	}
+	let boundary=syntax.project_parameters(tokens,lines,0,array(200,"p"))?
+	assert boundary.body.args[199].args[0].text=="199"
+	if let _=syntax.project_parameters(tokens,lines,0,array(201,"p")) { assert false }
+}

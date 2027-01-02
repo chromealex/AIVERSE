@@ -1,0 +1,58 @@
+// ScriptStd.cpp player and victory queries for compiled project rules.
+use game/dungeon
+use game/game
+use game/game_core as core
+use game/game_data as kinds
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/std_rules as standard
+
+struct Player { slot, team:int, alive:bool }
+struct Victory {
+	mode:str
+	key_loses:bool
+	share:num.Num
+	limit_ticks:long
+	any_key_type, territory_enabled, team_elimination:bool
+}
+
+fn players(g:game.Game) -> [Player] {
+	let out:[Player] = []
+	for seat in pairs.the(g.player_roster).by_slot {
+		let p = pools.get(g.player_info,seat)
+		push(out,Player {slot:p.slot,team:p.team,alive:p.alive})
+	}
+	return out
+}
+
+fn alive(g:game.Game,slot:int) -> bool {
+	if let p = outside.simulation_player(g,slot&255) { return p.alive }
+	return false
+}
+
+fn defeat(g:game.Game,slot:int,reason:long) -> bool = standard.defeat(g,slot&255,reason)
+fn team_of(g:game.Game,slot:int) -> int = core.team_of(g,slot&255)
+fn is_wave_player(g:game.Game,slot:int) -> bool = standard.sends_waves(core.state(g),slot&255)
+fn wave_players(g:game.Game) -> [u8] = core.state(g).wave_players[..]
+fn presence(g:game.Game,slot:int) -> int = standard.owned_kinds(g,slot&255)
+
+fn victory_rules(g:game.Game) -> Victory {
+	let v = core.state(g).victory
+	let modes = ["noStructures","noUnits","noEntities","keyUnits","tickets","survive","score","territory"]
+	return Victory {mode:modes[kinds.ordinal_victory_mode(v.mode)],key_loses:v.key_loses,
+		share:v.share,limit_ticks:standard.victory_limit(g),any_key_type:standard.any_key_type(core.rules(g)),
+		territory_enabled:core.rules(g).territory.enabled,team_elimination:core.modes2(g).conquest_team}
+}
+
+fn _team(values:[num.Num],team:long) -> num.Num? {
+	if team<0||team>=len(values) { return none }
+	return values[int(team)]
+}
+fn tickets(g:game.Game,team:long) -> num.Num? = _team(core.state(g).tickets,team)
+fn score(g:game.Game,team:long) -> num.Num? = _team(core.state(g).score,team)
+fn territory(g:game.Game,slot:int) -> int = dungeon.territory_of(g,slot&255)
+fn territory_total(g:game.Game) -> int = core.state(g).territory_total
+fn winner(g:game.Game) -> int = core.state(g).winner_team
+fn set_winner(g:game.Game,team:int) { core.state(g).winner_team = team }

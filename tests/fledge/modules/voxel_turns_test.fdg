@@ -1,0 +1,66 @@
+use game/pairs
+use game/voxel_content as rules
+use game/voxel_turns as turns
+use game/voxel_world as world
+use game_data as data
+
+fn _rules()->rules.Content! {
+	return rules.read(data.parse("{\"blocks\":[{\"name\":\"stone\"},{\"name\":\"water\",\"fluid\":1,\"fluidSpread\":2,\"fluidTicks\":2},{\"name\":\"sand\",\"falls\":true},{\"name\":\"soil\",\"opacity\":0,\"growInto\":\"stone\",\"growChance\":4096}],\"voxelGen\":{\"stone\":\"stone\",\"biomes\":[{\"surface\":\"stone\",\"filler\":\"stone\"}]},\"voxelTicks\":{\"randomTicksPerChunk\":1,\"maxUpdatesPerStep\":1}}")?)
+}
+
+test "VoxelTicks.h five native queue hashes, reports, growth and PCG states" {
+	let w=world.world(0,0,5)?
+	let c=_rules()?
+	for x in [1,0,-1,2] {
+		let chunk=world.empty(x,0,0)
+		if x==1||x==-1 {chunk.blocks=array(4096,4)}
+		assert world.insert(w,chunk)
+	}
+	var s=turns.state()
+	let rng:[long]=[123,17]
+	assert world.set(w,2,3,2,3,7)==0&&world.set(w,6,3,2,2,0)==0
+	assert turns.schedule(s,2,3,2,9)
+	turns.notify(s,w,c,2,2,2,0)
+	turns.notify(s,w,c,6,3,2,0)
+	assert !turns.schedule(s,2,3,2,2)
+	let sums:[u64]=[18397808818194142693,18163549867614724120,17620949770278810021,11107952821381723041,2157634824207715420]
+	let after:[long]=[-3803758418675202595,1181291983078573359,3689288703806195441,1005176794113675171,2671908060700032965]
+	let edits=["-16,0,0:4 25,6,14:4","2,3,2:3 2,2,2:0 -13,8,3:4 27,14,1:4","6,2,2:0 -1,6,10:4 30,12,3:4","2,2,2:3 2,1,2:0 -11,8,2:4 19,8,7:4","6,1,2:0 -13,8,11:4 16,1,1:4"]
+	for i in 0..5 {
+		let t=u64(i+1)
+		let r=pairs.the(turns.step(s,w,c,t,rng))
+		assert r.processed==(i==0 ? 0 : 1)&&r.budget_hit==(i==1||i==4)&&r.random_ticks==3
+		assert join(map(r.changed,p=>$"{p.x},{p.y},{p.z}:{p.old}")," ")==edits[i]
+		assert turns.step(s,w,c,t,rng)==none
+		assert rng[0]==after[i]&&rng[1]==17
+		assert turns.hash(s)==sums[i]
+		if i==1 {
+			let d=pairs.the(turns.save(s))
+			let expected:[long]=[1,121,4,2,1,2,2,3,6,3,2,4,4,2,2,2]
+			assert len(d)==len(expected)
+			for j in 0..len(d) {assert d[j]==expected[j]}
+			s=pairs.the(turns.load(d))
+			assert turns.hash(s)==sums[i]
+		}
+	}
+	assert world.meta(w,2,1,2)==7&&world.meta(w,6,1,2)==8
+}
+
+test "duplicate places, absent chunks, selected growth, obsolete entries and signed save limits" {
+	assert turns.load([1,121,2,4,1,2,5,1,1,2,3,6,2,1,2,3])==none
+	assert turns.load([1,121,2,4,1,2,5,1,1,2,3])==none
+	let w=world.world(0,0,5)?
+	let c=_rules()?
+	let s=turns.state()
+	let rng:[long]=[123,17]
+	for x in [0,1] {
+		assert world.insert(w,world.empty(x,0,0))
+		assert world.set(w,x*16,0,0,4,0)==0
+	}
+	for i in 0..100 {assert turns.schedule(s,56,0,0,u64(100-i))}
+	let r=pairs.the(turns.step_active(s,w,c,100,rng,{world.key_of(w,1,0,0):true}))
+	assert r.processed==1&&!r.budget_hit&&len(s.pending)==0
+	assert r.random_ticks==1&&len(r.changed)==1&&r.changed[0].x==16
+	assert turns.schedule(s,-1,-1,-1,9223372036854775808)
+	assert turns.save(s)==none
+}

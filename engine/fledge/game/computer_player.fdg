@@ -1,4 +1,5 @@
 use game/ability_data
+use game/ai_controllers
 use game/chance
 use game/clones
 use game/command
@@ -109,6 +110,7 @@ struct ComputerPlayerState {
 	invade_tick: long
 	enemy_off_body: bool
 	ctl_kind: str
+	ctl: ai_controllers.Seat?
 }
 
 struct StuckBuild {
@@ -222,7 +224,7 @@ fn new_computer_player_state() -> ComputerPlayerState {
 		invasions: 0,
 		invade_tick: 0,
 		enemy_off_body: false,
-		ctl_kind: ""
+		ctl_kind: "", ctl:none
 	}
 }
 
@@ -235,7 +237,7 @@ fn become_stuck_build(x, from: StuckBuild) {
 	x.progress = from.progress
 }
 
-fn clone_computer_player_state(x: ComputerPlayerState) -> ComputerPlayerState = ComputerPlayerState { rng: chance.clone_random(x.rng), cfg: clone_ai_config(x.cfg), next: x.next, wave: x.wave, last_build_tick: x.last_build_tick, last_tech_tick: x.last_tech_tick, save_for_workers: x.save_for_workers, save_for_siege: x.save_for_siege, last_dungeon_tick: x.last_dungeon_tick, last_skill_tick: x.last_skill_tick, saving_for: x.saving_for, saving_until: x.saving_until, last_settlers_tick: x.last_settlers_tick, last_mech_tick: x.last_mech_tick, turn_acted: x.turn_acted, configured: x.configured, retreat_pct: x.retreat_pct, hold_sec: x.hold_sec, crowd_free: x.crowd_free, crowd_cost: x.crowd_cost, rally_tick: x.rally_tick, last_site_tick: x.last_site_tick, all_in_tick: x.all_in_tick, spot_retry_tick: x.spot_retry_tick, expand_tick: x.expand_tick, rebalance_tick: x.rebalance_tick, raided: x.raided, enemy_defenceless: x.enemy_defenceless, had_structure: x.had_structure, terr: x.terr, saved_pass: x.saved_pass[..], home: x.home, enemy_home: x.enemy_home, has_home: x.has_home, has_enemy: x.has_enemy, home_cell: x.home_cell, enemy_cell: x.enemy_cell, main_route: x.main_route[..], alt_route: x.alt_route[..], route_tick: x.route_tick, route_enemy_cell: x.route_enemy_cell, rally: x.rally, has_rally: x.has_rally, choke_cell: x.choke_cell, watch_cell: x.watch_cell, wave_units: x.wave_units[..], scouts: x.scouts[..], waypoints: x.waypoints[..], wp: x.wp, wp_tick: x.wp_tick, wave_tick: x.wave_tick, hold_until: x.hold_until, wave_move_tick: x.wave_move_tick, wave_centre: x.wave_centre, wave_start: x.wave_start, wave_enemy_structs: x.wave_enemy_structs, wave_target: x.wave_target, escalation: x.escalation, failed_waves: x.failed_waves, last_kill_tick: x.last_kill_tick, last_escalate_tick: x.last_escalate_tick, scout_tick: x.scout_tick, enemy_structs_seen: x.enemy_structs_seen, build_watch: clones.clone_list_stuck_build(x.build_watch), bad_spots: clones.clone_list_pair_int_long(x.bad_spots), no_spot: clones.clone_list_pair_int_long(x.no_spot), invaders: x.invaders[..], invade_body: x.invade_body, invasions: x.invasions, invade_tick: x.invade_tick, enemy_off_body: x.enemy_off_body, ctl_kind: x.ctl_kind }
+fn clone_computer_player_state(x: ComputerPlayerState) -> ComputerPlayerState = ComputerPlayerState { rng: chance.clone_random(x.rng), cfg: clone_ai_config(x.cfg), next: x.next, wave: x.wave, last_build_tick: x.last_build_tick, last_tech_tick: x.last_tech_tick, save_for_workers: x.save_for_workers, save_for_siege: x.save_for_siege, last_dungeon_tick: x.last_dungeon_tick, last_skill_tick: x.last_skill_tick, saving_for: x.saving_for, saving_until: x.saving_until, last_settlers_tick: x.last_settlers_tick, last_mech_tick: x.last_mech_tick, turn_acted: x.turn_acted, configured: x.configured, retreat_pct: x.retreat_pct, hold_sec: x.hold_sec, crowd_free: x.crowd_free, crowd_cost: x.crowd_cost, rally_tick: x.rally_tick, last_site_tick: x.last_site_tick, all_in_tick: x.all_in_tick, spot_retry_tick: x.spot_retry_tick, expand_tick: x.expand_tick, rebalance_tick: x.rebalance_tick, raided: x.raided, enemy_defenceless: x.enemy_defenceless, had_structure: x.had_structure, terr: x.terr, saved_pass: x.saved_pass[..], home: x.home, enemy_home: x.enemy_home, has_home: x.has_home, has_enemy: x.has_enemy, home_cell: x.home_cell, enemy_cell: x.enemy_cell, main_route: x.main_route[..], alt_route: x.alt_route[..], route_tick: x.route_tick, route_enemy_cell: x.route_enemy_cell, rally: x.rally, has_rally: x.has_rally, choke_cell: x.choke_cell, watch_cell: x.watch_cell, wave_units: x.wave_units[..], scouts: x.scouts[..], waypoints: x.waypoints[..], wp: x.wp, wp_tick: x.wp_tick, wave_tick: x.wave_tick, hold_until: x.hold_until, wave_move_tick: x.wave_move_tick, wave_centre: x.wave_centre, wave_start: x.wave_start, wave_enemy_structs: x.wave_enemy_structs, wave_target: x.wave_target, escalation: x.escalation, failed_waves: x.failed_waves, last_kill_tick: x.last_kill_tick, last_escalate_tick: x.last_escalate_tick, scout_tick: x.scout_tick, enemy_structs_seen: x.enemy_structs_seen, build_watch: clones.clone_list_stuck_build(x.build_watch), bad_spots: clones.clone_list_pair_int_long(x.bad_spots), no_spot: clones.clone_list_pair_int_long(x.no_spot), invaders: x.invaders[..], invade_body: x.invade_body, invasions: x.invasions, invade_tick: x.invade_tick, enemy_off_body: x.enemy_off_body, ctl_kind: x.ctl_kind, ctl:ai_controllers.clone_seat(x.ctl) }
 
 fn become_computer_player_state(x, from: ComputerPlayerState) {
 	x.rng = chance.clone_random(from.rng)
@@ -310,6 +312,7 @@ fn become_computer_player_state(x, from: ComputerPlayerState) {
 	x.invade_tick = from.invade_tick
 	x.enemy_off_body = from.enemy_off_body
 	x.ctl_kind = from.ctl_kind
+	x.ctl = ai_controllers.clone_seat(from.ctl)
 }
 
 fn clone_ai_config(x: AIConfig) -> AIConfig = AIConfig { think_ticks: x.think_ticks, workers_per_base: x.workers_per_base, first_attack_army: x.first_attack_army, army_growth: x.army_growth, max_attack_army: x.max_attack_army, aggression: x.aggression, terrain: x.terrain, climb_weight: x.climb_weight, exposure_weight: x.exposure_weight, towers: x.towers, scouts: x.scouts, escalate_seconds: x.escalate_seconds, invasion_size: x.invasion_size }
@@ -3233,6 +3236,7 @@ fn make_computer_player_state(slot: int, seed: u64, config: AIConfig) -> Compute
 	me.no_spot = []
 	me.invaders = []
 	me.ctl_kind = ""
+	me.ctl = none
 	return me
 }
 

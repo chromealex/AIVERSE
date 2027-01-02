@@ -13,24 +13,16 @@ use game/rule_book as book
 use game/sides
 use game/vec
 use game_rows as doc
-use real
 use routes_data as engine_ways
 use rules_doc
 
 const _RANGES = 21 // ranges of a tower that a route tells the covered length for
 
-fn _spot(p: real.Flat[num.Num]) -> vec.V2 = vec.V2 { x: p.x, y: p.y }
-
 fn _screen(s: start.Start, j: doc.At, wide, high: int) -> ways.ScreenDef! {
 	let usual = ways.new_screen_def()
 	if book.is_null(s.r, j) { return usual }
 	let x = engine_ways.read_screen(s.r.b, j, wide, high, usual.smooth)?
-	return ways.ScreenDef { enabled: true, size: _spot(x.size), center: _spot(x.middle), left: x.left, right: x.right, top: x.top, bottom: x.bottom, smooth: x.smooth }
-}
-
-fn _way(x: engine_ways.Route[num.Num]) -> ways.RouteDef = ways.RouteDef {
-	from: x.from, to: x.to, points: map(x.points, p => _spot(p)), offsets: map(range(0, len(x.offsets)/8), i => x.offsets[8*i..8*i+8]), lines: map(x.lines, l => map(l, p => _spot(p))),
-	zones: map(x.zones, v => v), slowdown: x.slow, blockers: x.blockers, coverage: map(x.covered, c => pairs.Pair { a: c.tower, b: c.distances }), flying: x.flying
+	return ways.ScreenDef { enabled: true, size: ways.spot(x.size), center: ways.spot(x.middle), left: x.left, right: x.right, top: x.top, bottom: x.bottom, smooth: x.smooth }
 }
 
 // The number of an entity of the map, by its id or as "#number".
@@ -66,7 +58,7 @@ fn setup(s: start.Start, placed: [pools.Entity]) -> ! {
 	let rules_ = start.rules_of(s)
 	let all = rules_doc.items(s.r.b, given)
 	for i in 0..len(all) {
-		let r = _way(engine_ways.read_route(s.r.b, all[i], i)?)
+		let r = ways.of_route(engine_ways.read_route(s.r.b, all[i], i)?)
 		let a = _find(s, ids, len(placed), r.from, i)?
 		let b = _find(s, ids, len(placed), r.to, i)?
 		if !pools.has(g.garrison, placed[a])||!pools.has(g.garrison, placed[b]) { fail($"map route {i}: '{r.from}' and '{r.to}' must both be garrison structures") }

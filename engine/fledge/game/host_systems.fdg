@@ -37,3 +37,12 @@ struct SharedMatch {
 	grid_vehicles: bool
 	damage_types: [str]
 }
+
+const HOST_EVENTS = 16384
+
+fn event_type(shared: bool, kind: int) -> int {
+	let id = kind&65535
+	return shared&&id!=0 ? (HOST_EVENTS+id)&65535 : id
+}
+
+fn hostile_to(body: GridBody, other: int) -> bool = body.team==255||body.team!=0&&body.team!=other

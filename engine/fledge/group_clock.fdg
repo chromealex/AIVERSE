@@ -1,0 +1,43 @@
+// Both headless hosts measure one serial simulation. The step supplies
+// cumulative path time and the current cache size after the tick.
+use headless_clock
+use headless_report as report
+use relaunch
+
+struct GroupFrame { paths, fields, bytes:long, ok:bool }
+
+fn run(n:int,kind:str,planet:bool,w,h:int,seconds,rate,initial:long,quiet,histogram,profile:bool,
+	now:fn()->long,step:fn()->GroupFrame,sample:fn(long,bool,bool)->long,
+	show_profile:fn()->bool,checksum:fn()->u64,emit:fn(str)->bool) -> int {
+	let ticks = headless_clock.limit(seconds,rate)
+	let threshold = long(n)*9/10
+	var paths = initial
+	var peak_ns = long(0)
+	var peak_fields = long(0)
+	var peak_bytes = long(0)
+	var done = long(0)
+	var t = long(0)
+	let start = now()
+	while t<ticks {
+		let frame = step()
+		if !frame.ok { return 2 }
+		peak_ns = max(peak_ns,frame.paths-paths)
+		paths = frame.paths
+		peak_fields = max(peak_fields,frame.fields)
+		peak_bytes = max(peak_bytes,frame.bytes)
+		// Native labels the first post-step reading zero. Zero is also
+		// the unset arrival time, so that reading must not latch success.
+		if t%20==0 {
+			let near = sample(t,!quiet&&t%400==0,false)
+			if near<0 { return 2 }
+			if near>=threshold&&done==0 { done = t }
+		}
+		t++
+	}
+	let elapsed = f64(now()-start)/1000000.0
+	let near = sample(ticks,false,histogram)
+	if near<0||profile&&!show_profile() { return 2 }
+	let numbers:[long] = [n,w,h,ticks,rate,paths,peak_ns,near,done,peak_fields,peak_bytes]
+	let line = report.group(kind,planet,numbers,elapsed)+" | "+relaunch.hex16(unchecked(long(checksum())))
+	return emit(line) ? 0 : 2
+}

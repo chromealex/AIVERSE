@@ -587,7 +587,7 @@ fn _plant_in(a: archive.Archive) -> falling.Rooted {
 	let wet = archive.wide(a, 0, 4)
 	let food = archive.wide(a, 0, 4)
 	return falling.Rooted {
-		id: soil.PlantId { key, species }, x, z, planted, roots, hold, hold_of: soil.PlantId { key: of_key, species: of_species }, hold_kind
+		id: soil.PlantId { key, species }, x, z, planted, roots, hold, hold_of: soil.PlantId { key: of_key, species: of_species }, hold_kind, hold_height:0
 		care: soil.PlantCare { age, ripe, life, light, water: wet, food }, fallen: _f(a)
 	}
 }

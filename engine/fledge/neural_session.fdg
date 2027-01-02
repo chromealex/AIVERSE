@@ -586,7 +586,8 @@ fn _try(d: _Draws, m: net.Model, o: Options) {
 
 const _FILES = "attention_block cnn_pose conv1d_vocoder dyn_len_a dyn_len_b humanoid_locomotion image_ops legacy_fp16 mlp_policy quant_policy recurrent reduce_pointwise scatter_scan seek_policy seek_policy_q stft_atan upscale_x2"
 
-test "the networks of tests/neural give the same bits as in C++" {
+fn _session_sums() -> [u64]! {
+	let sums: [u64] = []
 	let d = _Draws { state: 88172645463325252, sum: 1469598103934665603 }
 	for name in split(_FILES, " ") {
 		let m = neural_onnx.load("../../tests/neural/fixtures/"+name+".onnx")?
@@ -599,8 +600,32 @@ test "the networks of tests/neural give the same bits as in C++" {
 			o.most = 1+k
 			_try(d, m, o)
 		}
+		push(sums, d.sum)
 	}
-	assert d.sum==11632427520900447396
+	return sums
+}
+
+// tests/fledge/compare/old_sums/neural_session.cpp on macOS arm64, in _FILES order.
+// See docs/agent-handoffs/fledge-sim-neural-macos-arm64.md for the C++ revision and flags.
+if target.os=="macos"&&target.arch=="arm64" {
+	test "every network matches the original macOS arm64 C++ session" {
+		let expected: [u64] = [
+			1520287916488570532, 4695575386760800189, 12395105814526639694,
+			14460959899215537790, 13971471562774382512, 14458553979132806425,
+			13975309182288453207, 4285080731821767676, 5529066763308810749,
+			18291096334883386256, 11569601602329157510, 1299267683171175181,
+			12594434847579639815, 16466727710297354203, 6739953219441652943,
+			1561887526368682367, 16914583130372608406
+		]
+		let sums = _session_sums()?
+		assert len(sums)==len(expected)
+		for i in 0..len(expected) { assert sums[i]==expected[i] }
+	}
+} else {
+	test "the networks of tests/neural give the same bits as in C++" {
+		let sums = _session_sums()?
+		assert sums[len(sums)-1]==11632427520900447396
+	}
 }
 
 test "each run of steps of one kind is a call for the profiler" {

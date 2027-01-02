@@ -1,0 +1,220 @@
+// SceneHierarchy.h and SceneHierarchySystem.h for a match using ecs_world.
+// The hierarchy and matrices belong to scene_tree. This file connects
+// its flat numbers to the shared entity allocator, systems and moments.
+// GPU-TWIN and SIMD exempt: structural edits and parent-before-child traversal.
+use ecs
+use ecs_world as world
+use scene_tree as tree
+use scene_owners as scenes
+use game/crossing
+use game/match_run as run
+use game/num
+use game/pools
+use game/system_access as access
+
+// A packed transform column. The pool tracks entity generations and row
+// swaps. Its one-byte component records the width of the corresponding row.
+struct Column {
+	rows:world.Pool[u8]
+	width:int
+	values:[num.Num]
+}
+
+struct Hierarchy {
+	w:world.World
+	local,place:Column
+	parent:world.Pool[ecs.Entity]
+	index:tree.Tree
+	changed:[int]
+	before:(fn())?
+}
+
+fn _column(width:int) -> Column = Column {rows:world.pool(),width,values:[]}
+
+fn _put(c:Column,e:ecs.Entity) -> int {
+	let at = world.put(c.rows,e,c.width)*c.width
+	while len(c.values)<at+c.width { push(c.values,num.zero()) }
+	return at
+}
+
+fn _drop(c:Column,i:int) {
+	let row = ecs.row_at(c.rows.slot,i)
+	if row<0 { return }
+	let last = len(c.values)-c.width
+	for j in 0..c.width { c.values[row*c.width+j] = c.values[last+j] }
+	for _ in 0..c.width { pop(c.values) }
+	world.drop_at(c.rows,i)
+}
+
+fn hierarchy(w:world.World) -> Hierarchy {
+	let h = Hierarchy {w,local:_column(tree.LOCAL),place:_column(tree.PLACE),parent:world.member(w),
+		index:tree._tree(0),changed:[],before:none}
+	push(w.leave,i=>_discard(h,i))
+	return h
+}
+
+fn _discard(h:Hierarchy,i:int) {
+	_drop(h.local,i)
+	_drop(h.place,i)
+}
+
+fn identity() -> [num.Num] {
+	let local = array(tree.LOCAL,num.zero())
+	for i in 6..10 { local[i] = num.one() }
+	return local
+}
+
+// SceneLoadCoordinator lets the prefab supply a local transform before
+// attaching, then links the parents after every entity exists.
+fn _adopt(h:Hierarchy,e:ecs.Entity,initial:fn(ecs.Entity)->[num.Num]?) -> bool {
+	if let local = initial(e) { return attach(h,e,local) }
+	return attach(h,e,identity())
+}
+
+fn _leave(h:Hierarchy,e:ecs.Entity) { detach(h,e) }
+
+fn adapter(h:Hierarchy,initial:fn(ecs.Entity)->[num.Num]?) -> scenes.SceneTree {
+	return scenes.SceneTree {attach:e=>_adopt(h,e,initial),set_parent:(child,parent)=>set_parent(h,child,parent),detach:e=>_leave(h,e)}
+}
+
+fn _write(h:Hierarchy) { if let f = h.before { f() } }
+
+fn _local(h:Hierarchy,e:ecs.Entity,local:[num.Num]) -> int {
+	let at = _put(h.local,e)
+	for i in 0..tree.LOCAL { h.local.values[at+i] = local[i] }
+	return at
+}
+
+fn attach(h:Hierarchy,e:ecs.Entity,local:[num.Num]) -> bool {
+	if len(local)!=tree.LOCAL||!world.alive(h.w.entities,e) { return false }
+	_write(h)
+	while len(h.index.nodes)<=e.index {
+		push(h.index.nodes,tree.TreeNode {entity:ecs.nobody(),parent:-1,child:-1,next:-1,before:-1,marks:0})
+		push(h.index.queue,0)
+	}
+	if !tree.attach(h.index,e) { return false }
+	let from = _local(h,e,local)
+	let at = _put(h.place,e)
+	tree.place(h.local.values,from,h.place.values,at)
+	return true
+}
+
+fn set_parent(h:Hierarchy,child,parent:ecs.Entity) -> bool {
+	let living = h.w.entities
+	if !world.alive(living,child)||parent.index>=0&&!world.alive(living,parent) { return false }
+	_write(h)
+	let result = tree.set_parent(h.index,child,parent)
+	if result!=tree.Hung.CHANGED { return result==tree.Hung.SAME }
+	if parent.index>=0 { world.put(h.parent,child,parent) } else { world.drop(h.parent,child) }
+	return true
+}
+
+fn set_local(h:Hierarchy,e:ecs.Entity,local:[num.Num]) -> bool {
+	if len(local)!=tree.LOCAL||!tree.holds(h.index,e)||!world.alive(h.w.entities,e) { return false }
+	_write(h)
+	_local(h,e,local)
+	tree.invalidate(h.index,e)
+	return true
+}
+
+// Detach before destroying the entity. Direct children become roots.
+fn detach(h:Hierarchy,e:ecs.Entity) -> bool {
+	if !tree.holds(h.index,e) { return false }
+	_write(h)
+	for i in tree.children(h.index,e) { set_parent(h,h.index.nodes[i].entity,ecs.nobody()) }
+	tree.detach(h.index,e)
+	if world.alive(h.w.entities,e) {
+		world.drop(h.parent,e)
+		_discard(h,e.index)
+	}
+	return true
+}
+
+fn rebuild(h:Hierarchy) {
+	// A binary restore can replace the allocator before the hook runs.
+	// Keep only components belonging to the restored generation.
+	var i = len(h.local.rows.owner)
+	while i>0 {
+		i--
+		let e = h.local.rows.owner[i]
+		if !world.alive(h.w.entities,e) {
+			world.drop(h.parent,e)
+			_discard(h,e.index)
+		}
+	}
+	h.index = tree._tree(len(h.w.entities.gens))
+	for child in tree.rebuild(h.index,h.local.rows.owner,h.parent.owner,h.parent.data) {
+		world.drop(h.parent,child)
+	}
+}
+
+fn update(h:Hierarchy) -> int {
+	let s = h.index.state
+	var written = 0
+	var visited = 0
+	let live = ecs.Living {gens:h.w.entities.gens,alive:h.w.entities.alive}
+	while s[tree.WAITING]>0 {
+		while len(h.changed)<len(h.place.rows.owner) { push(h.changed,0) }
+		tree.update(h.index,live,h.local.rows.slot,h.local.values,h.place.rows.slot,h.place.values,h.changed)
+		written += s[tree.UPDATED]
+		visited += s[tree.VISITED]
+		if s[tree.LACKING]==0 { break }
+		for e in tree.lacking(h.index,live,h.local.rows.slot,h.place.rows.slot) { _put(h.place,e) }
+	}
+	s[tree.UPDATED] = written
+	s[tree.VISITED] = visited
+	return written
+}
+
+fn _keep(h:Hierarchy,out:[long]) {
+	push(out,len(h.local.rows.owner))
+	for e in h.local.rows.owner { crossing.give_entity(out,pools.of_world(e)) }
+	crossing.give_list_num(out,h.local.values)
+	// Preserve the World column layout for the restore hook, including
+	// any missing row. All derived numbers are recomputed by the tree.
+	push(out,len(h.place.rows.owner))
+	for e in h.place.rows.owner { crossing.give_entity(out,pools.of_world(e)) }
+	push(out,len(h.parent.owner))
+	for i in 0..len(h.parent.owner) {
+		crossing.give_entity(out,pools.of_world(h.parent.owner[i]))
+		crossing.give_entity(out,pools.of_world(h.parent.data[i]))
+	}
+}
+
+fn _restore(h:Hierarchy,row:crossing.Row) {
+	h.local = _column(tree.LOCAL)
+	h.place = _column(tree.PLACE)
+	h.parent.data = []
+	h.parent.owner = []
+	h.parent.slot = []
+	for _ in 0..int(crossing.next(row)) {
+		world.put(h.local.rows,pools.in_world(crossing.take_entity(row)),tree.LOCAL)
+	}
+	h.local.values = crossing.take_list_num(row)
+	for _ in 0..int(crossing.next(row)) { _put(h.place,pools.in_world(crossing.take_entity(row))) }
+	for _ in 0..int(crossing.next(row)) {
+		let child = pools.in_world(crossing.take_entity(row))
+		world.put(h.parent,child,pools.in_world(crossing.take_entity(row)))
+	}
+}
+
+fn _refresh(h:Hierarchy) {
+	rebuild(h)
+	update(h)
+}
+
+fn _step(h:Hierarchy) { update(h) }
+
+fn install(r:run.Run,h:Hierarchy,name:str) -> ! {
+	if h.before!=none { fail("scene hierarchy already installed") }
+	h.before = ()=>run.before_write(r)
+	_refresh(h)
+	run.add_snapshot(r,out=>_keep(h,out),row=>_restore(h,row))
+	push(r.on_restored,()=>_refresh(h))
+	let a = access.named(name)
+	access.read(a,["LocalTransform","WorldTransform"])
+	access.write(a,["WorldTransform"])
+	a.structural = true
+	a.stage = "hierarchy"
+	push(r.systems,run.System {name,always:true,access:a,run:g=>_step(h)})
+}

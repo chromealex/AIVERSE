@@ -1,4 +1,4 @@
-// The interface (engine/ui/UiRender.cpp, UiLinear.cpp). Colours come with their alpha in them; `plain` takes it out again, because
+// The interface (engine/ui/fledge/Renderer.cpp, UiLinear.cpp). Colours come with their alpha in them; `plain` takes it out again, because
 // the backends blend with src*a+dst*(1-a). `light` writes light into an sRGB target that the GPU blends as light: colours of corners
 // are decoded for each corner, so what lies between them is even, and pictures here unless the sampler did it. `over_scene` puts that
 // target over a copy of the scene, or without a copy gives it back as display values.
@@ -9,7 +9,7 @@ use colour
 
 struct Layer {
 	place: mat4
-	move: vec4 // xy: pixels, z: the picture has display colours, w: it is upside down
+	move: vec4 // xy: pixels, z: 1 for display colours, 2 for straight-alpha startup images, w: it is upside down
 }
 
 struct Corner {
@@ -43,8 +43,10 @@ fn plain_vertex(@location(0) at: vec2, @location(1) tint: vec4, @location(2) uv:
 }
 
 @fragment
-fn plain_fragment(corner: Corner, picture: texture2d, pixels: sampler) -> vec4 {
-	let c = corner.tint*sample(picture, pixels, corner.uv)
+fn plain_fragment(corner: Corner, layer: Layer, picture: texture2d, pixels: sampler) -> vec4 {
+	let t = sample(picture, pixels, corner.uv)
+	var c = corner.tint*t
+	if layer.move.z>1.5 { c = corner.tint*vec4(t.rgb*t.a, t.a) }
 	return vec4(without_alpha(c), max(c.a, 0.0))
 }
 
@@ -57,6 +59,7 @@ fn light_vertex(@location(0) at: vec2, @location(1) tint: vec4, @location(2) uv:
 @fragment
 fn light_fragment(corner: Corner, layer: Layer, picture: texture2d, pixels: sampler) -> vec4 {
 	let t = sample(picture, pixels, corner.uv)
+	if layer.move.z>1.5 { return corner.tint*vec4(colour.from_srgb(t.rgb)*t.a, t.a) }
 	if layer.move.z>0.5 { return corner.tint*light_of(t) }
 	return corner.tint*t
 }

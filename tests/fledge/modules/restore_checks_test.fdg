@@ -1,0 +1,55 @@
+use restore_checks as proof
+use replay_checks as checks
+
+struct Trace { mode,loads,compares,steps:int, bad:str, lines:[str] }
+fn _open(t:Trace,mode:int) -> str {
+	assert mode==t.mode+1
+	t.mode=mode
+	t.steps=0
+	return mode==proof.FRESH&&t.bad=="load" ? "missing map" : ""
+}
+fn _seats(t:Trace,loading:bool) -> long {
+	if loading {
+		assert t.mode!=proof.SNAPSHOT&&t.steps==0
+		t.loads++
+		if t.bad=="load bot" { return 0 }
+	} else {
+		assert t.steps==2
+		t.compares++
+		if t.bad=="end bot" { return 23 }
+	}
+	return -1
+}
+fn _tick(t:Trace,advance:bool) -> checks.ReplayMark {
+	if advance { t.steps++ }
+	let tick=long(13+t.steps)
+	return checks.ReplayMark {tick:t.bad=="stall"&&advance ? -tick-1 : tick,value:long(t.steps)-1}
+}
+fn _write(t:Trace,line:str) -> bool { push(t.lines,line); return true }
+
+test "restore checks preserve failure order and never reload snapshot seats" {
+	let cases=["","load","load bot","end bot","commands","scripts","stall"]
+	let expected=["Restore OK (fresh serialized): 2 per-tick checks, from tick 13",
+		"Restore FAILED (fresh serialized): missing map","Restore FAILED (serialized): bot 0 state",
+		"Restore DESYNC (snapshot): bot 23 state","Restore DESYNC (snapshot): command stream",
+		"Restore FAILED (snapshot): script errors","Restore DESYNC (snapshot) at tick 14"]
+	for i in 0..len(cases) {
+		let t=Trace {mode:-1,loads:0,compares:0,steps:0,bad:cases[i],lines:[]}
+		let ok=proof.verify(13,-1,[long(0),long(1)],mode=>_open(t,mode),loading=>_seats(t,loading),
+			advance=>_tick(t,advance),()=>t.bad!="commands",()=>t.bad=="scripts",line=>_write(t,line))
+		assert ok==(i==0)
+		assert len(t.lines)==t.mode+1&&t.lines[t.mode]==expected[i]
+		if ok { assert t.loads==2&&t.compares==3 }
+		if t.bad=="commands" { assert t.compares==0 }
+	}
+}
+
+test "restore interval uses the legacy wrapped tick limit and loaded tick" {
+	assert proof.interval(1,1,2147483649,2,0)!=""
+	assert proof.interval(3,100000,5004,20,60)==""
+	assert proof.interval(3,100001,9999,20,60)!=""
+	assert proof.interval(3,1,4,20,61)!=""
+	assert proof.finish(false,true).code==2
+	assert proof.finish(true,true).code==1
+	assert proof.finish(true,false).code==0
+}

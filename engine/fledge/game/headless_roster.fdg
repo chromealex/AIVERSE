@@ -1,0 +1,133 @@
+// Text for both headless hosts. GPU-TWIN and SIMD exempt for serial report formatting.
+use game/game
+use game/match_run as sim
+use places
+use headless_report
+use game/components as ev
+use game/game_core
+use game/num
+use game/pools
+use game/sides
+use game/raid
+use game/raid_queries
+use game/progression
+use game/pairs
+
+fn status(lines: [str], g: game.Game) {
+	if !game_core.has_grid(g) { return }
+	let rules = game_core.rules(g)
+	let resources = map(rules.resources, resource => resource.id)
+	var line = "  t="+places.right(str(g.tick/g.tick_rate), 4)+"s"
+	for p in sim.seats_of(g) {
+		let counts: [long] = [0, 0, 0, p.alive ? 1 : 0]
+		for i in 0..len(g.unit.owner) {
+			let row = pools.row(g.owner, g.unit.owner[i])
+			if row>=0&&g.owner.data[row].player==p.slot {
+				let at = rules.types[g.unit.data[i].type_].structure ? 1 : 0
+				counts[at] += 1
+			}
+		}
+		for i in 0..len(g.garrison.owner) {
+			let row = pools.row(g.owner, g.garrison.owner[i])
+			if row>=0&&g.owner.data[row].player==p.slot { counts[2] += g.garrison.data[i].count_ }
+		}
+		for i in 0..len(resources) { push(counts, num.cut(sides.of(g, g.player_economy, p.slot).stock[i])) }
+		line += headless_report.player(p.name, counts, resources)
+	}
+	push(lines, line)
+}
+
+fn report(lines: [str], g: game.Game, result, total: int, counts: {int: int}, events: {int: int}, ms: f64) {
+	var winner = result==0 ? "none (time limit)" : result<0 ? "draw" : "?"
+	let seats = sim.seats_of(g)
+	if result>0 {
+		for p in seats {
+			if p.team==result&&p.alive {
+				winner = p.name
+				break
+			}
+		}
+	}
+	let seconds = f64(g.tick)/f64(g.tick_rate)
+	let speed = seconds*1000.0/(ms>0.0 ? ms : 1.0)
+	push(lines, $"Result: winner={winner}  {places.fixed(seconds, 0)} game-s  commands={total}  sim={places.fixed(ms, 0)} ms ({places.fixed(speed, 0)}x realtime)")
+	for p in seats {
+		let alive = p.alive ? 1 : 0
+		push(lines, $"Player: slot={p.slot} name={p.name} team={p.team} alive={alive} commands={get(counts, p.slot, 0)}")
+	}
+	push(lines, $"Events: spawned={get(events, ev.EV_SPAWNED, 0)} died={get(events, ev.EV_DIED, 0)} attacks={get(events, ev.EV_ATTACK, 0)} trained={get(events, ev.EV_TRAIN_DONE, 0)} built={get(events, ev.EV_BUILD_DONE, 0)} gathered={get(events, ev.EV_GATHERED, 0)} captured={get(events, ev.EV_CAPTURED, 0)}")
+	if raid_queries.raid_active(g)&&raid.raid_store(g)!=none {
+		for at in sides.having(g, g.raid_player) {
+			let p = sides.of(g, g.raid_player, at)
+			push(lines, "Raid receipt: "+(p.receipt=="" ? raid.raid_receipt_json(g, p) : p.receipt))
+		}
+	}
+	if progression.progression_config(g)==none { return }
+	let store = progression.progression_store(g)
+	if store==none { return }
+	let st = pairs.the(store)
+	let defs = pairs.the(progression.progression_rules(g)).defs
+	for player in pairs.in_order_of_keys(st.perks.players) {
+		let p = st.perks.players[player]
+		let perks: [str] = []
+		for o in p.mods {
+			push(perks, has(defs.perks, o.perk)&&defs.perks[o.perk].key!="" ? defs.perks[o.perk].key : str(o.perk))
+		}
+		var recruits: long = 0
+		for slot in pairs.in_order_of_keys(p.recruits) {
+			if slot>0 { recruits += p.recruits[slot] }
+		}
+		let kills = player>=0&&player<sides.sides_of(g, g.side_progression) ? sides.of(g, g.side_progression, player).kills : 0
+		let names = join(perks, ",")
+		push(lines, $"Progression: player={player} level={p.level} xp={p.xp} kills={kills} perks=[{names}] recruits={recruits} orbs={len(st.pickups.orbs)}")
+	}
+}
+
+fn dump(lines: [str], g: game.Game) {
+	if !game_core.has_grid(g) {
+		push(lines, "  --dump: no unit list, voxel projects run without the grid state")
+		return
+	}
+	let rules = game_core.rules(g)
+	for p in sim.seats_of(g) {
+		let counts: {str: int} = {}
+		let buildings: [str] = []
+		let workers: [str] = []
+		for i in 0..len(g.unit.owner) {
+			let e = g.unit.owner[i]
+			let owner = pools.row(g.owner, e)
+			if owner<0||g.owner.data[owner].player!=p.slot { continue }
+			let t = rules.types[g.unit.data[i].type_]
+			counts[t.id] = get(counts, t.id, 0)+1
+			let foot = pools.row(g.footprint, e)
+			if foot>=0 {
+				let f = g.footprint.data[foot]
+				push(buildings, $"    {t.id} [{f.x},{f.y} {f.w}x{f.h}]")
+			}
+			let order = pools.row(g.orders, e)
+			let at = pools.row(g.transform, e)
+			if !t.worker||order<0||at<0 { continue }
+			let q = g.orders.data[order].queue
+			let v = g.transform.data[at].pos
+			let kind = len(q)==0 ? -1 : ev.ordinal_order_type(q[0].type_)
+			let state = len(q)==0 ? -1 : q[0].state
+			push(workers, $"    {t.id} at ({places.fixed(num.float(v.x), 1)}, {places.fixed(num.float(v.z), 1)}) order={kind} state={state}")
+		}
+		push(lines, "  "+p.name+":"+join(map(pairs.in_order_of_keys(counts), k => $" {k}={counts[k]}"), ""))
+		let eco = sides.of(g, g.player_economy, p.slot)
+		var income = "    income:"
+		for i in 0..len(rules.resources) {
+			income += $" {rules.resources[i].id}={places.fixed(num.float(eco.income[i]), 2)}/s"
+		}
+		income += $"  supply {num.cut(eco.supply_used)}/{num.cut(eco.supply_cap)}"
+		let foundation = game_core.state(g).grid.foundation
+		if len(foundation)>0 {
+			var paved = 0
+			for x in foundation { if x==p.slot { paved++ } }
+			income += $"  concrete {paved}"
+		}
+		push(lines, income)
+		pairs.append(lines, buildings)
+		pairs.append(lines, workers)
+	}
+}

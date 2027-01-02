@@ -1,0 +1,97 @@
+use game/command
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin scope keeps captured locals after do and restores outer names" {
+	let h=_hook(@"function tick(s)
+		local x <const> = 6
+		local saved
+		do
+			local x <const>, y=x+1,x
+			local function read() return x+y end
+			saved=read
+			y=y+2
+			do local x=x x=x+3 s.v.shadow=x end
+			s.v.inner=x
+		end
+		s.v.outer=x
+		s.v.captured=saved()
+	end")?
+	let g=game.new_game()
+	for _ in 0..2 {
+		twin.tick(h,g)
+		assert h.errors==0&&h.fields["outer"]==6&&h.fields["inner"]==7
+		assert h.fields["captured"]==15&&h.fields["shadow"]==10
+	}
+}
+
+test "twin scope propagates break and multiple returns across do" {
+	let h=_hook(@"local function parts(n)
+			do local x <const> = n*2 return x,x+1 end
+			error('unreachable')
+		end
+		function tick(s)
+			local n=0
+			for i=1,8 do
+				do
+					local limit <const> = 4
+					if i==limit then do break end end
+				end
+				n=n+i
+			end
+			s.v.a,s.v.b=parts(n)
+			do return end
+			error('unreachable')
+		end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["a"]==12&&h.fields["b"]==13
+}
+
+test "twin scope protects the binding while allowing table updates" {
+	let h=_hook(@"function command(s,c)
+		local row <const>, x, missing <const> = {c.param,9},2
+		do
+			local alias <const> = row
+			alias[2]=alias[1]+x
+		end
+		x=x+1
+		if missing==nil then s.a.values=row s.v.x=x end
+	end")?
+	let c=command.new_command()
+	c.param=5
+	twin.invoke(h,game.new_game(),"command","",c)
+	assert h.errors==0&&h.fields["x"]==3&&h.arrays["values"][1]==7
+}
+
+test "twin scope limits repeat variables and accepts shadowing by arguments" {
+	let h=_hook(@"function tick(s)
+		local n <const> = 4
+		local function add(n) n=n+1 return n end
+		local i=0
+		repeat
+			local stop <const> = i==2
+			do local n <const> = i i=add(n) end
+		until stop
+		s.v.i,s.v.n=i,n
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["i"]==3&&h.fields["n"]==4
+}
+
+test "twin scope refuses reassignment at load including unreachable and captured writes" {
+	for body in ["local x <const> = 1 x=2","local x <const> = 1 if false then x=2 end",
+		"local x <const> = 1 local function bad() x=3 end","local a,b <const> = 1,2 a,b=b,a",
+		"local x <const> do local x=1 x=2 end x=3","local x <const> = 1 do x=3 end",
+		"local x <const> = {} x={}","do break end","local x <bad> = 1","do local n=3"] {
+		if let _=_hook("function tick(s) "+body+" end") { assert false } else _ {}
+	}
+	for body in ["do local x=1 end s.v.x=x","local x <close> = nil x=false"] {
+		if let _=_hook("function tick(s) "+body+" end") { assert false } else _ {}
+	}
+	for body in ["do end","local x <const> = 4"] {
+		if let _=syntax.parse("function tick(s) "+body+" end") { assert false } else _ {}
+	}
+}

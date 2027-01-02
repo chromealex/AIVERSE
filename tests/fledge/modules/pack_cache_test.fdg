@@ -1,0 +1,45 @@
+use fs
+use pack_cache as cache
+
+test "package home respects overrides, old installs and current directories" {
+	let root = fs.temp_dir()?
+	let previous = fs.join(root,".aiverse/packages")
+	let current = fs.join(root,".nemi/packages")
+	assert cache.home("","")==""
+	assert cache.home("custom",root)=="custom"
+	assert cache.home("",root)==current
+	fs.make_dir(previous)?
+	assert cache.home("",root)==previous
+	fs.make_dir(current)?
+	assert cache.home("",root)==current
+	for version in ["1.9.4","1.10.0","1.11","2.0.0-beta","4.1.0"] {
+		let path = fs.join(current,"sample/"+version)
+		fs.make_dir(path)?
+		if version!="4.1.0" { fs.write(fs.join(path,"aiverse.package.json"),"{}")? }
+	}
+	assert cache.cached(current,"sample")==fs.join(current,"sample/1.10.0")
+	assert cache.cached(current,"absent")==""&&cache.cached("","sample")==""
+}
+
+test "replacement skips self, detaches hard links and merges existing trees" {
+	let root = fs.temp_dir()?
+	let from = fs.join(root,"a")
+	let to = fs.join(root,"b")
+	fs.make_dir(fs.join(from,"more"))?
+	fs.make_dir(fs.join(to,"more"))?
+	let source = fs.join(from,"more/value")
+	let old = fs.join(to,"untouched")
+	let dest = fs.join(to,"more/value")
+	fs.write(source,"new")?
+	fs.write(old,"old")?
+	fs.link(old,dest)?
+	cache.copy_tree(from,to)?
+	assert fs.read(dest,0,9)?=="new"&&fs.read(old,0,9)?=="old"
+	if let _ = cache.replace_file(source,fs.join(from,"more/./value")) { assert false }
+	else why { assert contains(why,"same file") }
+	assert fs.read(source,0,9)?=="new"
+	if let _ = cache.replace_file(source,to) { assert false }
+	else why { assert contains(why,"directory") }
+	if let _ = cache.copy_tree(from,fs.join(from,"nested")) { assert false }
+	else why { assert contains(why,"recursive") }
+}

@@ -1,0 +1,89 @@
+use group_clock as clock
+
+struct Run {
+	steps,reads:int
+	path:long
+	events:[str]
+	line,bad:str
+}
+
+fn _now(r:Run) -> long {
+	push(r.events,$"time{r.steps}")
+	return long(r.steps)*1000000
+}
+
+fn _step(r:Run) -> clock.GroupFrame {
+	r.steps++
+	r.path += r.steps==1 ? 5000000 : 1000000
+	return clock.GroupFrame {
+		paths:r.path, fields:r.steps==1 ? long(8) : long(1)
+		bytes:r.steps==2 ? long(2097152) : long(0), ok:r.bad!="step"
+	}
+}
+
+fn _sample(r:Run,t:long,mean,hist:bool) -> long {
+	r.reads++
+	if t==420 {
+		assert !mean&&r.steps==420
+		push(r.events,hist ? "hist" : "final")
+		return 7
+	}
+	assert t%20==0&&long(r.steps)==t+1&&!hist
+	if mean { push(r.events,$"mean{t}") }
+	if r.bad=="sample" { return -1 }
+	// At zero the old !done guard leaves the arrival tick unset.
+	// Twenty is below threshold. Forty is the first nonzero success.
+	if t==20 { return 8 }
+	return 9
+}
+
+fn _profile(r:Run) -> bool {
+	push(r.events,"profile")
+	return r.bad!="profile"
+}
+
+fn _sum(r:Run) -> u64 {
+	push(r.events,"checksum")
+	return unchecked(u64(long(-2)))
+}
+
+fn _emit(r:Run,text:str) -> bool {
+	push(r.events,"report")
+	r.line = text
+	return r.bad!="report"
+}
+
+fn _run(quiet,hist,profile:bool,bad:str) -> Run {
+	let r = Run {steps:0,reads:0,path:8000000,events:[],line:"",bad}
+	let result = clock.run(10,"tank",true,64,32,21,20,r.path,quiet,hist,profile,
+		()=>_now(r),()=>_step(r),(t,m,h)=>_sample(r,t,m,h),
+		()=>_profile(r),()=>_sum(r),text=>_emit(r,text))
+	assert result==(bad=="" ? 0 : 2)
+	return r
+}
+
+test "group clock keeps native sample boundaries and independent cache peaks" {
+	let r = _run(false,true,true,"")
+	assert r.steps==420&&r.reads==22
+	assert join(r.events," ")=="time0 mean0 mean400 time420 hist profile checksum report"
+	assert r.line=="Group 10 x tank on 64x32 planet: 420 ticks 420 ms = 1000 ticks/s | path total 432 ms, 1.029 ms/tick, worst tick 5.0 ms | arrived 7/10 (90% at 2 s) | fields peak 8, 2.00 MB | fffffffffffffffe"
+}
+
+test "group clock quiet suppresses means only and keeps final sample outside timing" {
+	let plain = _run(true,false,false,"")
+	assert plain.reads==22&&join(plain.events," ")=="time0 time420 final checksum report"
+	let detailed = _run(true,true,true,"")
+	assert join(detailed.events," ")=="time0 time420 hist profile checksum report"
+	assert detailed.line==plain.line
+}
+
+test "group clock stops on failed native operations" {
+	let stopped = _run(false,true,true,"step")
+	assert stopped.steps==1&&stopped.reads==0&&stopped.line==""
+	let empty = _run(false,true,true,"sample")
+	assert empty.steps==1&&empty.reads==1&&empty.line==""
+	let failed = _run(true,false,true,"profile")
+	assert failed.line==""&&join(failed.events," ")=="time0 time420 final profile"
+	let last = _run(true,false,false,"report")
+	assert join(last.events," ")=="time0 time420 final checksum report"
+}

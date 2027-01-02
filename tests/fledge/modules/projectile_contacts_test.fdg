@@ -1,0 +1,91 @@
+// Reference values from engine/game/ProjectileEvents.h and ProjectileWalls.h.
+use game/common_components
+use game/components
+use game/game
+use game/num
+use game/pools
+use game/projectile_data
+use game/projectile_events
+use game/projectile_walls
+use game/rules_match
+use game/simulation
+use game/vec
+use game_data as data
+use game_rows as doc
+use hashes
+use rules_doc
+use rules_game
+
+fn _v(x, y, z: int) -> vec.V3 = vec.V3 {
+	x: num.part(num.of(x), 4), y: num.part(num.of(y), 4), z: num.part(num.of(z), 4)
+}
+
+fn _point(h: u64, p: vec.V3) -> u64 {
+	var out = h
+	for x in [p.x, p.y, p.z] { out = hashes.mix64(out, unchecked(u64(num.steps(x)))) }
+	return out
+}
+
+test "projectile finish preserves both entities, the signed weapon and the start of the right flight" {
+	var h = hashes.FNV64
+	for i in 0..4096 {
+		let p = components.new_projectile()
+		p.owner = i%256
+		p.source = pools.Entity { index: i+4, gen: i%31 }
+		p.source_type = i*13
+		p.weapon = i%256-128
+		p.program.enabled = i%8>=4
+		p.program.origin = projectile_data.flight_origin_of(i%4)
+		p.start = _v(i, -i, 7)
+		let subject = pools.Entity { index: i+10, gen: i%11 }
+		let e = projectile_events.projectile_finished_event(subject, p, _v(-i, i*3, -1))
+		let m = e.motion?
+		assert m.source_anchored==(i%8<4||i%4==1)
+		h = hashes.mix64(h, u64(simulation.ordinal_presentation(e.presentation)))
+		h = hashes.mix64(h, u64(e.player))
+		h = hashes.mix64(h, pools.packed(e.a))
+		h = hashes.mix64(h, pools.packed(e.b))
+		h = hashes.mix64(h, u64(e.subject_type))
+		h = hashes.mix64(h, unchecked(u64(e.value_)))
+		h = _point(_point(h, e.pos), m.start)
+		h = hashes.mix64(h, m.source_anchored ? 1 : 0)
+	}
+	assert h==1779476029531611941
+}
+
+fn _quiet(what, row: int, key, value: str) {}
+
+test "wall entry along both axes, radius, misses and ties in reverse ECS order" {
+	let d = doc.read(data.bytes_of("{\"types\":{\"solid\":{\"walls\":[[0,0,2,4],[3,2,1,1]]},\"empty\":{}}}"))?
+	let b = rules_doc.Book { doc: d, one: num.one(), hears: false, tell: _quiet, given: len(d.rows) }
+	let r = rules_match.rules(b, rules_game.load_rules(b, doc.At { row: 0 }, [])?)
+	let g = game.new_game()
+	let a = map(range(0, 9), i => game.create(g))
+	for j in 0..9 {
+		let i = 8-j
+		var u = components.new_unit()
+		u.type_ = i==4 ? 1 : i==5 ? 17 : 0
+		u.hp = num.of(i==3 ? 0 : 7)
+		pools.put(g.unit, a[i], u)
+		if i==6 { continue }
+		var t = common_components.new_transform()
+		t.pos = i==2 ? _v(-19, 90, 8) : i==7 ? _v(300, 0, 0) : i==8 ? _v(-32, 0, -12) : i>=3 ? _v(0, 0, 0) : _v(16, 0, 0)
+		pools.put(g.transform, a[i], t)
+	}
+	let tie = projectile_walls.projectile_wall(g, r, _v(0, 0, 0), _v(4, 0, 0), num.of(5), num.zero())
+	assert tie.entity==a[0]&&tie.distance?==num.of(3)
+	var h = hashes.FNV64
+	var hits = 0
+	for i in 0..4096 {
+		let from = _v(i*17%97-48, i%7, i*29%61-30)
+		let to = _v(i%9-4, 2, i/9%9-4)
+		let c = projectile_walls.projectile_wall(g, r, from, to, num.of(i%21), num.part(num.of(i%5), 4))
+		h = hashes.mix64(h, u64(c.entity.index))
+		if let distance = c.distance {
+			h = hashes.mix64(h, u64(num.steps(distance)))
+			hits += 1
+		} else { h = hashes.mix64(h, 18446744073709551615) }
+	}
+	assert hits==1576
+	assert h==(num.FLOAT ? 10811686879710411415 : 9781282849553980995)
+}

@@ -1,9 +1,100 @@
 # Fledge in the engine: core
 
+Support incremental checksum sections, typed primitives and repeated finalization. See [checks](../agent-handoffs/fledge-core-hash-incremental.md).
+
+Filter worker diagnostics and serialize ECS captures on shared storage. See [checks](../agent-handoffs/fledge-core-ecs-threads.md).
+
+Stage fallible snapshot constructors before publishing retained pages or replacing an ECS world. See [checks](../agent-handoffs/fledge-core-ecs-capture.md).
+
+Preserve packed rows in world save files and unpack for array consumers. See [checks](../agent-handoffs/fledge-core-ecs-packed.md).
+
+Read copied ECS pools directly from retained pages until an array or mutable row is borrowed. See [checks](../agent-handoffs/fledge-core-ecs-packed.md).
+
+Make COW mode changes atomic for fallible copy constructors and track shared pool ownership. See [checks](../agent-handoffs/fledge-core-ecs-cow.md).
+
+Exercise rollback of late component pages and resource cells in a combined headless test build. See [checks](../agent-handoffs/fledge-core-ecs-detach.md).
+
+Record owner access to ECS components and resources and exchange worlds with active diagnostics. See [checks](../agent-handoffs/fledge-core-ecs-audit.md).
+
+Allow late ECS registration across snapshot restores and independent world copies with typed access. See [checks](../agent-handoffs/fledge-core-ecs-copy.md).
+
+Register ECS pools and resources at setup, restore shared snapshots, prepare worker writes and query component intersections. See [checks](../agent-handoffs/fledge-core-ecs-registry.md).
+
+Expose the shared decimal reader to the editor, build and command tool packages. See [checks](../agent-handoffs/fledge-core-number-packages.md).
+
+Connect opt-in component change journals to world pools, preserve unsigned ordering and reject lossy drains. See [checks](../agent-handoffs/fledge-core-ecs-journal.md).
+
+Connect bounded volume queries to GridLinks and decode baked static scenes for ground meshes. See [checks](../agent-handoffs/fledge-core-nav-volume-scene.md).
+
+Complete incoming links, runtime switches and directed bounds, verify visibility and build multi-floor meshes from package geometry. See [checks](../agent-handoffs/fledge-core-nav-links.md).
+
+Complete mutable region selectors, off-mesh links, leg-cache ownership and full visit limits for the shared composite planner. See [checks](../agent-handoffs/fledge-core-composite-planner.md).
+
+Pin the reachable simulation source inventory of dynamic project callbacks and validate loaded imports before admission. See [checks](../agent-handoffs/fledge-core-project-imports.md).
+
+Validate project Lua inventories during source kit creation and verify the same inventory offline. See [checks](../agent-handoffs/fledge-core-catalog-kit.md).
+
+Bind module export tables before their methods and guard shared exports against runtime edits. See [checks](../agent-handoffs/fledge-core-project-exports.md).
+
+Share callback closures during synchronous nested project calls and release them at the outer boundary. See [checks](../agent-handoffs/fledge-core-project-closures.md).
+
+Prepare project hook arguments for damage, orders, named checks and build, train and cast admission. See [checks](../agent-handoffs/fledge-core-project-inputs.md).
+
+Deliver named conditions, actions, ability effects and game.after arguments through the shared script scheduler. See [checks](../agent-handoffs/fledge-core-project-calls.md).
+
+Convert project callback state and game.data between VM records and match tables with the original key order, scalar types and omission diagnostics. See [checks](../agent-handoffs/fledge-core-project-tables.md).
+
+Bind anonymous event arguments and missing Lua parameters using the same rules as named callbacks. See [checks](../agent-handoffs/fledge-core-project-arity.md).
+
+Preserve signed 64-bit Lua limits, native trigger periods and generic handler diagnostics. See [checks](../agent-handoffs/fledge-core-project-wide-limits.md).
+
+Verify standalone Strategy from a relocated project with a complete copy of the native factory. See [checks](../agent-handoffs/fledge-core-strategy-copy.md).
+
+Observe the editor rules reader and feed the same lookups to lint, schema and default pruning. See [checks](../agent-handoffs/fledge-core-json-editor.md).
+
+Connect rule readers to original JSON objects and observe typed defaults, traversal and missing keys. See [checks](../agent-handoffs/fledge-core-json-access.md).
+
+Match the tool-facing Json number prefixes and reuse the reader in document rows, model and mechanic tools. See [checks](../agent-handoffs/fledge-core-json-prefix.md).
+
+Complete ordered JSON editing, typed reads, explicit tool access logs and numeric mode checks on the shared game document. See [checks](../agent-handoffs/fledge-core-game-document.md).
+
+Bind scalar captures from checked local NativeLua callback factories at load time. See [checks](../agent-handoffs/fledge-core-twin-hook-factory.md).
+
+Select NativeLua callbacks with short-circuit and/or expressions at load time. See [checks](../agent-handoffs/fledge-core-twin-hook-choice.md).
+
+Capture global NativeLua callback values during loading, preserving aliases when a module replaces the original. See [checks](../agent-handoffs/fledge-core-twin-global-values.md).
+
+Resolve local and global hook destinations independently while loading NativeLua chunks. See [checks](../agent-handoffs/fledge-core-twin-local-targets.md).
+
+Check partial assignment and error order for long state keys against LuaTwin. See [checks](../agent-handoffs/fledge-core-twin-multiple-keys.md).
+
+Validate NativeLua state proxy keys on use, including bracketed writes, array copies and rule names. See [checks](../agent-handoffs/fledge-core-twin-state-proxy.md).
+
+Carry remaining command and script budgets across nested project callbacks. See [checks](../agent-handoffs/fledge-core-project-budget.md).
+
+Count runtime errors across log eviction and rollback, separating command diagnostics from native refusals. See [checks](../agent-handoffs/fledge-core-script-errors.md).
+
+Route project callback print and game.log output through the match script log with native tick labels and history limits. See [checks](../agent-handoffs/fledge-core-project-log.md).
+
+Record reversible relaunch traces on the paused Fledge match, compare the restored build and sample native fields by module ID. See [checks](../agent-handoffs/fledge-core-match-relaunch.md).
+
+Connect paused object and logic transactions to the Fledge match, including component inspection, rules reload and guarded rollback. See [checks](../agent-handoffs/fledge-core-live-patches.md).
+
+Read protected actor packs using the existing authenticated codec and host approval of the build digest. See [checks](../agent-handoffs/fledge-core-pack-access.md).
+
 Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`, `mods`, `atlas`, `assets`, `pulse`, `livepatch`, `collab`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Standalone spatial tests](../agent-handoffs/fledge-core-box-library.md) | `box_search.fdg` | Run the existing box index parity fixture in the library build after the spatial headers moved |
+| [Disk project paths](../agent-handoffs/fledge-core-actor-pack-root.md) | `game/actor_content.fdg`, `pack_reader.fdg` | Reuse the selected entry for verified reads. Resolve disk roots lexically before looking up open packs, adjacent chunks and loose files. Retain the injected file namespace |
+| [Adjacent actor pack chunks](../agent-handoffs/fledge-core-actor-pack-mount.md) | `game/actor_content.fdg`, `pack_reader.fdg` | Attach local chunks at reader construction for the headless actor runner and actor authority. Keep cache-driven reads live |
+| [Open pack reader](../agent-handoffs/fledge-core-pack-reader.md) | `engine/fledge/pack_reader.fdg`, `game/actor_content.fdg` | Open validated directories, read and verify entries, attach chunks and resolve ordered mounts for open content |
+| [Open pack publication](../agent-handoffs/fledge-core-pack-publication.md) | `engine/fledge/pack_writer.fdg` | Publish an ordinary pack or a base and chunks with per-file replacement |
+| [Open pack writer](../agent-handoffs/fledge-core-pack-writer.md) | `engine/fledge/pack_writer.fdg` | Collect inputs and build ordinary or split packs. Compare bytes, budgets and compression across worker counts |
+| [Native writer compression](../agent-handoffs/fledge-core-pack-compression.md) | `engine/fledge/pack_compression.fdg` | Compute checksums, level rules and independent compression jobs for PackWriter |
+| [Apple presentation checks](../agent-handoffs/fledge-core-presentation-sums-mac.md) | `bake.fdg`, `capture_rig.fdg`, `road_view.fdg` | Compare native adapter sums for light probes, captured motion and road uploads. Track earlier kernels separately |
+| [GameCore ORCA snapshots](../agent-handoffs/fledge-core-orca-snapshot.md) | `game/match_run.fdg` | Finish pending movement plans before publishing a shared checkpoint, keeping the copy of the world deferred until its first write |
 | Pictures of roads: tiles of the materials, painted marks, strips over edges and seams, carriageways with their lines | `engine/fledge/road_paint.fdg` | C++ of `engine/roads/RoadKit.cpp` |
 | Lamps, trees, signs, shelters and other simple shapes along roads | `engine/fledge/road_shapes.fdg` | C++ of `engine/roads/RoadKit.cpp` |
 | Shape of a road network: sampled lines, branches from lanes, junctions, side gaps, bridges and tunnels, bays, wear, checks, covered cells | `engine/fledge/road_net.fdg`, `road_rows.fdg` | `buildRoadGeometry` and `rasterizeRoads` of `engine/roads/RoadNet.cpp` |
@@ -26,7 +117,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
 | Ways through any graph: the cheapest, costs from everywhere to goals, long ways over groups, a graph that stays and is read again where the world has changed. **Moved, waits for its callers** (caves, a match) | `engine/fledge/graph_ways.fdg`, in a match `engine/fledge/game/graph_search.fdg` | `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h` in `engine/nav`, which go with the last C++ that includes them |
 | Ways through air and water: a box of cells from boxes, lines, the cheapest way with few turns, with joins. **Moved, waits for its callers** (`nemilib/bots/VolumeNav.h`) | `engine/fledge/air_ways.fdg` | `engine/nav/VolumeNavigation.h` |
-| The navigation of a match: grid of the map, links, ways over regions, questions for ways. **Moved, waits for the switch of the game layer** | `engine/fledge/game/map_grid.fdg`, `grid_links.fdg`, `composite_planner.fdg`, `path_request_queue.fdg`; what they leave out (cancel, hurry) is in `navigation/queue` | `MapGrid.h`, `GridLinks.h`, `CompositePlanner.h`, `PathRequestQueue.h` in `engine/nav` |
+| The navigation of a match: grid of the map, links, ways over regions, questions for ways. **Moved, waits for the switch of the game layer** | `engine/fledge/game/map_grid.fdg`, `grid_links.fdg`, `composite_planner.fdg`, `path_request_queue.fdg`; cell-only queries use `navigation/queue` separately | `MapGrid.h`, `GridLinks.h`, `CompositePlanner.h`, `PathRequestQueue.h` in `engine/nav` |
 | Ways over a sphere: cheapest, with a coarse search first, fields of costs, straight walks, straightening, round routes, coarser spheres | package `navigation` of Fledge, `engine/fledge/sphere_tables.fdg` for the kernels (`tests/fledge/kernels/cells.fdg`, `sphere_walks.fdg`) | `SphereNavigation.h`, `SphereNavigationLod.h`, `SphereRoute.h`, `GpuSphereNavigation.h` in `engine/nav` |
 | Ways over the cells of the map grid, flat or on bodies in space: possible steps, room, straight lines, cheapest ways in parts, long ways over tiles, fields of costs, tables for the GPU | `engine/fledge/map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`, `map_tables.fdg`, `MapWays.h` | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`, `CellRouteGraph.h`, `GridStepMasks.h`, `GpuCellSearch.h` in `engine/nav`, `engine/game/MapHpaSphere.cpp` |
 | Hashes (BLAKE2b, SHA-512), hidden bytes (XChaCha20-Poly1305), signatures (Ed25519) | `engine/fledge/blake.fdg`, `sealing.fdg`, `signing.fdg`, `Secrets.h` | `third_party/monocypher`, SHA-512 and base64 of `engine/mods/Ed25519.cpp` |
@@ -41,15 +132,16 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Which boxes a view sees, and what it keeps of that until the next frame | `engine/fledge/kept_seen.fdg`; on the GPU `kept_query.fdg`, tested in Fledge | `TemporalVisibilityTypes.h`, `GpuTemporalVisibility.h` in `engine/spatial` |
 | Which lights reach which part of the view | `engine/fledge/light_cells.fdg`; on the GPU `light_clusters.fdg` | `ClusteredLightGrid.h`, `GpuClusteredLights.h` in `engine/spatial` |
 | Which squares of a quadtree to draw; boxes that are turned; boxes of a level for physics | `engine/fledge/quadtree.fdg`, `turned_boxes.fdg`, `static_boxes.fdg` | `QuadtreeLod.h`, `OrientedBox.h` in `engine/spatial`, `StaticBoxOrientation.h` in `engine/physics` |
-| A paused game that goes on in a new build, and the comparison of two builds | `engine/fledge/relaunch.fdg`; `engine/livepatch/Relaunch.cpp` runs the simulation | the format and the comparison in `engine/livepatch/Relaunch.h` |
+| A paused game that goes on in a new build, and the comparison of two builds | `engine/fledge/relaunch.fdg`, `engine/fledge/game/match_relaunch.fdg` | `engine/livepatch/Relaunch.h`, `Relaunch.cpp`, `NativeParity.h` |
 | What a change of a running game may ask for: addresses and payloads from outside | `engine/fledge/patch_payloads.fdg`; `engine/fledge/PatchPayloads.h` for C++ | the parsers in `engine/livepatch/*Patch.h`; the transactions stay there |
 | Grass of a patch: blades, stems and heads, their levels, fire and snow | `engine/fledge/grass_patch.fdg`, `meadow.fdg`, `engine/render/GrassPatch.cpp` | the algorithms of `engine/render/TerraWeaveGrassRender.h` |
 | Models of trees: levels, one model for every branch, for a whole tree, grown and bare trees with pictures of leaves and bark, a tree that ages | `engine/fledge/tree_model.fdg`, `engine/render/TreeModel.cpp` | the bodies of `TerraWeaveModelAdapter.h`, `TerraWeaveGrownTreeModel.h`, `TerraWeaveArborLifeModel.h` in `engine/render`, of `TerraWeaveBranchLod.h` in `engine/world` |
 | Rocks, levels of a square of ground, bodies of trunks | `engine/fledge/rock_model.fdg`, `ground_levels.fdg`, `trunks.fdg` | the bodies of `TerraWeaveRockModel.h`, `TerraWeaveTerrainLod.h` in `engine/render`, `TerraWeaveTreeColliders.h` in `engine/world` |
 | The open sea: amplitudes of its waves a few rows at a time, the largest waves, the height at one place | `engine/fledge/sea_waves.fdg`, `engine/render/fledge/SeaWaves.cpp` | the algorithms in `NereidSeaSpectrum.h` and `NereidSeaHeight.h` of `engine/render` |
 | The land near the horizon as the bytes of a file | `engine/fledge/horizon_archive.fdg`, `engine/world/fledge/HorizonArchive.cpp` | the format code of `engine/world/TerraWeaveHorizonArchive.h` |
-| Content packs: names and patterns, the table of contents read and written, what goes to which file of a split pack, the report of sizes | `engine/fledge/pack_file.fdg` | the format code of `engine/pack/Pack.cpp` and `PackWriter.cpp`; files, keys, sealing and open packs are still C++ |
-| Chunks that a game fetches: addresses, what happens to each file in a round, mirrors after a fault, progress; the newest cached package | `chunk_loads.fdg` | the state machine of `engine/pack/Chunks.cpp`, `Packages.h`; transfers, hashing and moving files are asked of the host |
+| Content packs: names and patterns, the table of contents read and written, what goes to which file of a split pack, the report of sizes | `engine/fledge/pack_file.fdg` | the format code of `engine/pack/Pack.cpp` and `PackWriter.cpp`; native callers, keys and sealing still use C++ |
+| [Local package files](../agent-handoffs/fledge-media-pack-cache.md) and [verified split packs](../agent-handoffs/fledge-media-chunk-store.md) | `pack_cache.fdg`, `chunk_store.fdg` | Native hosts still use Pack and the platform transfer callbacks |
+| Chunks that a game fetches: addresses, what happens to each file in a round, mirrors after a fault, progress; the newest cached package | `chunk_loads.fdg` | the state machine of `engine/pack/Chunks.cpp`, `Packages.h`; chunk_store handles local transfers, hashing and moving files. The host supplies network access |
 | The key of a protected build: its masks and order in the program, requests and answers of the key server | `key_lock.fdg` | `engine/pack/ProtectedKey.cpp`; what is compiled in and the system stay there. Keys are only written into memory of the host |
 | Files of a folder for a pack | `pack_folder.fdg` (`fs` of std) | the walk of `PackWriter::addDirectory` |
 | Web requests of Linux (libcurl) and Windows (WinHTTP), both found while the program runs; addresses, header lines | `engine/system/fledge/http_curl.fdg`, `http_windows.fdg`, `http_text.fdg` | `HttpCurl.cpp`, `HttpWin.cpp`, `HttpAndroid.cpp`; `engine/system/http/HttpNative.cpp` keeps threads and files for the three |
@@ -157,6 +249,66 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `engine/pack/Chunks.cpp`: `chunk_store.fdg`, `chunk_loads.fdg` for transfers, verification, mounting and retries.
+- `engine/pack/Chunks.h`: `chunk_store.fdg` for the manager and fetch callbacks. Platform HTTP and Android VM setup remain external.
+- `engine/pack/Sha256.h`: `digests.fdg`, `chunk_store.fdg` for the pack digest and hex helpers.
+
+- `engine/pack/FileCopy.h`: `pack_cache.fdg` for replacing and copying package files.
+- `engine/pack/Packages.h`: `pack_cache.fdg`, `chunk_loads.fdg` for installed versions and package roots.
+
+- `engine/nav/VolumeNavigation.h`: game/volume_navigation.fdg binds GridLinks and unsigned search limits to air_ways.fdg and navigation/volume, preserving raw cells, incoming links and partial paths. [Checks](../agent-handoffs/fledge-core-nav-volume-scene.md).
+- `engine/nav/StaticMeshScene.h`: game/static_mesh_scene.fdg validates a single baked static mesh and feeds triangles to game/ground_mesh.fdg. [Checks](../agent-handoffs/fledge-core-nav-volume-scene.md).
+- `engine/nav/GridLinks.h`: game/grid_links.fdg owns directed incidence, runtime switches, traversal ticks, kernel words, both bounds and graph overlays. [Checks](../agent-handoffs/fledge-core-nav-links.md).
+- `engine/nav/GridLineOfSight.h`: game/grid_line_of_sight.fdg checks side cells in order and pulls visible path indices. [Checks](../agent-handoffs/fledge-core-nav-links.md).
+- `engine/nav/NavGround.h`: game/ground_mesh.fdg connects the navigation/ground floors and steps to game/nav_mesh.fdg with the same area and height conventions. [Checks](../agent-handoffs/fledge-core-nav-links.md).
+- `engine/nav/CompositePlanner.h`: `game/composite_planner.fdg` for mutable regions, crossings, links, ordered A* and smoothing, including owner-managed leg caches. [Native comparison](../agent-handoffs/fledge-core-composite-planner.md).
+- `engine/nav/MapGrid.h`: `game/map_grid.fdg`, `game/map_grid_sphere.fdg`, `game/map_hpa.fdg` and `game/flow_field.fdg` for the grid, telemetry, modes and queued ways.
+- `engine/nav/PathRequestQueue.h`: `game/path_request_queue.fdg` for immediate mobile requests and budgeted MapPathJob searches. The Fledge interfaces are specialized to the two engine uses.
+
+- `libraries/include/nemilib/world/WorldProcessesPlanetForestPipeline.h` uses `game/process_forest.fdg` for ordered forest batches.
+- `libraries/include/nemilib/world/EvolvePlanetNaturalFalls.h` uses `game/process_forest_falls.fdg` and `game/process_consequences.fdg`.
+- `libraries/include/nemilib/world/PlanetForestPendingDelivery.h` uses `game/process_forest_falls.fdg` for outstanding receipts.
+- `libraries/include/nemilib/world/EvolvePlanetForestRetirement.h` uses `game/process_forest_falls.fdg` for spent bodies.
+
+- `engine/world/EvolvePlanetDeadwood.h` uses `game/process_deadwood.fdg` and `game/process_forest_placement.fdg`.
+- `libraries/include/nemilib/world/EvolvePlanetNutrients.h` uses `game/process_deadwood.fdg` and `dead_wood.fdg`.
+- `libraries/include/nemilib/world/EvolvePlanetForestEcology.h` uses `game/process_ecology.fdg` and `forest.fdg`.
+- `libraries/include/nemilib/world/EvolveClimateProjection.h` uses `game/process_climate.fdg` to cap light and fertility.
+
+- `engine/world/EvolvePlanetRootSupport.h` uses `game/process_roots.fdg` for root support and fall delivery.
+- `libraries/include/nemilib/world/FracturePlanetFoundation.h` uses `game/process_foundation.fdg` for anchor reconciliation.
+- `libraries/include/nemilib/world/NereidPlanetSedimentTransport.h` uses `game/process_sediment.fdg` and `shore.fdg`.
+- `libraries/include/nemilib/world/NereidPlanetBankErosion.h` uses `game/process_bank.fdg` and `game/process_banks.fdg`.
+- `libraries/include/nemilib/world/WorldProcessesPlanetBankPipeline.h` uses `game/process_bank_config.fdg` and `game/process_banks.fdg`.
+
+- `engine/world/PlanetTerrainWater.h` uses `game/nereid_sphere_water.fdg` and `game/process_water.fdg`. Native bank and sea consumers still include the header.
+
+- `engine/world/WorldProcessSurfaceFrame.h` uses `game/process_frame.fdg` in planetary matches. Native callers still include the header.
+- `libraries/include/nemilib/world/AetherPhysisStratification.h` uses `game/process_stratification.fdg` in planetary matches. Native callers still include the header.
+- `libraries/include/nemilib/world/CrowdGameCoreSurface.h` uses `game/process_crowd_surface.fdg` in planetary matches. Native callers still include the header.
+- `libraries/include/nemilib/world/ImprintSurfaceTrails.h` uses `game/process_imprint_surface.fdg` in planetary matches. Native callers still include the header.
+- `libraries/include/nemilib/world/GranularSurfaceField.h` uses `game/process_granular.fdg` in planetary matches. Native callers still include the header.
+- `engine/world/CrowdEcs.h` uses `game/process_crowd.fdg` in flat matches. Native callers still include the header.
+- `engine/world/ImprintEcs.h` uses `game/process_imprint.fdg` in flat matches. Native callers still include the header.
+- `engine/world/EvolveEcs.h` uses `game/process_evolve.fdg` in flat matches. Native callers still include the header.
+- `libraries/include/nemilib/world/CrowdRoutes.h` uses `game/process_crowd.fdg` in flat matches. Native callers still include the header.
+- `libraries/include/nemilib/world/ImprintCrowdBridge.h` uses `game/process_imprint.fdg` in flat matches. Native callers still include the header.
+- `libraries/include/nemilib/world/ImprintTrails.h` uses `game/process_imprint.fdg` in flat matches. Native callers still include the header.
+- `libraries/include/nemilib/world/EvolvePhysisBridge.h` uses `game/process_evolve.fdg` in flat matches. Native callers still include the header.
+- `engine/world/EchoEcs.h` uses `game/process_echo.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/AetherEcs.h` uses `game/process_aether.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/MorphEcs.h` uses `game/process_morph.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/GranularEcs.h` uses `game/process_granular.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/CircuitEcs.h` uses `game/process_circuit.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `engine/world/SocietyEcs.h` uses `game/process_society.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `libraries/include/nemilib/world/CircuitDevices.h` uses `game/process_circuit.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `libraries/include/nemilib/world/SocietyNpcTriggers.h` uses `game/process_society.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
+- `libraries/include/nemilib/mechanics/project/ProjectActions.h`: `game/workshop_actions.fdg` in the standalone Workshop. Native project builds still use this header.
+- `libraries/include/nemilib/mechanics/project/PhysicsActions.h`: `game/workshop_physics.fdg` in the standalone Workshop. Native project builds still use this header.
+- `libraries/include/nemilib/mechanics/project/PhysicsBindings.h`: `game/workshop_physics.fdg` in the standalone Workshop. Native project builds still use this header.
+- `libraries/include/nemilib/mechanics/project/RulesActions.h`: `game/workshop_rules.fdg` in the standalone Workshop. Native project builds still use this header.
+- `libraries/include/nemilib/mechanics/project/TimeActions.h`: `game/workshop_time.fdg` in the standalone Workshop. Native project builds still use this header.
+
 The code is in Fledge and gives what the C++ gives (the digests in the tests of the modules are those of the C++); the C++ stays until nobody includes it.
 `python3 tools/fledge/module_tests.py` runs these tests.
 
@@ -172,6 +324,7 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/core/SceneRows.h`: `scene_rows.fdg`
 - `engine/core/progression/Progression.h`: `drawing_lots.fdg`
 - `engine/core/progression/Loot.h`: `drawing_lots.fdg`
+- `engine/core/Hash.h`: `game/digest.fdg`, `game/hash_sections.fdg` (incremental and recorded passes)
 - `engine/core/HashPrimitives.h`: `hashes.fdg`
 - `engine/core/HotReload.h`: `staged_value.fdg`
 - `engine/core/UserData.h`: `user_folder.fdg`
@@ -300,6 +453,9 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/spatial/BoundedRanking.h`: `game/bounded_ranking.fdg`
 - `engine/spatial/DenseBuckets.h`: `game/dense_buckets.fdg`
 - `engine/spatial/DenseCellLists.h`: `game/dense_cell_lists.fdg`
+- `engine/spatial/CubeSphere.h`: `cube_sphere.fdg` and `game/cube_sphere.fdg`
+- `engine/spatial/CubeSphere.cpp`: `cube_sphere.fdg`
+- `engine/spatial/SphereTopology.h`: `sphere_topology.fdg`, `geodesic.fdg` and `cube_sphere.fdg`
 - `engine/spatial/Surface.h`: `game/surface.fdg`
 - `engine/spatial/GpuComputeKernel.h`: `box_gpu.fdg`
 - `engine/spatial/FloatVector.h`: `vec3` and `vec4` of the language
@@ -347,6 +503,11 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/livepatch/TextureGraphPatch.h`: `live_looks.fdg`
 - `engine/livepatch/ImportedTexturePatch.h`: `live_looks.fdg`
 - `engine/livepatch/TextureAuto.h`: `live_looks.fdg`
+- `engine/livepatch/Relaunch.h`: `relaunch.fdg`, `game/match_relaunch.fdg` for bundle, trace and report APIs.
+- `engine/livepatch/Relaunch.cpp`: `game/match_relaunch.fdg` for snapshot guards, reversible preview, restore checks and ordered comparison on the match.
+- `engine/livepatch/NativeParity.h`: `game/match_relaunch.fdg` for native scalar probes resolved by module ID.
+- `engine/livepatch/LogicPatch.h`: `game/live_patch.fdg`, `game/match_setup.fdg`, `game/match_run.fdg` for paused owner checks, rules tuning, publication, rollback and target metadata.
+- `engine/livepatch/ObjectPatch.h`: `game/live_patch.fdg`, `object_patch.fdg`, `game/persistent_ecs.fdg` for entity addresses, typed edits, reversible publication and field and slot inspection.
 - `engine/livepatch/AssetPatch.h`: `live_files.fdg`
 - `engine/livepatch/SoundGenPatch.h`: `live_files.fdg`
 - `engine/livepatch/UiPatch.h`: `live_files.fdg`
@@ -400,3 +561,178 @@ To speed up when all has moved. Times are C++ / Fledge.
 - Editing together: a document crosses as text and is read again after each change of it.
 - Navigation mesh in a match: each question for a path writes the lists of rectangles and ways of the whole mesh anew (`_search` of `game/nav_mesh.fdg`); not measured.
 - STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).
+
+## Quaternion reference checks
+
+Reproduce the 20,000 quaternion inputs with FixedQuaternion.h in both
+numeric modes before comparing platform math libraries. Keep the fixed
+checksum universal and compare float on the same host as its reference.
+
+### Gathering practices
+
+Use culture.fdg for the shared depot practices and individual slot
+preferences of Community.h. Keep BehaviorCultureEcs.h v1 fields in the
+match registry. Check successful and empty trips, rejected receipts,
+persistence and the two levels of slot utility.
+
+### Depot offices
+
+Use mind_groups for the three offices in Community.h. Observe worker loss
+before the shared budget is distributed. Check leadership, appointment,
+delegation expiry and the second election after a leader leaves.
+
+### Gathering contacts
+
+Register SocietyEcs.h v1 components in the match and route verified depot
+topics through society.advance. Check one-hop disclosure, failed updates,
+duplicate steps, stale entity references and persistence.
+
+### Experience of route followers and gatherers
+
+Share the existing episodic memory and personality schemas between the two
+projects. Check that the same receipt cannot affect memory or mood twice.
+
+### Gather Lab community
+
+Wire the shared budget, offices, story, knowledge and trials to the actual
+depot and its three gatherers. Test the enabled community through the
+project installer, including trip outcomes and the election.
+
+Connect optional dialogue and strategy requests to one speaker and one
+bridge. Test individual switches, budget admission, expiry and restore.
+
+### Local Gather Lab host
+
+Reuse the match setup and project module installer for a local session.
+Validate the physical speaker, listener and depot before exporting scoped
+observations or admitting a recorded command for the next tick.
+
+### Mechanics workshop map fields
+
+Read the three tables in native schema order, accept only bounded integer
+fields, and resolve all references to placed entities before installation.
+Compare all eleven component types and the supplied workshop map.
+
+### Workshop command admission
+
+Keep tick and sequence through script validation. Authenticate the seat,
+source and declared argument, then record the seat cursor only on success.
+Check duplicate rejection, rollback, command costs and the nine-byte schema.
+
+### Workshop match setup
+
+Pass the resolved map and the placed entities together to project setup.
+Install time, physics and rules in order, then register actions only for
+groups selected by the command list. Check the original map and saves.
+
+### Training range rules
+
+Switch eligible oaks using the existing ownership query and unit transform.
+Check the actual map, both commands, owner filtering and archived type IDs.
+
+### Native sample registration
+
+Route courtyard, encounter and fogtour through shared match setup. Verify the training range against the native sample digest.
+
+### World Processes map preflight
+
+Validate authored components, ECS references and suite flags before registration. Cover disabled links, dead targets and budgets.
+
+### World Processes in standalone matches
+
+Install ECHO, FRACTURE and AETHER from resolved map placements. Compare the native combined fixture and opt-out saves.
+
+### GRANULAR fields
+
+Reuse granular.ready and settle in flat matches. Verify atomic source changes, mass, obstacles, saved grids and rollback.
+
+### Extended World Processes suite
+
+Check ordering, empty opt-ins, disabled references and saved matches for MORPH, CIRCUIT, GRANULAR and SOCIETY.
+
+### External loads on process fields
+
+Resolve host loads, transport bias and fall direction only on fresh ticks. Reject unresolved samples before publishing any field.
+
+### All ten flat process groups
+
+Exercise the map installer with every default authoring form. Verify system order, flags and continuation through the native save layout.
+
+### Sample PHYSIS in the match
+
+Use the authoritative field list and the baseline on maps without PHYSIS. Exercise owner-relative loads on MORPH nodes.
+
+### Authored process examples
+
+Run the 29 example entities in a single match with stratification, loaded nodes and archive recovery.
+
+### World Processes on a planet and moon
+
+Select Surface CROWD, IMPRINT, EVOLVE and gravity support. Run the existing map with generic and demo installers.
+
+### Spherical shore contact
+
+Project canonical sea flow into the local shore frame. Test terrain edits, priority and isolation of water on different planets.
+
+### Scheduled banks on planets
+
+Validate cadence, terrain, water ownership and authored foundations against map placements before creating schemas.
+
+### Bank cadence and rollback
+
+Run scheduled erosion, reconcile foundations and ground units, then transport sediment. Reject a batch without leaving partial changes.
+
+### Bank erosion under planted trees
+
+Share the root delivery resource with the forest installer. Require complete
+bindings before erosion and roll back support changes and fall receipts
+when a later edit or transport rejects the batch.
+
+### Climate at planted sites
+
+Map explicit PHYSIS cells to the current planetary surface, then apply
+local wetness, EVOLVE region limits and conserved sea inundation in order.
+Check live terrain, stale weather and body isolation on the planetary demo.
+
+### Planet forest schedule
+
+Install shared roots, mapped weather, growth, decay and nutrients in order.
+Publish each due batch atomically. Check woody and grass plants through
+the ordinary project installer with replay and save continuation.
+
+### Forest fall receipts in ordinary matches
+
+Keep the durable capsule ledger in the same commit as the forest update.
+Verify a fallen tree, restore, single delivery and rejection of physics on
+a peer without the single-authority host.
+
+### Dedicated server lifecycle
+
+Configure extensions before creating the server, update control leases
+before simulation, then update extensions. Test the order, startup errors,
+stats cadence and shutdown with in-memory transports.
+
+## Budgeted path requests for a live match
+
+Finish MapGrid request and service entry points on top of begin_path
+and step_path. Preserve the Q16 endpoints, aging, queue order, work
+accounting, soft cells, active restarts and versioned LRU from
+engine/nav/PathRequestQueue.h. Compare against a direct path at
+completion and against native queue traces. Keep the runtime cache
+outside persistence and the C++ word layout.
+
+Measure repeated requests separately from empty-cache runs. Retain the
+A* frontier between service ticks and pack it only for snapshots. Validate
+a restored in-flight job and the cache eviction and invalidation cases.
+
+### Spherical navigation tables
+
+Compare cube and geodesic cells against the original spatial API, including
+Q16 centres, seam neighbours, chords, Q32 areas and rotation at antipodes.
+Reuse the existing geodesic and cube math. See [topology checks](../agent-handoffs/fledge-core-sphere-topology.md).
+
+### Compiler and Box3D package
+
+Raise every generated library together. Refresh all direct git dependency
+locks from a clean home, including box3d in the engine, check locked fetch,
+regenerate all targets and run module tests before switching physics callers.

@@ -1,0 +1,13 @@
+# Explicit source kits for interpreter builds
+
+Plan 59b05391c5, implementation 08e4b46685 on release 55f9a1a430. Progress 31.4% switched, 59.8% written. See docs/fledge/apps.md for the producer and consumer commands.
+
+The previous CMake program refused an interpreter with any source kit. A local producer can now use headless_kit.py create --interpreter with the pinned compiler and a built script host. The kit contains the emitted C and ordinary dependencies. The runtime library and API header stay outside the kit and are matched by SHA256 along with Interpreter.c and Interpreter.h. Provision those dependencies separately from trusted builds. A manifest is a consistency check only. No binary distribution was published.
+
+- Tested on macOS arm64, deterministic Release and Pulse v1. The first verification compared the host Python process architecture with the kit. Intel CMake ran Python under translation and refused an arm64 target. Creation still checks its native process. The consumer now compares the requested build architecture with the kit manifest.
+- Created a real kit, verified it with only include/fledge.h and target/release/libfledge.a in a separate runtime root and built nemi_headless with FLEDGE, FLEDGE_HOME and NEMI_FLEDGE_SOURCE unset. Built again with the C++ Pulse provider. The plain executable was byte-identical to the ordinary standalone build. The shared library is rebuilt locally.
+- All 13 registered offline CTests passed, including compiler-free module selection, interpreter live, twins, Income, actor and CLI. The runtime test rejected a changed header, archive and manifest even with restored timestamps. The C++ consumer passed fledge_interpreted_bindings.py against the plain consumer including saves, replay and module isolation. The source checkout configuration passed all five selected interpreter, Pulse and Income CTests.
+- Six Kit unit tests passed including test_interpreter, test_offline_distribution, test_local_reuse, test_modified_inputs, test_linked_inputs and test_community_entry. The new test exercises float flags with a compiler double. There was no real float kit or Linux build here.
+- Seed 5, one worker, 200000 Pulse ticks. Identical interpreter checkpoint logs across 48 alternating pairs. Median loop 216 ms for both source and kit, median paired difference zero. Original 257968fad3 C++ with compiled Pulse took 357.5 ms over 12 samples.
+
+Next cover interpreter selection for projects that ship .twin.fdg. Explicit local interpreter kits currently support a single native macOS or Linux target. Universal, community, catalog and protected content remain separate.

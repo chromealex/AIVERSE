@@ -1,0 +1,63 @@
+// PlaytestHost.cpp. Ordered observation of one match, outside the SIMD and
+// GPU-twin rules. The two hosts own their respective simulation and observer.
+use game_data as data
+use game/components
+use headless_clock
+use playtest_run as record
+use relaunch
+
+const FAILED = -3
+const CRASH = -2
+const SKIP = -1
+const DIFFER = 0
+const SAME = 1
+
+fn counted(type_: int) -> str {
+	if type_==components.EV_TRAIN_DONE { return "trained" }
+	if type_==components.EV_BUILD_DONE { return "built" }
+	if type_==components.EV_DIED { return "lost" }
+	if type_==components.EV_GATHERED { return "gathered" }
+	return type_==components.EV_RESEARCHED ? "researched" : ""
+}
+
+fn typed(type_:int) -> bool =
+	type_==components.EV_TRAIN_DONE||type_==components.EV_BUILD_DONE||type_==components.EV_DIED
+
+fn think_ticks(level:int) -> int = level<=0 ? 20 : level>=2 ? 6 : 10
+
+fn limit(seconds:f64,rate:long) -> long = long(max(0.0,seconds)*f64(rate))&4294967295
+
+// step checks result before running the bots and returns -1 for a finished
+// world, -2 for a crash, otherwise the observed tick. Native streaming may
+// leave it unchanged. Flush a full progress replay only after its checkpoint.
+fn run(seconds:f64,tick,rate,interval:long,progress,twice:bool,step:fn()->long,
+	sample:fn(bool)->bool,finish:fn(bool,bool)->bool,twin:fn()->bool) -> int {
+	let end = limit(seconds,rate)
+	var at = tick
+	var crashed = false
+	while at<end {
+		let next = step()
+		if next<0 { crashed = next!= -1; break }
+		at = next
+		if headless_clock.checkpoint_due(at,interval)&&!sample(false) { crashed=true; break }
+		if progress&&headless_clock.checkpoint_due(at,rate)&&!sample(true) { crashed=true; break }
+	}
+	if !finish(crashed,!crashed&&at>=end) { return FAILED }
+	if crashed { return CRASH }
+	if !twice { return SKIP }
+	return twin() ? SAME : DIFFER
+}
+
+fn mismatch(why:str) -> str {
+	if why!="" { return "replay re-simulation threw: "+why }
+	return "re-simulating the recorded commands in a fresh simulation ended with a different checksum (tools/determinism/diff.py)"
+}
+
+fn complete(doc:data.Node,seed,checksum,commands:long,status,result:int,winner:str) {
+	data.put(doc,"seed",record._whole(seed))
+	let name = status==CRASH ? "none (crash)" : result==0 ? "none (time limit)" : result<0 ? "draw" : winner
+	data.put(doc,"winner",data.text_of(name))
+	data.put(doc,"checksum",data.text_of(relaunch.hex16(checksum)))
+	data.put(doc,"commands",record._whole(commands))
+	if status>=0 { data.put(doc,"deterministic",record._truth(status==SAME)) }
+}

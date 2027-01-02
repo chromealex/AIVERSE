@@ -1,0 +1,63 @@
+use game/ai_controllers as ai
+use game/computer_player as bot
+use game/computer_player_host as host
+use game/computer_player_terrain as terrain
+use game/game_core as core
+use game/match_setup as setup
+use game/outside
+use game/pools
+
+fn _wish() -> setup.Wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[9,9]}]}")
+
+test "bot descriptor owns initial settings and the seat owns the mutable copy" {
+	let a = setup.begin(_wish())?.run.g
+	let b = setup.begin(_wish())?.run.g
+	let d = bot.ComputerPlayer {player:1,seed:7,cfg:bot.new_ai_config()}
+	assert host.apply_ai_preset(d.cfg,"rush")
+	host.update(a,d,none)
+	let seat = outside.simulation_player_entity(a,1)
+	let state = pools.get(a.computer_player_state,seat)
+	assert state.cfg.think_ticks==6
+	state.cfg.think_ticks = 37
+	host.update(b,d,none)
+	assert d.cfg.think_ticks==6&&pools.get(b.computer_player_state,outside.simulation_player_entity(b,1)).cfg.think_ticks==6
+	host.release(a,d)
+	assert pools.look(a.computer_player_state,seat)==none
+}
+
+test "bot descriptor terrain distances use the saved mask and nearest walkable source" {
+	let g = setup.begin(_wish())?.run.g
+	let m = core.state(g).grid
+	let t = terrain.new_ai_terrain()
+	let pass:[u8] = array(144,1)
+	pass[13] = 0
+	outside.computer_player_terrain_ai_terrain_build(g,t,pass)
+	let d = outside.computer_player_terrain_distances(t,m,[-1,13,13,143],20)
+	assert len(d)==144&&d[0]==0&&d[143]==0&&d[1]==10&&d[2]==20
+	assert d[3]==1073741824&&d[13]==1073741824&&d[131]==10
+	let out = [88]
+	assert outside.computer_player_terrain_route(t,m,13,2,0,0,none,out,100)
+	assert len(out)==3&&out[0]==0&&out[2]==2
+}
+
+test "bot descriptor prediction replaces stale states and skips missing seats" {
+	let a = setup.begin(_wish())?.run.g
+	let b = setup.begin(_wish())?.run.g
+	for player in [1,2] {
+		host.computer_player_update(a,player,7)
+		host.computer_player_update(b,player,9)
+	}
+	let one = outside.simulation_player_entity(a,1)
+	let two = outside.simulation_player_entity(a,2)
+	pools.drop(b.player_info,two)
+	let source = pools.get(a.computer_player_state,one)
+	source.wave = 41
+	push(source.main_route,27)
+	host.carry_inputs(a,b)
+	assert b.local_input_history!=none&&len(b.computer_player_state.owner)==1
+	let copy = pools.get(b.computer_player_state,one)
+	assert copy.wave==41
+	copy.wave++
+	push(copy.main_route,28)
+	assert source.wave==41&&len(source.main_route)+1==len(copy.main_route)
+}

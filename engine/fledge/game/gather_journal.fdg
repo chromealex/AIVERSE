@@ -1,0 +1,280 @@
+// CommunityStory.h has a single quest and a single review scene. All
+// progression runs through the common QuestJournal and NarrativeScenes
+// policies. This module owns only their definitions and native save layout.
+use archive as ar
+use keyed
+use quests
+use story_scenes as scenes
+
+struct Definitions { book: quests.Book, world: scenes.Story, limits: scenes.StoryLimits }
+struct Journal {
+	log: quests.Log
+	notes: [long] // tick and the five words of a QuestJournal entry
+	tick: long
+	started: bool
+	scene: scenes.StoryState
+}
+
+// Pack the definition in the format of story_scenes. Word 0 is the
+// initial chapter (none), also a shared empty list for effects and cues.
+fn _append(n, more: [long]) -> long {
+	let start = len(n)
+	for x in more { push(n, x) }
+	return start
+}
+
+fn _records(n: [long], kind: int, ids, positions: [long]) {
+	let i = 1+3*kind
+	n[i] = len(ids)
+	let start = _append(n, ids)
+	let at = _append(n, positions)
+	n[i+1] = start
+	n[i+2] = at
+}
+
+fn definitions() -> Definitions {
+	let book = quests.Book {
+		quests: [1, 1, 0, 1, 0, 0, 0, 0, 0, 0], stages: [1, 0, 1, 0, 0, 0, 0],
+		goals: [1, 1, 3, 0], branches: [], before: []
+	}
+	let n = array(25, long(0))
+	let first = _append(n, [1, 1, -100, 100, 0, -100, 100, 0, -100, 100, 0])
+	let second = _append(n, [2, 1, -100, 100, 0, -100, 100, 0, -100, 100, 0])
+	_records(n, scenes.PEOPLE, [1, 2], [first, second])
+	let scene = _append(n, [1, 1, 0])
+	_records(n, scenes.SCENES, [1], [scene])
+	let people = _append(n, [2, 1, 2])
+	// Acknowledge, tell the listener about node 1 or tell them about node 2.
+	let choices = _append(n, [3, 1, 0, 1, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 3, 0, 1, 0, 0, 0, 0])
+	let node = _append(n, [1, 1, 0, 1, 0, 0, people, 0, 0, choices])
+	_records(n, scenes.NODES, [1], [node])
+	let limits = scenes.StoryLimits { wait: 180, skip: 4, backlog: 200, rest: 600, breath: 120, pending: 1024, requests: 64, low: -100, high: 100, first: 0 }
+	return Definitions { book, world: scenes.Story { n }, limits }
+}
+
+fn blank() -> Journal = Journal {
+	log: quests.Log { quests: [], counts: [], tracked: [0] }, notes: [], tick: 0, started: false, scene: scenes.no_state()
+}
+
+fn begin(d: Definitions) -> Journal! {
+	if quests.sound(d.book) {
+		if let scene = scenes.begin(d.world, d.limits, []) {
+			let j = blank()
+			j.scene = scene
+			return j
+		}
+	}
+	fail("Invalid community story definitions")
+}
+
+fn completed(j: Journal) -> bool = len(j.log.quests)>0&&j.log.quests[1]==quests.COMPLETED
+fn active(j: Journal) -> bool = len(j.log.quests)>0&&j.log.quests[1]==quests.ACTIVE
+
+fn step(d: Definitions, j: Journal, tick: long, orders, deposits: [long], commands: [scenes.StoryCommand]) -> bool {
+	if j.started&&tick<=j.tick { return false }
+	let next = quests.Log { quests: copy(j.log.quests), counts: copy(j.log.counts), tracked: copy(j.log.tracked) }
+	let entries: [long] = []
+	if !quests.step(d.book, next, tick, orders, deposits, entries) { return false }
+	if let turn = scenes.step(d.world, d.limits, j.scene, tick, commands, []) {
+		j.log = next
+		j.scene = turn.s
+		j.tick = tick
+		j.started = true
+		for i in 0..len(entries)/quests.NOTE {
+			push(j.notes, tick)
+			for k in 0..quests.NOTE { push(j.notes, entries[i*quests.NOTE+k]) }
+		}
+		if len(j.notes)>512*6 { j.notes = j.notes[len(j.notes)-512*6..] }
+		return true
+	}
+	return false
+}
+
+// QuestJournal.h stores one map per quest, without the offsets used by
+// quests.Log. Only quest, definition version and stage 1 exist in this world.
+fn _log(a: ar.Archive, j: Journal) {
+	let log = j.log
+	let count = ar.count(a, len(log.quests)/quests.PROGRESS, 33)
+	if count>1 {
+		a.ok = false
+		return
+	}
+	if count==1 {
+		if !a.writing { log.quests = array(quests.PROGRESS, long(0)) }
+		let q = log.quests
+		for k in 0..6 { q[k] = ar.wide(a, q[k], k==0||k==2 ? 8 : k==1 ? 1 : 4) }
+		if q[0]!=1||q[1]>3||q[2]!=1||q[3]!=1 {
+			a.ok = false
+			return
+		}
+		let n = ar.count(a, int(q[7]-q[6]), 16)
+		if !a.writing {
+			q[7] = n
+			log.counts = array(n*2, long(0))
+		}
+		for i in 0..n {
+			let at = 2*(int(q[6])+i)
+			log.counts[at] = ar.wide(a, log.counts[at], 8)
+			log.counts[at+1] = ar.wide(a, log.counts[at+1], 8)
+			if i>0&&log.counts[at-2]>=log.counts[at] { a.ok = false }
+		}
+	}
+	let n = ar.count(a, len(j.notes)/6, 37)
+	if n>512 {
+		a.ok = false
+		return
+	}
+	if !a.writing { j.notes = array(n*6, long(0)) }
+	for i in 0..n {
+		for k in 0..6 { j.notes[i*6+k] = ar.wide(a, j.notes[i*6+k], k==0 ? 4 : k==5 ? 1 : 8) }
+	}
+	log.tracked[0] = ar.wide(a, log.tracked[0], 8)
+	j.tick = ar.wide(a, j.tick, 4)
+	j.started = ar.flag(a, j.started)
+	if log.tracked[0]!=0&&(count==0||log.tracked[0]!=1) { a.ok = false }
+}
+
+// Sorted maps in NarrativeScenePersistence.h. Bound each count before
+// allocation using the actual world definitions and the record width.
+fn _table(a: ar.Archive, t: keyed.Table, pair: bool, width, limit: int) {
+	let n = ar.count(a, len(t.a), (pair ? 16 : 8)+width)
+	if !a.ok||n>limit {
+		a.ok = false
+		return
+	}
+	if !a.writing {
+		t.a = array(n, long(0))
+		t.b = array(n, long(0))
+		t.v = array(n, long(0))
+	}
+	for i in 0..n {
+		t.a[i] = ar.wide(a, t.a[i], 8)
+		if pair { t.b[i] = ar.wide(a, t.b[i], 8) }
+		t.v[i] = ar.wide(a, t.v[i], width)
+		if i>0&&(t.a[i-1]>t.a[i]||t.a[i-1]==t.a[i]&&t.b[i-1]>=t.b[i]) { a.ok = false }
+	}
+}
+
+// Full scenes are write-only here. The community journal keeps its
+// tighter limits on both serialization and untrusted input.
+fn scene_bytes(s:scenes.StoryState) -> [u8] {
+	let a = ar.writer()
+	ar.wide(a,1,4)
+	ar.wide(a,64,2)
+	_scene(a,s,true)
+	return a.ok ? a.data : []
+}
+
+fn _scene(a: ar.Archive, s: scenes.StoryState, full:bool) {
+	if ar.wide(a, 1, 4)!=1 {
+		a.ok = false
+		return
+	}
+	s.scene = ar.wide(a, s.scene, 8)
+	s.node = ar.wide(a, s.node, 8)
+	s.chapter = ar.wide(a, s.chapter, 8)
+	s.begun = ar.wide(a, s.begun, 8)
+	_table(a, s.facts, false, 8, full ? 10000 : 0)
+	_table(a, s.meters, true, 8, full ? 3072 : 6)
+	_table(a, s.known, true, 4, full ? 10250000 : 0)
+	_table(a, s.flags, false, 4, full ? 10000 : 0)
+	_table(a, s.taken, true, 4, full ? 1280000 : 3)
+	_table(a, s.visits, false, 8, full ? 10000 : 1)
+	_table(a, s.read, false, 8, full ? 10000 : 1)
+	// No deferred consequences are defined by the review scene.
+	if ar.count(a, len(s.pending), 33)!=0 {
+		if !full||!a.writing||len(s.pending)>65536 { a.ok = false; return }
+		for p in s.pending {
+			ar.wide(a,p.what,8)
+			ar.flag(a,p.by_scene)
+			ar.wide(a,p.due,8)
+			ar.unsigned(a,p.seq)
+			ar.wide(a,p.from,8)
+		}
+	}
+	let count = ar.count(a, len(s.backlog), 36)
+	if !a.ok||count>(full ? 10000 : 200) {
+		a.ok = false
+		return
+	}
+	let empty = scenes.Shown { node: 0, speaker: 0, choice: 0, tick: 0, scene: 0 }
+	var last: long = 0
+	for i in 0..count {
+		let row = a.writing ? s.backlog[i] : empty
+		let node = ar.wide(a, row.node, 8)
+		let speaker = ar.wide(a, row.speaker, 8)
+		let choice = ar.wide(a, row.choice, 8)
+		let tick = ar.wide(a, row.tick, 4)
+		let scene = ar.wide(a, row.scene, 8)
+		if node<1||speaker<0||choice<0||scene<0||tick<last { a.ok = false }
+		last = tick
+		if !a.writing { push(s.backlog, scenes.Shown { node, speaker, choice, tick, scene }) }
+	}
+	_table(a, s.remarks, false, 4, full ? 4096 : 0)
+	_table(a, s.voices, false, 4, 1025)
+	_table(a, s.times, false, 8, full ? 4096 : 0)
+	s.seq = ar.unsigned(a, s.seq)
+	s.cue = ar.unsigned(a, s.cue)
+	s.command = ar.unsigned(a, s.command)
+	s.tick = ar.wide(a, s.tick, 4)
+	s.line = ar.wide(a, s.line, 4)
+	s.started = ar.flag(a, s.started)
+	s.inside = ar.flag(a, s.inside)
+	s.seen = ar.flag(a, s.seen)
+	s.auto_ = ar.flag(a, s.auto_)
+	s.skip = ar.flag(a, s.skip)
+	if s.scene<0||s.node<0||s.chapter<0||s.begun<0||s.seq==0||s.cue==0||s.line>s.tick||last>s.tick { a.ok = false }
+	if s.inside ? s.node<1||s.scene<1||s.begun==0 : s.node!=0||s.seen||s.skip { a.ok = false }
+	if !s.started&&(s.tick!=0||s.command!=0||count!=0||s.begun!=0) { a.ok = false }
+	for i in 0..len(s.voices.a) { if s.voices.a[i]<0||s.voices.v[i]>s.tick { a.ok = false } }
+	for choice in s.taken.b { if choice<=0 { a.ok = false } }
+}
+
+fn part(a: ar.Archive, old: Journal) -> Journal {
+	let j = a.writing ? old : blank()
+	_log(a, j)
+	if a.ok { _scene(a, j.scene,false) }
+	return j
+}
+
+// Structural checks from QuestJournal.h and NarrativeScenePersistence.h.
+// An inspector must not reserialize the live components to validate them.
+fn valid(j: Journal) -> bool {
+	let q = j.log.quests
+	if len(q)%quests.PROGRESS!=0||len(j.log.tracked)!=1||len(j.notes)%6!=0||len(j.notes)>512*6 { return false }
+	var tracked = j.log.tracked[0]==0
+	for k in 0..len(q)/quests.PROGRESS {
+		let i = k*quests.PROGRESS
+		if q[i]<=0||q[i+1]<0||q[i+1]>3||q[i+2]<=0||q[i+3]<=0||q[i+6]<0||q[i+7]<q[i+6]||q[i+7]>len(j.log.counts)/2 { return false }
+		if q[i]==j.log.tracked[0] { tracked = true }
+	}
+	let s = j.scene
+	if !tracked||len(s.facts.a)>10000||len(s.meters.a)>3072||len(s.flags.a)>10000||len(s.visits.a)>10000||
+		len(s.read.a)>10000||len(s.pending)>65536||len(s.backlog)>10000||len(s.known.a)>10250000||
+		len(s.taken.a)>1280000||len(s.remarks.a)>4096||len(s.times.a)!=len(s.remarks.a)||len(s.voices.a)>1025 { return false }
+	if s.scene<0||s.node<0||s.chapter<0||s.begun<0||s.seq==0||s.cue==0||s.line>s.tick { return false }
+	if s.inside ? s.node<1||s.scene<1||s.begun==0 : s.node!=0||s.seen||s.skip { return false }
+	if !s.started&&(s.tick!=0||s.command!=0||len(s.backlog)!=0||s.begun!=0) { return false }
+	for id in s.facts.a { if id<=0 { return false } }
+	for i in 0..len(s.meters.a) { if s.meters.a[i]<=0||s.meters.b[i]<0||s.meters.b[i]>=3 { return false } }
+	for i in 0..len(s.known.a) { if s.known.a[i]<0||s.known.b[i]<=0||s.known.v[i]>s.tick { return false } }
+	for i in 0..len(s.flags.a) { if s.flags.a[i]<=0||s.flags.v[i]>s.tick { return false } }
+	for i in 0..len(s.taken.a) { if s.taken.a[i]<=0||s.taken.b[i]<=0||s.taken.v[i]>s.tick { return false } }
+	for t in [s.visits,s.read] { for i in 0..len(t.a) { if t.a[i]<=0||t.v[i]<1 { return false } } }
+	var seq:u64 = 0
+	for p in s.pending {
+		if p.what<=0||p.seq<=seq||p.seq>=s.seq||p.due<0 { return false }
+		seq = p.seq
+	}
+	var last:long = 0
+	for b in s.backlog {
+		if b.node<1||b.speaker<0||b.choice<0||b.scene<0||b.tick<last||b.tick>s.tick { return false }
+		last = b.tick
+	}
+	for i in 0..len(s.remarks.a) {
+		let id = s.remarks.a[i]
+		if id<=0||s.remarks.v[i]>s.tick||keyed.value_or(s.times,id,0,0)<1 { return false }
+	}
+	for i in 0..len(s.voices.a) { if s.voices.a[i]<0||s.voices.v[i]>s.tick { return false } }
+	return true
+}

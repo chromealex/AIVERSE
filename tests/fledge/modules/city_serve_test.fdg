@@ -1,0 +1,68 @@
+use game/city_serve as live
+use game/city_load_run as load
+use game/city_project as project
+use game/city_client as client
+use net_conn as net
+
+fn _read(file:str) -> str! {
+	if file=="game.json" { return @"{""maps"":[{""file"":""city.json""}]}" }
+	if file=="rules.json" {
+		return @"{""types"":{""hero"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""directControl"":{""heroes"":[""hero""]}}"
+	}
+	return @"{""size"":[12,12],""players"":[{""team"":1}],""entities"":[{""type"":""hero"",""owner"":1,""pos"":[3,3]}]}"
+}
+
+struct Trial { now:long,lines:[str],closed,bind:bool,polls:int,pair:[net.Conn] }
+
+fn _poll(t:Trial,now:long) -> [net.Conn] {
+	assert now==t.now
+	t.polls++
+	if t.polls==1 { return [t.pair[0]] }
+	return []
+}
+
+fn _stop(t:Trial) { t.closed=true }
+fn _open(t:Trial,port:int) -> live.Listener? {
+	assert port==7
+	if !t.bind { return none }
+	return live.Listener {port:31000,poll:now=>_poll(t,now),close:()=>_stop(t)}
+}
+fn _sleep(t:Trial,n:int) {
+	assert n==1
+	t.now+=t.now==1000 ? 151 : 1
+}
+
+fn _host(t:Trial) -> live.Host = live.Host {listen:port=>_open(t,port),now:()=>t.now,sleep:n=>_sleep(t,n),
+	emit:line=>push(t.lines,line),rss_mb:()=>21.0}
+
+test "city serve rejects keys before listen and reports the original port on failure" {
+	let a=load.defaults()
+	let opt=live.defaults()
+	let t=Trial {now:0,lines:[],closed:false,bind:false,polls:0,pair:[]}
+	opt.port=65543
+	opt.key="abc"
+	if let _=live.serve(a,opt,_read,none,_host(t)) { assert false } else e { assert e=="--key: 64 hex digits" }
+	opt.key=""
+	let result=live.serve(a,opt,_read,none,_host(t))?
+	assert result.code==1&&result.error=="cannot open UDP port 65543"
+	assert !t.closed&&t.polls==0&&len(t.lines)==0
+}
+
+test "city serve catches up one tick per poll and resets the reporting interval" {
+	let a=load.defaults()
+	a.seconds=10
+	let opt=live.defaults()
+	opt.port=7
+	let t=Trial {now:1000,lines:[],closed:false,bind:true,polls:0,pair:net.pair(net.usual_pair())}
+	let p=load.prepare(_read,"","",1,none)?
+	let c=client.open(t.pair[1],project.content_id(p.rules,p.world),"guest",[])
+	client.poll(c,t.now)
+	let result=live.serve(a,opt,_read,none,_host(t))?
+	assert result.code==0&&t.closed&&t.now==11001&&t.polls==10051
+	assert len(t.lines)==3&&starts_with(t.lines[0],"city server: port 31000, 1 seats, content ")
+	assert contains(t.lines[1],"clients   1")&&contains(t.lines[1],"late 2 |")
+	assert contains(t.lines[2],"late 0 |")&&contains(t.lines[2],"rss 21 MB")
+	client.poll(c,t.now)
+	assert client.ready(c)&&c.snapshots==100
+}

@@ -1,5 +1,4 @@
 #include "engine/render/LumaWeaveMobileFallback.h"
-#include "engine/render/LumaWeaveLegacyBridge.h"
 #include "tests/AlwaysCheck.h"
 #include <cmath>
 #include <cstdint>
@@ -27,18 +26,8 @@ int main() {
     NEMI_TEST_CHECK(all.selected.size()==2);
     NEMI_TEST_CHECK(all.dropped==0 && !all.lossy);
     NEMI_TEST_CHECK(all.selected[1].spot());
-    const auto gi=lumaGiMovingSources(registry);
-    NEMI_TEST_CHECK(gi.size()==3); // eligible remote point is still an authored GI source
-    NEMI_TEST_CHECK(gi[0].key==1);
-    NEMI_TEST_CHECK(gi[1].key==2 && gi[1].spot());
-    NEMI_TEST_CHECK(std::abs(gi[1].cosOuter-.6f)<1e-6f);
-    NEMI_TEST_CHECK(lumaGiPointSources(registry).size()==gi.size());
-    PointLight original;
-    original.pos={1,2,3};original.radius=4;original.color={.5f,.5f,.5f};
-    original.intensity=2;original.key=99;
-    const auto imported=lumaFromLegacy(original,1234,true);
-    NEMI_TEST_CHECK(imported.key==1234 && imported.contributesToGi);
-    NEMI_TEST_CHECK(imported.position.y==2);
+    NEMI_TEST_CHECK(all.selected[1].key==2&&std::abs(all.selected[1].cosOuter-.6f)<1e-6f);
+    // Conversion to GI and import from PointLight moved to lamp_presentation_test.fdg.
     bool rejected=false;
     try { (void)LumaWeaveMobileFallback::plan(registry,{0,0,0},0,1); }
     catch(const std::invalid_argument&) {rejected=true;}

@@ -4711,3 +4711,25 @@ terrain path on the combined tree.
 `"waves": {"mode": "spectral"}` on the one infinite body: wind waves and swell by a GPU transform, surf, the bed through the
 water, the view from below. Default bodies are untouched. Guide `docs/nereid/spectral-sea.md`, decisions and traps
 `docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md`. Presentation only; phones not measured.
+
+## Headless planetary banks in Fledge
+
+Shore samples 7ba280099c, bank plans bc9ffd4b9b, sediment 3d13dc8534,
+configuration 4aad53c347, FRACTURE foundation support 1febe766b5 and
+scheduled publication b6f5586b3f. See docs/agent-handoffs/fledge-core-scheduled-banks.md.
+Three in-memory regressions passed in fixed and float. Native comparison,
+root delivery and forest integration remain. Progress 31.3% switched and
+55.8% written.
+
+## Conserved planetary sea in standalone Fledge
+
+9651f89c1e on the Fledge port branch. The existing WaterSphereComponent
+owns the level. `game/planet_sea_volume.fdg` exposes
+`initialize_planet_sea_volume(g,on,e)`, rejects duplicate opt-in and checks
+the living owner. `game/planet_setup.fdg` uses that entry and the shared
+shoreline projection. Four interpreter tests passed in both fixed and float
+including two-body edits, atomic rejection and the v1 volume record.
+Limits remain 128 cells per face edge and 1500 metres of radius without
+gameplay swell. Next run the native comparison in integration.
+See docs/agent-handoffs/fledge-world-sea-environment.md.
+Progress 31.3% switched and 57.2% written before landing.

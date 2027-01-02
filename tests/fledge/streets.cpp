@@ -4,6 +4,9 @@
 #include "engine/mechanics/Traffic.h"
 #include "engine/mechanics/VehicleControllers.h"
 #include <cstdio>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 using namespace nemi;
 using namespace nemi::lib::mechanics;
@@ -31,6 +34,26 @@ void expect(const char* what, uint64_t fixed, uint64_t floating) {
         ++failures;
     }
     sum = 0;
+}
+
+// compare/vehicle_rides.py checks these against pre-port C++ on each Mac CPU.
+// Use the same scalar libm calls as Fledge. An optimized arm64 C++ build
+// can also combine sin and cos, which changes low bits (FixedMath.h).
+constexpr uint64_t driveFloat(int index, uint64_t original) {
+#if defined(__APPLE__) && TARGET_OS_OSX && defined(__arm64__)
+    constexpr uint64_t values[] = {0xd3fa46f7c68007cf, 0x569a1f403a571a10, 0x7c665d59ca34b01e,
+                                   0x91782343ce1afcb4, 0xdea5cd96897c5c1b, 0xc39b69a4c0d25fd9};
+    (void)original;
+    return values[index];
+#elif defined(__APPLE__) && TARGET_OS_OSX && defined(__x86_64__)
+    constexpr uint64_t values[] = {0xba5b9cc140fac474, 0xabd6a250f2a9b11d, 0x18a4a9f6921ee087,
+                                   0x4861870fd1978726, 0x9e56356b195e9a54, 0xc0909ac584367f20};
+    (void)original;
+    return values[index];
+#else
+    (void)index;
+    return original;
+#endif
 }
 
 void ride(VehicleKind kind, bool springs, bool manual) {
@@ -123,12 +146,12 @@ void driving() {
 } // namespace
 
 int main() {
-    state = 1; ride(VehicleKind::Wheeled, false, false); expect("car", 0xede0571ec9d70499, 0xc855cedd573d9342);
-    state = 2; ride(VehicleKind::Wheeled, true, false); expect("car on springs", 0xf387a8939e590874, 0xc7ada49956f2bd51);
-    state = 3; ride(VehicleKind::Wheeled, true, true); expect("car with gears by hand", 0x871286dc2acee21a, 0x55217f188b3d630a);
-    state = 4; ride(VehicleKind::Tracked, false, false); expect("tracks", 0x4946f200c073dcec, 0x425c60e228675bd6);
-    state = 5; ride(VehicleKind::Hover, false, false); expect("hovercraft", 0x3c0533fabf9b2d54, 0x2dcee5ba99c43321);
-    state = 6; ride(VehicleKind::Flight, false, false); expect("aircraft", 0xd5256ab57cd05ff3, 0x3bcb9cad7beb2c6e);
+    state = 1; ride(VehicleKind::Wheeled, false, false); expect("car", 0xede0571ec9d70499, driveFloat(0, 0xc855cedd573d9342));
+    state = 2; ride(VehicleKind::Wheeled, true, false); expect("car on springs", 0xf387a8939e590874, driveFloat(1, 0xc7ada49956f2bd51));
+    state = 3; ride(VehicleKind::Wheeled, true, true); expect("car with gears by hand", 0x871286dc2acee21a, driveFloat(2, 0x55217f188b3d630a));
+    state = 4; ride(VehicleKind::Tracked, false, false); expect("tracks", 0x4946f200c073dcec, driveFloat(3, 0x425c60e228675bd6));
+    state = 5; ride(VehicleKind::Hover, false, false); expect("hovercraft", 0x3c0533fabf9b2d54, driveFloat(4, 0x2dcee5ba99c43321));
+    state = 6; ride(VehicleKind::Flight, false, false); expect("aircraft", 0xd5256ab57cd05ff3, driveFloat(5, 0x3bcb9cad7beb2c6e));
     state = 7; streets(); expect("streets", 0x58985492899ebad3, 0x58985492899ebad3);
     state = 8; driving(); expect("driving", 0xf977cecacff984ca, 0xdfb7235756d61fe3);
     if (!failures) std::puts("vehicles and streets over Fledge: PASS");

@@ -3,8 +3,10 @@
 // the observer's exemption is catalogued for engine/playtest/Playtest.cpp).
 #include "PlaytestHost.h"
 #include <algorithm>
-#include <cmath>
-#include <exception>
+#include <array>
+#include <stdexcept>
+#include "fledge/MatchCallback.h"
+#include "fledge/generated/nemi_game_fdg.h"
 #include "ComputerPlayer.h"
 #include "GameCore.h"
 #include "Script.h"
@@ -22,6 +24,11 @@ std::vector<uint8_t> passiveSlotsOfMap(const Json& map) {
     return out;
 }
 
+static std::string copyText(fl_str text) {
+    if (!text.ptr) throw std::runtime_error(nemi_game_fdg_error() ? nemi_game_fdg_error() : "invalid playtest result");
+    return std::string(text.ptr, size_t(text.len));
+}
+
 PlaytestMatchResult runPlaytestMatch(Simulation& sim, uint64_t seed, const PlaytestMatchOptions& o, const std::string& framePrefix) {
     PlaytestMatchResult res;
     playtest::Observer obs(o.observer);
@@ -30,98 +37,98 @@ PlaytestMatchResult runPlaytestMatch(Simulation& sim, uint64_t seed, const Playt
     rep.seed = seed; rep.tickRate = sim.tickRate(); rep.inputDelay = sim.config().inputDelayTicks;
     auto* core = sim.module().getIf<GameCore>();
     const Rules* rules = core ? &core->rules() : nullptr;
+    constexpr size_t eventCount = 1 + std::max({kEvDied, kEvTrainDone, kEvBuildDone, kEvGathered, kEvResearched});
+    std::array<uint8_t, eventCount> typed{};
+    std::array<std::string, eventCount> counters;
+    int64_t think = 0;
+    const auto names = nemi_game_fdg_playtest_setup(o.difficulty, {&think, 1}, {typed.data(), int64_t(typed.size())});
+    if (names.len != int64_t(typed.size())) throw std::runtime_error("invalid playtest counters");
+    for (size_t i = 0; i < counters.size(); ++i) if (names.ptr[i].len) counters[i] = copyText(names.ptr[i]);
     AIConfig ai;
-    ai.thinkTicks = o.difficulty <= 0 ? 20 : o.difficulty >= 2 ? 6 : 10;
+    ai.thinkTicks = uint32_t(think);
     std::vector<ComputerPlayer> bots;
     for (auto& p : sim.players()) bots.emplace_back(p.slot, seed, ai);
     obs.begin(sim);
-    auto playerIndex = [&](uint8_t slot) -> playtest::PlayerStats* {
-        for (auto& p : obs.players()) if (p.slot == slot) return &p;
-        return nullptr;
-    };
-    auto typeId = [&](int64_t t) -> std::string {
-        return rules && t >= 0 && size_t(t) < rules->types.size() ? rules->types[size_t(t)].id : std::string();
-    };
+    std::array<playtest::PlayerStats*, 256> seats{};
+    for (auto& p : obs.players()) if (p.slot && !seats[p.slot]) seats[p.slot] = &p;
     int scriptErrors = (core && core->scripts()) ? core->scripts()->errorCount() : 0;
-    const uint32_t limit = uint32_t(std::max(0.0, o.seconds) * double(sim.tickRate()));
-    bool crashed = false;
-    try {
-        while (sim.tick() < limit && sim.result() == 0) {
-            for (auto& b : bots) b.update(sim);
-            sim.step();
-            for (auto& ev : sim.events()) {
-                auto* ps = ev.player ? playerIndex(ev.player) : nullptr;
-                if (!ps) continue;
-                switch (ev.type) {
-                    case kEvTrainDone: ps->counters["trained"]++; if (auto id = typeId(ev.value); !id.empty()) ps->counters["trained:" + id]++; break;
-                    case kEvBuildDone: ps->counters["built"]++; if (auto id = typeId(ev.value); !id.empty()) ps->counters["built:" + id]++; break;
-                    case kEvDied: ps->counters["lost"]++; if (auto id = typeId(ev.value); !id.empty()) ps->counters["lost:" + id]++; break;
-                    case kEvGathered: ps->counters["gathered"]++; break;
-                    case kEvResearched: ps->counters["researched"]++; break;
-                    default: break;
-                }
-            }
-            if (core && core->scripts() && core->scripts()->errorCount() > scriptErrors) {
-                scriptErrors = core->scripts()->errorCount();
-                std::string text = "script error";
-                const auto& log = core->scripts()->log();
-                for (auto it = log.rbegin(); it != log.rend(); ++it) if (it->error) { text = it->text; break; }
-                obs.noteScriptError(sim, text);
-            }
-            obs.afterStep(sim);
-            if (sim.tick() % rep.checksumInterval == 0) rep.checksums.emplace_back(sim.tick(), sim.checksum());
-            if (o.onSecond && sim.tick() % sim.tickRate() == 0) {
-                rep.commands = sim.executedCommands();
-                rep.endTick = sim.tick();
-                rep.finalChecksum = sim.checksum();
-                o.onSecond(sim, rep);
+    // A crash ends play but must not suppress the observer and partial replay.
+    std::exception_ptr crash, error;
+    auto step = [&]() -> int64_t {
+        if (sim.result() != 0) return -1;
+        for (auto& b : bots) b.update(sim);
+        sim.step();
+        for (const auto& ev : sim.events()) {
+            auto* p = seats[ev.player];
+            if (!p || ev.type >= counters.size() || counters[ev.type].empty()) continue;
+            const auto& key = counters[ev.type];
+            ++p->counters[key];
+            if (typed[ev.type] && rules && ev.value >= 0 && size_t(ev.value) < rules->types.size()) {
+                const auto& id = rules->types[size_t(ev.value)].id;
+                if (!id.empty()) ++p->counters[key + ":" + id];
             }
         }
-    } catch (const std::exception& e) {
-        crashed = true;
-        obs.noteCrash(sim, std::string("exception: ") + e.what());
-    } catch (...) {
-        crashed = true;
-        obs.noteCrash(sim, "unknown exception");
-    }
-    obs.finish(sim, !crashed && sim.tick() >= limit);
-    rep.endTick = sim.tick();
-    rep.commands = sim.executedCommands();
-    uint64_t checksum = 0;
-    try { checksum = sim.checksum(); } catch (...) {}
-    rep.finalChecksum = checksum;
-    // determinism: the recorded commands must reproduce the same end state in a fresh simulation
-    int deterministic = -1;
-    if (!crashed && o.makeTwin) {
-        try {
-            auto twin = o.makeTwin();
-            for (auto& c : rep.commands) twin->inject(c);
-            while (twin->tick() < rep.endTick) twin->step();
-            deterministic = twin->checksum() == checksum ? 1 : 0;
-        } catch (const std::exception& e) {
-            deterministic = 0;
-            playtest::Incident in; in.kind = playtest::IncidentKind::Nondeterministic; in.tick = sim.tick();
-            in.detail = std::string("replay re-simulation threw: ") + e.what();
-            obs.addIncident(sim, in);
+        if (core && core->scripts() && core->scripts()->errorCount() > scriptErrors) {
+            scriptErrors = core->scripts()->errorCount();
+            const auto& log = core->scripts()->log();
+            const auto it = std::find_if(log.rbegin(), log.rend(), [](const auto& line) { return line.error; });
+            obs.noteScriptError(sim, it == log.rend() ? "script error" : it->text);
         }
-        if (deterministic == 0 && std::none_of(obs.incidents().begin(), obs.incidents().end(), [](auto& i) { return i.kind == playtest::IncidentKind::Nondeterministic; })) {
-            playtest::Incident in; in.kind = playtest::IncidentKind::Nondeterministic; in.tick = sim.tick();
-            in.detail = "re-simulating the recorded commands in a fresh simulation ended with a different checksum (tools/determinism/diff.py)";
-            obs.addIncident(sim, in);
+        obs.afterStep(sim);
+        return sim.tick();
+    };
+    auto sample = [&](bool progress) {
+        if (progress) {
+            rep.commands = sim.executedCommands();
+            rep.endTick = sim.tick();
+            rep.finalChecksum = sim.checksum();
+            o.onSecond(sim, rep);
+        } else rep.checksums.emplace_back(sim.tick(), sim.checksum());
+        return true;
+    };
+    auto finish = [&](bool crashed, bool timeout) {
+        if (crashed) {
+            try { std::rethrow_exception(crash); }
+            catch (const std::exception& e) { obs.noteCrash(sim, std::string("exception: ") + e.what()); }
+            catch (...) { obs.noteCrash(sim, "unknown exception"); }
         }
+        obs.finish(sim, timeout);
+        rep.endTick = sim.tick();
+        rep.commands = sim.executedCommands();
+        try { rep.finalChecksum = sim.checksum(); } catch (...) { rep.finalChecksum = 0; }
+        return true;
+    };
+    auto replay = [&] {
+        auto twin = o.makeTwin();
+        for (auto& c : rep.commands) twin->inject(c);
+        while (twin->tick() < rep.endTick) twin->step();
+        return twin->checksum() == rep.finalChecksum;
+    };
+    const int status = nemi_game_fdg_playtest_clock(o.seconds, sim.tick(), sim.tickRate(), rep.checksumInterval,
+        bool(o.onSecond), bool(o.makeTwin), MatchCallback{crash, step, -2}, MatchCallback{crash, sample},
+        MatchCallback{error, finish}, MatchCallback{error, replay});
+    if (const char* why = nemi_game_fdg_error()) throw std::runtime_error(why);
+    if (status != 0 && error) std::rethrow_exception(error);
+    if (status == 0) {
+        auto difference = [&](const char* why) {
+            obs.addIncident(sim, {.kind = playtest::IncidentKind::Nondeterministic, .tick = sim.tick(),
+                .detail = copyText(nemi_game_fdg_playtest_difference(fl_cstr(why)))});
+        };
+        if (error) {
+            try { std::rethrow_exception(error); }
+            catch (const std::exception& e) { difference(e.what()); }
+        }
+        auto mismatch = [](const auto& i) { return i.kind == playtest::IncidentKind::Nondeterministic; };
+        if (std::none_of(obs.incidents().begin(), obs.incidents().end(), mismatch)) difference("");
     }
     res.run = obs.toJson(sim, framePrefix);
-    res.run.set("seed", Json::number(int64_t(seed)));
     int result = 0;
-    try { result = crashed ? 0 : sim.result(); } catch (...) {}
-    std::string winner = crashed ? "none (crash)" : result == 0 ? "none (time limit)" : result < 0 ? "draw" : "?";
+    if (!crash) { try { result = sim.result(); } catch (...) {} }
+    std::string winner = "?";
     if (result > 0) for (auto& p : sim.players()) if (p.team == result && p.alive) { winner = p.name; break; }
-    res.run.set("winner", Json::string(winner));
-    char hex[20];
-    std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)checksum);
-    res.run.set("checksum", Json::string(hex));
-    res.run.set("commands", Json::number(int64_t(rep.commands.size())));
-    if (deterministic >= 0) res.run.set("deterministic", Json::fromBool(deterministic == 1));
+    const auto fields = Json::parse(copyText(nemi_game_fdg_playtest_fields(seed, rep.finalChecksum,
+        int64_t(rep.commands.size()), status, result, {winner.data(), int64_t(winner.size())})));
+    for (const auto& [key, value] : fields.members()) res.run.set(key, value);
     res.frames = obs.frames();
     return res;
 }

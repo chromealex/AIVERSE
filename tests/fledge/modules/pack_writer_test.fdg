@@ -1,0 +1,172 @@
+use digests
+use fs
+use game/actor_content as content
+use pack_writer as pw
+use pack_compression
+
+// tests/fledge/compare/old_sums/pack_writer.cpp prints these exact bytes
+// using PackWriter::writeToString and writeSplit with one and three workers.
+const FULL = "5250414b010000000300000006000000c000000000000000a3000000000000001101000000000000b2f61ae1d34d976b6c1fda0246b9ae4e00000000000000004100420000000000000000000000000028b52ffd24a0030500542829080f0000585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585868656c6c6f000000000000000000000028b52ffd641100ad0400f406400003f24b27a1199902fb01000000500ea025e28f7db2fbb7e9040001006050656fad57e5a156ed0500000009000000b00025232284e49cf2cb0e11000000080001050bbdaa8046d830a419000061626f6f74696d672f612e706e676e696c75692f5a2e74787475692f7a2e7478740f004b09b7ea778ac2f6c0e061dc03a784b78b37f5519641666f163b53bf58fc763680361b5009ab"
+const BASE = "5250414b0200000003000000060000005000000000000000d9000000000000004c010000000000005649a2f9317cd0536c1fda0246b9ae4e110100000000000028b52ffd24a0030500542829080f000028b52ffd644c005d0600140a200003f24b27a1199902fb01000001400ea025e28f7db2fbb7e901000000040001003050656fad57e5a156ed0500000009000001800025232284e49cf2cb0e110000000800010080050bbdaa8046d830a419000161626f6f74696d672f612e706e676e696c75692f5a2e74787475692f7a85922f446dd62562270a762c52e33d8048ce6a956bfa8cf170a76acb61c1f4e2dd0d00646174612e3030312e72706b63110040a4308d815d734bb5b7d22f64b7c7000f831d3825b85d74f3827c6f663bf3bd58f1ed620058d04c3e24"
+const PART = "52504b430100000001000000000000006c1fda0246b9ae4e000000000000000041004200000000000000000000000000585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585858585868656c6c6f"
+
+fn _text() -> str = join(array(160,"T"),"")
+
+test "pack writer matches native ordinary and split bytes and loads them as world content" {
+	let w = pw.writer()
+	pw.add_data(w,"ui/Z.txt",_text())?
+	pw.add_data(w,"./ui//z.txt","hello")?
+	pw.add_data(w,"img/a.png",join(array(80,"X"),""))?
+	pw.add_data(w,"boot",_text())?
+	pw.add_data(w,"a","A"+chr(0)+"B")?
+	pw.add_data(w,"nil","")?
+	let opt = pw.options()
+	opt.external = true
+	opt.rules = [pw.Rule {pattern:"boot",level:3},pw.Rule {pattern:"*",level:0}]
+	let s = pw.split_options()
+	s.prefix = "data"
+	s.chunk_size = 1024
+	s.base = ["ui/Z.txt"]
+	s.priority = ["ui/*"]
+	let out = fs.temp_dir()?
+	let path = fs.join(out,"game/content.rpak")
+	let dir = fs.join(out,"game/chunks")
+	for threads in [1,3] {
+		opt.threads = threads
+		assert str(digests.hex(pw.build(w,opt,none)?.base,false))==FULL
+		let plain = pw.write(w,path,opt)?
+		assert fs.read(path,0,4096)?==str(plain.base)
+		let b = pw.write_split_files(w,path,dir,opt,s)?
+		assert fs.read(path,0,4096)?==str(b.base)
+		assert fs.read(fs.join(dir,"data.001.rpkc"),0,4096)?==str(b.chunks[0].data)
+		assert str(digests.hex(b.base,false))==BASE&&len(b.chunks)==1
+		let c = b.chunks[0]
+		assert str(digests.hex(c.data,false))==PART
+		assert c.name=="data.001.rpkc"&&c.files==4&&c.sha256=="922f446dd62562270a762c52e33d8048ce6a956bfa8cf170a76acb61c1f4e2dd"
+		assert b.raw==408&&b.total==430&&b.duplicates==1&&b.content==5669672691252731756
+		assert len(b.warnings)==1&&b.warnings[0]=="paths differ only in case: ui/Z.txt / ui/z.txt"
+		let report = pw.report(b,3)
+		assert contains(report,"boot")&&contains(report,"img/a.png")&&!contains(report,"ui/Z.txt")
+		let files = content.memory(path=>path=="p/content.rpak" ? b.base : path=="p/"+c.name ? c.data : fail("missing"))
+		let read = content.reader(files,"p")
+		let merged = pw.writer()
+		assert pw.add_pack(merged,"",b.names,read,true)?==6
+		opt.external = false
+		assert str(digests.hex(pw.build(merged,opt,none)?.base,false))==FULL
+		opt.external = true
+	}
+	fs.remove(out)?
+	s.total_budget = 429
+	if let _ = pw.build(w,opt,s) { assert false } else why { assert starts_with(why,"split: the whole content takes ") }
+	s.chunk_size = 1023
+	if let _ = pw.build(w,opt,s) { assert false } else why { assert why=="split: chunk size must be at least 1 KB" }
+}
+
+test "pack writer reads folders at build time and admits replacements" {
+	let dir = fs.temp_dir()?
+	fs.write(dir+"/.rpakignore","*.bad\n")?
+	fs.write(dir+"/a.bad","a")?
+	fs.write(dir+"/b.tmp","b")?
+	fs.write(dir+"/c","before")?
+	let w = pw.writer()
+	let rules = pw.defaults()
+	assert pw.add_directory(w,dir,"data",rules,false)?==1&&len(rules)==7
+	assert pw.read_input(w,"data//c")?=="before"
+	fs.write(dir+"/c","after")?
+	assert pw.build(w,pw.options(),none)?.raw==5
+	if let _ = pw.add_data(w,"data/./c","") { assert false } else why { assert why=="duplicate path in pack: data/c" }
+	if let _ = pw.add_data(w,"./","") { assert false } else why { assert why=="empty pack path for <memory>" }
+	assert pw.remove(w,["data/c","data//c"])==1
+	pw.add_data(w,"data/c","new")?
+	assert pw.read_input(w,"data/c")?=="new"
+	pw.add_file(w,"missing",dir+"/missing")?
+	if let _ = pw.build(w,pw.options(),none) { assert false } else why { assert why=="cannot read "+dir+"/missing" }
+	fs.remove(dir)?
+}
+
+test "pack writer parallel compression preserves serial order across multiple blobs" {
+	let w = pw.writer()
+	let o = pw.options()
+	let empty = pw.build(w,o,none)?
+	assert len(empty.base)==64&&len(empty.entries)==0
+	for name in ["x","z","a","b","u"] { pw.add_data(w,name,name+_text())? }
+	o.threads = 1
+	let b = pw.build(w,o,none)?
+	o.threads = 3
+	assert str(b.base)==str(pw.build(w,o,none)?.base)
+	o.compress = false
+	let stored = pw.build(w,o,none)?
+	assert stored.total>b.total&&stored.content==b.content
+}
+
+test "pack publication replaces individual files and preserves the previous build on failure" {
+	let root = fs.temp_dir()?
+	let game = fs.join(root,"game")
+	let path = fs.join(game,"content.rpak")
+	let w = pw.writer()
+	let opt = pw.options()
+	let s = pw.split_options()
+	s.chunk_size = 1024
+	s.prefix = "data"
+	pw.add_data(w,"a","A"+chr(0)+"B")?
+	let plain = pw.write(w,path,opt)?
+	assert fs.read(path,0,4096)?==str(plain.base)
+	let stale = fs.join(root,"other")
+	fs.write(stale,"keep")?
+	fs.link(stale,path+".tmp")?
+	if let _ = pw.write(w,path,opt) { assert false } else why { assert why=="cannot write "+path+".tmp" }
+	assert fs.read(stale,0,4)?=="keep"
+	fs.remove(path+".tmp")?
+	s.total_budget = 1
+	if let _ = pw.write_split_files(w,path,game,opt,s) { assert false } else why { assert starts_with(why,"split:") }
+	assert fs.read(path,0,4096)?==str(plain.base)
+	s.total_budget = 0
+	s.prefix = "../outside"
+	if let _ = pw.write_split_files(w,path,game,opt,s) { assert false } else why { assert why=="invalid chunk name" }
+	assert !fs.exists(fs.join(root,"outside.001.rpkc"))
+	s.prefix = "data"
+	if let _ = pw.write_split_files(w,path,stale,opt,s) { assert false } else why { assert starts_with(why,"cannot write ") }
+	assert fs.read(stale,0,4)?=="keep"&&fs.read(path,0,4096)?==str(pw.build(w,opt,s)?.base)
+	let split = pw.write_split_files(w,path,game,opt,s)?
+	assert len(split.chunks)==1
+	let part = fs.join(game,split.chunks[0].name)
+	assert fs.read(part,0,4096)?==str(split.chunks[0].data)
+	assert !fs.exists(part+".tmp")&&!fs.exists(path+".tmp")
+	let read = content.reader(content.disk(),game)
+	assert read("a")?=="A"+chr(0)+"B"
+	fs.remove(root)?
+}
+
+test "pack compression respects host limits and duplicate ownership for every width" {
+	let raw = [_text(),_text(),_text(),_text(),"",_text()]
+	let names = ["plain","duplicate","raw/a","photo.png","large","extra"]
+	let sizes:[long] = [160,160,160,160,2147483648,160]
+	let owners = [-1,0,-1,-1,-1,-1]
+	for width in [1,3,0] {
+		let row = pack_compression.compress_files(raw,names,sizes,owners,width,9,["raw/*","*"],[0,2])
+		assert len(row)==6&&len(row[0])>0&&row[5]==row[0]
+		for i in 1..5 { assert row[i]=="" }
+	}
+}
+
+test "pack compression large queues keep content and output order" {
+	let w = pw.writer()
+	for i in 0..128 { pw.add_data(w,$"file-{i}",$"{i}"+_text())? }
+	let o = pw.options()
+	o.threads = 1
+	let b = pw.build(w,o,none)?
+	for threads in [0,3,64,256] {
+		o.threads = threads
+		let other = pw.build(w,o,none)?
+		assert other.content==b.content&&str(other.base)==str(b.base)
+	}
+}
+
+test "pack compression byte streams keep native checksums across worker counts" {
+	let raw = ["",chr(0),chr(255)+chr(128),"a longer stream","日本語","",_text()]
+	let expected = pack_compression.checksums(raw,3)
+	for width in [1,0] {
+		let row = pack_compression.checksums(raw,width)
+		for i in 0..len(raw) { assert row[i]==expected[i] }
+	}
+}

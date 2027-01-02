@@ -120,3 +120,32 @@ jobs:
             metal-registered.log
             vulkan-registered.log
             build/postmerge-full/Testing/Temporary/LastTest.log
+
+  headless-distribution:
+    name: Headless source ZIP with a C-only consumer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CC: clang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check packaging and kit rejection cases
+        run: python3 -B tests/tools/fledge_distribution_zip.py
+      - name: Test compiler setup without network access
+        run: python3 -B .github/scripts/test-setup-fledge.py
+      - name: Install the pinned compiler and packages
+        run: bash .github/scripts/setup-fledge.sh
+      - name: Produce the generic kit with the pinned compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$RUNNER_TEMP/producer" -DNEMI_HEADLESS_ONLY=ON \
+            -DNEMI_BUILD_TESTS=OFF -DNEMI_FETCH_TEMPLATES=OFF -DNEMI_PORTABLE_PATHS=ON \
+            -DCMAKE_BUILD_TYPE=Release -DNEMI_FLEDGE_SOURCE="$NEMI_FLEDGE_SOURCE"
+          cmake --build "$RUNNER_TEMP/producer" --target nemi_headless_distribution
+      - name: Package HEAD and build the extracted runner without Fledge
+        run: |
+          python3 -B tests/tools/fledge_distribution_build.py \
+            "$RUNNER_TEMP/producer/headless-distribution/linux-x86_64-deterministic"

@@ -1,0 +1,146 @@
+// The two unitBattleGame cases from tests/net_mobile/battle_tests.cpp.
+use battle_options
+use fs
+use game/battle_bot
+use game/battle_load
+use game/battle_project as battle
+use game/chance
+use game/command
+use game/game_core
+use game/match_run
+use game/num
+use match_bytes
+use net_air
+
+// The installed topdown_arena rules, without comments. Keep the whole set of
+// types and the missile ability. In particular, both bots may fire missiles.
+fn _rules() -> str = join([
+	"{",
+	"\"victory\": \"noStructures\",",
+	"\"resources\": { \"scrap\": { \"name\": \"Scrap\", \"kind\": \"stock\", \"start\": 0 } },",
+	"\"fogOfWar\": { \"mode\": \"explored\" },",
+	"\"topDown\": {",
+	"\"heroes\": [\"drone\"],",
+	"\"respawn\": 8,",
+	"\"move\": { \"accel\": 36, \"decel\": 54, \"turnRate\": 720, \"collideUnits\": true },",
+	"\"input\": { \"sectors\": 45, \"magnitudeSteps\": 1, \"deadzone\": 0.05 },",
+	"\"aim\": { \"snapCone\": 15, \"fires\": true },",
+	"\"autoFire\": { \"enabled\": true, \"whileMoving\": false, \"cone\": 360, \"lineOfFire\": true,",
+	"\"retarget\": \"nearest\", \"interval\": 0.2, \"switchMargin\": 0.5, \"preferArmed\": true, \"priority\": [\"drone\"] }",
+	"},",
+	"\"types\": {",
+	"\"drone\": {",
+	"\"name\": \"Drone\",",
+	"\"health\": { \"max\": 650, \"regen\": 4 },",
+	"\"move\": { \"speed\": 6, \"radius\": 0.45 },",
+	"\"sight\": 11,",
+	"\"weapons\": [ { \"id\": \"blaster\", \"range\": 6, \"damage\": 14, \"cooldown\": 0.3, \"projectileSpeed\": 24 } ],",
+	"\"abilities\": [ { \"id\": \"missile\", \"name\": \"Missile\", \"target\": \"point\", \"range\": 8, \"cooldown\": 5, \"autocast\": false,",
+	"\"effects\": [ { \"type\": \"damage\", \"amount\": 90, \"radius\": 2 } ] } ],",
+	"\"view\": { \"shape\": \"flyer\", \"scale\": 0.9 }",
+	"},",
+	"\"crawler\": {",
+	"\"name\": \"Crawler\",",
+	"\"health\": { \"max\": 160 },",
+	"\"move\": { \"speed\": 2.4, \"radius\": 0.35 },",
+	"\"sight\": 8,",
+	"\"weapons\": [ { \"id\": \"claw\", \"range\": 0.5, \"damage\": 9, \"cooldown\": 1.0 } ],",
+	"\"view\": { \"shape\": \"soldier\", \"scale\": 0.8 }",
+	"},",
+	"\"turret\": {",
+	"\"name\": \"Turret\",",
+	"\"structure\": { \"footprint\": [1, 1] },",
+	"\"health\": { \"max\": 520, \"armor\": 1 },",
+	"\"sight\": 8,",
+	"\"weapons\": [ { \"id\": \"cannon\", \"range\": 5, \"damage\": 11, \"cooldown\": 1.0, \"projectileSpeed\": 16 } ],",
+	"\"view\": { \"shape\": \"tower\", \"scale\": 0.8 }",
+	"},",
+	"\"core\": {",
+	"\"name\": \"Core\",",
+	"\"structure\": { \"footprint\": [2, 2] },",
+	"\"health\": { \"max\": 1000, \"armor\": 2 },",
+	"\"sight\": 9,",
+	"\"view\": { \"shape\": \"base\", \"scale\": 0.9 }",
+	"}",
+	"}",
+	"}"
+	], "")
+
+fn _read(name: str) -> str! {
+	// CTest stages the same installed template as the native program.
+	// Individual module tests above use the self-contained fixture.
+	if fs.exists("topdown_arena") {
+		let root = fs.real("topdown_arena")?
+		let file = fs.real(fs.join(root,name))?
+		if !starts_with(file,root+"/") { fail("outside topdown_arena") }
+		return fs.read(file,0,fs.info(file)?.size)?
+	}
+	if name=="game.json" { return "{\"id\":\"com.aiverse.scrapyardarena\",\"rules\":\"rules.json\"}" }
+	if name=="rules.json" { return _rules() }
+	fail("unexpected file "+name)
+}
+
+fn _duel(patch: str) -> battle.BattleProject! {
+	let rows = join(array(10, "\"........................\""), ",")
+	let text = "{\"size\":[24,10],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+rows+"]},\"entities\":[{\"type\":\"drone\",\"owner\":1,\"pos\":[5.5,5.5]},{\"type\":\"drone\",\"owner\":2,\"pos\":[18.5,5.5]}]}"
+	return battle.load(_read, "", text, patch)
+}
+
+fn _fill(rng: chance.Random, to: [u8]) { for i in 0..len(to) { to[i] = int(chance.next(rng)&255) } }
+
+test "hosted_rts_topdown_battle_agrees_on_the_outcome" {
+	if num.FLOAT { return }
+	let p = _duel("{\"victory\":\"noUnits\",\"fogOfWar\":{\"mode\":\"off\"},\"topDown\":{\"respawn\":0},\"types\":{\"drone\":{\"health\":{\"max\":220,\"regen\":0}}}}")?
+	let cfg = battle_options.usual()
+	cfg.matches = 2
+	cfg.players = 2
+	cfg.seconds = 40
+	cfg.link = net_air.link("bad", [false])
+	let rng = chance.make_random(77, 3)
+	let r = battle_load.run(cfg, battle_load.unit(p, () => none), to => _fill(rng, to))?
+	print(battle_load.summary(r))
+	assert r.matches==2&&r.finished==2&&r.consensus==2
+	assert r.desyncs==0&&r.broken_sessions==0&&len(r.reports)==2
+	for rep in r.reports {
+		assert rep.result!=0&&len(rep.report)>8&&rep.report[0]=='O'&&rep.report[2]==(rep.result&255)
+		assert len(rep.players)==2
+		for player in rep.players {
+			assert player.joined&&match_bytes.same(player.report, rep.report)&&player.dropped==0
+		}
+	}
+	assert r.max_drawn_jump<=r.max_raw_jump+0.1
+}
+
+test "rts_outcome_freezes_at_the_result_tick" {
+	let p = _duel("{\"victory\":\"noUnits\",\"topDown\":{\"respawn\":0},\"types\":{\"drone\":{\"health\":{\"max\":120,\"regen\":0}}}}")?
+	let r = battle.create(p, p.map_json, 3, 20, 2, true, match_run.Role.Offline, none)?
+	assert len(battle.result_blob(r))==0&&game_core.outcome(r.g)==none
+	// Default BotThumbs in C++ uses the default Random seed for both pilots.
+	let hands = [battle_bot.thumbs(0x853c49e6748fea9b), battle_bot.thumbs(0x853c49e6748fea9b)]
+	var decided: long = 0
+	for i in 0..1200 {
+		for slot in 1..3 {
+			let cmds: [command.Command] = []
+			battle.bot(p, r, slot, hands[slot-1], u64(i)*50, cmds)
+			for c in cmds {
+				c.player = slot
+				match_run.submit(r, c)
+			}
+		}
+		assert match_run.step(r)
+		if match_run.result(r)!=0 {
+			decided = r.g.tick
+			break
+		}
+	}
+	assert decided>0
+	let blob = battle.result_blob(r)
+	let result = match_run.result(r)
+	let outcome = game_core.outcome(r.g)?
+	let frozen = outcome.tick
+	print($"result {result} at tick {decided}, frozen {frozen}, {len(blob)} bytes")
+	assert len(blob)>0&&outcome.result==result
+	for i in 0..100 { assert match_run.step(r) }
+	assert r.g.tick==decided+100&&game_core.outcome(r.g)?.tick==frozen
+	assert match_bytes.same(battle.result_blob(r), blob)&&match_run.result(r)==result
+}

@@ -1,12 +1,15 @@
 // The checksum of a match, fed as the Hasher of engine/core/Hash.h: numbers from the low byte, a list of bytes behind its length.
+use game/digest
 use game/num
 use game/vec
 
-struct Sum { at: u64 }
+// The normal pass returns the continued FNV sum. A sectioned pass
+// forwards the same typed operations to the diagnostic word stream.
+struct Sum { at: u64, report: digest.Hasher? }
 
 const START: u64 = 14695981039346656037
 
-fn sum() -> Sum = Sum { at: START }
+fn sum() -> Sum = Sum { at: START, report:none }
 
 fn _fed(from, v: u64, bytes: int) -> u64 {
 	var h = from
@@ -14,10 +17,19 @@ fn _fed(from, v: u64, bytes: int) -> u64 {
 	return h
 }
 
-fn wide(s: Sum, v: long) { s.at = _fed(s.at, unchecked(u64(v)), 8) }
-fn mask(s: Sum, v: u64) { s.at = _fed(s.at, v, 8) }
-fn four(s: Sum, v: long) { s.at = _fed(s.at, unchecked(u64(v)), 4) }
-fn number(s: Sum, v: num.Num) { s.at = _fed(s.at, num.bits(v), 8) }
+fn wide(s: Sum, v: long) {
+	if let h = s.report { digest.wide(h,v); return }
+	s.at = _fed(s.at, unchecked(u64(v)), 8)
+}
+fn mask(s: Sum, v: u64) { wide(s,unchecked(long(v))) }
+fn four(s: Sum, v: long) {
+	if let h = s.report { digest.narrow(h,v); return }
+	s.at = _fed(s.at, unchecked(u64(v)), 4)
+}
+fn number(s: Sum, v: num.Num) {
+	if let h = s.report { digest.number(h,v); return }
+	s.at = _fed(s.at, num.bits(v), 8)
+}
 
 fn place(s: Sum, v: vec.V3) {
 	number(s, v.x)
@@ -26,6 +38,7 @@ fn place(s: Sum, v: vec.V3) {
 }
 
 fn bytes(s: Sum, data: [u8]) {
+	if let report = s.report { digest.written(report,data); return }
 	var h = _fed(s.at, u64(len(data)), 4)
 	unchecked { for b in data { h = (h^u64(b))*1099511628211 } }
 	s.at = h

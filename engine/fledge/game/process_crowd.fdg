@@ -1,0 +1,193 @@
+// CrowdEcs.h and CrowdRoutes.h. NavMesh supplies quantized waypoints.
+// GPU-TWIN and SIMD exempt for serial archives and ECS publication.
+// crowd_ways and crowd own progression, reservation and local movement.
+use archive as ar
+use crowd
+use crowd_ways as ways
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/match_run as run
+use game/persistent_ecs as registry
+use game/pools
+use game/process_map as doc
+use processes
+use world_saves as saves
+
+// A route owns immutable X,Z pairs. Its offset is zero outside a batched step.
+struct Route { points:[long], revision:u32, state:ways.CrowdRoute }
+struct Runtime {
+	with_routes: bool
+	agents: world.Pool[crowd.CrowdAgent]
+	slots: world.Pool[crowd.CrowdSlot]
+	wishes: world.Pool[crowd.CrowdWish]
+	routes: world.Pool[Route]
+}
+
+fn _agent(a: ar.Archive, v: crowd.CrowdAgent) -> crowd.CrowdAgent {
+	let x = ar.wide(a,v.x,8)
+	let z = ar.wide(a,v.z,8)
+	let goal_x = ar.wide(a,v.goal_x,8)
+	let goal_z = ar.wide(a,v.goal_z,8)
+	let radius = ar.wide(a,v.radius,8)
+	let speed = ar.wide(a,v.speed,8)
+	let allocated = ar.entity(a,v.allocated)
+	let on = ar.flag(a,v.on)
+	let out = crowd.CrowdAgent { x,z,goal_x,goal_z,radius,speed,allocated,on,tick:ar.wide(a,v.tick,4) }
+	if !a.writing&&!crowd.sound(out) { a.ok = false }
+	return out
+}
+
+fn _slot(a: ar.Archive, v: crowd.CrowdSlot) -> crowd.CrowdSlot {
+	let x = ar.wide(a,v.x,8)
+	let z = ar.wide(a,v.z,8)
+	if !a.writing&&(!processes.near(x,crowd.FAR)||!processes.near(z,crowd.FAR)) { a.ok = false }
+	return crowd.CrowdSlot { x,z,on:ar.flag(a,v.on) }
+}
+
+fn _wish(a: ar.Archive, v: crowd.CrowdWish) -> crowd.CrowdWish {
+	let agent = ar.entity(a,v.agent)
+	let first = ar.entity(a,v.first)
+	let second = ar.entity(a,v.second)
+	let third = ar.entity(a,v.third)
+	let fourth = ar.entity(a,v.fourth)
+	return crowd.CrowdWish { agent,first,second,third,fourth,on:ar.flag(a,v.on) }
+}
+
+fn _route(a: ar.Archive, v: Route) -> Route {
+	let many = ar.count(a,len(v.points)/2,16)
+	if many>ways.MOST { a.ok = false }
+	if !a.ok { return v }
+	let points = a.writing ? v.points : array(2*many,long(0))
+	for i in 0..2*many {
+		let value = ar.wide(a,points[i],8)
+		if !a.writing { points[i] = value }
+	}
+	let cursor = int(ar.wide(a,v.state.cursor,2))
+	let revision = ar.wide(a,v.revision,4)
+	let tick = ar.wide(a,v.state.tick,4)
+	let radius = ar.wide(a,v.state.radius,8)
+	let state = ways.CrowdRoute { radius,first:0,many,cursor,tick,goes:ar.flag(a,v.state.goes) }
+	if !a.writing&&!ways.sound(state,points) { a.ok = false }
+	return Route { points,revision,state }
+}
+
+fn assign_route(p: Runtime, agent: pools.Entity, points: [long], revision,radius: long) -> bool {
+	let e = pools.in_world(agent)
+	if !p.with_routes||!world.has(p.agents,e)||!processes.within(revision,4294967295)||len(points)==0||len(points)%2!=0 { return false }
+	let state = ways.CrowdRoute { radius,first:0,many:len(points)/2,cursor:0,tick:4294967295,goes:true }
+	if !ways.sound(state,points) { return false }
+	world.put(p.routes,e,Route { points:copy(points),revision,state })
+	return true
+}
+
+fn _stage(p: Runtime) -> ecs.Column[crowd.CrowdAgent] =
+	ecs.Column { slot:p.agents.slot,owner:p.agents.owner,data:copy(p.agents.data) }
+
+fn _commit(p: Runtime, next: ecs.Column[crowd.CrowdAgent]) {
+	for i in 0..len(next.data) {
+		world.changes(p.agents,i)
+		p.agents.data[i] = next.data[i]
+	}
+}
+
+fn follow(p: Runtime, tick: long) -> bool {
+	if len(p.routes.owner)>2048 { return false }
+	if len(p.routes.owner)==0 { return true }
+	let rows: [ways.CrowdRoute] = []
+	let points: [long] = []
+	for v in p.routes.data {
+		var row = v.state
+		if row.many<0||row.many>ways.MOST||row.many*2!=len(v.points)||row.cursor<0 { return false }
+		row.first = len(points)/2
+		push(rows,row)
+		for value in v.points { push(points,value) }
+	}
+	let next = _stage(p)
+	let turn = ways.follow(rows,p.routes.owner,points,next,tick)
+	if turn==processes.REFUSED { return false }
+	if turn==processes.CHANGED { _commit(p,next) }
+	// A route may finish without issuing a new goal. Keep its final cursor.
+	for i in 0..len(rows) {
+		let v = p.routes.data[i]
+		rows[i].first = 0
+		world.changes(p.routes,i)
+		p.routes.data[i] = Route { points:v.points,revision:v.revision,state:rows[i] }
+	}
+	return true
+}
+
+fn advance(p: Runtime, tick: long) -> bool {
+	let next = _stage(p)
+	let turn = crowd.advance(next,saves.column(p.slots),saves.column(p.wishes),tick)
+	if turn==processes.CHANGED { _commit(p,next) }
+	return turn!=processes.REFUSED
+}
+
+fn _routes(p: Runtime, tick: long) { follow(p,tick) }
+fn _avoid(p: Runtime, tick: long) { advance(p,tick) }
+
+fn _option(p: Runtime, x: doc.Item, key: str) -> ecs.Entity! {
+	let e = pools.in_world(get(x.links,key,pools.nobody()))
+	if e.index>=0&&!world.has(p.slots,e) { fail("CROWD preference requires a slot") }
+	return e
+}
+
+// process_map.prepare validates limits and resolves the document references.
+fn bind(r: run.Run, items: [doc.Item], with_routes: bool) -> Runtime! {
+	let ids = registry.component_ids(r.parts)
+	for id in ["crowd.route","crowd.agent","crowd.slot","crowd.preference"] {
+		if contains(ids,id) { fail("CROWD already installed") }
+	}
+	let w = r.g.world
+	let p = Runtime { with_routes,agents:world.member(w),slots:world.member(w),wishes:world.member(w),routes:with_routes ? world.member(w) : world.pool() }
+	let nobody = ecs.nobody()
+	for x in items {
+		if x.kind!="CrowdAgent"&&x.kind!="CrowdSlot" { continue }
+		let e = pools.in_world(x.entity)
+		let c = x.config
+		if x.kind=="CrowdAgent" {
+			if !world.alive(w.entities,e)||world.has(p.agents,e) { fail("invalid CrowdAgent owner") }
+			world.put(p.agents,e,crowd.CrowdAgent {
+				x:doc.integer(c,"x"),z:doc.integer(c,"z"),goal_x:doc.integer(c,"goalX"),goal_z:doc.integer(c,"goalZ"),
+				radius:doc.integer(c,"radius"),speed:doc.integer(c,"speed"),allocated:nobody,on:doc.flag(c,"enabled"),tick:4294967295
+			})
+		} else {
+			if !world.alive(w.entities,e)||world.has(p.slots,e) { fail("invalid CrowdSlot owner") }
+			world.put(p.slots,e,crowd.CrowdSlot { x:doc.integer(c,"x"),z:doc.integer(c,"z"),on:doc.flag(c,"enabled") })
+		}
+	}
+	for x in items {
+		if x.kind!="CrowdPreference" { continue }
+		let e = pools.in_world(x.entity)
+		if !world.alive(w.entities,e)||world.has(p.wishes,e) { fail("invalid CrowdPreference owner") }
+		let on = doc.flag(x.config,"enabled")
+		let agent = pools.in_world(get(x.links,"agent",pools.nobody()))
+		if (on||agent.index>=0)&&!world.has(p.agents,agent) { fail("CROWD preference requires an agent") }
+		let first = _option(p,x,"slot0")?
+		let second = _option(p,x,"slot1")?
+		let third = _option(p,x,"slot2")?
+		let fourth = _option(p,x,"slot3")?
+		world.put(p.wishes,e,crowd.CrowdWish { agent,first,second,third,fourth,on })
+	}
+	if with_routes {
+		parts.save_pool(r.g,r.parts,"crowd.route",p.routes,Route {
+			points:[],revision:0,state:ways.CrowdRoute { radius:20,first:0,many:0,cursor:0,tick:4294967295,goes:false }
+		},_route)
+	}
+	parts.save_pool(r.g,r.parts,"crowd.agent",p.agents,crowd.CrowdAgent {
+		x:0,z:0,goal_x:0,goal_z:0,radius:20,speed:20,allocated:nobody,on:true,tick:4294967295
+	},_agent)
+	parts.save_pool(r.g,r.parts,"crowd.slot",p.slots,crowd.CrowdSlot { x:0,z:0,on:true },_slot)
+	parts.save_pool(r.g,r.parts,"crowd.preference",p.wishes,crowd.CrowdWish {
+		agent:nobody,first:nobody,second:nobody,third:nobody,fourth:nobody,on:true
+	},_wish)
+	return p
+}
+
+fn install(r: run.Run, items: [doc.Item]) -> Runtime! {
+	let p = bind(r,items,true)?
+	run.add(r,"crowd.nav_routes",false,g=>_routes(p,g.tick))
+	run.add(r,"crowd.avoidance",false,g=>_avoid(p,g.tick))
+	return p
+}

@@ -1,0 +1,49 @@
+use game/game
+use game/match_setup as setup
+use game/rule_scripts as script
+use game/tables as t
+
+test "script leaf avoids checks for scalar values without hiding depth failures after insertion" {
+	let f = t.table()
+	for i in 1..4097 { t.put_at(f,i,t.Whole(i)) }
+	assert !f.may_nest&&t.omission(f)==""&&f.checked==none
+	let root = t.table()
+	t.put(root,"f",t.Group(f))
+	assert root.may_nest&&t.omission(root)==""&&f.checked!=none
+	let leaf = t.table()
+	t.put_flag(f,true,t.Group(leaf))
+	t.put_at(leaf,1,t.Group(leaf))
+	assert starts_with(t.omission(root),"[\"f\"][true][1]")
+	t.put_at(leaf,1,t.Nothing)
+	assert t.omission(root)==""
+	let empty = t.table()
+	t.restore(f,empty)
+	assert !f.may_nest&&t.omission(root)==""
+	t.restore(f,t.table_of(t.as_bytes(root)))
+	assert f.may_nest&&t.omission(root)==""
+	t.put(t.group(f,"f"),"cycle",t.Group(f))
+	assert starts_with(t.omission(root),"[\"f\"][\"f\"][\"cycle\"]")
+	t.put(t.group(f,"f"),"cycle",t.Nothing)
+}
+
+test "script leaf marks a recycled slot once per generation before flush" {
+	let s = script.scripts()
+	script.on(s,"tick",(g,e)=>t.set_whole(s.state,"n",e.tick))
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[]}")
+	w.script = s
+	let g = setup.begin(w)?.g
+	let old = game.create(g)
+	t.set_whole(script.data(g,old),"count",1)
+	script.clear_data(g,old)
+	game.destroy(g,old)
+	let fresh = game.create(g)
+	assert old.index==fresh.index&&old.gen!=fresh.gen
+	let d = script.data(g,fresh)
+	t.put(d,"cycle",t.Group(d))
+	t.set_whole(script.data(g,fresh),"count",2)
+	assert len(s.data_dirty)==2&&s.data_seen[int(old.index)]==long(fresh.gen)+1
+	script.flush(g)
+	assert len(s.said)==1&&starts_with(s.said[0].text,"game.data[\"cycle\"]")
+	assert len(s.data_dirty)==0&&s.data_seen[int(old.index)]==0
+	t.put(d,"cycle",t.Nothing)
+}

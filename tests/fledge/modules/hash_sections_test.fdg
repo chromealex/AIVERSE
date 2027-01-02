@@ -1,0 +1,111 @@
+use desync
+use encoding
+use game/digest as h
+use game/hash_sections as sections
+use game/headless_desync as tool
+use game/offline_reports as offline
+use game/headless_replay as files
+use game/num
+use game/replay
+use headless_options as options
+use match_bytes as bytes
+
+// Hash.h: unsigned prefix, signed and unsigned boundaries, scalar, text,
+// raw bytes, signed tail. Length is included only in the section string hash.
+fn _words()->[long] {
+	let raw = h.new_hasher()
+	raw.by_parts = true
+	h.label(raw,"Prefix")
+	h.narrow(raw,-1)
+	h.section(raw,"units",0,1)
+	h.label(raw,"Transform")
+	h.signed_narrow(raw,-123)
+	h.wide(raw,-1)
+	h.number(raw,num.ratio(-3,2))
+	h.section(raw,"unit",7,2)
+	h.text(raw,"abcde12345")
+	h.label(raw,"Transform")
+	h.raw(raw,[0,255,1])
+	h.signed_wide(raw,-17)
+	h.section(raw,"empty",0,1)
+	return raw.said
+}
+
+test "hash sections keep pending values, labels and native signed and numeric widths" {
+	let s = sections.collect(_words(),2,true,[])
+	assert len(s.parts)==4&&len(s.labels)==3&&len(s.values)==7
+	assert str(bytes.slice(s.text,s.parts[0].name,s.parts[0].size))=="(start)"
+	assert s.parts[0].hash==11047178588169845073&&s.parts[0].count==1
+	assert s.parts[1].hash==(num.FLOAT ? u64(10276516039072558146) : u64(7742564325064110300))
+	assert s.parts[1].first==1&&s.parts[1].count==3
+	assert s.parts[2].id==7&&s.parts[2].hash==12019300214922324243
+	assert s.parts[2].first==4&&s.parts[2].count==3
+	assert s.parts[3].count==0&&s.parts[3].hash==14695981039346656037
+	let v = s.values
+	assert v[0].kind=='u'&&v[0].label==1&&v[0].bits==4294967295
+	assert v[1].kind=='i'&&v[1].bits==unchecked(u64(-123))&&encoding.f64_from_bits(v[1].number)==-123.0
+	assert desync.value_text(v[1])=="-123"
+	assert v[2].kind=='u'&&v[2].bits==18446744073709551615&&encoding.f64_from_bits(v[2].number)==18446744073709551616.0
+	assert v[3].kind==(num.FLOAT ? 'd' : 'x')&&encoding.f64_from_bits(v[3].number)==-1.5
+	assert v[4].kind=='s'&&v[4].label==0&&v[4].bits==2966824337534132499&&encoding.f64_from_bits(v[4].number)==10.0
+	assert v[5].kind=='b'&&v[5].label==2&&v[5].bits==15475486627826480595&&encoding.f64_from_bits(v[5].number)==3.0
+	assert v[6].kind=='i'&&v[6].label==2&&encoding.f64_from_bits(v[6].number)==-17.0
+}
+
+test "hash sections skip fine marks without clearing labels and drop empty prefixes" {
+	let full = sections.collect(_words(),1,true,[])
+	let small = sections.collect(_words(),1,false,[])
+	assert len(full.parts)==3&&len(small.parts)==3
+	assert full.parts[1].hash==(num.FLOAT ? u64(6181426388890724798) : u64(17615780773178200500))
+	assert full.parts[1].count==6&&full.values[4].label==2
+	assert len(small.labels)==0&&len(small.values)==0
+	for i in 0..3 { assert full.parts[i].hash==small.parts[i].hash }
+	let raw = h.new_hasher()
+	raw.by_parts = true
+	h.raw(raw,[])
+	h.section(raw,"a",1,0)
+	h.section(raw,"b",2,256)
+	let s = sections.collect(raw.said,256,true,[])
+	assert len(s.parts)==2&&s.parts[0].level==1&&s.parts[1].level==255&&len(s.values)==0
+}
+
+fn _store(out:{str:[u8]},name:str,b:[u8])->bool {
+	out[name] = b
+	return true
+}
+
+test "hash sections encode, reload and compare live match values in replay reports" {
+	let doc = {
+		"rules.json": @"{""types"":{""scout"":{""health"":{""max"":40},""move"":{""speed"":3}}}}",
+		"map.json": @"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""at"":[3,3]}]}"
+	}
+	let read:fn(str)->str! = name=>doc[name]
+	let rep = replay.new_replay("fixture")
+	rep.rules_path = "rules.json"
+	rep.map_path = "map.json"
+	rep.module = "game"
+	rep.seed = 7
+	rep.end = 1
+	rep.data_sum = files.data_sum(rep.rules_path,rep.map_path,read)
+	let out:{str:[u8]} = {}
+	let a = options.usual(".")
+	a.replay = "demo/sample.rpl"
+	a.desync_detail = 2
+	a.desync_state = true
+	for name in ["start","end","compact"] {
+		a.desync_at = name=="start" ? 0 : 20
+		a.desync_report = name
+		let reply = tool.capture(a,rep,"fixture",name!="compact",read,(name,b)=>_store(out,name,b))?
+		assert reply.code==0
+	}
+	let load:fn(str)->[u8]! = name=>out[name]
+	let start = tool._load("start",load)?
+	let finish = tool._load("end",load)?
+	let compact = tool._load("compact",load)?
+	assert start.head.tick==0&&finish.head.tick==1&&finish.head.state_size>0
+	assert finish.head.has_values&&len(finish.values)>0&&!compact.head.has_values
+	assert any(finish.labels,label=>tool._text(finish,label.at,label.size)=="Transform")
+	assert offline._diff(finish,compact).code==0
+	let delta = offline._diff(start,finish)
+	assert delta.code==2&&contains(delta.out,"value 0: 0 vs 1")
+}

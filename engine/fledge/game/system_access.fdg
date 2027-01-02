@@ -96,7 +96,7 @@ fn violations(a: Access, wrote, wrote_world: [str], tick: long) -> [Violation] {
 		if !may_write(a, x) { push(out, Violation { system: a.name, what: x, of_world: false, tick: tick }) }
 	}
 	for x in wrote_world {
-		if !may_write_world(a, x) { push(out, Violation { system: a.name, what: x, of_world: true, tick: tick }) }
+		if !may_write_world(a, x)&&!_has(a.world_reads,x) { push(out, Violation { system: a.name, what: x, of_world: true, tick: tick }) }
 	}
 	return out
 }
@@ -112,4 +112,54 @@ test "systems that share nothing go together" {
 	assert same_dependencies(write(read(named("a"), ["x"]), ["x"]), write(named("b"), ["x"]))
 	let bad = violations(walk, ["transform", "health"], ["grid"], 7)
 	assert len(bad)==2&&bad[0].what=="health"&&bad[1].of_world&&bad[1].tick==7
+}
+
+// Owner-local diagnostics. Match columns can be changed through borrowed
+// references, including direct array writes. Compare their actual contents
+// at the two boundaries of a declared system, before the deferred flush.
+struct Probe { name:str, world:bool, sample:fn([long]), before:[long] }
+struct Audit { probes:[Probe], active:[Probe], scratch:[long], findings:[Violation] }
+
+fn audit() -> Audit = Audit {probes:[],active:[],scratch:[],findings:[]}
+fn observe(a:Audit,name:str,world:bool,sample:fn([long])) {
+	push(a.probes,Probe {name,world,sample,before:[]})
+}
+
+fn _sample(p:Probe,out:[long]) {
+	while len(out)>0 { pop(out) }
+	p.sample(out)
+}
+
+fn begin_check(a:Audit,declared:Access?) {
+	while len(a.active)>0 { pop(a.active) }
+	if let d = declared {
+		if len(a.findings)>=4096 { return }
+		for p in a.probes {
+			// Simulation::runSystem accepts declared reads for mutable resources.
+			if p.world ? may_write_world(d,p.name)||_has(d.world_reads,p.name) : may_write(d,p.name) { continue }
+			_sample(p,p.before)
+			push(a.active,p)
+		}
+	}
+}
+
+fn _same(a,b:[long]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn end_check(a:Audit,name:str,tick:long) {
+	let first = len(a.findings)
+	for p in a.active {
+		if len(a.findings)>=4096 { break }
+		_sample(p,a.scratch)
+		if _same(p.before,a.scratch) { continue }
+		var seen = false
+		for i in first..len(a.findings) {
+			let v = a.findings[i]
+			if v.what==p.name&&v.of_world==p.world { seen = true }
+		}
+		if !seen { push(a.findings,Violation {system:name,what:p.name,of_world:p.world,tick}) }
+	}
 }

@@ -1,0 +1,99 @@
+use game/map_grid as grid
+use game/pairs
+use game/vec
+use game/match_setup as setup
+use game/components as unit
+use game/units
+use game/pools
+
+test "path reuse borrows exact masks and updates line checks after edits" {
+	let g=grid.new_map_grid()
+	grid.map_grid_init(g,16,16)
+	let a=grid.cell_center(g,1,7)
+	let b=grid.cell_center(g,14,7)
+	let points=[a,b]
+	assert grid.find_path(g,a,b,1,points,40000,0,false)
+	assert len(points)==1&&points[0]==b&&g.search.cells.now==0
+	let land=grid.map_grid_land(g,1,-1)
+	let wall=grid.index(g,7,7)
+	let left=grid.index(g,6,7)
+	let mask=land.steps[left]
+	assert land.open[wall]!=0&&mask!=0
+	grid.block(g,7,3,1,8,1)
+	assert grid.find_path(g,a,b,1,points,40000,0,false)
+	assert len(points)>1&&g.search.cells.now==1
+	// A borrowed view observes the next refresh without a new mask copy.
+	assert land.open[wall]==0&&land.steps[left]!=mask
+	grid.block(g,7,3,1,8,-1)
+	assert grid.find_path(g,a,b,1,points,40000,0,false)
+	assert len(points)==1&&points[0]==b&&g.search.cells.now==1
+	assert land.open[wall]!=0&&land.steps[left]==mask
+	assert !grid.find_path(g,grid.cell_center(g,-2,7),b,1,points,40000,0,false)
+	assert len(points)==0
+	let extra=land.steps[..]
+	push(extra,0)
+	let bounded=grid.land(g,extra,[],-1)
+	assert len(bounded.steps)==256&&len(bounded.open)==0
+}
+
+test "path reuse serial and batched detours read identical clean masks without changing them" {
+	let g=grid.new_map_grid()
+	grid.map_grid_init(g,20,20)
+	grid.block(g,9,2,1,15,1)
+	let land=grid.map_grid_land(g,1,-1)
+	let mask=land.steps[..]
+	let open=land.open[..]
+	let jobs:[grid.MapPathJob?]=[]
+	let expected:[[vec.V3]]=[]
+	for i in 0..6 {
+		let j=grid.new_map_path_job()
+		j.from=grid.cell_center(g,2,4+i)
+		j.to=grid.cell_center(g,17,14-i)
+		j.layer=1
+		j.clear=i%2
+		let points:[vec.V3]=[]
+		assert grid.find_path(g,j.from,j.to,1,points,40000,j.clear,false)
+		assert len(points)>1&&!grid.open_path(g,j)
+		push(jobs,j)
+		push(expected,points)
+	}
+	let lanes:[grid.PathSearch?]=[]
+	grid.solve_paths(g,jobs,3,lanes)
+	assert len(lanes)==3
+	for i in 0..len(jobs) {
+		let j=pairs.the(jobs[i])
+		assert j.found&&len(j.out)==len(expected[i])
+		for k in 0..len(j.out) { assert j.out[k]==expected[i][k] }
+	}
+	for i in 0..len(mask) {
+		assert land.steps[i]==mask[i]&&land.open[i]==open[i]
+	}
+}
+
+test "path reuse leaves a moving order alone until arrival then starts the next" {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[2,1]}]}")
+	w.rules=@"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	let g=setup.begin(w)?.g
+	let map_=pairs.the(g.state).grid
+	let e=g.mobile.owner[0]
+	let m=pools.get(g.mobile,e)
+	let q=pools.get(g.orders,e).queue
+	let order=unit.new_order()
+	order.type_=unit.OrderType.Move
+	order.point=grid.cell_center(map_,10,7)
+	push(q,order)
+	push(q,order)
+	units.sys_orders(g)
+	assert m.moving&&len(q)==2&&q[0].state==1&&q[1].state==0
+	let current=q[0]
+	for i in 0..19 { units.sys_orders(g) }
+	assert len(q)==2&&m.moving&&q[0].state==1&&q[1].state==0
+	// The ongoing order retained its private copy, distinct from its successor.
+	current.param=42
+	assert q[0].param==42&&q[1].param!=42
+	m.moving=false
+	units.sys_orders(g)
+	assert len(q)==1&&q[0].state==0&&!m.moving
+	units.sys_orders(g)
+	assert len(q)==1&&q[0].state==1&&m.moving
+}

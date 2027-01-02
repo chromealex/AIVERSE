@@ -1,0 +1,674 @@
+// A scene of rigid bodies that come and go (engine/physics/Scene.h): the package box3d behind handles that stay dead once their body is gone. One owner, no
+// thread of its own. A body is an entity of the scene; what happens in a tick is in rigid_step.fdg, rays and shapes in rigid_rays.fdg, files in
+// rigid_files.fdg.
+// GPU-TWIN: exempt: a scene lives on the processor.
+use body_rules as rules
+use box3d/bodies
+use box3d/defs
+use box3d/hulls
+use box3d/joints
+use box3d/maths
+use box3d/meshes
+use box3d/shapes
+use box3d/types
+use box3d/worlds
+use capsule_walk
+use ecs
+use ecs_world
+
+// Categories of shapes. Who walks touches no bodies, pushes are told by themselves; rays and sensors see everybody.
+const STILL_ONES: u64 = 1
+const FREE_ONES: u64 = 2
+const LED_ONES: u64 = 4
+const WALKERS: u64 = 8
+const SENSORS: u64 = 16
+const ASKS: u64 = 0x8000000000000000
+const ALL: u64 = 0xffffffffffffffff
+
+const NO_BODY: long = 0
+const REST = 256 // so many places stay empty before one is used again
+
+const HARDEST: f32 = 10000000.0
+const _STRONGEST: f32 = 1000000000.0
+const _SLOP: f32 = 0.005
+
+struct SolidRules {
+	gravity: vec3
+	rate, steps: int // ticks in a second, 10 to 240; parts of a tick, 1 to 16
+	most: int // bodies, 1 to 65535
+}
+
+struct SolidWish {
+	motion, shape: int // of body_rules.fdg
+	size: vec3 // the whole box
+	radius, half: f32 // `half`: from the middle of a capsule to the centre of a cap
+	points: [vec3]
+	corners: [int]
+	place, speed, spin: vec3
+	turn: types.Quat
+	density, friction, bounce, slows, turns_slower, falls: f32
+	sleeps, bullet, sensor: bool
+	tells_hits: bool // never changes how it moves
+	category, mask: u64 // category 0: by how it moves
+	user: long
+	mass, inertia: f32 // of a mesh that moves, about its origin
+	sweeps, pairs: bool // both meshes have to say so
+	exact: bool // of a mesh: corners that are close stay two
+	limit, policy: int // hits of a mesh in a tick, and what comes after them
+}
+
+struct Solid {
+	id: types.BodyId
+	motion: int
+	user: long
+	name: str
+}
+
+// A mesh that is swept: its corners now, and before the last edit; what waits for the next tick.
+struct SolidSweep {
+	points, before, later: [vec3]
+	corners: [int]
+	start: types.Transform
+	limit, policy: int
+}
+
+struct SolidLink {
+	a, b: ecs.Entity
+}
+
+struct SolidJoint {
+	kind: str
+	frame_a, frame_b: types.Transform
+}
+
+struct SolidCell {
+	entity: ecs.Entity
+	mesh: types.MeshData?
+	gen: int
+}
+
+struct SolidMeeting {
+	a, b: long
+	point, normal: vec3 // from a to b
+}
+
+struct SolidHit {
+	a, b: long
+	point, normal: vec3
+	speed: f32 // how fast the surfaces met
+}
+
+struct SolidVisit {
+	sensor, visitor: long
+	begins: bool
+}
+
+struct SolidMove {
+	body: long
+	sleeps: bool
+}
+
+// Two meshes that met within a tick.
+struct SolidImpact {
+	a, b: long
+	point, normal, impulse: vec3 // the impulse is on b
+	part: f32 // of the tick
+	ended_a, ended_b: int // what happens now that they had their last one, or 0
+}
+
+struct Solids {
+	world: types.World
+	tick: long
+	rate, steps, most: int
+	entities: ecs_world.World
+	bodies: ecs_world.Pool[Solid]
+	sweeps: ecs_world.Pool[SolidSweep]
+	links: ecs_world.Pool[SolidLink]
+	joints: ecs_world.Pool[SolidJoint]
+	welds: ecs_world.Pool[types.JointId]
+	cells: [SolidCell]
+	free: [int] // from `first` on
+	first: int
+	names: {str: long}
+	// Of the last tick.
+	met: [SolidMeeting]
+	hits: [SolidHit]
+	impacts: [SolidImpact]
+	visits: [SolidVisit]
+	moved: [SolidMove]
+	inside: {long: SolidVisit}
+	left: [SolidVisit] // by bodies that went since the last tick
+}
+
+fn usual_rules() -> SolidRules = SolidRules { gravity: vec3(0.0, -9.81, 0.0), rate: 60, steps: 4, most: 16384 }
+
+fn wish(motion, shape: int) -> SolidWish = SolidWish { motion, shape, size: vec3(1.0, 1.0, 1.0), radius: 0.5, half: 0.5, points: [], corners: [], place: vec3(0.0, 0.0, 0.0),
+	speed: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0), turn: maths.make_quat_identity(), density: 1000.0, friction: 0.5, bounce: 0.0, slows: 0.05, turns_slower: 0.05,
+	falls: 1.0, sleeps: true, bullet: false, sensor: false, tells_hits: false, category: 0, mask: ALL, user: 0, mass: 0.0, inertia: 0.0, sweeps: false, pairs: false,
+	exact: false, limit: 16, policy: 1 }
+
+fn scene(r: SolidRules) -> Solids {
+	let def = worlds.default_world_def()
+	def.worker_count = 1
+	def.gravity = rules.within(r.gravity, 1000.0) ? r.gravity : vec3(0.0, -9.81, 0.0)
+	def.hit_event_threshold = 0.1 // only for bodies that tell their hits: a light one is heard too
+	let w = ecs_world.world()
+	return Solids { world: worlds.create_world(def), tick: 0, rate: clamp(r.rate, 10, 240), steps: clamp(r.steps, 1, 16), most: clamp(r.most, 1, 65535), entities: w,
+		bodies: ecs_world.member(w), sweeps: ecs_world.member(w), links: ecs_world.member(w), joints: ecs_world.member(w), welds: ecs_world.member(w), cells: [], free: [],
+		first: 0, names: {}, met: [], hits: [], impacts: [], visits: [], moved: [], inside: {}, left: [] }
+}
+
+fn seconds(s: Solids) -> f32 = 1.0/f32(s.rate)
+
+fn count(s: Solids) -> int = len(s.bodies.data)
+
+fn same_body(a, b: types.BodyId) -> bool = a.index1==b.index1&&a.world0==b.world0&&a.generation==b.generation
+
+fn entity(s: Solids, body: long) -> ecs.Entity {
+	let index = int(body&0xffff)
+	if index==0||index>len(s.cells)||body>>16!=s.cells[index-1].gen { return ecs.nobody() }
+	return s.cells[index-1].entity
+}
+
+// Where the body is in `bodies`, or -1.
+fn row_of(s: Solids, body: long) -> int = ecs_world.row(s.bodies, entity(s, body))
+
+fn body_at(s: Solids, body: long) -> Solid? {
+	let r = row_of(s, body)
+	return r<0 ? none : s.bodies.data[r]
+}
+
+fn lives(s: Solids, body: long) -> bool = ecs_world.has(s.bodies, entity(s, body))
+
+// The body of the package; one that is not there if it is gone.
+fn native(s: Solids, body: long) -> types.BodyId {
+	if let b = body_at(s, body) { return b.id }
+	return types.new_body_id()
+}
+
+fn handle_of(s: Solids, id: types.BodyId) -> long = worlds.body_is_valid(s.world, id) ? long(bodies.body_get_user_data(s.world, id)&0xffffffff) : NO_BODY
+
+fn owner_of(s: Solids, shape: types.ShapeId) -> long {
+	if !worlds.shape_is_valid(s.world, shape) { return NO_BODY }
+	let h = handle_of(s, shapes.shape_get_body(s.world, shape))
+	return lives(s, h) ? h : NO_BODY
+}
+
+fn find_body(s: Solids, name: str) -> long {
+	let h = has(s.names, name) ? s.names[name] : NO_BODY
+	return lives(s, h) ? h : NO_BODY
+}
+
+// The turn with the length 1; false for one without a length.
+fn straight(q: [types.Quat]) -> bool {
+	let t = [vec4(q[0].v.x, q[0].v.y, q[0].v.z, q[0].s)]
+	if !rules.straight(t) { return false }
+	q[0] = types.Quat { v: vec3(t[0].x, t[0].y, t[0].z), s: t[0].w }
+	return true
+}
+
+fn _possible(w: SolidWish) -> bool = rules.possible(rules.BodyAsked { size: w.size, place: w.place, speed: w.speed, spin: w.spin, radius: w.radius, half: w.half,
+	density: w.density, friction: w.friction, bounce: w.bounce, slows: w.slows, turns_slower: w.turns_slower, falls: w.falls, mass: w.mass, inertia: w.inertia,
+	motion: w.motion, shape: w.shape, limit: w.limit, policy: w.policy, bullet: w.bullet, sensor: w.sensor })
+
+// Of another version if it is not possible.
+fn _cooked(points: [vec3], corners: [int], exact: bool) -> types.MeshData {
+	let least: f32 = 0.01*_SLOP*_SLOP
+	if !rules.mesh(points, corners, exact ? least : 0.0) { return types.new_mesh_data() }
+	let def = types.MeshDef { vertices: copy(points), indices: copy(corners), material_indices: [], weld_tolerance: 0.001, vertex_count: len(points), triangle_count: len(corners)/3,
+		weld_vertices: !exact, use_median_split: false, identify_edges: true, clock_wise_winding: false }
+	return meshes.create_mesh(def, [], 0)
+}
+
+// Of a body of the package; index1 is 0 if it has none.
+fn only_shape(s: Solids, id: types.BodyId) -> types.ShapeId {
+	let of = [types.new_shape_id()]
+	bodies.body_get_shapes(s.world, id, of, 1)
+	return of[0]
+}
+
+// Other corners for a mesh. Its handle, filters, place and material stay. Between ticks.
+fn reshape(s: Solids, body: long, points: [vec3], corners: [int]) -> bool {
+	let e = entity(s, body)
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	if b.motion==rules.LED { return false }
+	let cell = s.cells[int(body&0xffff)-1]
+	if cell.mesh==none { return false }
+	let shape = only_shape(s, b.id)
+	if shape.index1==0 { return false }
+	if shapes.shape_get_type(s.world, shape)!=types.MESH_SHAPE { return false }
+	let next = _cooked(points, corners, true)
+	if next.version!=types.MESH_VERSION { return false }
+	let mass = bodies.body_get_mass_data(s.world, b.id)
+	shapes.shape_set_mesh(s.world, shape, next, vec3(1.0, 1.0, 1.0))
+	if b.motion==rules.FREE {
+		// around the same centre, both speeds stay
+		bodies.body_set_mass_data(s.world, b.id, mass)
+		bodies.body_set_awake(s.world, b.id, true)
+	}
+	cell.mesh = next
+	let k = ecs_world.row(s.sweeps, e)
+	if k>=0&&len(s.sweeps.data[k].corners)>0 {
+		let w = s.sweeps.data[k]
+		w.later = [] // a new edit takes the place of one that has not ended
+		if len(points)!=len(w.points)||!_same_corners(corners, w.corners) {
+			w.before = []
+			w.corners = copy(corners)
+		} else if len(w.before)==0 {
+			w.before = w.points
+		}
+		w.points = copy(points)
+	}
+	return true
+}
+
+fn _same_corners(a, b: [int]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn _free_cell(s: Solids) -> int {
+	let waits = len(s.free)-s.first
+	if waits>0&&(waits>=REST||len(s.cells)>=s.most) {
+		let at = s.free[s.first]
+		s.first++
+		if s.first>1024&&2*s.first>len(s.free) {
+			s.free = s.free[s.first..len(s.free)]
+			s.first = 0
+		}
+		return at
+	}
+	push(s.cells, SolidCell { entity: ecs.nobody(), mesh: none, gen: 1 })
+	return len(s.cells)-1
+}
+
+// It goes to the front: taken off the end it would begin again with its first generation, and a dead handle would live.
+fn _back(s: Solids, at: int) {
+	if s.first>0 {
+		s.first--
+		s.free[s.first] = at
+	} else {
+		insert(s.free, 0, at)
+	}
+}
+
+fn _category(w: SolidWish) -> u64 {
+	if w.category!=0 { return w.category }
+	if w.sensor { return SENSORS }
+	return w.motion==rules.STILL ? STILL_ONES : w.motion==rules.FREE ? FREE_ONES : LED_ONES
+}
+
+// NO_BODY for a wish that is not possible, or if the scene is full.
+fn create(s: Solids, w: SolidWish) -> long {
+	if count(s)>=s.most { return NO_BODY }
+	let turn = [w.turn]
+	if !straight(turn)||!_possible(w)||w.shape==rules.MESH&&!rules.mesh(w.points, w.corners, 0.0) { return NO_BODY }
+	let at = _free_cell(s)
+	let cell = s.cells[at]
+	let handle = long(cell.gen)<<16|(at+1)
+	let still = w.motion==rules.STILL
+	let led = w.motion==rules.LED
+	let d = defs.default_body_def()
+	d.type = still ? types.STATIC_BODY : led ? types.KINEMATIC_BODY : types.DYNAMIC_BODY
+	d.position = w.place
+	d.rotation = turn[0]
+	if !still {
+		d.linear_velocity = w.speed
+		d.angular_velocity = w.spin
+	}
+	d.linear_damping = led ? 0.0 : w.slows // it would slow what is led with a speed
+	d.angular_damping = led ? 0.0 : w.turns_slower
+	d.gravity_scale = w.falls
+	d.enable_sleep = w.sleeps
+	d.is_bullet = w.bullet
+	d.user_data = u64(handle)
+	let id = bodies.create_body(s.world, d)
+	if !worlds.body_is_valid(s.world, id) {
+		_back(s, at)
+		return NO_BODY
+	}
+	let mesh = _shape(s, w, id)
+	if only_shape(s, id).index1==0 {
+		bodies.destroy_body(s.world, id)
+		_back(s, at)
+		return NO_BODY
+	}
+	cell.mesh = mesh
+	cell.entity = ecs_world.create(s.entities.entities)
+	ecs_world.put(s.bodies, cell.entity, Solid { id, motion: w.motion, user: w.user, name: "" })
+	if mesh!=none&&w.pairs&&w.sweeps {
+		let free = w.motion==rules.FREE
+		ecs_world.put(s.sweeps, cell.entity, SolidSweep { points: copy(w.points), before: [], later: [], corners: copy(w.corners), start: maths.make_transform_identity(),
+			limit: free ? w.limit : 0, policy: free ? w.policy : 0 })
+	}
+	return handle
+}
+
+// Gives the body its shape, or none if that is not possible. The mesh, if it is one.
+fn _shape(s: Solids, w: SolidWish, id: types.BodyId) -> types.MeshData? {
+	let d = defs.default_shape_def()
+	d.density = w.density
+	d.base_material.friction = w.friction
+	d.base_material.restitution = w.bounce
+	d.is_sensor = w.sensor
+	d.filter.category_bits = _category(w)
+	d.filter.mask_bits = w.mask
+	d.enable_contact_events = !w.sensor
+	d.enable_hit_events = w.tells_hits&&!w.sensor
+	d.enable_sensor_events = w.sensor||w.motion!=rules.STILL
+	if w.shape==rules.BOX {
+		shapes.create_hull_shape(s.world, id, d, hulls.make_box_hull(w.size.x/2.0, w.size.y/2.0, w.size.z/2.0))
+	} else if w.shape==rules.BALL {
+		shapes.create_sphere_shape(s.world, id, d, types.Sphere { center: vec3(0.0, 0.0, 0.0), radius: w.radius })
+	} else if w.shape==rules.CAPSULE {
+		shapes.create_capsule_shape(s.world, id, d, types.Capsule { center1: vec3(0.0, -w.half, 0.0), center2: vec3(0.0, w.half, 0.0), radius: w.radius })
+	} else {
+		let free = w.motion==rules.FREE
+		if free { d.update_body_mass = false } // an open surface has no volume
+		let mesh = _cooked(w.points, w.corners, w.exact||free)
+		if mesh.version!=types.MESH_VERSION { return none }
+		let shape = shapes.create_mesh_shape(s.world, id, d, mesh, vec3(1.0, 1.0, 1.0))
+		if !worlds.shape_is_valid(s.world, shape) { return none }
+		if w.pairs { shapes.shape_enable_mesh_pairs(s.world, shape, true) }
+		if free {
+			let i = w.inertia
+			bodies.body_set_mass_data(s.world, id, types.MassData { mass: w.mass, center: vec3(0.0, 0.0, 0.0),
+				inertia: types.Matrix3 { cx: vec3(i, 0.0, 0.0), cy: vec3(0.0, i, 0.0), cz: vec3(0.0, 0.0, i) } })
+		}
+		return mesh
+	}
+	return none
+}
+
+fn destroy(s: Solids, body: long) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	let out: [SolidVisit] = []
+	for k in keys(s.inside) {
+		let v = s.inside[k]
+		if v.sensor==body||v.visitor==body { push(out, v) }
+	}
+	sort_by(out, (x, y) => x.sensor<y.sensor||x.sensor==y.sensor&&x.visitor<y.visitor)
+	for v in out {
+		push(s.left, SolidVisit { sensor: v.sensor, visitor: v.visitor, begins: false })
+		remove(s.inside, visit_key(v.sensor, v.visitor))
+	}
+	// The package takes the joints of a body with it. So do we.
+	let e = entity(s, body)
+	var at_link = len(s.links.data)
+	while at_link>0 {
+		at_link -= 1
+		let l = s.links.data[at_link]
+		if ecs.same(l.a, e)||ecs.same(l.b, e) { ecs_world.destroy(s.entities, s.links.owner[at_link]) }
+	}
+	bodies.destroy_body(s.world, b.id)
+	if b.name!="" { remove(s.names, b.name) }
+	ecs_world.destroy(s.entities, e)
+	let at = int(body&0xffff)-1
+	let gen = s.cells[at].gen+1&0xffff
+	s.cells[at] = SolidCell { entity: ecs.nobody(), mesh: none, gen: gen==0 ? 1 : gen } // 0 is in no handle
+	push(s.free, at)
+	return true
+}
+
+fn visit_key(sensor, visitor: long) -> long = unchecked(sensor<<32)|visitor
+
+fn motion(s: Solids, body: long) -> int {
+	if let b = body_at(s, body) { return b.motion }
+	return rules.STILL
+}
+
+fn is_free(s: Solids, body: long) -> bool = motion(s, body)==rules.FREE
+
+fn place(s: Solids, body: long) -> vec3 {
+	if let b = body_at(s, body) { return bodies.body_get_position(s.world, b.id) }
+	return vec3(0.0, 0.0, 0.0)
+}
+
+fn turn(s: Solids, body: long) -> types.Quat {
+	if let b = body_at(s, body) { return bodies.body_get_rotation(s.world, b.id) }
+	return maths.make_quat_identity()
+}
+
+fn speed(s: Solids, body: long) -> vec3 {
+	if let b = body_at(s, body) { return bodies.body_get_linear_velocity(s.world, b.id) }
+	return vec3(0.0, 0.0, 0.0)
+}
+
+fn spin(s: Solids, body: long) -> vec3 {
+	if let b = body_at(s, body) { return bodies.body_get_angular_velocity(s.world, b.id) }
+	return vec3(0.0, 0.0, 0.0)
+}
+
+fn awake(s: Solids, body: long) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	return bodies.body_is_awake(s.world, b.id)
+}
+
+fn user(s: Solids, body: long) -> long {
+	let r = row_of(s, body)
+	if r<0 { return 0 }
+	let b = s.bodies.data[r]
+	return b.user
+}
+
+fn set_user(s: Solids, body, value: long) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	b.user = value
+	return true
+}
+
+fn put_at(s: Solids, body: long, at: vec3, q: types.Quat) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	if !rules.within(at, rules.FARTHEST) { return false }
+	let to = [q]
+	if !straight(to) { return false }
+	bodies.body_set_transform(s.world, b.id, at, to[0])
+	if b.motion!=rules.STILL { bodies.body_set_awake(s.world, b.id, true) }
+	return true
+}
+
+// It gets there within the next tick.
+fn lead(s: Solids, body: long, at: vec3, q: types.Quat) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	if b.motion!=rules.LED||!rules.within(at, rules.FARTHEST) { return false }
+	let to = [q]
+	if !straight(to) { return false }
+	bodies.body_set_target_transform(s.world, b.id, types.Transform { p: at, q: to[0] }, seconds(s), true)
+	return true
+}
+
+fn set_speed(s: Solids, body: long, v: vec3) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	if b.motion==rules.STILL||!rules.within(v, rules.FASTEST) { return false }
+	bodies.body_set_linear_velocity(s.world, b.id, v)
+	return true
+}
+
+fn set_spin(s: Solids, body: long, v: vec3) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	if b.motion==rules.STILL||!rules.within(v, rules.FASTEST) { return false }
+	bodies.body_set_angular_velocity(s.world, b.id, v)
+	return true
+}
+
+// index1 is 0 if this cannot be done to it.
+fn _pushable(s: Solids, body: long, v: vec3, most: f32) -> types.BodyId {
+	let r = row_of(s, body)
+	if r<0 { return types.new_body_id() }
+	let b = s.bodies.data[r]
+	return b.motion==rules.FREE&&rules.within(v, most) ? b.id : types.new_body_id()
+}
+
+// On its centre of mass.
+fn hit(s: Solids, body: long, impulse: vec3) -> bool {
+	let id = _pushable(s, body, impulse, HARDEST)
+	if id.index1==0 { return false }
+	bodies.body_apply_linear_impulse_to_center(s.world, id, impulse, true)
+	return true
+}
+
+fn hit_at(s: Solids, body: long, impulse, point: vec3) -> bool {
+	let id = _pushable(s, body, impulse, HARDEST)
+	if id.index1==0 { return false }
+	if !rules.within(point, rules.FARTHEST) { return false }
+	bodies.body_apply_linear_impulse(s.world, id, impulse, point, true)
+	return true
+}
+
+// For the next tick.
+fn pull(s: Solids, body: long, force: vec3) -> bool {
+	let id = _pushable(s, body, force, _STRONGEST)
+	if id.index1==0 { return false }
+	bodies.body_apply_force_to_center(s.world, id, force, true)
+	return true
+}
+
+fn twist(s: Solids, body: long, torque: vec3) -> bool {
+	let id = _pushable(s, body, torque, _STRONGEST)
+	if id.index1==0 { return false }
+	bodies.body_apply_torque(s.world, id, torque, true)
+	return true
+}
+
+fn wake(s: Solids, body: long, on: bool) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	if b.motion==rules.STILL { return false }
+	bodies.body_set_awake(s.world, b.id, on)
+	return true
+}
+
+// Of a mesh that moves and is swept. Between ticks.
+fn set_limit(s: Solids, body: long, limit: int) -> bool {
+	let r = ecs_world.row(s.sweeps, entity(s, body))
+	if r<0 { return false }
+	let w = s.sweeps.data[r]
+	if w.limit==0||limit<1||limit>256 { return false }
+	w.limit = limit
+	return true
+}
+
+fn limit(s: Solids, body: long) -> int {
+	let r = ecs_world.row(s.sweeps, entity(s, body))
+	if r<0 { return 0 }
+	let w = s.sweeps.data[r]
+	return w.limit
+}
+
+fn set_policy(s: Solids, body: long, policy: int) -> bool {
+	let r = ecs_world.row(s.sweeps, entity(s, body))
+	if r<0 { return false }
+	let w = s.sweeps.data[r]
+	if w.limit==0||policy<1||policy>3 { return false }
+	w.policy = policy
+	return true
+}
+
+fn policy(s: Solids, body: long) -> int {
+	let r = ecs_world.row(s.sweeps, entity(s, body))
+	if r<0 { return 0 }
+	let w = s.sweeps.data[r]
+	return w.policy
+}
+
+// ---- two bodies that stay as they are now
+
+fn hold_together(s: Solids, a, b: long) -> ecs.Entity {
+	if a==b||!lives(s, a)||!is_free(s, b) { return ecs.nobody() }
+	var d = joints.default_weld_joint_def()
+	d.base.body_id_a = native(s, a)
+	d.base.body_id_b = native(s, b)
+	d.base.local_frame_a = maths.inv_mul_world_transforms(bodies.body_get_transform(s.world, d.base.body_id_a), bodies.body_get_transform(s.world, d.base.body_id_b))
+	d.base.local_frame_b = maths.make_transform_identity()
+	let id = joints.create_weld_joint(s.world, d)
+	if !worlds.joint_is_valid(s.world, id) { return ecs.nobody() }
+	let e = ecs_world.create(s.entities.entities)
+	ecs_world.put(s.links, e, SolidLink { a: entity(s, a), b: entity(s, b) })
+	ecs_world.put(s.welds, e, id)
+	return e
+}
+
+fn let_go(s: Solids, e: ecs.Entity) -> bool {
+	let r = ecs_world.row(s.welds, e)
+	if r<0 { return false }
+	let id = s.welds.data[r]
+	if worlds.joint_is_valid(s.world, id) { joints.destroy_joint(s.world, id, true) }
+	ecs_world.destroy(s.entities, e)
+	return true
+}
+
+// ---- who walks (capsule_walk.fdg)
+
+// A capsule, seen by others, rays and sensors, whose origin is at the feet. `p` are the numbers of the walk.
+fn create_walker(s: Solids, p: [f32], feet: vec3, user: long) -> long {
+	if !capsule_walk.sound(p)||!rules.within(feet, rules.FARTHEST) { return NO_BODY }
+	let w = wish(rules.LED, rules.CAPSULE)
+	w.radius = p[capsule_walk.RADIUS]
+	w.half = max(0.005, p[capsule_walk.HEIGHT]/2.0-w.radius)
+	w.place = feet
+	w.category = WALKERS
+	w.mask = ASKS|SENSORS
+	w.user = user
+	let h = create(s, w)
+	if h==NO_BODY { return NO_BODY }
+	let shape = only_shape(s, native(s, h))
+	if shape.index1==0 { return h }
+	shapes.shape_set_capsule(s.world, shape, types.Capsule { center1: vec3(0.0, w.radius, 0.0), center2: vec3(0.0, capsule_walk.upper(p), 0.0), radius: w.radius })
+	shapes.shape_enable_contact_events(s.world, shape, false)
+	return h
+}
+
+fn upright(q: types.Quat) -> bool {
+	let n = maths.dot_quat(q, q)
+	return abs(n-1.0)<0.001
+}
+
+fn move_walker(s: Solids, body: long, feet: vec3, frame: types.Quat, at_once: bool) -> bool {
+	let r = row_of(s, body)
+	if r<0 { return false }
+	let b = s.bodies.data[r]
+	if b.motion!=rules.LED||!rules.within(feet, rules.FARTHEST)||!upright(frame) { return false }
+	if at_once {
+		bodies.body_set_transform(s.world, b.id, feet, frame)
+		bodies.body_set_linear_velocity(s.world, b.id, vec3(0.0, 0.0, 0.0))
+	} else {
+		bodies.body_set_target_transform(s.world, b.id, types.Transform { p: feet, q: frame }, seconds(s), true)
+	}
+	return true
+}
+
+// The bodies that somebody walks into get as fast as they do, at that point.
+fn push_all(s: Solids, list: [capsule_walk.WalkPush]) {
+	for p in list {
+		let r = row_of(s, p.body)
+		if r<0 { continue }
+		let b = s.bodies.data[r]
+		let point = vec3(p.x, p.y, p.z)
+		if b.motion!=rules.FREE||!rules.within(point, rules.FARTHEST) { continue }
+		let blow = [vec3(0.0, 0.0, 0.0)]
+		let moves = bodies.body_get_world_point_velocity(s.world, b.id, point)
+		if rules.pushed(rules.PushAsked { point, way: vec3(p.dx, p.dy, p.dz), moves, speed: p.speed, most: p.most, mass: bodies.body_get_mass(s.world, b.id) }, blow) {
+			bodies.body_apply_linear_impulse(s.world, b.id, blow[0], point, true)
+		}
+	}
+}

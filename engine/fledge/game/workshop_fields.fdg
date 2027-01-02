@@ -1,0 +1,129 @@
+// MechanicDocument.h and ProjectMechanics.h. Decode the whole document
+// before invoking any installer. GPU-TWIN and SIMD exempt for map IO.
+use data_fields
+use game/pools
+use game_data as data
+
+struct Binding { e: pools.Entity, id: str, values: [long] }
+struct Field { key: str, low, high, initial: long }
+struct Spec { id, title: str, fields: [Field] }
+
+fn _f(key: str, low, high, initial: long) -> Field = Field { key,low,high,initial }
+
+fn specs() -> [Spec] = [
+	Spec { id:"Chronos",title:"CHRONOS",fields:[
+		_f("player",1,8,1),
+		_f("maxDoubles",1,8,2)
+	] },
+	Spec { id:"Palimpsest",title:"PALIMPSEST",fields:[
+		_f("historyTicks",1,3600,120),
+		_f("health",1,1000000,100),
+		_f("armor",0,10000,0)
+	] },
+	Spec { id:"Parallax",title:"PARALLAX",fields:[
+		_f("maxDepthM",1,1000,100),
+		_f("maxScalePercent",100,1000,300),
+		_f("keepDensity",0,1,1)
+	] },
+	Spec { id:"Fold",title:"FOLD",fields:[
+		_f("halfWidthCm",10,5000,100),
+		_f("halfHeightCm",10,5000,150),
+		_f("exitOffsetM",1,1000,10),
+		_f("open",0,1,1)
+	] },
+	Spec { id:"Polaris",title:"POLARIS",fields:[
+		_f("pole",-1,1,1),
+		_f("susceptibilityPct",0,100,100),
+		_f("radiusCm",1,1000000,400),
+		_f("maxForceN",1,1000000,60)
+	] },
+	Spec { id:"Resonance",title:"RESONANCE",fields:[
+		_f("naturalHz",1,20000,80),
+		_f("halfWidthHz",1,20000,6),
+		_f("dampingPct",1,100,25),
+		_f("thresholdPct",1,100,50)
+	] },
+	Spec { id:"Umbra",title:"UMBRA",fields:[
+		_f("lightXcm",-12800,12800,0),
+		_f("lightHeightCm",200,12800,400),
+		_f("casterHeightCm",1,150,100),
+		_f("halfWidthCm",10,12800,100)
+	] },
+	Spec { id:"Nexus",title:"NEXUS",fields:[
+		_f("channel",1,65535,1),
+		_f("shareBps",0,10000,5000)
+	] },
+	Spec { id:"Oath",title:"OATH",fields:[
+		_f("durationTicks",1,360000,600),
+		_f("forbiddenEquipBit",0,63,0),
+		_f("rewardBit",0,63,1),
+		_f("breachEffect",0,65535,1)
+	] },
+	Spec { id:"Forensics",title:"FORENSICS",fields:[
+		_f("credibility",0,1000,1000),
+		_f("acceptance",0,1000000,250000),
+		_f("topicBit",0,63,0),
+		_f("shareEvidence",0,1,0)
+	] },
+	Spec { id:"Glyph",title:"GLYPH",fields:[
+		_f("player",1,255,1),
+		_f("revision",1,65535,1),
+		_f("knownSigns",0,2,0)
+	] }
+]
+
+fn valid(b: Binding) -> bool {
+	for s in specs() {
+		if b.id!=s.id { continue }
+		if len(s.fields)!=len(b.values) { return false }
+		for i in 0..len(s.fields) {
+			if b.values[i]<s.fields[i].low||b.values[i]>s.fields[i].high { return false }
+		}
+		return true
+	}
+	return false
+}
+
+// from_chars on int rejects both fractions and exponent notation. Bound
+// the literal before reading it and never pass through floating point.
+fn values(s: Spec, config: data.Node) -> [long]! {
+	let why = "Invalid fields for "+s.title
+	if config.kind!=data.OBJECT||len(config.names)>len(s.fields) { fail(why) }
+	let out: [long] = []
+	var read = 0
+	for field in s.fields {
+		if !data.has_name(config,field.key) { push(out,field.initial); continue }
+		let x = data.member(config,field.key)
+		if x.kind!=data.NUMBER||len(x.text)==0||len(x.text)>11 { fail(why) }
+		let first = x.text[0]=='-' ? 1 : 0
+		if first>=len(x.text) { fail(why) }
+		for i in first..len(x.text) {
+			if x.text[i]<'0'||x.text[i]>'9' { fail(why) }
+		}
+		let n = data_fields.whole(x,0)?
+		if n<field.low||n>field.high { fail(why) }
+		push(out,n)
+		read++
+	}
+	if read!=len(config.names) { fail(why) }
+	return out
+}
+
+fn read(map_: data.Node, placed: [pools.Entity], live: fn(pools.Entity)->bool) -> [Binding]! {
+	let out: [Binding] = []
+	let entities = data.member(map_,"entities")
+	let all = specs()
+	if entities.kind!=data.LIST { return out }
+	for i in 0..len(entities.items) {
+		let components = data.member(entities.items[i],"components")
+		if components.kind==data.NOTHING { continue }
+		if components.kind!=data.OBJECT { fail($"Invalid components at entity {i}") }
+		for s in all {
+			if !data.has_name(components,s.id) { continue }
+			if i>=len(placed)||!live(placed[i]) { fail(s.title+" requires a live entity at index "+str(i)) }
+			let row = values(s,data.member(components,s.id))?
+			push(out,Binding { e:placed[i],id:s.id,values:row })
+		}
+	}
+	return out
+}

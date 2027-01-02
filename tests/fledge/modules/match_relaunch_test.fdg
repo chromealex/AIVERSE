@@ -1,0 +1,108 @@
+use game/match_relaunch as rel
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/num
+use game/pairs
+use hashes
+use json_tree as json
+use relaunch as wire
+
+fn match_at_five() -> run.Run! {
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1}]}")
+	let m = setup.begin(wish)?
+	for _ in 0..5 { assert run.step(m.run) }
+	return m.run
+}
+
+fn clock(r: run.Run) -> rel.Sample! = rel.found(r.g.tick)
+fn gone(r: run.Run) -> rel.Sample! = rel.absent()
+fn broken(r: run.Run) -> rel.Sample! { fail("probe refused") }
+fn probes() -> [rel.Probe] = [rel.Probe { name: "clock", read: clock },rel.Probe { name: "gone", read: gone }]
+fn bundle(r: run.Run, t: wire.Trace?) -> wire.Bundle = wire.Bundle {
+	patch: join(array(32,"c"),""), build: join(array(40,"a"),""), project: join(array(64,"b"),"")
+	tick: r.g.tick, checksum: run.checksum(r), state: run.state_checksum(r), preview: t
+}
+fn payload() -> str = @"{""set"":[{""type"":""scout"",""field"":""move.speed"",""value"":5}]}"
+
+test "relaunch preview ticks, missing probe, save bytes and rollback match GameCore" {
+	let r = match_at_five()?
+	let before = run.checksum(r)
+	let p = probes()
+	let t = rel.record(r,12,p,rel.preview_reload("rules",payload()))?
+	assert t.tick==5&&len(t.state)==12&&len(t.values)==24&&t.values[0]==6&&t.values[22]==17
+	assert t.there[0]&&!t.there[1]&&!t.there[23]
+	assert r.g.tick==5&&len(r.executed)==0&&!run.is_reloaded(r,"rules")&&run.checksum(r)==before
+	let b = bundle(r,t)
+	let bytes = rel.encode(b,run.write(r))?
+	// Native fixtures from tests/fledge/compare/old_sums/match_relaunch.cpp.
+	if !num.FLOAT {
+		assert unchecked(u64(before))==13792905263937868468
+		assert unchecked(u64(t.state[0]))==13719073069972607239
+		assert unchecked(u64(t.state[11]))==14279796808850333064
+		assert len(bytes)==4196&&hashes.fnv64_bytes(hashes.FNV64,bytes)==2459493345120119172
+	}
+	let saved = rel.decode(bytes)?
+	let other = match_at_five()?
+	assert run.read(other,saved.save)==""&&rel.restored(other,saved.bundle)==""
+	let report = rel.parity(other,saved.bundle,[p[1],p[0]])
+	assert report.error==""&&json.part(json.read(report.json)?,"equal").text=="true"
+	assert run.checksum(other)==before&&other.g.tick==5
+	bytes[len(bytes)-1] = bytes[len(bytes)-1]^1
+	if let _ = rel.decode(bytes) { assert false } else why { assert why=="relaunch save hash mismatch" }
+}
+
+test "relaunch refuses bad probes before preparing and restores even on callback failure" {
+	let r = match_at_five()?
+	let before = run.checksum(r)
+	let reload = rel.preview_reload("rules",payload())
+	let p = probes()
+	if let _ = rel.record(r,0,p,reload) { assert false } else why { assert why=="parity tick count out of range" }
+	if let _ = rel.record(r,301,p,reload) { assert false } else why { assert why=="parity tick count out of range" }
+	if let _ = rel.record(r,1,[p[0],p[0]],reload) { assert false } else why { assert why=="duplicate parity probe" }
+	if let _ = rel.record(r,1,[rel.Probe { name:"x",read:none }],reload) { assert false } else why { assert why=="invalid parity probe" }
+	if let _ = rel.record(r,1,[rel.Probe { name:"x",read:broken }],reload) { assert false } else why { assert why=="probe refused" }
+	if let _ = rel.record(r,1,p,rel.preview_reload("rules","{}")) { assert false } else why { assert starts_with(why,"payload shape") }
+	assert run.checksum(r)==before&&r.g.tick==5&&len(r.executed)==0&&!run.is_reloaded(r,"rules")
+}
+
+test "relaunch reports missing preview, restoration errors and absent observations separately" {
+	let r = match_at_five()?
+	let b = bundle(r,none)
+	let no = rel.parity(r,b,[])
+	assert no.error==""&&json.part(json.read(no.json)?,"error").text=="no preview trace"
+	b.checksum = 0
+	assert rel.restored(r,b)==""
+	b.preview = rel.record(r,2,probes(),none)?
+	let missing = rel.parity(r,b,[])
+	let diff = json.part(json.read(missing.json)?,"differences").items
+	assert len(diff)==1&&json.part(diff[0],"probe").text=="clock"&&json.part(diff[0],"build").kind==json.NOTHING
+	let bad = rel.Probe { name:"clock",read:none }
+	assert rel.parity(r,b,[probes()[0],bad]).error=="invalid parity probe"
+	assert rel.parity(r,b,[bad,probes()[0]]).error==""
+	b.state = 0
+	assert rel.parity(r,b,[]).error=="restored state hash differs"
+	b.tick = 8
+	assert rel.parity(r,b,[]).error=="restored tick differs"
+}
+
+fn entry(id: str, fields: {str:long}) -> native.Entry = native.Entry {
+	id, version: 1, command: 0, config: "{}", fields, valid: (current,saved) => true
+}
+
+test "native probes follow the module id after reorder and limit only valid names" {
+	let a = match_at_five()?
+	let b = match_at_five()?
+	let values: {str:long} = {"bad name":1,"a":2,"c":3}
+	for i in 0..40 { values[$"z{i}"] = long(i) }
+	push(a.g.core.native.entries,entry("alpha",values))
+	push(a.g.core.native.entries,entry("beta",{"a":3}))
+	push(b.g.core.native.entries,entry("beta",{"a":4}))
+	push(b.g.core.native.entries,entry("alpha",{"a":5}))
+	let probes_ = rel.native_probes(a,"")
+	assert len(probes_)==32&&probes_[0].name=="native:alpha/a"&&probes_[1].name=="native:alpha/c"
+	let first = pairs.the(probes_[0].read)
+	let second = pairs.the(probes_[1].read)
+	assert first(b)?.value==5&&!second(b)?.there
+	assert rel.native_probes(a,"beta")[0].name=="native:beta/a"
+}

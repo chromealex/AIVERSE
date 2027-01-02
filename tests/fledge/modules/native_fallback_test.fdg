@@ -1,0 +1,119 @@
+use game/command
+use game/components
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_code as code
+use game/native_fields as wire
+use game/native_registry as reg
+use game/num
+use game/project_modules as mods
+use game/rule_scripts as script
+use game/script_commands as cards
+use game/sides
+use game_data as data
+
+const KEY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const PARTIAL = "function command(s,c) s.v.direct=10*c.param end"
+const VETO = "function filter_command(s,c) return nil end function script_command(s,id,c) return false end"
+const FAILED = "function filter_command(s,c) error('bad') end function script_command(s,id,c) error('bad') end"
+
+fn _setup(g:game.Game,s:wire.Projection,cfg:data.Node) -> ! {
+	s.fields["card"] = 0
+	s.fields["direct"] = 0
+	s.fields["filters"] = 0
+}
+fn _direct(g:game.Game,s:wire.Projection,c:command.Command) {
+	s.fields["direct"] += c.param
+}
+fn _filter(g:game.Game,s:wire.Projection,c:command.Command) -> bool {
+	s.fields["filters"]++
+	c.args_[0]++
+	return true
+}
+fn _buy(d:cards.ScriptCommandDef) -> bool {
+	if d.id!="buy" { return false }
+	// The native signature gives us const ScriptCommandDef&.
+	d.id = "changed"
+	d.cost[0].b = num.zero()
+	d.args_[0].max_ = 0
+	return true
+}
+fn _card(g:game.Game,s:wire.Projection,d:cards.ScriptCommandDef,c:command.Command) -> bool {
+	s.fields["card"] += c.args_[0]
+	return _buy(d)
+}
+fn _factory(x:reg.Context) -> native.Entry! {
+	let e = reg.legacy(x,1,none,_setup,none,_direct)?
+	reg.legacy_orders(x,e,_card,_filter)?
+	if let _ = reg.legacy_orders(x,e,none,_filter) { assert false }
+	else why { assert contains(why,"duplicate") }
+	return e
+}
+fn _match(s:script.Scripts,source:str) -> run.Run! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""meter"",""command"":40000}],""commands"":{""buy"":{""native"":""meter"",""args"":{""choice"":{""min"":0,""max"":3}},""cost"":{""gold"":10}}}}")?
+	if source!="" { data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source)) }
+	w.rules = data.write(rules)
+	w.script = s
+	let d = reg.Definition {id:"meter",version:1,create:_factory}
+	return setup.begin_with(w,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,[d]))?.run
+}
+fn _send(r:run.Run) {
+	for kind in [40000,components.CMD_SCRIPT] {
+		let c = command.new_command()
+		c.type_ = kind
+		c.seq = kind==40000 ? 1 : 2
+		c.player = 1
+		c.param = kind==40000 ? 3 : 0
+		c.tick = r.g.tick
+		c.args_ = [1]
+		run.inject(r,c)
+	}
+	assert run.step(r)
+}
+fn _gold(r:run.Run) -> num.Num = sides.of(r.g,r.g.player_economy,1).stock[0]
+
+test "native fallback leaves all undefined hooks compiled under partial overlays" {
+	for src in [PARTIAL,VETO,FAILED] {
+		let s = script.scripts()
+		let r = _match(s,src)?
+		let n = r.g.core.native
+		assert native.lua_twin_active(n,"meter")&&native.has_hook(n,native.NATIVE_HOOK_COMMAND)
+		let m = run.share_moment(r)
+		_send(r)
+		let f = n.entries[0].fields
+		// NativeLua.cpp probe vectors for direct, filters, card, allow,
+		// accepted, errors were 30 1 2 1 1 0 / 3 0 0 1 0 0 / 3 0 0 1 0 2.
+		assert f["direct"]==(src==PARTIAL ? 30 : 3)
+		assert f["filters"]==(src==PARTIAL ? 1 : 0)&&f["card"]==(src==PARTIAL ? 2 : 0)
+		assert native.lua_twin_errors(n,"meter").count==(src==FAILED ? 2 : 0)
+		assert _gold(r)==num.of(src==PARTIAL ? 7 : 17)
+		assert s.commands[0].id=="buy"&&s.commands[0].args_[0].max_==3&&s.commands[0].cost[0].b==num.of(10)
+		assert r.executed[1].args_[0]==1
+		let hash = run.checksum(r)
+		run.go_back(r,m)
+		_send(r)
+		assert run.checksum(r)==hash
+	}
+}
+
+fn _drop(v:code.Version) { v.filter_ = none }
+fn _replace(v:code.Version) { v.scripted = (d,c)=>_buy(d) }
+
+test "native fallback restores base handlers and rejects incompatible filter changes" {
+	let s = script.scripts()
+	let r = _match(s,"")?
+	assert run.apply_data(r,"lua:meter",data.bytes_of(VETO))==run.EditResult.Ok
+	assert run.apply_data(r,"lua:meter",data.bytes_of("static"))==run.EditResult.Ok
+	if let _ = code.offer(r,"meter",KEY,_drop) { assert false } else why { assert contains(why,"hooks") }
+	let m = run.moment(r)
+	_send(r)
+	assert _gold(r)==num.of(7)&&r.g.core.native.entries[0].fields["card"]==2
+	run.go_back(r,m)
+	code.offer(r,"meter",KEY,_replace)?
+	assert run.apply_data(r,"code:meter",data.bytes_of("{\"code\":\""+KEY+"\"}"))==run.EditResult.Ok
+	_send(r)
+	assert _gold(r)==num.of(7)&&s.commands[0].id=="buy"&&r.g.core.native.entries[0].fields["card"]==0
+}

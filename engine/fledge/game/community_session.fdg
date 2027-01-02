@@ -1,0 +1,87 @@
+// CommunityLlmHost.cpp. The local host observes the exact same match as
+// the game. It has only the Gather Lab factory, no arbitrary mod loader.
+// GPU-TWIN and SIMD exempt for file IO and command authorization.
+use ecs_world as world
+use fs
+use game/ai_llm_bridge as llm
+use game/command
+use game/gather_community as community
+use game/gather_lab
+use game/gather_module as gather
+use game/gather_llm_strategy as strategy
+use game/gather_story as story
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/pools
+use game/project_modules
+use game/rule_scripts
+use game_data as data
+
+struct Session { played: setup.Played, gathering:gather.Lab?, lab: gather_lab.Lab? }
+
+fn _attach(m: run.Run, scripts: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], bare:[gather.Lab], found: [gather_lab.Lab]) -> ! {
+	let def = project_modules.gather_definition(l=>gather_lab.bind(l,found),bare)
+	for item in data.member(rules,"nativeModules").items {
+		if data.text_in(item,"id","")!=def.id { fail("Unexpected native module in local LLM host") }
+	}
+	project_modules.attach_registered(m,scripts,rules,map_,placed,[def])?
+}
+
+fn start(rules, map_: str, seed: u64, rate, delay: long) -> Session! {
+	let found: [gather_lab.Lab] = []
+	let bare:[gather.Lab] = []
+	let played = setup.begin_with(setup.Wish {
+		rules,map_,seed,rate,delay,record:true,ways:-1,host:none,script:none,role:run.Role.Offline
+	},(m,s,r,map_node,p)=>_attach(m,s,r,map_node,p,bare,found))?
+	let session = Session { played,gathering:none,lab:none }
+	if len(bare)==1 { session.gathering = bare[0] }
+	if len(found)==1 { session.lab = found[0] }
+	return session
+}
+
+fn _read(path: str) -> str! {
+	let info = fs.info(path)?
+	if !info.is_file { fail("Expected a file") }
+	return fs.read(path,0,info.size)?
+}
+fn make(rules,map_file: str,seed: u64,rate,delay: long) -> Session! = start(_read(rules)?,_read(map_file)?,seed,rate,delay)
+
+fn live(session: Session) -> gather_lab.Lab! {
+	let p = session.played
+	if len(p.placed)<5 { fail("Expected Gather Lab map") }
+	let workers = p.placed[2..5]
+	pairs.sort_with(workers,(a,b)=>pools.packed(a)<pools.packed(b))
+	if let lab = session.lab {
+		let l = lab.c.l
+		if lab.bridge!=none&&l.base==p.placed[1]&&!p.run.session&&p.run.record&&
+			l.agents[0].actor==workers[0]&&l.agents[1].actor==workers[1] { return lab }
+	}
+	fail("Enable community llmReplyTicks or llmStrategyTicks on the authored Gather Lab")
+}
+
+fn authorize(lab: gather_lab.Lab, actor: pools.Entity, q: llm.Request) -> bool {
+	let c = lab.c
+	let g = c.l.m.g
+	let worker = c.worker
+	if actor!=c.l.agents[0].actor||!worker(actor) { return false }
+	let i = world.row(c.s.people,pools.in_world(actor))
+	if i<0||c.s.people.data[i].tick!=g.tick-1 { return false }
+	if q.purpose==llm.STRATEGY {
+		if let s = lab.advice { return strategy._matches(s,q) }
+		return false
+	}
+	let listener = c.l.agents[1].actor
+	let j = world.row(c.s.people,pools.in_world(listener))
+	let k = world.row(c.narrative.journals,c.d.base)
+	if q.purpose!=llm.DIALOGUE||j<0||k<0||c.s.people.data[j].tick!=g.tick-1||!worker(listener) { return false }
+	return story._matches(c.narrative,community.context(c),c.narrative.journals.data[k].scene,q)
+}
+
+fn submit(lab: gather_lab.Lab, cmd: command.Command, limit: long) -> bool {
+	let l = lab.c.l
+	let m = l.m
+	if m.session||!m.record||cmd.player!=0||cmd.type_!=gather_lab.REPLY||len(cmd.units)!=1||
+		cmd.units[0]!=l.agents[0].actor||cmd.tick!=m.g.tick+1||cmd.tick>=limit { return false }
+	return run.submit(m,cmd)==cmd.tick
+}

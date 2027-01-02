@@ -13,6 +13,8 @@ use game/pairs
 use game/pools
 use game/sides
 use json_tree as tree
+use game_data as document
+use real
 
 fn _whole(n: long) -> tree.Tree = tree.literal(str(n))
 fn _number(v: num.Num) -> tree.Tree = tree.decimals(num.float(v), 5)
@@ -152,8 +154,21 @@ fn save_careers(g: game.Game, player: int) -> tree.Tree {
 	return _object(out)
 }
 
+// Json::integer preserves signed 64-bit literals. Fractions go through
+// the active Real format before truncation, including Q16 rounding.
+fn _integer(v: tree.Tree) -> long! {
+	if v.kind!=tree.NUMBER { return 0 }
+	if tree.is_plain(v) {
+		if !is_long(v.text) { fail("integer '"+v.text+"' is out of range") }
+		return long(v.text)
+	}
+	let bytes = document.bytes_of(v.text)
+	if let x = real.read(num.zero(),bytes,0,len(bytes)) { return num.cut(x) }
+	fail("number '"+v.text+"' is not a plain decimal (exponents are not allowed in game data)")
+}
+
 // Instead of what the seat has; careers that the game does not know are left out.
-fn load_careers(g: game.Game, player: int, had: tree.Tree) {
+fn load_careers(g: game.Game, player: int, had: tree.Tree) -> ! {
 	career.career_clear(g, player)
 	if had.kind!=tree.OBJECT { return }
 	if let r = career.career_rules(g) {
@@ -161,7 +176,7 @@ fn load_careers(g: game.Game, player: int, had: tree.Tree) {
 			if !tree.has_name(had, r.careers[i].id) { continue }
 			if let p = career.progress_mut(g, player, i) {
 				p.joined = true
-				p.points = num.most(num.from_steps(_long(had, r.careers[i].id)), num.zero())
+				p.points = num.most(num.from_steps(_integer(tree.part(had, r.careers[i].id))?), num.zero())
 			}
 		}
 	}
@@ -169,7 +184,7 @@ fn load_careers(g: game.Game, player: int, had: tree.Tree) {
 
 fn _record(s: commerce.CommerceStore, id: u64) -> int {
 	for i in 1..len(s.accounts) {
-		if s.accounts[i].id==id { return i }
+		if s.accounts[len(s.accounts)-i].id==id { return len(s.accounts)-i }
 	}
 	return 0
 }
@@ -207,7 +222,13 @@ fn save_account(g: game.Game, id: u64) -> tree.Tree {
 	return _object(out)
 }
 
-fn load_account(g: game.Game, id: u64, had: tree.Tree) -> bool {
+// Tree.items also holds object values. Json::isArray gates both lists on import.
+fn _array(doc:tree.Tree,name:str) -> [tree.Tree] {
+	let field = tree.part(doc,name)
+	return field.kind==tree.LIST ? field.items : []
+}
+
+fn load_account(g: game.Game, id: u64, had: tree.Tree) -> bool! {
 	if commerce.commerce_store(g)==none||id==0||had.kind!=tree.OBJECT { return false }
 	let rules = commerce.rules_of__commerce(g)
 	let s = pairs.the(commerce.commerce_store(g))
@@ -216,11 +237,11 @@ fn load_account(g: game.Game, id: u64, had: tree.Tree) -> bool {
 	let who = len(s.accounts)
 	push(s.accounts, a)
 	a.id = id
-	a.wallet = num.from_steps(max(long(0), _long(had, "wallet")))
-	a.debt = num.from_steps(max(long(0), _long(had, "debt")))
-	a.missed = int(min(max(_long(had, "missed"), 0), 255))
+	a.wallet = num.from_steps(max(long(0), _integer(tree.part(had, "wallet"))?))
+	a.debt = num.from_steps(max(long(0), _integer(tree.part(had, "debt"))?))
+	a.missed = int(min(max(_integer(tree.part(had, "missed"))?, 0), 255))
 	a.last_seen_day = commerce.commerce_day(g)
-	for e in tree.part(had, "premises").items {
+	for e in _array(had, "premises") {
 		let at = pairs.place_where(s.premises, p => p.id==tree.text_of(e, "id", "")&&!p.is_public)
 		if at>=len(s.premises) { continue }
 		let p = s.premises[at]
@@ -232,12 +253,12 @@ fn load_account(g: game.Game, id: u64, had: tree.Tree) -> bool {
 		// what was run there comes back, too
 		let b = tree.has_name(e, "business") ? commerce.business_index(rules, tree.text_of(e, "business", "")) : -1
 		p.business = b>=0&&commerce.fits(rules.businesses[b], p.kind) ? b : -1
-		p.staff = p.business>=0 ? int(min(max(_long(e, "staff"), 0), long(rules.businesses[p.business].staff))) : 0
+		p.staff = p.business>=0 ? int(min(max(_integer(tree.part(e, "staff"))?, 0), long(rules.businesses[p.business].staff))) : 0
 		p.manager = p.business>=0&&_is_on(e, "manager")
-		p.total = num.from_steps(_long(e, "total"))
-		p.stash_cash = num.from_steps(max(long(0), _long(e, "stashCash")))
-		let ammo = tree.part(e, "stashAmmo").items
-		for k in 0..min(len(ammo), len(p.stash_ammo)) { p.stash_ammo[k] = int(min(max(long(tree.number_of(ammo[k])), 0), 1000000)) }
+		p.total = num.from_steps(_integer(tree.part(e, "total"))?)
+		p.stash_cash = num.from_steps(max(long(0), _integer(tree.part(e, "stashCash"))?))
+		let ammo = _array(e, "stashAmmo")
+		for k in 0..min(len(ammo), len(p.stash_ammo)) { p.stash_ammo[k] = int(min(max(_integer(ammo[k])?, 0), 1000000)) }
 	}
 	return true
 }

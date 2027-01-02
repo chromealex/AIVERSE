@@ -13,14 +13,22 @@ use game/game_data
 use game/game_state
 use game/gameplay_actions
 use game/grid_fields
+use encoding
+use game/headless_roster as roster
+use game/headless_bench
+use game/host_rules
+use headless_options
 use game/num
 use game/pairs
 use game/pools
 use game/progression
 use game/raid
+use game/rule_scripts
+use json_tree
 use game/skills
 use game/std_rules
 use game/traffic
+use game/triggers
 use game/units
 use game/vec
 
@@ -159,7 +167,82 @@ fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		units.move_to(g, e, goal, _num(r))
 	}
 	if what>=22&&what<=28 { return _hand(g, what, r, out) }
+	if what==29 {
+		let a = headless_options.usual("")
+		a.seed = unchecked(u64(crossing.next(r)))
+		a.bench_paths = _int(r)
+		a.bench_nav = _int(r)
+		a.bench_body = _int(r)
+		a.bench_clear = _int(r)
+		a.bench_ratio = _num(r)
+		let reply = headless_bench.measure_grid(game_core.state(g).grid, a)
+		crossing.give_str(out, reply.out)
+		return reply.code
+	}
+	if what==32 { triggers.run_at(g,crossing.next(r)); return 1 }
+	if what==33 {
+		let name = crossing.take_str(r)
+		let args = crossing.take_str(r)
+		let player = _int(r)
+		let unit = _entity(r)
+		let at = _point(r)
+		let trigger = crossing.take_str(r)
+		if let s = rule_scripts.of(g) {
+			if let tree = json_tree.read(args) {
+				rule_scripts.run(g, s, name, rule_scripts.call_with(g, tree, player, unit, at, trigger))
+				return 1
+			} else why { rule_scripts.mistake(g, why) }
+		}
+		return 0
+	}
+	if what==34 {
+		let name = crossing.take_str(r)
+		let player = _int(r)
+		let arg = crossing.take_str(r)
+		if let s = rule_scripts.of(g) { return _long(rule_scripts.may(g, s, name, player, arg)) }
+		return 1
+	}
+	if what==35 { return host_rules.order(g,r) }
+	if what==31 {
+		let lines: [str] = []
+		if _yes(r) { roster.status(lines, g) }
+		if _yes(r) {
+			let result = _int(r)
+			let total = _int(r)
+			let ms = encoding.f64_from_bits(unchecked(u64(crossing.next(r))))
+			let counts: {int: int} = {}
+			let events: {int: int} = {}
+			let slots = _int(r)
+			for i in 0..slots { counts[i] = _int(r) }
+			let n = _int(r)
+			for i in 0..n {
+				let kind = _int(r)
+				events[kind] = _int(r)
+			}
+			roster.report(lines, g, result, total, counts, events, ms)
+			if _yes(r) { roster.dump(lines, g) }
+		}
+		crossing.give_str(out, join(lines, "\n"))
+		return 0
+	}
+	if what==30 {
+		let c = command.new_command()
+		if let kind = headless_bench.start_group(g,_int(r),c) {
+			_emit_command(c,out)
+			return kind
+		} else why {
+			crossing.give_str(out,why)
+			return -1
+		}
+	}
 	return 1
+}
+
+fn _emit_command(c: command.Command, out: [long]) {
+	for v in [long(c.player), c.flags, c.type_, unchecked(long(pools.packed(c.target_))), _bits(c.point.x), _bits(c.point.y), _bits(c.point.z), c.param, len(c.units)] { push(out, v) }
+	for u in c.units { push(out, unchecked(long(pools.packed(u)))) }
+	push(out, len(c.args_))
+	for a in c.args_ { push(out, a) }
 }
 
 // What a client and a bot ask about steering a hero by hand.
@@ -171,10 +254,7 @@ fn _hand(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		let kite = _num(r)
 		let c = command.new_command()
 		if !direct_control.direct_control_steer_command(g, side, goal, stand, c, kite) { return 0 }
-		for v in [long(c.player), c.flags, c.type_, unchecked(long(pools.packed(c.target_))), _bits(c.point.x), _bits(c.point.y), _bits(c.point.z), c.param, len(c.units)] { push(out, v) }
-		for u in c.units { push(out, unchecked(long(pools.packed(u)))) }
-		push(out, len(c.args_))
-		for a in c.args_ { push(out, a) }
+		_emit_command(c,out)
 	}
 	if what==23 { return _bits(direct_control.direct_control_bot_orb_range(g, _int(r))) }
 	if what==24 {

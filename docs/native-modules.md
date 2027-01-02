@@ -146,16 +146,101 @@ rules.json change, carried over by the agent.
 ### Generated modules (LivePatch logic edits)
 
 `tools/agent_bridge/native_module.py new --project DIR --id ID --param NAME:KIND=DEFAULT[:MIN]` writes
-`native/<id>/` and the rules.json entry for a new module with validated, live-reloadable parameters
-(docs/livepatch.md, Stage 34). Write the logic between the LOGIC markers; regeneration keeps it.
+a Fledge installer in `native/project_native.fdg`, an editable tick under
+`native/<id>/` and the rules.json entry for a new standalone counter.
+Use `--twin-tick FILE` for the tick body. Regenerate after accepting an edit.
+A second counter moves the installers into the sibling `fledge/` folder
+and creates one dispatcher. Keep those files together.
+
+Use `--cpp` to generate a C++ extension. Existing native CMake registrations
+and the C++ inputs `--logic-setup` and `--logic-tick` also select that mode.
+Use `--fledge` to require standalone output. A C++ project may keep a hand-written Fledge projection. The generator
+refuses to add a C++ module to a generated standalone registry and preserves
+user logic between the markers on regeneration.
+The Python API uses `fledge=None` for detection, `True` for standalone
+and `False` for a C++ extension.
 
 ### Hot reload on desktop Debug builds
 
-With `-DNEMI_NATIVE_HOT_RELOAD=ON` each module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
+With `-DNEMI_NATIVE_HOT_RELOAD=ON` each C++ module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
 desktop Debug client swaps to a rebuilt version through the LivePatch Logic target `code:<id>` (docs/livepatch.md,
 Stage 35). State stays in NativeState; implement `adoptState` when a new version renames or adds state values.
 Generated modules already contain the `NEMI_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
 they use the next build or the Stage 36 hot relaunch, or the module's Lua twin below.
+
+### Generated Fledge twins
+
+The stock `examples/native/income` includes `income.twin.fdg`. Copy the directory
+as the project’s `native/` and register `income` in `rules.json`. AUTO uses the
+compiled Fledge tick for the pinned example. Use an interpreter build for edits.
+
+`tools/agent_bridge/native_module.py new` writes `native/<id>/<id>.twin.fdg` in both modes. Pass a Fledge function body with `--twin-tick FILE`. For example,
+the Pulse projection supplies the tick, period, Q16 amount and current counter.
+
+```fdg
+if now%second==0 { return state+third }
+return state
+```
+
+The generated function takes four `long` arguments named `now,second,third,state`.
+With no body a new template returns the state unchanged. Regeneration preserves
+the tick region and surrounding helpers. Port existing Lua logic explicitly.
+The standalone installer registers the matching projection. For a C++
+extension supply a matching projection separately, as in
+`tests/fledge/pulse/native/project_native.fdg`. The generator cannot infer
+a Fledge tick from arbitrary C++ code. A compiler-backed standalone build
+with `NEMI_FLEDGE_INTERPRETER=OFF` can retain the complete generated
+source set and runs the compiled tick only.
+
+Build headless with `NEMI_FLEDGE_INTERPRETER=ON`. Run
+`nemi_headless --project DIR --fledge-twin-parity --twin-ticks 600 --require-twins`
+to compare against compiled handlers, or `--fledge-twin ID` to activate a script
+in a new match. A flat `native/<id>.twin.fdg` also works. Keep one location per id.
+For generated bundles use the Fledge parity command with `carry_over.py --parity-cmd`.
+
+### Calling a compiled project function from Fledge
+
+Use a compiled tick when an existing extension already implements the numeric
+operation. Fledge owns registration, parameter validation, the state word, live
+configuration and the save format. The extension receives four signed 64-bit
+values and returns the next state. There is no engine pointer. Keep the function
+deterministic and store all state in the result. A C++ provider must use C linkage
+and keep exceptions inside the provider.
+
+For Pulse, put the Fledge body above in `tick.inc`. The first two declared
+parameters become `second` and `third` in order. The amount is raw Q16.
+Supply the trusted source outside the project's native registry.
+
+```sh
+python3 tools/agent_bridge/native_module.py new --fledge --project "$GAME" --id pulse \
+    --param period:int=20:1 --param amount:fixed=1.5:0 --param unit:type=mushroom \
+    --compiled-tick-symbol nemi_project_pulse --twin-tick tick.inc
+cmake -S . -B "$BUILD" -DNEMI_HEADLESS_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+    -DNEMI_CONTENT_DIR="$GAME" -DNEMI_FLEDGE_SOURCE="$FLEDGE_SOURCE" \
+    -DNEMI_FLEDGE_COMPILED_BINDINGS="$PROVIDER" -DNEMI_FLEDGE_INTERPRETER=ON
+cmake --build "$BUILD" --target nemi_headless
+"$BUILD/nemi_headless" --project "$GAME" --fledge-twin-parity --twin-ticks 600 --require-twins
+```
+
+`PROVIDER` must be the absolute path of one regular `.c` or `.cpp` file.
+Only use trusted code. The compiler loads a temporary shared library to
+link its host program. Static initializers can run during the build with
+the build user's privileges. CMake compiles the source into the final
+runner, which does not need the temporary library at runtime.
+The declaration for the example is
+`int64_t nemi_project_pulse(int64_t now, int64_t period, int64_t amount, int64_t state)`.
+See `tests/tools/fledge_compiled_extension.py` for both language variants.
+Choose a symbol matching `nemi_project_[a-z][a-z0-9_]*`. Regeneration keeps
+that binding even when other modules are added. Update the provider separately
+when changing the editable tick. One provider may implement several functions.
+
+Use `NEMI_FLEDGE_INTERPRETER=OFF` for compiled execution alone. With the
+interpreter enabled, `--fledge-twin pulse` runs the editable Fledge tick.
+The declared compiled function is private to the compiled installer.
+`NEMI_FLEDGE_SCRIPT_BINDINGS` separately registers functions for interpreted
+scripts. Use a native desktop build from the pinned checkout.
+Cross-compilation of this provider is unsupported. A prebuilt
+headless kit cannot acquire a new installer by adding a provider.
 
 ### Lua twins (LivePatch, Debug builds)
 
@@ -167,8 +252,7 @@ and compares `Simulation::stateChecksum()` every tick (example and harness: `tes
 `tests/livepatch/twins/pulse.twin.lua`). A logic edit changes both files in the same project patch. Contract, hook
 signatures and the state proxy `s`: `engine/game/NativeLua.h` and docs/livepatch.md Stage 39. Check a whole project
 with `nemi_headless --project DIR --lua-twin-parity` (both sides played by the same computer players; exit 0 when
-equal on every tick). `tools/agent_bridge/native_module.py new` writes the twin next to each generated module;
-`examples/native/income/income.twin.lua` is the twin of the income example.
+equal on every tick). Existing projects may still contain this older format, as in `tests/livepatch/twins/income.twin.lua`.
 
 ```lua
 -- native/pulse/pulse.twin.lua: same logic as PulseModule::tick

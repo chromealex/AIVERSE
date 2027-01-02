@@ -1,0 +1,37 @@
+use game/bw_ai_config as config
+use game/bw_ai_environment as env
+use game/bw_ai_state as state
+use game/bw_ai_world as world
+use game/environment
+use game/game_core as core
+use game/game_state
+use game/match_setup as setup
+use game/modes_data
+use game/num
+use game_data as data
+
+test "bw environment prefers match modes to per-player triggers and team score" {
+	let g = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":2},{""team"":1}],""entities"":[]}"))?.g
+	let c = config.load(data.nothing(),data.nothing(),core.rules(g))?
+	let w = world.build(g,c,state.create(1,7),world.routes())
+	let team = w.b.sides[1].team
+	let gs = core.state(g)
+	gs.score = [num.of(3),num.of(4),num.of(5)]
+	assert env.koth_score(g,w,c,1)==gs.score[team]&&env.koth_max(g,c)==num.of(300)
+	c.koth_score_var = "a{player}_{player}"
+	let vars = game_state.trigger_state(g).vars
+	vars["a1_1"] = num.of(19)
+	vars["koth_max"] = num.of(40)
+	assert env.koth_score(g,w,c,1)==num.of(19)&&env.koth_max(g,c)==num.of(40)
+	let m = modes_data.new_modes_rules()
+	m.koh = true
+	m.koh_score = num.of(75)
+	g.modes_config = core.ModesConfig {rules:m}
+	gs.modes.koh_score = [num.of(10),num.of(11),num.of(12)]
+	assert env.koth_score(g,w,c,1)==gs.modes.koh_score[team]&&env.koth_max(g,c)==num.of(75)
+	vars["blizzard"] = num.one()
+	g.environment_config = none
+	assert env.blizzard(g,c)
+	g.environment_config = environment.EnvironmentConfig {def:environment.new_env_def()}
+	assert !env.blizzard(g,c)
+}

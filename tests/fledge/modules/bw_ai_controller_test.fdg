@@ -1,0 +1,102 @@
+use game/bw_ai_controller as controller
+use game/components
+use game/computer_player_host as host
+use game/headless_save as disk
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+
+fn _play(active:bool) -> setup.Played! {
+	let wish = setup._small(@"{""size"":[16,16],""players"":[{""team"":1,""bot"":""easy""},{""team"":2,""bot"":""bishop""}],
+	""ai"":{""debuts"":[{""slot"":1,""actions"":[{""tick"":0,""send"":[0,1,3]}]}]},
+	""entities"":[{""type"":""house"",""pos"":[2,4],""owner"":1,""garrison"":11},
+	{""type"":""house"",""pos"":[10,4],""owner"":2,""garrison"":6}]}")
+	wish.rules = @"{""ai"":{""controller"":""bw""},""types"":{
+	""house"":{""health"":{""max"":100},""structure"":{""footprint"":[2,2]},""garrison"":{""max"":30,""interval"":2,""unit"":""man""}},
+	""man"":{""health"":{""max"":4},""move"":{""speed"":2},""entersGarrison"":true}}}"
+	if active {
+		wish.rules = replace(wish.rules,"\"controller\":\"bw\"",@"""controller"":""bw"",""bw"":{""profiles"":{""bishop"":{""firstActionDelay"":0,""awaitForPlayerAction"":false,""analyzePeriod"":8}}}")
+	}
+	return setup.begin_with_policies(wish,[controller.policy()])
+}
+
+fn _save(r:run.Run,p:int) -> str = host.save_state(r.g,disk._bot(r,p))
+fn _advance(r:run.Run) {
+	run.before_write(r)
+	for p in [1,2] { run.update_bot(r,p,7) }
+	assert run.step(r)
+}
+
+test "bw controller submits its opening once and resumes both sides after rollback" {
+	let m = _play(false)?
+	let r = m.run
+	assert pairs.the(r.g.core.ai_kind).point_stats
+	run.before_write(r)
+	run.update_bot(r,1,7)
+	let first = _save(r,1)
+	assert len(first)>0
+	run.update_bot(r,1,7)
+	assert first==_save(r,1)
+	assert len(r.pending[2])==1
+	let cmd = r.pending[2][0]
+	assert cmd.type_==components.CMD_SEND&&cmd.player==1&&cmd.param== -3
+	assert cmd.units[0]==m.placed[0]&&cmd.target_==m.placed[1]
+	run.update_bot(r,2,7)
+	assert run.step(r)
+	let before = run.share_moment(r)
+	let second = _save(r,2)
+	for _ in 0..3 { _advance(r) }
+	assert len(r.executed)==1&&r.executed[0].tick==2
+	let sum = run.checksum(r)
+	let a = _save(r,1)
+	let b = _save(r,2)
+	run.go_back(r,before)
+	assert first==_save(r,1)&&second==_save(r,2)
+	assert host.load_state(r.g,disk._bot(r,1),first)&&host.load_state(r.g,disk._bot(r,2),second)
+	for _ in 0..3 { _advance(r) }
+	assert sum==run.checksum(r)&&a==_save(r,1)&&b==_save(r,2)
+}
+
+test "bw controller shared moment does not trigger an extra Bishop scan" {
+	let a = _play(true)?.run
+	let b = _play(true)?.run
+	_advance(a)
+	_advance(b)
+	let old = run.share_moment(a)
+	_advance(a)
+	_advance(b)
+	assert _save(a,2)==_save(b,2)
+	run.go_back(a,old)
+	_advance(a)
+	assert _save(a,2)==_save(b,2)
+}
+
+test "bw controller Bishop scan survives a fresh restore between scans" {
+	let a = _play(true)?.run
+	let b = _play(true)?.run
+	for _ in 0..3 { _advance(a) }
+	let bytes = run.write(a)
+	assert run.read(b,bytes)==""
+	for p in [1,2] {
+		let raw = _save(a,p)
+		let extra = host.continuation(a.g,disk._bot(a,p))?
+		let bot = disk._bot(b,p)
+		assert host.load_state(b.g,bot,raw)
+		assert _save(b,p)==raw
+		if p==2 {
+			assert len(extra)>0
+			for bad in [extra[..len(extra)-1],extra+"x","x"+extra] {
+				assert !host.load_with_continuation(b.g,bot,raw,bad)
+				assert _save(b,p)==raw&&host.continuation(b.g,bot)?==""
+			}
+		} else { assert extra=="" }
+		assert host.load_with_continuation(b.g,bot,raw,extra)
+		assert host.continuation(b.g,bot)?==extra
+	}
+	for _ in 0..6 {
+		_advance(a)
+		_advance(b)
+		assert run.checksum(a)==run.checksum(b)&&_save(a,2)==_save(b,2)
+		assert host.continuation(a.g,disk._bot(a,2))?==host.continuation(b.g,disk._bot(b,2))?
+	}
+}

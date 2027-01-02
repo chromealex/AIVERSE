@@ -1,0 +1,62 @@
+// Replica.h Predictor. Prediction is private to the owner, outside the
+// authoritative world. Replay uses the same step as the server in send order.
+// GPU-TWIN and SIMD exempt: each input consumes the previous state.
+struct Predictor[S,I] {
+	current:S
+	step:fn(S,I)->S
+	copy_state:fn(S)->S
+	copy_input:fn(I)->I
+	seq:[u32]
+	inputs:[I]
+	first:int
+}
+
+// Pass value types or immutable snapshots. For a mutable state, use owned()
+// with copy functions so replay cannot mutate the authoritative snapshot.
+fn begin[S,I](initial:S,step:fn(S,I)->S) -> Predictor[S,I] =
+	owned(initial,step,x=>x,x=>x)
+
+fn owned[S,I](initial:S,step:fn(S,I)->S,copy_state:fn(S)->S,copy_input:fn(I)->I) -> Predictor[S,I] =
+	Predictor[S,I] {current:copy_state(initial),step,copy_state,copy_input,seq:[],inputs:[],first:0}
+
+fn pending[S,I](p:Predictor[S,I]) -> int = len(p.seq)-p.first
+fn state[S,I](p:Predictor[S,I]) -> S = p.current
+
+fn local[S,I](p:Predictor[S,I],seq:long,input:I) {
+	push(p.seq,seq&0xffffffff)
+	push(p.inputs,p.copy_input(input))
+	p.current=p.step(p.current,input)
+}
+
+// Only compact when the acknowledged prefix is at least as large as the
+// remaining suffix. The two arrays reuse their capacity across snapshots.
+fn _compact[S,I](p:Predictor[S,I]) {
+	let n=pending(p)
+	if p.first==0||p.first<n { return }
+	for i in 0..n {
+		p.seq[i]=p.seq[p.first+i]
+		p.inputs[i]=p.inputs[p.first+i]
+	}
+	while len(p.seq)>n { pop(p.seq); pop(p.inputs) }
+	p.first=0
+}
+
+fn reconcile[S,I,D](p:Predictor[S,I],authoritative:S,last_applied:long,diff:fn(S,S)->D) -> D {
+	while p.first<len(p.seq) {
+		// int32_t(seq - lastApplied) <= 0, including wrap and half range.
+		let gap=(p.seq[p.first]-(last_applied&0xffffffff))&0xffffffff
+		if gap>0&&gap<0x80000000 { break }
+		p.first+=1
+	}
+	_compact(p)
+	let before=p.current
+	p.current=p.copy_state(authoritative)
+	for i in p.first..len(p.inputs) { p.current=p.step(p.current,p.inputs[i]) }
+	return diff(before,p.current)
+}
+
+fn reset[S,I](p:Predictor[S,I],initial:S) {
+	p.first=len(p.seq)
+	_compact(p)
+	p.current=p.copy_state(initial)
+}

@@ -24,8 +24,8 @@ fn new_cube_sphere() -> CubeSphere {
 
 fn cube_sphere_with(n: int) -> CubeSphere {
 	let it = new_cube_sphere()
-	it.n = n
-	it.warp = outside.cube_sphere_edges(n)
+	it.n = max(1,n)
+	it.warp = outside.cube_sphere_edges(it.n)
 	return it
 }
 

@@ -1,0 +1,5 @@
+// The generic CLI has no project-specific gameplay module. build_battle.py
+// replaces only this file in its staging folder for a --rules build.
+use game/headless_rules
+
+fn compiled() -> headless_rules.Binding? = none

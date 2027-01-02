@@ -1,11 +1,13 @@
 // The game layer of a match: library nemi_game_fdg. C++ (engine/game/fledge/MatchSession.cpp) hands a match over, lets systems, commands and
 // computer players run on it, and takes it back. The modules are in the folder `game`; how they came from C++ is in docs/fledge/world.md.
 use c as std_c
+use script_numbers
 use game/calls
 use game/combat
 use game/command
 use game/commerce
 use game/computer_player_host
+use game/core_access
 use game/crossing
 use game/dungeon
 use game/economy
@@ -17,6 +19,25 @@ use game/field_ops
 use game/game
 use game/game_core
 use game/grid_fields
+use game/headless_bench
+use game/host_rules as host_templates
+use game/rule_scripts
+use group_clock
+use time
+use game/offline_reports as offline
+use game/headless_softlock as locks
+use encoding
+use game/lua_tokens
+use game/script_event_names
+use game/match_transfer as transfer
+use game/pairs
+use game/outcome as match_report
+use game/tables
+use required_files
+use game/headless_generate as gen
+use replay_checks as checks
+use restore_checks as proof
+use headless_clock
 use game/heat_map
 use game/lanes
 use game/mech
@@ -34,11 +55,23 @@ use game/units
 use game/vec
 use game/vision
 use game/world
+use headless_files as files
+use game/headless_json
+use fs
+use game/headless_replay as recording_files
+use headless_desync_report
+use headless_options as cli
+use game/twin_parity
+use playtest_output as output
+use playtest_clock as observed
+use game_data as data
 
 let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
 
+@export(nemi_game_fdg_host_rules) fn host_rules(rules:str,map_:str) -> [str] = host_templates.plan(rules,map_)
+
 // A match lies in a memory of its own; C++ holds the function and calls it with an operation.
-struct Match { g: game.Game, out: [long], names: [str] }
+struct Match { saved: transfer.Saved?, g: game.Game, out, scratch: [long], names: [str] }
 
 extern fn _move(to, from: ptr, bytes: long) = "memcpy"
 extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
@@ -51,7 +84,7 @@ fn _taken(at: ptr, n: long) -> [long] {
 
 // `standard`: which of the standard functions of a script are the engine's own rules, a bit each. Bit 30 of `hooks`: the game has scripts of its own. `host` answers for the scripts and native modules.
 @export(nemi_game_fdg_match) fn match_of(hooks, standard, modules: int, host: fn(int, ptr, long) -> long) -> fn(int, long, ptr, long) -> long {
-	let m = Match { g: game.new_game(), out: [], names: [] }
+	let m = Match { saved: none, g: game.new_game(), out: [], scratch: [], names: [] }
 	m.g.core.script = script.new_engine(hooks&0x3FFFFFFF, standard, hooks>>30&1!=0, host)
 	m.g.core.native.hooks = modules
 	return (what, a, at, n) => _operate(m, what, a, at, n)
@@ -59,32 +92,58 @@ fn _taken(at: ptr, n: long) -> [long] {
 
 fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
 	let g = m.g
-	if what==0 { crossing.load(g, crossing.Row { w: _taken(at, n), at: 0 }) } // the match from C++
+	if what==0 {
+		// Loading decodes every field. Keep the owned word buffer for the
+		// return trip instead of growing another array from zero each tick.
+		m.scratch = _taken(at,n)
+		crossing.load(g, crossing.Row { w:m.scratch, at:0 })
+	}
 	if what==6 { crossing.refresh(g, crossing.Row { w: _taken(at, n), at: 0 }) } // and what a script did to it
-	if what==1 { // a system
+	if what==1 { // RunSystem passes the current worker count instead of a buffer.
+		let batch = g.core.path_batch
+		let before = game_core.set_path_workers(batch, int(n))
 		_run_at(g, int(a))
 		game.flush(g)
+		return long(batch.solved-before)
 	}
 	if what==2 { game_core.apply_command(g, _command_at(_taken(at, n), 0)) }
 	if what==3 { // a computer player
 		computer_player_host.computer_player_update(g, int(a), _taken(at, n)[0])
 	}
 	if what==4 { // how many words the match has: their number, that of the sections, the sections, the words; then the commands
-		let words: [long] = []
+		let words = m.scratch
+		pairs.clear(words)
 		let cuts: [long] = []
 		crossing.save(g, words, cuts)
-		m.out = [len(words), len(cuts)]
-		for c in cuts { push(m.out, c) }
-		for w in words { push(m.out, w) }
-		_sent(g, m.out)
-		return len(m.out)
+		let saved = transfer.Saved { words:words, cuts:cuts, commands:[] }
+		_sent(g, saved.commands)
+		m.saved = saved
+		return transfer.size(saved)
 	}
 	if what==7 { // something else that C++ asks for; what it gives is behind the result
-		m.out = [0]
-		m.out[0] = calls.call(g, int(a), crossing.Row { w: _taken(at, n), at: 0 }, m.out)
+		// Native callbacks can reenter Save and CopyOut before Call returns.
+		let out:[long] = [0]
+		out[0] = calls.call(g, int(a), crossing.Row { w: _taken(at, n), at: 0 }, out)
+		m.saved = none
+		m.out = out
+		return len(out)
+	}
+	if what==8 {
+		return host_templates.attach(g,crossing.Row { w:_taken(at,n), at:0 }) ? 1 : 0
+	}
+	if what==9 {
+		m.saved = none
+		m.out = []
+		host_templates.save(g,m.out)
 		return len(m.out)
 	}
-	if what==5 { _move(at, _longs_at(m.out, 0), n*8) }
+	if what==10 {
+		return host_templates.effects(g,crossing.Row { w:_taken(at,n), at:0 }) ? 1 : 0
+	}
+	if what==5 {
+		if let saved = m.saved { transfer.write(saved,at,n) }
+		else { _move(at, _longs_at(m.out, 0), n*8) }
+	}
 	return 1
 }
 
@@ -160,4 +219,313 @@ fn _run_at(g: game.Game, i: int) {
 	if i==38 { heat_map.update_walls(g) }
 	if i==39 { game_core.freeze_outcome(g) }
 	if i==40 { game_core.gameplay_clock(g) }
+	if i==41 { rule_scripts.tick(g,pairs.the(rule_scripts.of(g))) }
+	if i==42 { host_templates.flush(g) }
+}
+
+// Native project factories still need a C++ host. Numbers cross by value,
+// strings are copied by the host before the next game library call.
+@c value struct HeadlessFlags {
+	seed, twinTicks, ratioBits: u64
+	stuckSeconds, deadEndSeconds, idleSeconds, frozenSeconds: f64
+	desyncAt, maxSeconds, saveAt, restoreAt, restoreTicks: u32
+	desyncDetail, players, benchPaths, benchClear, benchNav, benchBody, benchGroup, benchFlow, planetHpa, workers, difficulty: int
+	desyncState, verifyRestore, cowSnapshots, profile, quiet, dump, luaTwinParity, requireTwins, playtestFrames, playtestTwin: bool
+}
+
+@export(nemi_game_fdg_options) fn headless_args(argv:[str], project:str, flags:[HeadlessFlags]) -> [str] {
+	if let a = cli.parse(argv,project) { return _host_args(a,flags) }
+	else why { return cli.diagnostic(why) }
+}
+
+fn _host_args(a:cli.Args,flags:[HeadlessFlags]) -> [str] {
+	flags[0] = HeadlessFlags {
+		seed:a.seed, twinTicks:a.twin_ticks, ratioBits:num.bits(a.bench_ratio)
+		stuckSeconds:a.stuck_seconds, deadEndSeconds:a.dead_end_seconds, idleSeconds:a.idle_seconds, frozenSeconds:a.frozen_seconds
+		desyncAt:u32(a.desync_at), maxSeconds:u32(a.max_seconds), saveAt:u32(a.save_at), restoreAt:u32(a.restore_at), restoreTicks:u32(a.restore_ticks)
+		desyncDetail:a.desync_detail, players:a.players, benchPaths:a.bench_paths, benchClear:a.bench_clear, benchNav:a.bench_nav
+		benchBody:a.bench_body, benchGroup:a.bench_group, benchFlow:a.bench_flow, planetHpa:a.planet_hpa, workers:a.workers, difficulty:a.difficulty
+		desyncState:a.desync_state, verifyRestore:a.verify_restore, cowSnapshots:a.cow_snapshots, profile:a.profile, quiet:a.quiet
+		dump:a.dump, luaTwinParity:a.lua_twin_parity, requireTwins:a.require_twins, playtestFrames:a.playtest_frames, playtestTwin:a.playtest_twin
+	}
+	return [a.project,a.map_file,a.replay,a.record,a.desync_report,a.desync_diff_a,a.desync_diff_b,
+		a.generate,a.symmetry,a.gen_out,a.gen_params,a.save_file,a.load_file,a.checksum_log,a.tick_times,a.playtest,a.playtest_report,a.softlock]
+}
+
+// On POSIX the native input stream opens a directory, then returns no
+// bytes. Preserve the resulting empty JSON diagnostic on those hosts.
+fn _host_manifest(path:str,posix:bool) -> str! {
+	if let text = files.read(path) { return text }
+	else why {
+		if posix&&fs.is_dir(path) { return "" }
+		fail(why)
+	}
+}
+
+// Two strings carry stdout/stderr and an exit status. Live hosts reuse the
+// three offline-only slots for module, rules and map. The mode policy is
+// shared with the standalone runner. Only the native ABI uses route numbers.
+@export(nemi_game_fdg_dispatch) fn headless_dispatch(argv:[str],project:str,posix:bool,flags:[HeadlessFlags],route:[long]) -> [str] {
+	if len(route)==0 { return ["","error: missing headless route"] }
+	route[0] = 2
+	if len(flags)==0 { return ["","error: missing headless flags"] }
+	if let a = cli.parse(argv,project) {
+		let mode = cli.mode(a,false)
+		if mode=="desync-diff"||mode=="playtest-report" {
+			return offline_report(a.desync_diff_a,a.desync_diff_b,a.playtest_report,route)
+		}
+		let args = _host_args(a,flags)
+		if mode=="replay" {
+			route[0] = 3
+			return args
+		}
+		if let manifest = headless_json.parse_text_file(a.project+"/game.json",path=>_host_manifest(path,posix)) {
+			let plan = twin_parity.plan(a.project,a.map_file,manifest)
+			args[5] = plan.module
+			args[6] = plan.rules_path
+			args[16] = plan.map_path
+			let action = cli.mode(a,plan.module=="actor")
+			route[0] = action=="actor" ? 4 : (action=="lua-twin-parity" ? 5 : 6)
+			return args
+		} else why { return ["","error: "+why] }
+	} else why { return cli.diagnostic(why) }
+}
+
+// Each live unit contributes three Real displacement words and a motion bit.
+// The arrival threshold uses the original group size, even after casualties.
+fn _group_sample(n:int,tick,rate:long,mean,histogram:bool,words:[long],emit:fn(str)->bool) -> long {
+	let s = headless_bench.sample(n,mean,histogram)
+	for i in 0..len(words)/4 {
+		let k = 4*i
+		let delta = vec.V3 {x:num.of_bits(unchecked(u64(words[k]))), y:num.of_bits(unchecked(u64(words[k+1]))), z:num.of_bits(unchecked(u64(words[k+2])))}
+		headless_bench.observe(s,delta,words[k+3]!=0)
+	}
+	if mean||histogram {
+		let lines:[str] = []
+		headless_bench.describe(s,tick,rate,lines)
+		if !emit(join(lines,"\n")) { return -1 }
+	}
+	return s.near
+}
+
+@export(nemi_game_fdg_group_clock) fn measure_group(flags:HeadlessFlags,kind:str,planet:bool,w,h:int,
+	rate,initial:long,histogram:bool,step:fn()->group_clock.GroupFrame,positions:fn(bool)->[long],
+	profile:fn()->bool,checksum:fn()->u64,emit:fn(str)->bool) -> int =
+	group_clock.run(flags.benchGroup,kind,planet,w,h,long(flags.maxSeconds),rate,initial,
+		flags.quiet,histogram,flags.profile,time.monotonic,step,
+		(t,mean,hist)=>_group_sample(flags.benchGroup,t,rate,mean,hist,positions(hist),emit),
+		profile,checksum,emit)
+
+@export(nemi_game_fdg_match_clock) fn match_clock(flags:HeadlessFlags,tick,rate,interval:long,
+	finished,save:bool,begin:fn()->bool,capture:fn()->bool,step:fn()->checks.ReplayMark,sample:fn(bool)->bool,
+	checkpoint:fn()->bool,report:fn()->bool,write:fn()->bool,errors:fn()->bool,code:[long]) -> str =
+	headless_clock.run(long(flags.maxSeconds),long(flags.saveAt),long(flags.restoreAt),long(flags.restoreTicks),
+		flags.quiet,flags.verifyRestore,tick,rate,interval,finished,save,begin,capture,step,sample,checkpoint,report,write,errors,code)
+
+@export(nemi_game_fdg_restore_verify) fn restore_verify(at,initial:long,expected:[long],load:fn(int)->str,
+	bots:fn(bool)->long,sample:fn(bool)->checks.ReplayMark,commands:fn()->bool,errors:fn()->bool,emit:fn(str)->bool) -> bool =
+	proof.verify(at,initial,expected,load,bots,sample,commands,errors,emit)
+
+// Native extensions supply the archive and checkpoint samples. Preserve the
+// order of diagnostic output even when opening the replay destination fails.
+@export(nemi_game_fdg_finish_match) fn finish_match(timing,log,record,archive:str,times:[checks.ReplayMark],
+	rate:long,last:checks.ReplayMark,count:int,get_mark:fn(int)->checks.ReplayMark,emit:fn(str)->bool) -> int {
+	if timing!="" {
+		let rows = map(times,m=>checks.timing(m.tick,m.value))
+		files.write(timing,join(rows,""))
+	}
+	if log!="" { files.write(log,checks.log(rate,last,count,get_mark)) }
+	if !emit(checks.summary(last.value)) { return 2 }
+	if record!="" {
+		if !files.write(record,archive) { return 2 }
+		if !emit(checks.saved(record)) { return 2 }
+	}
+	return 0
+}
+
+@export(nemi_game_fdg_play_recording) fn play_recording(start:long, last:checks.ReplayMark, commands:long, count:int,
+	get_mark:fn(int)->checks.ReplayMark, advance:fn(long)->checks.ReplayMark, code:[long]) -> str {
+	let result = checks.play(start,last,commands,count,get_mark,advance)
+	code[0] = result.code
+	return result.line
+}
+
+// Native projects own both simulations and the rewind snapshot.
+@export(nemi_game_fdg_actor_mode) fn actor_mode(record,generate:bool) -> str = cli.actor_mode(record,generate)
+
+fn _actor_check(tick,ticks:long,prepare:fn()->bool,advance:fn(bool)->long,sum:fn(bool)->u64,rewind:fn()->bool) -> bool! {
+	if !prepare() { return false }
+	if !headless_clock.actor_verify(tick,ticks,advance,sum)? { return false }
+	return rewind()
+}
+
+fn _actor_write(path:str,serialize:fn()->str) -> bool! {
+	let bytes=serialize()
+	return bytes!=""&&files.write(path,bytes)
+}
+
+@export(nemi_game_fdg_actor_run) fn actor_run(flags:HeadlessFlags,rate:long,load,save:str,
+	restore:fn(str)->long,prepare:fn()->bool,advance:fn(bool)->long,rewind:fn()->bool,
+	serialize:fn()->str,winner:fn()->int,sum:fn(bool)->u64) -> str! {
+	var tick=long(0)
+	if load!="" {
+		if let bytes=files.read(load) { tick=restore(bytes) } else _ { fail("cannot read FPS save") }
+		if tick<0 { fail("cannot read FPS save") }
+	}
+	let start=time.monotonic()
+	// actor_plan verifies only on an exact boundary, even for an overdue load.
+	let at=max(tick+1,long(flags.restoreAt)*rate)
+	let last=headless_clock.actor(tick,rate,long(flags.maxSeconds),flags.verifyRestore,long(flags.restoreAt),
+		save!="",long(flags.saveAt),winner,()=>advance(false),
+		()=>_actor_check(at,long(flags.restoreTicks),prepare,advance,sum,rewind)?,()=>_actor_write(save,serialize)?)?
+	let ms=(time.monotonic()-start)/1000000
+	return cli.actor_result(winner(),last,ms,sum(false))
+}
+
+// Native projects still construct Simulation instances and run their C++
+// factories. The host copies every returned string before another call.
+
+@export(nemi_game_fdg_twin_plan) fn twin_plan(project,override_,manifest:str) -> [str] =
+	twin_parity.native_plan(project,override_,manifest)
+
+@export(nemi_game_fdg_twin_ids) fn twin_ids(modules:str) -> [str] =
+	twin_parity.native_ids(modules)
+
+@export(nemi_game_fdg_twin_report) fn twin_report(report:str,seed:u64,require_twins:bool,code:[long]) -> str =
+	twin_parity.native_answer(report,seed,require_twins,code)
+
+// Copy counter names and type flags once per match, never at an event boundary.
+@export(nemi_game_fdg_playtest_setup) fn playtest_setup(level:int,think:[long],typed:[u8]) -> [str] {
+	think[0] = observed.think_ticks(level)
+	let names:[str] = []
+	for i in 0..len(typed) {
+		typed[i] = observed.typed(i) ? 1 : 0
+		push(names,observed.counted(i))
+	}
+	return names
+}
+
+@export(nemi_game_fdg_playtest_clock) fn playtest_clock(seconds:f64,tick,rate,interval:long,progress,twice:bool,
+	step:fn()->long,sample:fn(bool)->bool,finish:fn(bool,bool)->bool,twin:fn()->bool) -> int =
+	observed.run(seconds,tick,rate,interval,progress,twice,step,sample,finish,twin)
+
+@export(nemi_game_fdg_playtest_difference) fn playtest_difference(why:str) -> str = observed.mismatch(why)
+
+@export(nemi_game_fdg_playtest_fields) fn playtest_fields(seed,checksum:u64,commands:long,status,result:int,winner:str) -> str {
+	let out = data.new_object()
+	observed.complete(out,unchecked(long(seed)),unchecked(long(checksum)),commands,status,result,winner)
+	return data.write(out)
+}
+
+// Native project hosts retain the files and simulation. The same Fledge
+// owner supplies the augmented run document and the command-line verdict.
+@export(nemi_game_fdg_playtest_prepare) fn playtest_prepare(dir,map_path:str,seed:u64) -> str! =
+	output.prepare(dir,map_path,seed)?
+
+@export(nemi_game_fdg_playtest_progress) fn playtest_progress(dir,id:str,tick,rate:long) -> str =
+	output.progress(dir,id,tick,rate)
+
+@export(nemi_game_fdg_playtest_output) fn playtest_output(json,id,project,map_file,relative,dir:str,seed:u64,
+	seconds:long,archive:str,count:int,label,picture:fn(int)->str,code:[long]) -> str! {
+	let answer = output.finish(data.parse(json)?,id,project,map_file,relative,dir,seed,seconds,
+		archive,count,label,picture,files.write,files.write)?
+	code[0] = answer.code
+	return answer.out
+}
+
+@export(nemi_game_fdg_softlock_output) fn softlock_output(words:[long],map_text,dir:str,frames:bool,png:fn(int,int,[u8])->[u8],code:[long]) -> str! {
+	let g = game.new_game()
+	crossing.load(g,crossing.Row {w:words,at:0})
+	// Own the compressed bytes before the host reuses its encoder buffer.
+	let encode:fn(int,int,[u8])->[u8]! = (w,h,pixels) => png(w,h,pixels)[..]
+	let result = locks.check_match(g,map_text,frames,encode)?
+	let reply = offline.softlock(dir,result.report,result.frames,_write_report)?
+	code[0] = reply.code
+	return reply.out
+}
+
+@export(nemi_game_fdg_read_file) fn read_file(path:str) -> str! = files.read(path)?
+@export(nemi_game_fdg_write_file) fn write_file(path,bytes:str) -> bool = files.write(path,bytes)
+
+@export(nemi_game_fdg_save_match) fn save_match(path,bytes:str,seconds:long,checksum:u64,
+	slots:[long],state:fn(int)->str) -> str! = files.save(path,bytes,seconds,checksum,slots,state)?
+
+@export(nemi_game_fdg_load_match) fn load_match(path:str,quiet:bool,slots:[long],restore:fn(str)->str,
+	seconds:fn()->long,apply:fn(int,str)->bool,emit:fn(str)->bool) -> bool! =
+	files.load(path,quiet,slots,restore,seconds,apply,emit)?
+
+@export(nemi_game_fdg_generate_stage) fn generate_stage(project,source,record,preset,symmetry,params:str,players:int,seed:u64) -> str! {
+	let a = cli.usual(project)
+	a.record = record
+	a.generate = preset
+	a.symmetry = symmetry
+	a.gen_params = params
+	a.players = players
+	a.seed = seed
+	gen.stage_from(a,source,_read_report,_write_report)?
+	return a.generated_path
+}
+
+@export(nemi_game_fdg_generate_report) fn generate_report(compact,genOut:str,quiet:bool,emit:fn(str)->bool) -> bool! =
+	gen.report_to(compact,genOut,quiet,true,_write_report,emit)?
+
+// Native Lua shares source admission, dependency paths and serialized key
+// probes with standalone matches. Pass lengths for arbitrary byte strings.
+@export(nemi_game_fdg_float_literal) fn float_literal(text:str) -> str = lua_tokens.float_literal(text)
+@export(nemi_game_fdg_blob_has_key) fn blob_has_key(blob,key:[u8]) -> bool = tables.blob_has_key_bytes(blob,key)
+@export(nemi_game_fdg_required_files) fn script_dependencies(text:[u8],first:int,next_at:fn(int)->int) -> [str] =
+	required_files.borrowed(text,first,next_at)
+
+@export(nemi_game_fdg_core_access) fn core_access_rows(name:str) -> [str] {
+	if let a = core_access.declared(name) {
+		let rows = [a.structural ? "1" : "0", a.ordered ? "1" : "0", a.stage]
+		for item in a.reads { push(rows,item) }
+		push(rows,"")
+		for item in a.writes { push(rows,item) }
+		push(rows,"")
+		for item in a.world_reads { push(rows,item) }
+		push(rows,"")
+		for item in a.world_writes { push(rows,item) }
+		return rows
+	}
+	return []
+}
+
+@export(nemi_game_fdg_event_names) fn event_names() -> [str] = script_event_names.by_type()
+@export(nemi_game_fdg_outcome_write) fn outcome_write(result:int,tick:long,rows:[match_report.OutcomeRow],out:[u8]) -> bool =
+	match_report.write(result,tick,rows,out)
+
+@export(nemi_game_fdg_fx_text) fn fx_text(raw:long,out:[u8]) -> int = script_numbers.fx_text(raw,out)
+@export(nemi_game_fdg_parse_base) fn parse_base(text:[u8],base:int,out:[long]) -> bool =
+	script_numbers.parse_base(text,base,out)
+
+// These commands need no project, Simulation, native scripts or match state.
+fn _read_report(file:str) -> [u8]! {
+	return encoding.bytes(files.read(file)?)
+}
+
+fn _write_report(file:str,bytes:[u8]) -> bool {
+	return files.write(file,str(bytes))
+}
+
+@export(nemi_game_fdg_recording_sum) fn recording_sum(rules,map_file:str) -> u64 =
+	unchecked(u64(recording_files.data_sum(rules,map_file,files.read)))
+
+@export(nemi_game_fdg_desync_report) fn desync_report(path,replay_path,build:str,mark:checks.ReplayMark,
+	data_hash,seed:u64,detail,count:int,state:[u8],entry:fn(int,[u64])->str,code:[long]) -> str =
+	headless_desync_report.report(path,replay_path,build,mark,data_hash,seed,detail,count,state,entry,code)
+
+fn offline_report(first,second,dir:str,code:[long]) -> [str] {
+	if first!="" {
+		let r = offline.compare(first,second,_read_report)
+		code[0] = r.code
+		return [r.out,r.error]
+	}
+	if let r = offline.report(dir,_read_report,_write_report) {
+		code[0] = r.code
+		return [r.out,r.error]
+	} else why {
+		code[0] = 2
+		return ["","error: "+why]
+	}
 }

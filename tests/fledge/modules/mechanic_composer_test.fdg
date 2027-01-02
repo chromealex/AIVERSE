@@ -1,0 +1,148 @@
+// The matrix and original digest in tests/fledge/mechanics.cpp.
+use game_data as data
+use mechanic_blocks as blocks
+use mechanic_composer as composer
+
+let RULES = "{\"resources\": {\"gold\": {\"start\": 100}}, \"statuses\": {\"mage_heal\": {}}, \"types\": {        \"_unit\": {\"abstract\": true, \"health\": {\"max\": 100}},        \"archer\": {\"extends\": \"_unit\", \"name\": \"Лучник\", \"weapons\": [{\"id\": \"bow\"}, {\"id\": \"knife\", \"onHit\": [{\"type\": \"stun\"}]}]},        \"knight\": {\"extends\": \"_unit\", \"name\": \"Рыцарь\", \"nameEn\": \"Knight\", \"income\": {\"gold\": 2.5}, \"statuses\": [\"calm\"],                   \"weapons\": [{\"id\": \"sword\", \"onHit\": {\"chance\": 0.5, \"effects\": [{\"type\": \"stun\"}, {\"type\": \"burn\", \"chance\": 0.35}]}}]},        \"mage\": {\"extends\": \"_unit\", \"name\": \"Маг\", \"abilities\": [{\"id\": \"stun\"}], \"onDeath\": {\"type\": \"damage\"}},        \"wolf\": {\"extends\": \"_unit\", \"name\": \"Большой волк\"}}}"
+let TOLD = [
+        "Лучники замедляют врагов на 30% на 2,5 секунды при попадании, иногда. При смерти взрывается на 80 урона в радиусе 4",
+        "Knights poison enemies for 3.5 seconds with a 20% chance; the knight earns gold and steals life",
+        "Маг призывает трёх больших волков раз в 25 секунд. Лечит союзников вокруг себя на 5 каждые 2 секунды",
+        "The mage has an ability to shield allies, 90 for 6 seconds and then cooks soup",
+        "Рыцарь оглушает врагов, когда погибает. Регенерирует! Отталкивает: шанс 1.2.3 процентов",
+        "замедляет вдвое"]
+
+struct Digest { hash:u64, count:int }
+
+fn _mix(d:Digest,text:str) {
+	var h=d.hash
+	unchecked { for i in 0..len(text) { h=(h^u64(text[i]))*1099511628211 } }
+	d.hash=h
+}
+
+fn _words(d:Digest,rules:data.Node,text,type:str) -> ! {
+	let read = composer.read(text,rules,type)?
+	for p in read.parts { _mix(d,data.write(composer.part_json(p))) }
+	for s in read.unknown { _mix(d,s) }
+	d.count+=len(read.parts)
+	let plan = composer.plan(rules,read.parts)?
+	_mix(d,data.write(composer.changes_json(plan.changes)))
+	_mix(d,data.write(plan.rules))
+}
+
+fn _choice(d:Digest,rules:data.Node,effect,trigger,target,type:str) -> ! {
+	let p = blocks.empty_part()
+	p.effect=effect
+	p.trigger=trigger
+	p.target=target
+	p.type=type
+	if effect=="summon"||effect=="train" { p.other="wolf" }
+	p.amount=1.0/3.0+1.0
+	p.percent=p.amount
+	let sign=composer.sign(p)?
+	_mix(d,sign.measure+(sign.more ? "+" : "-"))
+	for s in composer.systems(p) { _mix(d,s) }
+	for s in composer.components(p) { _mix(d,s) }
+	let plan=composer.plan(rules,[p])?
+	_mix(d,data.write(composer.part_json(plan.parts[0])))
+	_mix(d,data.write(plan.rules))
+	composer.apply(plan.rules,plan.changes,true)?
+	assert data.equal(plan.rules,rules)
+}
+
+test "mechanic composer matches original full matrix and ordered undo" {
+	let rules = data.parse(RULES)?
+	let d = Digest {hash:0xcbf29ce484222325,count:0}
+	let effects = composer.effects()?
+	_mix(d,data.write(effects))
+	_mix(d,data.write(composer.triggers()?))
+	for text in TOLD {
+		for type in ["","archer","mage","none"] {
+			if let _ = _words(d,rules,text,type) {} else why { _mix(d,why) }
+		}
+	}
+	assert d.count==35
+	for e in effects.items {
+		for trigger in ["","hit","cast","pulse","death","always"] {
+			for target in ["","enemies","allies","self"] {
+				for type in ["archer","knight","mage"] {
+					if let _ = _choice(d,rules,data.text_in(e,"id",""),trigger,target,type) {} else why { _mix(d,why) }
+				}
+			}
+		}
+	}
+	assert d.hash==0x4c7e77da18e0291a
+}
+
+// Additional values and diagnostics from compare/old_sums/mechanic_composer.cpp.
+test "mechanic composer validates public input before planning" {
+	let x = data.parse(@"{""type"":""a"",""effect"":""slow"",""type"":""b"",""notes"":[""ignored""],""percent"":1.234567,""count"":1000}")?
+	let p = composer.part_from(x)?
+	assert p.percent==1.234567&&p.count==1000&&len(p.notes)==0
+	assert data.write(composer.part_json(p))==@"{""effect"":""slow"",""trigger"":"""",""type"":""b"",""target"":"""",""percent"":1.235,""count"":1000}"
+	let count = composer.part_from(data.parse(@"{""count"":1.999999}")?)?
+	assert count.count==(feature("float") ? 1 : 2)
+	for pair in [
+		[@"{""count"":1001}","count must be 1..20"],
+		[@"{""count"":-1}","count must be 1..20"],
+		[@"{""effect"":2}","effect must be a string"],
+		[@"{""amount"":-1}","amount must be a number, 0 or more"],
+		[@"{""speed"":1}","a part has no 'speed'"],
+		["null","a part is an object {effect, trigger, type, ...}"]
+	] {
+		if let _ = composer.part_from(data.parse(pair[0])?) { assert false }
+		else e { assert e=="mechanic: "+pair[1] }
+	}
+	if let _ = composer.changes_from(data.parse(@"[{""path"":[]}]")?) { assert false }
+	else why { assert why=="mechanic: a change needs its path" }
+	assert len(composer.changes_from(x)?)==0
+}
+
+test "mechanic composer refuses stale patches atomically and observes preceding edits" {
+	let base = @"{""x"":{""a"":1,""b"":1.0}}"
+	let rules = data.parse(base)?
+	let stale = composer.changes_from(data.parse(@"[{""path"":[""x"",""a""],""before"":1,""after"":2},{""path"":[""x"",""b""],""before"":1,""after"":3}]")?)?
+	if let _ = composer.apply(rules,stale,false) { assert false }
+	else why { assert why=="mechanic: 'x.b' has changed since the plan was made; make the plan again" }
+	assert data.write(rules)==base
+	let both = composer.changes_from(data.parse(@"[{""at"":""ignored"",""path"":[""x"",""a""],""before"":1,""after"":2},{""path"":[""x"",""a""],""before"":2,""after"":3}]")?)?
+	assert data.write(composer.changes_json(both))==@"[{""at"":""x.a"",""path"":[""x"",""a""],""before"":1,""after"":2},{""at"":""x.a"",""path"":[""x"",""a""],""before"":2,""after"":3}]"
+	composer.apply(rules,both,false)?
+	if let _ = composer.apply(rules,both,true) { assert false }
+	else e { assert e=="mechanic: 'x.a' has changed since the plan was made; make the plan again" }
+	assert data.write(rules)==@"{""x"":{""a"":3,""b"":1.0}}"
+}
+
+test "mechanic composer round trips values, preserves insertion order and owns the patch" {
+	let raw = data.parse(@"{""x"":{""a"":1,""b"":1.0}}")?
+	let patch = data.parse(@"[{""path"":[""n""],""after"":{""value"":true}},{""path"":[""x"",""a""],""before"":1}]")?
+	let changes = composer.changes_from(patch)?
+	data.put(data.member(patch.items[0],"after"),"later",data.number_of(2))
+	composer.apply(raw,changes,false)?
+	assert data.write(raw)==@"{""x"":{""b"":1.0},""n"":{""value"":true}}"
+	composer.apply(raw,changes,true)?
+	assert data.write(raw)==@"{""x"":{""b"":1.0,""a"":1}}"
+	let path = composer.changes_from(data.parse(@"[{""path"":["""",4,""key""],""after"":42}]")?)?
+	assert data.write(composer.changes_json(path))==@"[{""at"":""key"",""path"":["""","""",""key""],""after"":42}]"
+	composer.apply(raw,path,false)?
+	composer.apply(raw,path,true)?
+	assert data.write(data.member(raw,""))==@"{"""":{}}"
+}
+
+test "mechanic composer applies a planned weapon without modifying the source part" {
+	let rules = data.parse(RULES)?
+	let before = data.twin(rules)
+	let part = composer.part_from(data.parse(@"{""type"":""archer"",""effect"":""slow"",""percent"":40}")?)?
+	push(part.notes,"original")
+	let plan = composer.plan(rules,[part])?
+	assert data.equal(rules,before)&&part.trigger==""&&part.seconds==0.0
+	assert plan.parts[0].trigger=="hit"&&plan.parts[0].notes[0]=="original"
+	let saved = data.parse(data.write(composer.changes_json(plan.changes)))?
+	let changes = composer.changes_from(saved)?
+	composer.apply(rules,changes,false)?
+	assert data.equal(rules,plan.rules)
+	composer.apply(rules,changes,true)?
+	assert data.equal(rules,before)
+	if let _ = composer.plan(rules,[]) { assert false } else e { assert e=="mechanic: nothing to add" }
+	if let _ = composer.plan(rules,map(range(0,17),i=>part)) { assert false } else e { assert e=="mechanic: at most 16 parts at once" }
+}

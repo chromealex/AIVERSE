@@ -1,17 +1,75 @@
 // A match of people in a program that steps matches (match_run.fdg): the keys are command 1, a tick waits until the world is there, and the match is
 // one system.
+use archive
 use game/actor
+use game/actor_save
+use game/actor_regions
+use game/actor_region_archive as regions
+use game/system_registration
+use game/system_access as access
+use game/archive as game_archive
+use game/crossing
+use game/digest
+use game/fnv_sum
+use game/pairs
 use game/actor_host as host
 use game/command
 use game/match_run as run
+use match_bytes
 
 const _KEYS = 1
 
+impl system_registration.Owner for host.Host {}
+
+fn as_host(value:system_registration.Owner) -> host.Host? {
+	match value {
+		Host(h) => { return h }
+		_ => { return none }
+	}
+}
+
+fn _declare_result(a: access.Access) { access.read_world(a,["State"]) }
+
+// ActorModule.cpp declares the input columns separately from the actor tick.
+fn _input_access(a: access.Access) {
+	access.write(a,["CharacterId","CharacterBody","CharacterHealth","CharacterWeapons","CharacterInventory",
+		"CharacterControl","CharacterAction","CharacterMelee"])
+	access.read_world(a,["CharacterIndex"])
+}
+
+// ActorGridBodies.cpp also covers grid hits and ordered projectile stages.
+fn _declare_characters(a: access.Access) {
+	_input_access(a)
+	access.write(a,["Projectile","Vehicle","Loot","lib::systems::GearLoadout"])
+	access.read(a,["GridBody"])
+	access.write_world(a,["State","world::RegionDirtyQueue"])
+	a.structural = true
+	a.ordered = true
+}
+
+fn _actor_system(r: run.Run,h: host.Host) {
+	let commands = access.named("commands")
+	_input_access(commands)
+	r.command_access = commands
+	let a = access.named("actor")
+	_declare_characters(a)
+	if r.g.grid_hits!=none { access.write_world(a,["GridHits"]) }
+	access.write(a,["BotMemory","LocomotionBody","vehicles::VehicleDrive","vehicles::VehicleOccupant"])
+	access.read(a,["world::RegionStableIdentity","world::RegionDormantAnchor"])
+	access.read_world(a,["world::RegionEntityLedger"])
+	access.write_world(a,["world::SimulationLodDiagnostics","vehicles::RaceState"])
+	push(r.systems,run.System {name:a.name,access:a,always:false,run:g=>actor.tick(h)})
+}
+
 fn join(r: run.Run, h: host.Host) {
-	r.g.core.gameplay_run = true
 	r.shared[_KEYS] = c => _keys(h, c)
+	_enter(r,h)
+}
+
+fn _enter(r: run.Run, h: host.Host) {
+	r.g.core.gameplay_run = true
 	push(r.gates, () => actor.ready(h))
-	run.add(r, "actor", false, g => actor.tick(h))
+	_actor_system(r,h)
 }
 
 fn _keys(h: host.Host, c: command.Command) { if actor.owns(c) { actor.command(h, c.player, c.seq, c.args_) } }
@@ -20,4 +78,79 @@ fn _keys(h: host.Host, c: command.Command) { if actor.owns(c) { actor.command(h,
 fn may_wait(c: command.Command, players: int) -> bool {
 	let zero = command.new_command()
 	return actor.owns(c)&&c.player>=1&&c.player<=players&&c.seq!=0&&c.flags==0&&c.param==0&&c.point==zero.point&&actor.are_keys(c.args_)
+}
+
+// GameCore dispatches by command shape. Input and Move are both 1,
+// so registering a type-only handler here would drop unit orders.
+fn shared(r: run.Run, h: host.Host) {
+	regions.register(r.parts, h)
+	r.g.core.systems = system_registration.SystemRegistration {
+		binding:system_registration.bind(h),
+		characters: () => actor.grid_people(h),
+		hurt_character: (slot,amount) => actor.hurt(h,slot,amount),
+		line_clear: (from,to) => actor.line_clear(h,from,to),
+		result: () => h.state[1],
+		minimum_save_version: () => long(actor.least_version(h)),
+		declare_result: _declare_result, declare_characters: _declare_characters,
+		owns_command: actor.owns, apply_command: c => _keys(h,c),
+		// ActorModule.cpp excludes drive and occupant, which the grid saves.
+		touch_save_pools: () => 14,
+		serialize_state: a => _through(h,a), hash_state: s => _hash(h,s)
+	}
+	push(r.gates, () => actor.ready(h))
+	_actor_system(r,h)
+	run.add_snapshot(r, words => _keep(h,words), row => _restore(h,row))
+}
+
+// A standalone actor match. The keeper has its own durable world format.
+// The ordinary single-file save uses the same Run envelope as other games.
+fn standalone(r: run.Run, h: host.Host) -> ! {
+	let module = run.MatchModule {
+		hash: s => _standalone_hash(h, s), result: () => h.state[1],
+		keep: words => _keep(h, words), restore: row => _restore(h, row)
+	}
+	let files = run.ModuleArchive { minimum: () => long(actor.least_version(h)), through: a => _through(h, a) }
+	run.register_module(r,module,files,run.module_callbacks(c=>_keys(h,c)))?
+	r.hosted=system_registration.bind(h)
+	regions.register(r.parts,h)
+	_enter(r,h)
+}
+
+// The grid already opens this section in game_core.hash_archived_state.
+fn _standalone_hash(h: host.Host, s: digest.Hasher) {
+	digest.section(s,"game.hostSystems",0,1)
+	_hash(h,s)
+}
+
+fn _hash(h: host.Host, s: digest.Hasher) {
+	let sum = fnv_sum.Sum{at:unchecked(u64(s.at)),report:s.by_parts ? s : none}
+	actor.sum_up(h, sum)
+	s.at = unchecked(long(sum.at))
+}
+
+fn _through(h: host.Host, a: game_archive.Archive) -> bool {
+	let own = archive.Archive{writing: a.writing, data: a.data, at: a.at, ok: a.ok, from_steps: a.from_steps}
+	let origin = a.format_version>=13
+	let ok = a.writing ? actor_save.save(h, own, origin) : actor_save.load(h, own, origin)
+	a.at = own.at
+	a.ok = own.ok&&ok
+	return a.ok
+}
+
+// finish_setup includes region schemas once in moment_parts.
+fn _keep(h: host.Host, words: [long]) {
+	let a = archive.writer()
+	if !actor_save.save(h, a, true) { pairs.stop("actor: invalid snapshot") }
+	crossing.give_str(words, str(a.data))
+}
+
+fn _restore(h: host.Host, row: crossing.Row) {
+	let bytes = match_bytes.letters(crossing.take_str(row))
+	if !actor_save.load(h, archive.reader(bytes), true) { pairs.stop("actor: invalid snapshot") }
+	// The cold store records stable IDs. Resolve handles only after both
+	// the grid and the actor pools have returned to the saved tick.
+	if let r = h.regions {
+		if !actor_regions._sound(h,r) { pairs.stop("actor: invalid region snapshot") }
+		r.ready = []
+	}
 }

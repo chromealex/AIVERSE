@@ -1,0 +1,122 @@
+use game/computer_player_host as host
+use game/headless_save as disk
+use game/match_run as run
+use game/match_setup as setup
+use game_data as data
+use hashes
+use headless_bot_file as codec
+use match_bytes
+use relaunch
+
+fn _match() -> run.Run! {
+	let rows = join(array(12, "\"............\""), ",")
+	let m = setup.begin(setup.Wish {
+		rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":100000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_: "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+	})?
+	return m.run
+}
+
+fn _write(files: {str: [u8]}, path: str, bytes: [u8]) -> bool {
+	files[path] = bytes
+	return true
+}
+
+fn _save(r: run.Run, files: {str: [u8]}) -> str! = disk.save(r, "game.sav", (name, bytes) => _write(files, name, bytes))
+
+fn _load(r: run.Run, files: {str: [u8]}) -> str! = disk.load(r, "game.sav", name => has(files, name) ? files[name] : fail("missing"))
+
+fn _step(r: run.Run) {
+	for p in run.seats(r) { host.computer_player_update(r.g, p.slot, long(r.seed)) }
+	assert run.step(r)
+}
+
+test "two AI seats have the C++ stateIo sidecar, then continue from a fresh save" {
+	let files: {str: [u8]} = {}
+	let r = _match()?
+	_save(r, files)?
+	let initial = files["game.sav.ai"]
+	assert len(initial)==1356&&hashes.fnv64(str(initial))==16734967914466531218
+	for i in 0..40 { _step(r) }
+	let sum = run.checksum(r)
+	let message = _save(r, files)?
+	assert message=="Saved game.sav: t=2s, "+str(len(files["game.sav"]))+" bytes, checksum "+relaunch.hex16(sum)
+	assert !match_bytes.same(initial, files["game.sav.ai"])
+	let next = _match()?
+	assert _load(next, files)?=="Loaded game.sav: t=2s"
+	assert run.checksum(next)==sum
+	for i in 0..20 {
+		_step(r)
+		_step(next)
+		assert run.checksum(r)==run.checksum(next)
+	}
+	let other: {str: [u8]} = {}
+	_save(next, other)?
+	_save(r, files)?
+	assert match_bytes.same(other["game.sav.ai"], files["game.sav.ai"])
+}
+
+test "missing sidecar, bad hex, wrong seat, broken archive and failed writes" {
+	let r = _match()?
+	let files: {str: [u8]} = {}
+	if let _ = _load(r, files) { assert false } else why { assert why=="Load failed: not a save state" }
+	_save(r, files)?
+	let st = data.parse(str(files["game.sav.ai"]))?
+	remove(files, "game.sav.ai")
+	assert _load(r, files)?=="Loaded game.sav: t=0s"
+	for s in ["a", "GG", "00 0"] {
+		files["game.sav.ai"] = match_bytes.letters("{\"1\":\""+s+"\"}")
+		if let _ = _load(r, files) { assert false } else why { assert why=="Load failed: bot 1 encoding" }
+	}
+	let first = data.text_in(st, "1", "")
+	let mixed = replace(first, "c", "C")
+	assert mixed!=first
+	files["game.sav.ai"] = match_bytes.letters("{\"1\":\""+mixed+"\"}")
+	assert _load(r, files)?=="Loaded game.sav: t=0s"
+	files["game.sav.ai"] = match_bytes.letters("{\"2\":\""+first+"\"}")
+	if let _ = _load(r, files) { assert false } else why { assert why=="Load failed: bot 2 state" }
+	files["game.sav.ai"] = match_bytes.letters("{\"1\":\"\",\"2\":\"00\"}")
+	if let _ = _load(r, files) { assert false } else why { assert why=="Load failed: bot 2 state" }
+	files["game.sav.ai"] = [123]
+	if let _ = _load(r, files) { assert false } else why { assert starts_with(why, "Load failed: ") }
+	if let _ = disk.save(r, "bad", (path, bytes) => false) { assert false } else why { assert why=="Save failed: cannot write bad" }
+	if let _ = disk.save(r, "bad", (path, bytes) => path=="bad") { assert false } else why { assert why=="Save failed: cannot write bad.ai" }
+}
+
+fn _accept(seen:[int],expected:str,i:int,bytes:str) -> bool {
+	push(seen,i)
+	return i==0&&bytes==expected
+}
+
+test "bot file numeric seats preserve binary strings and first failing player" {
+	let slots=[long(9),long(2)]
+	let bytes_:[u8]=[0,138,255,0]
+	let raw=str(bytes_)
+	let doc=codec.archive(slots,[raw,""])
+	assert doc==@"{""9"": ""008aff00"", ""2"": """"}"
+	let seen:[int]=[]
+	let accept:fn(int,str)->bool=(i,bytes)=>_accept(seen,raw,i,bytes)
+	assert codec.restore(doc,slots,accept)?==""
+	assert codec.restore(@"{""9"":""008AFF00"",""continuation.9"":""invalid"",""3"":""q""}",slots,accept)?==""
+	assert len(seen)==2&&seen[0]==0&&seen[1]==0
+	assert codec.restore(@"{""2"":""A"",""9"":""00""}",slots,accept)?=="Load failed: bot 9 state"
+	assert codec.restore(@"{""2"":""Z1""}",slots,accept)?=="Load failed: bot 2 encoding"
+	assert codec.restore("{}",slots,accept)?==""
+	if let _=codec.restore("{",slots,accept) { assert false }
+	else why { assert starts_with(why,"JSON error") }
+}
+
+test "bot file continuation is decoded only for compatible standalone controllers" {
+	let doc=data.new_object()
+	codec.put(doc,7,"raw","more")
+	let legacy=codec.read(doc,7,false)?
+	assert legacy.raw=="raw"&&legacy.extra==""
+	let full=codec.read(doc,7,true)?
+	assert full.raw=="raw"&&full.extra=="more"
+	data.put(doc,"continuation.7",data.text_of("X"))
+	if let _=codec.read(doc,7,true) { assert false }
+	else why { assert why=="Load failed: bot 7 encoding" }
+	assert codec.read(doc,7,false)?.raw=="raw"
+	assert codec.read(doc,8,true)?.raw==""
+}

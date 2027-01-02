@@ -1,0 +1,65 @@
+// Fixed mode, opening or one named game and seed. Run through the actual CLI and its file loader.
+// NEMI_TEMPLATES_DIR selects the installed catalog. Pass the repo root to main.
+use encoding
+use fs
+use game/headless_cli as cli
+use process
+
+fn _read(name:str) -> [u8]! = encoding.bytes(fs.read(name,0,fs.info(name)?.size)?)
+
+fn _check(name,expected,folder,seed:str,full:bool) -> ! {
+	let options = ["--project",folder+"/"+name,"--seed",seed,"--quiet"]
+	if !full { push(options,"--max-seconds"); push(options,"1") }
+	let result = cli.run(options,"","catalog",_read,(p,b)=>false)
+	if result.code!=0 { fail($"headless failed {name} with exit {result.code}") }
+	let sums = filter(split(result.out,"\n"),line=>starts_with(line,"Checksum: "))
+	if len(sums)!=1 { fail("missing or duplicate checksum "+name) }
+	if sums[0]!="Checksum: "+expected { fail($"{name} expected {expected} got {sums[0]}") }
+}
+
+// Do not return a reference to match state or a result containing it.
+// A scalar boundary lets the compiler release each match's region.
+fn _one(name,expected,folder,seed:str,full:bool) -> bool {
+	if let _ = _check(name,expected,folder,seed,full) {
+		if full { print($"PASS {name} {seed}") }
+		return true
+	} else why {
+		print($"FAIL {name} {seed} {why}")
+		return false
+	}
+}
+
+fn _catalog(repo,only,selected:str) -> ! {
+	let root = repo+"/tests/checksums"
+	let tpl = process.env("NEMI_TEMPLATES_DIR")??""
+	assert tpl!=""
+	let full = only!=""
+	let file = full ? "/baseline.txt" : "/headless-tick20.txt"
+	let rows = split(join(split(str(_read(root+file)?),"\r\n"),"\n"),"\n")
+	let errors:[str] = []
+	var tested = 0
+	for line in rows {
+		if line=="" { continue }
+		let pair = split(line," ")
+		let name = pair[0]
+		let folder = name=="triggerlab"||name=="lua_lab" ? root+"/games" : tpl
+		let seed = full ? pair[1] : "1"
+		if full&&(name!=only||seed!=selected) { continue }
+		if _one(name,pair[len(pair)-1],folder,seed,full) { tested++ } else { push(errors,name+" seed "+seed) }
+	}
+	if len(errors)>0 { fail(join(errors,", ")) }
+	assert tested==(full ? 1 : 32)
+}
+
+test "catalog opening matches native tick 20" { _catalog("../..","","")? }
+
+fn main() {
+	let a = args()
+	if len(a)==3 {
+		_catalog(a[0],a[1],a[2])?
+		return
+	}
+	assert len(a)==1
+	_catalog(a[0],"","")?
+	print("All 32 tick-20 checksums match native headless")
+}

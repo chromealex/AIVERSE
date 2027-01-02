@@ -379,7 +379,7 @@ fn _backup(s: WorldSession, generation: u64, read: bool) -> Backup {
 			if let i = fs.info(path) { if u64(i.size)!=c.size { return b } } else e { return b }
 			b.state = BackupState.Unread
 			if read {
-				if let last = _recovered(s, c) {
+				if let last = _recovered(s, c, false) {
 					b.state = BackupState.Good
 					b.sequence = last.sequence
 					b.revision = ledger.last(last.book)
@@ -390,8 +390,8 @@ fn _backup(s: WorldSession, generation: u64, read: bool) -> Backup {
 	return b
 }
 
-fn _recovered(s: WorldSession, c: files.Checkpoint) -> worlds.WorldState? {
-	if let last = _replayed(s.rules, s.most, s.dir, c, s.now.world, false, _seen()) { return _fits(s, last) ? last : none }
+fn _recovered(s: WorldSession, c: files.Checkpoint, accept_incomplete: bool) -> worlds.WorldState? {
+	if let last = _replayed(s.rules, s.most, s.dir, c, s.now.world, accept_incomplete, _seen()) { return _fits(s, last) ? last : none }
 	return none
 }
 
@@ -422,11 +422,20 @@ fn clean(s: WorldSession, keep: files.Keeping) -> files.Cleaned {
 }
 
 // A new world in an empty folder that begins where a generation of this one ended.
-fn fork(s: WorldSession, generation: u64, dir: str, world: [u8]) -> SessionStep {
+fn fork(s: WorldSession, generation: u64, dir: str, world: [u8]) -> SessionStep = _fork(s, generation, dir, world, false)
+
+// The ledger-only fork may explicitly accept an incomplete final frame. Replay stops after
+// the last complete frame. The old journal stays untouched, even when the copy succeeds.
+fn fork_complete_frames(s: WorldSession, generation: u64, dir: str, world: [u8]) -> SessionStep {
+	if !s.rules.only_book { return SessionStep.Bad }
+	return _fork(s, generation, dir, world, true)
+}
+
+fn _fork(s: WorldSession, generation: u64, dir: str, world: [u8], accept_incomplete: bool) -> SessionStep {
 	if !is_ready(s) { return SessionStep.NeedsRecovery }
 	if generation==0||generation>s.now.generation||!files.named(world)||digests.equal(world, s.now.world) { return SessionStep.Bad }
 	if let c = files.of_wal(s.dir, generation, _mark(s.rules)) {
-		if let last = _recovered(s, c) {
+		if let last = _recovered(s, c, accept_incomplete) {
 			let other = session(s.rules, s.most)
 			let result = create(other, dir, world, last)
 			close(other)

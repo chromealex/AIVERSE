@@ -1,0 +1,173 @@
+// What a scene of rigid bodies answers between ticks: rays, balls that are swept, which bodies are in a shape, and where a body is touched. The answers name
+// bodies that live, in an order that does not depend on the tree of the package.
+// GPU-TWIN: exempt: a scene lives on the processor.
+use body_rules as rules
+use box3d/bodies
+use box3d/maths
+use box3d/shapes
+use box3d/types
+use box3d/worlds
+use rigid_scene as scenes
+
+const _WIDEST: f32 = 10000.0
+const _TOUCHES = 32
+
+struct SolidAsk {
+	mask: u64 // categories to hit
+	skip: long // a body that does not count, as who shoots
+	sensors: bool
+}
+
+struct SolidRay {
+	body: long
+	point, normal: vec3
+	part: f32 // of the way
+}
+
+struct SolidTouch {
+	other: long
+	point, normal, slides: vec3 // the normal goes into the body; how its surface moves over the other
+	force: f32
+}
+
+fn all() -> SolidAsk = SolidAsk { mask: scenes.ALL, skip: scenes.NO_BODY, sensors: false }
+
+fn _filter(q: SolidAsk) -> types.QueryFilter = types.QueryFilter { category_bits: scenes.ASKS, mask_bits: q.mask, id: 0, name: "" }
+
+fn _nothing() -> SolidRay = SolidRay { body: scenes.NO_BODY, point: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 0.0), part: 1.0 }
+
+// The body of a shape that counts, or NO_BODY.
+fn _counts(s: scenes.Solids, shape: types.ShapeId, q: SolidAsk) -> long {
+	if !q.sensors&&shapes.shape_is_sensor(s.world, shape) { return scenes.NO_BODY }
+	let body = scenes.owner_of(s, shape)
+	return body==q.skip ? scenes.NO_BODY : body
+}
+
+fn _possible(from, way: vec3) -> bool = rules.within(from, rules.FARTHEST)&&rules.within(way, 2.0*rules.FARTHEST)&&_dot(way, way)>0.0
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _nearer(best: SolidRay, body: long, point, normal: vec3, part: f32) {
+	if part<best.part||part==best.part&&body<best.body||best.body==scenes.NO_BODY {
+		best.body = body
+		best.point = point
+		best.normal = normal
+		best.part = part
+	}
+}
+
+fn _by_ray(s: scenes.Solids, q: SolidAsk, best: SolidRay, shape: types.ShapeId, point, normal: vec3, part: f32) -> f32 {
+	let body = _counts(s, shape, q)
+	if body==scenes.NO_BODY { return -1.0 }
+	_nearer(best, body, point, normal, part)
+	return part
+}
+
+// The first body on the way; `body` is NO_BODY if there is none.
+fn ray(s: scenes.Solids, from, way: vec3, q: SolidAsk) -> SolidRay {
+	let best = _nothing()
+	if !_possible(from, way) { return best }
+	worlds.world_cast_ray(s.world, from, way, _filter(q), (shape, point, normal, part, m, t, c) => _by_ray(s, q, best, shape, point, normal, part))
+	return best
+}
+
+fn _by_ball(s: scenes.Solids, q: SolidAsk, best: SolidRay, shape: types.ShapeId, point, normal: vec3, part: f32) -> f32 {
+	let body = _counts(s, shape, q)
+	if body==scenes.NO_BODY||!(part>=0.0&&part<=1.0)||!rules.within(normal, 2.0)||_dot(normal, normal)<0.0000000001 { return -1.0 }
+	_nearer(best, body, point, normal, part)
+	return best.part
+}
+
+// A ball that goes along the way. What it is in at the start gives no way out of it.
+fn ball(s: scenes.Solids, from, way: vec3, radius: f32, q: SolidAsk) -> SolidRay {
+	if radius==0.0 { return ray(s, from, way, q) }
+	let best = _nothing()
+	if !(radius>=0.0&&radius<=_WIDEST)||!_possible(from, way) { return best }
+	worlds.world_cast_shape(s.world, from, types.ShapeProxy { points: [vec3(0.0, 0.0, 0.0)], count: 1, radius }, way, _filter(q),
+		(shape, point, normal, part, m, t, c) => _by_ball(s, q, best, shape, point, normal, part))
+	return best
+}
+
+fn _each(s: scenes.Solids, q: SolidAsk, out: [SolidRay], shape: types.ShapeId, point, normal: vec3, part: f32) -> f32 {
+	let body = _counts(s, shape, q)
+	if body!=scenes.NO_BODY { push(out, SolidRay { body, point, normal, part }) }
+	return 1.0
+}
+
+// Each body on the way once, the nearest first.
+fn rays(s: scenes.Solids, from, way: vec3, q: SolidAsk) -> [SolidRay] {
+	let hits: [SolidRay] = []
+	if !_possible(from, way) { return hits }
+	worlds.world_cast_ray(s.world, from, way, _filter(q), (shape, point, normal, part, m, t, c) => _each(s, q, hits, shape, point, normal, part))
+	return map(rules.firsts(map(hits, h => rules.RayFound { part: h.part, body: u32(h.body) })), i => hits[i])
+}
+
+fn _inside(s: scenes.Solids, q: SolidAsk, out: [long], shape: types.ShapeId) -> bool {
+	let body = _counts(s, shape, q)
+	if body!=scenes.NO_BODY { push(out, body) }
+	return true
+}
+
+fn _overlap(s: scenes.Solids, at: vec3, points: [vec3], radius: f32, q: SolidAsk) -> [long] {
+	let found: [long] = []
+	worlds.world_overlap_shape(s.world, at, types.ShapeProxy { points, count: len(points), radius }, _filter(q), shape => _inside(s, q, found, shape))
+	sort(found)
+	let out: [long] = []
+	for b in found {
+		if len(out)==0||out[len(out)-1]!=b { push(out, b) }
+	}
+	return out
+}
+
+fn _wide(x: f32) -> bool = x>=0.0&&x<=_WIDEST
+
+fn in_ball(s: scenes.Solids, at: vec3, radius: f32, q: SolidAsk) -> [long] {
+	if !rules.within(at, rules.FARTHEST)||!_wide(radius) { return [] }
+	return _overlap(s, at, [vec3(0.0, 0.0, 0.0)], radius, q)
+}
+
+fn in_box(s: scenes.Solids, at, half: vec3, turn: types.Quat, q: SolidAsk) -> [long] {
+	let to = [turn]
+	if !rules.within(at, rules.FARTHEST)||!_wide(half.x)||!_wide(half.y)||!_wide(half.z)||!scenes.straight(to) { return [] }
+	let points: [vec3] = []
+	for i in 0..8 {
+		let x: f32 = i&1!=0 ? half.x : -half.x
+		let y: f32 = i&2!=0 ? half.y : -half.y
+		let z: f32 = i&4!=0 ? half.z : -half.z
+		push(points, maths.rotate_vector(to[0], vec3(x, y, z)))
+	}
+	return _overlap(s, at, points, 0.0, q)
+}
+
+fn in_capsule(s: scenes.Solids, a, b: vec3, radius: f32, q: SolidAsk) -> [long] {
+	if !rules.within(a, rules.FARTHEST)||!rules.within(b, rules.FARTHEST)||!_wide(radius) { return [] }
+	return _overlap(s, a, [vec3(0.0, 0.0, 0.0), b-a], radius, q)
+}
+
+// Where others push the body, at most `most` points.
+fn touches(s: scenes.Solids, body: long, most: int) -> [SolidTouch] {
+	let out: [SolidTouch] = []
+	let id = scenes.native(s, body)
+	if !worlds.body_is_valid(s.world, id) { return out }
+	let data: [types.ContactData] = []
+	for _ in 0.._TOUCHES { push(data, types.new_contact_data()) }
+	for i in 0..bodies.body_get_contact_data(s.world, id, data, _TOUCHES) {
+		let a = shapes.shape_get_body(s.world, data[i].shape_id_a)
+		let b = shapes.shape_get_body(s.world, data[i].shape_id_b)
+		let first = scenes.same_body(a, id)
+		let other = first ? b : a
+		for m in 0..data[i].manifold_count {
+			let f = data[i].manifolds[m]
+			for k in 0..f.point_count {
+				if len(out)>=most { return out }
+				let p = f.points[k]
+				if p.total_normal_impulse<=0.0 { continue }
+				let point = bodies.body_get_world_center(s.world, a)+p.anchor_a
+				let normal: vec3 = first ? -f.normal : f.normal
+				let v = bodies.body_get_world_point_velocity(s.world, id, point)-bodies.body_get_world_point_velocity(s.world, other, point)
+				push(out, SolidTouch { other: scenes.handle_of(s, other), point, normal, slides: v-normal*_dot(v, normal), force: p.total_normal_impulse*f32(s.rate) })
+			}
+		}
+	}
+	return out
+}

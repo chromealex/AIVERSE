@@ -1,0 +1,94 @@
+// ScriptStd.cpp, rRatio through rUnitType. Rule snapshots own their lists.
+// Player/type arguments narrow only where the C++ binding narrowed them.
+use game/clones
+use game/game
+use game/game_core as core
+use game/game_data as kinds
+use game/num
+use game/pools
+use game/sides
+use game/vec
+
+struct AutoBuild { pool:[u16], cost:[kinds.Amount]?, growth:num.Num }
+struct SellType { sellable:bool, max_hp:num.Num }
+struct Sell { refund:num.Num, types:[SellType] }
+
+fn ratio(n,d:long) -> num.Num! {
+	if d==0 { fail("non-zero integer expected") }
+	return num.ratio(n,d)
+}
+
+fn auto_build_rules(g:game.Game) -> AutoBuild {
+	let r = core.rules(g)
+	var cost:[kinds.Amount]? = none
+	if len(r.auto_build_cost)>0 { cost = clones.clone_list_amount(r.auto_build_cost) }
+	return AutoBuild {pool:r.auto_build_pool[..],cost,growth:r.auto_build_growth}
+}
+
+fn type_cost(g:game.Game,type_:long) -> [kinds.Amount]? {
+	let types = core.rules(g).types
+	if type_<0||type_>=len(types) { return none }
+	return clones.clone_list_amount(types[int(type_)].cost)
+}
+
+fn auto_built(g:game.Game,player:long,count:long?) -> int {
+	if player<0||player>=sides.sides_of(g,g.side_auto_built) { return 0 }
+	let side = sides.of(g,g.side_auto_built,int(player))
+	if let n = count { side.count_ = unchecked(int(n)) }
+	return side.count_
+}
+
+fn can_train(g:game.Game,player,type_:long) -> bool {
+	let t = int(type_&65535)
+	return t<len(core.rules(g).types)&&core.can_train(g,int(player&255),t)
+}
+
+fn find_auto_spot(g:game.Game,player,type_:long) -> vec.V3? {
+	let t = int(type_&65535)
+	let out = [vec.new_v3()]
+	if t<len(core.rules(g).types)&&core.find_auto_spot(g,int(player&255),t,out) { return out[0] }
+	return none
+}
+
+// readCost accepts a missing table as an empty cost. Keep resource order
+// even when a script supplies multiple rows for the same resource.
+fn _cost(g:game.Game,cost:[kinds.Amount]?) -> [kinds.Amount]? {
+	if let rows = cost {
+		let out:[kinds.Amount] = []
+		for c in rows {
+			let res = c.res&65535
+			if res>=len(core.rules(g).resources) { return none }
+			push(out,kinds.Amount {res,value_:c.value_})
+		}
+		return out
+	}
+	return []
+}
+
+fn pay(g:game.Game,player:long,cost:[kinds.Amount]?) -> bool {
+	if let rows = _cost(g,cost) { return core.pay(g,int(player&255),rows,num.zero(),true) }
+	return false
+}
+
+fn refund(g:game.Game,player:long,cost:[kinds.Amount]?,fraction:num.Num) {
+	if let rows = _cost(g,cost) { core.refund(g,int(player&255),rows,fraction) }
+}
+
+fn place_structure(g:game.Game,player,type_:long,at:vec.V3,complete:bool) -> pools.Entity {
+	let t = int(type_&65535)
+	if t>=len(core.rules(g).types) { return pools.nobody() }
+	return core.place_structure(g,int(player&255),t,at,pools.nobody(),complete)
+}
+
+fn sell_rules(g:game.Game) -> Sell {
+	let r = core.rules(g)
+	return Sell {refund:r.sell_refund,types:map(r.types,t=>SellType {
+		sellable:t.structure&&t.sellable,max_hp:t.max_hp
+	})}
+}
+
+fn unit_type(g:game.Game,e:pools.Entity) -> int? {
+	let row = pools.row(g.unit,e)
+	if row<0 { return none }
+	return g.unit.data[row].type_
+}

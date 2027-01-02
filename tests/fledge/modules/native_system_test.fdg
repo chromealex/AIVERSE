@@ -1,0 +1,115 @@
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_system as systems
+use game/pairs
+use game/system_access as access
+use game_data as data
+use process
+
+fn _read(name:str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _play(list:str) -> run.Run! {
+	let rules = data.parse(_read("rules.json")?)?
+	let modules = data.parse(list)?
+	push(modules.items,data.member(rules,"nativeModules").items[0])
+	data.put(rules,"nativeModules",modules)
+	let m = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:_read("maps/gather.json")?,
+		seed:29,rate:20,ways:-1,host:none,script:none,delay:2,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+test "native system declarations precede setup and keep numeric JSON admission" {
+	if let _ = _play("[{\"id\":\"income\"},{\"id\":\"income\"}]") { assert false }
+	else why { assert why=="native module 'income': duplicate id" }
+	if let _ = _play("[{\"id\":\"income\",\"command\":3.2768e4}]") { assert false }
+	else why { assert contains(why,"exponents") }
+}
+
+test "native system setup precedes ticks and declarations persist through save load" {
+	let r = _play("[{\"id\":\"income\",\"config\":{\"resource\":\"ore\"},\"command\":32768.0},{\"id\":\"idle_rules\",\"config\":{\"resource\":\"ore\"}}]")?
+	let names:[str] = []
+	for t in r.systems {
+		if t.name=="demo.ai.gather.dispatch" { push(names,t.name) }
+		if starts_with(t.name,"native.") {
+			push(names,t.name)
+			let a = pairs.the(t.access)
+			assert a.name==t.name
+			if t.name=="native.income" {
+				assert a.ordered&&access.may_write(a,"PlayerEconomy")&&access.may_write_world(a,"NativeStore")
+				assert !access.may_read(a,"Unit")
+			} else {
+				assert !a.ordered&&access.may_write_world(a,"GameState")&&!access.may_write(a,"PlayerEconomy")
+				assert contains(a.world_reads,"native.idle_rules.State")
+			}
+		}
+	}
+	assert join(names,",")=="demo.ai.gather.dispatch,native.income,native.idle_rules"
+	assert r.g.core.native.entries[0].command==32768
+	let before = run.checksum(r)
+	let saved = run.write(r)
+	assert run.step(r)&&run.read(r,saved)==""&&run.checksum(r)==before
+	let broad = systems.legacy(none)?
+	assert broad.ordered&&access.may_read(broad,"Unit")&&access.may_write_world(broad,"NativeStore")
+	let narrow = systems.legacy(access.named(""))?
+	assert narrow.ordered&&!access.may_read(narrow,"Unit")&&access.may_write_world(narrow,"NativeStore")
+}
+
+test "native system viewer payload limits count bytes depth nodes and encoded size" {
+	let v = data.new_object()
+	var s = "x"
+	for i in 0..7 { s += s }
+	data.put(v,s,data.text_of(s+s+s+s))
+	assert native.bounded_view(v).kind==data.OBJECT
+	data.put(v,s,data.text_of(s+s+s+s+"x"))
+	assert native.bounded_view(v).kind==data.NOTHING
+	data.put(v,s,data.nothing())
+	data.put(v,s+"x",data.nothing())
+	assert native.bounded_view(v).kind==data.NOTHING
+	let root = data.new_object()
+	let list = data.new_list()
+	data.put(root,"items",list)
+	list.items = map(range(0,1022),i=>data.number_of(0))
+	assert native.bounded_view(root).kind==data.OBJECT
+	push(list.items,data.nothing())
+	assert native.bounded_view(root).kind==data.NOTHING
+	list.items = map(range(0,32),i=>data.text_of(s+s+s+s))
+	assert native.bounded_view(root).kind==data.NOTHING
+	var deep = data.new_object()
+	for i in 0..9 {
+		let parent = data.new_object()
+		data.put(parent,"v",deep)
+		deep = parent
+		assert (native.bounded_view(deep).kind==data.OBJECT)==(i<8)
+	}
+}
+
+test "native system inspector keeps earlier fields and only reports object schemas" {
+	let c = data.parse("{\"Unit\":{\"id\":1}}")?
+	let s = data.new_object()
+	let report = data.parse("{\"Unit\":{},\"\":{},\"Bad\":false,\"Mine\":{},\"Other\":{}}")?
+	let schema = data.parse("{\"Unit\":{},\"Bad\":{},\"Mine\":{},\"Other\":42}")?
+	native.append_components(c,s,report,schema)
+	assert len(c.names)==3&&data.member(data.member(c,"Unit"),"id").text=="1"
+	assert len(s.names)==1&&data.has_name(s,"Mine")
+}
+
+test "native system script commands extend the host without introducing ticks" {
+	let r = _play("[{\"id\":\"moba_rules\",\"config\":{\"hero\":\"observer\"}}]")?
+	let c = pairs.the(r.command_access)
+	assert access.may_write_world(c,"native.moba_rules.State")
+	let count = len(r.systems)
+	systems.workshop(r)?
+	assert c.structural&&access.may_write(c,"ActionCursor")&&access.may_write(c,"GlyphGateCursor")
+	assert access.may_read(c,"polaris::Magnet")&&access.may_write_world(c,"NexusDamageCursor")
+	assert len(r.systems)==count
+	r.command_access = none
+	if let _ = systems.card(r,"courtyard") { assert false }
+	else why { assert why=="native host has no command system" }
+}

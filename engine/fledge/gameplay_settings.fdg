@@ -78,14 +78,48 @@ fn _switch(v: data.Node, s: _Setting, path: str, row: [long], wrong: [str]) {
 	if v.kind==data.TRUTH { row[s.at] = v.text=="true" ? 1 : 0 } else { push(wrong, path+": expected boolean") }
 }
 
-// Fills the row with the settings of a document and gives what is wrong with it. An unknown name is an error: it is a slip of the pen.
+// Configuration.h uses this same declaration order for eachSetting and for
+// the ABI row. A project owns its own row and metadata for all sections.
+struct Settings { row: [long], table: [_Section] }
+struct SettingsResult { value: Settings?, errors: [str] }
+
+fn defaults() -> Settings! {
+	let row: [long] = []
+	let table = _table(row)?
+	return Settings { row, table }
+}
+
+// Visit in declaration order. Returning the previous value keeps the field.
+// Assigning to a switch has the same conversion as assigning to a C++ bool.
+fn each_setting(s: Settings, visit: fn(str, str, bool, long) -> long) {
+	for group in s.table {
+		for x in group.settings {
+			let v = visit(group.name, x.name, x.switch, s.row[x.at])
+			s.row[x.at] = x.switch&&v!=0 ? 1 : v
+		}
+	}
+}
+
+// Load a parsed project document without serialising it for the C++ ABI.
+// Keep every diagnostic in schema order and publish only a complete result.
+fn load(root: data.Node) -> SettingsResult! {
+	let s = defaults()?
+	let errors = _validate(root, s.row, s.table)
+	if len(errors)>0 { return SettingsResult { value: none, errors } }
+	return SettingsResult { value: s, errors }
+}
+
+// The raw bridge also supplies default and partial values on errors.
 fn read(text: str, row: [long]) -> [str] {
-	let wrong: [str] = []
-	let root = data.parse(text)??data.nothing()
 	let start: [long] = []
 	let table: [_Section] = _table(start)??[]
 	for i in 0..min(len(start), len(row)) { row[i] = start[i] }
 	if len(start)!=len(row) { return ["the settings of the host are not those of the table"] }
+	return _validate(data.parse(text)??data.nothing(),row,table)
+}
+
+fn _validate(root: data.Node, row: [long], table: [_Section]) -> [str] {
+	let wrong: [str] = []
 	if root.kind!=data.OBJECT { return ["configuration must be an object"] }
 	let version: [long] = [0]
 	_number(data.member(root, "schemaVersion"), _Setting { name: "", least: 1, most: 1, switch: false, at: 0 }, "schemaVersion", version, wrong)
@@ -118,11 +152,18 @@ fn read(text: str, row: [long]) -> [str] {
 
 // The settings of one section by their names; `wrong` gets what is wrong with the document.
 fn section(text, name: str, wrong: [str]) -> {str: long}! {
-	let row: [long] = []
-	let table = _table(row)?
-	for w in read(text, row) { push(wrong, w) }
+	let s = defaults()?
+	for w in _validate(data.parse(text)??data.nothing(),s.row,s.table) { push(wrong, w) }
+	return named(s,name)
+}
+
+fn named(s: Settings, name: str) -> {str: long} {
 	let out: {str: long} = {}
-	for s in table { if s.name==name { for x in s.settings { out[x.name] = row[x.at] } } }
+	for group in s.table {
+		if group.name!=name { continue }
+		for x in group.settings { out[x.name] = s.row[x.at] }
+		break
+	}
 	return out
 }
 
@@ -143,6 +184,11 @@ fn how_many() -> int {
 
 fn place(section, name: str) -> int {
 	let start: [long] = []
-	for s in _table(start)??[] { if s.name==section { return s.settings[max(0, _find(s, name))].at } }
+	for s in _table(start)??[] {
+		if s.name==section {
+			let i = _find(s,name)
+			return i<0 ? -1 : s.settings[i].at
+		}
+	}
 	return -1
 }

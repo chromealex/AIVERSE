@@ -1,0 +1,93 @@
+use game/game
+use game/lua_tokens
+use game/match_run as run
+use game/match_setup as setup
+use game/project_budget as meter
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+
+fn _hook(source:str,params:[str]) -> vm.Hook! {
+	let lines:[int]=[]
+	let tokens=lua_tokens.located(source,true,lines)?
+	return vm.prepare_project(syntax.project_parameters(tokens,lines,0,params)?.body)?
+}
+
+fn _match() -> setup.Played! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""},{""name"":""Bo""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1},{""type"":""scout"",""pos"":[9,9],""owner"":2}]}")
+	return setup.begin(w)?
+}
+
+fn _give(h:vm.Hook,g:game.Game,player:int,id:str,b:meter.Budget) -> [vm.Value] =
+	vm.project_results_limited(h,g,[vm._number(player),vm._text(id),vm._record(h,{})],b)
+
+test "project budget exhaustion skips subsequent attempts without taking another player's steps" {
+	// tests/fledge/compare/old_sums/project_budget.cpp executes this sequence
+	// with Lua bytecodes. These large and small calls straddle both limits.
+	let m=_match()?
+	let cmd=_hook(@"
+            if id=='burn' then
+                local n=0
+                for i=1,10000 do n=n+i end
+            end
+            print(player)
+            return true
+        end",["player","id","args"])?
+	let tick=_hook("print('tick',t) end",["t"])?
+	tick.session=cmd.session
+	let lines:[str]=[]
+	cmd.stderr=line=>push(lines,line)
+	tick.stderr=cmd.stderr
+	let a=meter.Budget {remaining:1000}
+	let b=meter.Budget {remaining:1000}
+	let main=meter.Budget {remaining:10000}
+	assert len(_give(cmd,m.g,1,"burn",a))==0&&a.remaining== -1&&cmd.errors==1
+	assert len(_give(cmd,m.g,1,"tap",a))==0&&cmd.errors==1&&len(cmd.records)==0
+	assert _give(cmd,m.g,2,"tap",b)[0].n==1&&b.remaining>0&&b.remaining<1000
+	tick.project_args=[vm._number(m.g.tick)]
+	vm.invoke_limited(tick,m.g,main)
+	assert main.remaining>0&&main.remaining<10000
+	assert run.step(m.run)
+	a.remaining=1000
+	assert _give(cmd,m.g,1,"tap",a)[0].n==1&&a.remaining==b.remaining
+	assert join(lines,"|")=="2|tick\t0|1"
+}
+
+fn _inner(h:vm.Hook,g:game.Game,b:meter.Budget) { vm.invoke_limited(h,g,b) }
+
+test "project budget nested dispatch charges the shared meter once and isolates independent meters" {
+	let m=_match()?
+	let outer=_hook("print(1) return true end",[])?
+	let inner=_hook("local x=1 return x end",[])?
+	inner.session=outer.session
+	let a=meter.Budget {remaining:1000}
+	let b=meter.Budget {remaining:1000}
+	assert vm.invoke_limited(outer,m.g,a)
+	let cost=1000-a.remaining
+	assert cost>0
+	assert vm.invoke_limited(inner,m.g,b)
+	let extra=1000-b.remaining
+	assert extra>0
+	outer.stderr=line=>_inner(inner,m.g,a)
+	a.remaining=cost+extra
+	assert vm.invoke_limited(outer,m.g,a)
+	assert a.remaining==0&&outer.budget==0
+	assert !vm.invoke_limited(outer,m.g,a)&&a.remaining== -1&&outer.errors==1
+	outer.stderr=line=>_inner(inner,m.g,b)
+	a.remaining=1000
+	b.remaining=1
+	assert vm.invoke_limited(outer,m.g,a)
+	assert a.remaining==1000-cost&&inner.errors==1&&b.remaining== -1
+	assert outer.session.running==none&&outer.session.meter==none&&!outer.session.active
+	outer.stderr=none
+}
+
+test "project budget charges an oversized range but a script cannot spoof exhaustion with text" {
+	let g=_match()?.g
+	let b=meter.Budget {remaining:200}
+	let fake=_hook("error('tick instruction limit exceeded') end",[])?
+	vm.invoke_limited(fake,g,b)
+	assert fake.errors==1&&b.remaining>0&&b.remaining<200
+	let real=_hook("table.unpack({},1,500) end",[])?
+	vm.invoke_limited(real,g,b)
+	assert real.errors==1&&b.remaining== -1
+}

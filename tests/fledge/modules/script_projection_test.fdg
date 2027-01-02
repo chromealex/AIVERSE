@@ -1,0 +1,186 @@
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/outside
+use game/pairs
+use game/script_projection as projection
+use game/script_order
+use game/sides
+
+fn _match() -> run.Run! {
+    let m = setup.begin(setup.Wish {
+        rules: "{\"types\":{\"pawn\":{\"move\":{\"speed\":1}}},\"resources\":{\"gold\":{\"kind\":\"stock\",\"start\":17},\"wood\":{\"kind\":\"stock\",\"start\":0,\"capped\":true,\"storage\":5}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}"
+        map_: "{\"size\":[8,8],\"players\":[{\"team\":3},{\"team\":4}],\"entities\":[{\"type\":\"pawn\",\"owner\":1,\"pos\":[1,1]}]}"
+        seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+    })?
+    return m.run
+}
+
+test "script projection Pulse preserves absent counter until the first due tick" {
+    let g = _match()?.g
+    let adapter = projection.pulse()
+    let b = projection.buffer()
+    let fields:{str:long} = {"cfg.period":7,"cfg.amount":0,"other":-33}
+    let events = len(g.events)
+    // PulseModule.cpp touches operator[] only on a due tick, even for zero.
+    for t in [1,7] {
+        g.tick = t
+        projection.read(adapter,g,fields,b)?
+        assert len(b.players)==0&&len(b.args)==4&&len(b.result)>=1
+        assert b.args[0]==t&&b.args[1]==7&&b.args[2]==0&&b.args[3]==0
+        b.result[0] = 0
+        projection.write(adapter,g,fields,b,0)?
+        assert has(fields,"pulse")==(t==7)
+    }
+    fields["cfg.amount"] = 98304
+    for t in [14,15,21] {
+        g.tick = t
+        projection.read(adapter,g,fields,b)?
+        assert b.args[2]==98304&&b.args[3]==fields["pulse"]
+        b.result[0] = b.args[3]+(t%7==0 ? b.args[2] : 0)
+        projection.write(adapter,g,fields,b,0)?
+        assert fields["pulse"]==(t==21 ? 196608 : 98304)
+    }
+    assert len(g.events)==events&&fields["other"]== -33
+}
+
+test "script projection Income refreshes seats and applies only emitted grants" {
+    let g = _match()?.g
+    let adapter = projection.income()
+    let fields:{str:long} = {"amount":163840,"resource":0}
+    let b = projection.buffer()
+    let one = sides.of(g,g.player_economy,1)
+    let two = sides.of(g,g.player_economy,2)
+    // The host returns one value then (seat, raw Q16) pairs, not roster indices.
+    projection.read(adapter,g,fields,b)?
+    assert len(b.players)==2&&b.players[0]==1&&b.players[1]==2
+    assert b.args[0]==0&&b.args[1]==20&&b.args[2]==0&&b.args[3]==163840
+    assert len(b.result)>=5
+    b.result[0] = 163840
+    b.result[1] = 2
+    b.result[2] = 163840
+    b.result[3] = 1
+    b.result[4] = 163840
+    projection.write(adapter,g,fields,b,2)?
+    assert one.stock[0]==num.ratio(39,2)&&two.stock[0]==num.ratio(39,2)
+    pairs.the(outside.simulation_player(g,1)).alive = false
+    g.tick = 19
+    projection.read(adapter,g,fields,b)?
+    assert len(b.players)==1&&b.players[0]==2
+    b.result[0] = 7*65536
+    projection.write(adapter,g,fields,b,0)?
+    assert fields["amount"]==7*65536
+    assert one.stock[0]==num.ratio(39,2)&&two.stock[0]==num.ratio(39,2)
+    // income.twin.lua calls game.give, including its stock capacity rule.
+    g.tick = 20
+    fields["resource"] = 1
+    projection.read(adapter,g,fields,b)?
+    assert b.args[0]==20&&b.args[2]==1&&b.args[3]==7*65536
+    b.result[0] = b.args[3]
+    b.result[1] = 2
+    b.result[2] = b.args[3]
+    projection.write(adapter,g,fields,b,1)?
+    assert one.stock[1]==num.zero()&&two.stock[1]==num.of(5)
+    pairs.the(outside.simulation_player(g,2)).alive = false
+    projection.read(adapter,g,fields,b)?
+    assert len(b.players)==0
+    b.result[0] = 0
+    projection.write(adapter,g,fields,b,0)?
+    assert fields["amount"]==0&&two.stock[1]==num.of(5)
+}
+
+test "script projection rejects incomplete native fields and invalid grant resource" {
+    let m = _match()?
+    let g = m.g
+    let before = run.checksum(m)
+    let b = projection.buffer()
+    let bad:[{str:long}] = [{"cfg.period":1},{"cfg.amount":2},{"cfg.period":0,"cfg.amount":2},{"cfg.period":-1,"cfg.amount":2}]
+    for fields in bad {
+        if let _ = projection.read(projection.pulse(),g,fields,b) { assert false } else why { assert why=="invalid Pulse state" }
+    }
+    let missing:[{str:long}] = [{"resource":0},{"amount":5}]
+    for fields in missing {
+        if let _ = projection.read(projection.income(),g,fields,b) { assert false } else why { assert why=="invalid Income state" }
+    }
+    let fields:{str:long} = {"amount":5,"resource":4294967296}
+    projection.read(projection.income(),g,fields,b)?
+    b.result[0] = 6
+    b.result[1] = 1
+    b.result[2] = 7
+    if let _ = projection.write(projection.income(),g,fields,b,1) { assert false } else why {
+        assert why=="twin.resource_name: invalid resource index 4294967296"
+    }
+    assert fields["amount"]==5&&run.checksum(m)==before
+}
+
+fn _inputs(g:game.Game,fields:{str:long},b:projection.Buffer) -> ! {
+    b.args[0] = g.tick
+    fields["input_hook"] = long(b.hook)
+    b.args[1] = fields["charge"]
+    b.args[2] = fields["limit"]
+    b.args[3] = fields["cost"]
+    for i in 0..int(fields["seats"]) { push(b.players,long(i+1)) }
+    if fields["short"]!=0 { pop(b.args) }
+}
+
+fn _apply(g:game.Game,fields:{str:long},b:projection.Buffer,n:int) -> ! {
+    fields["apply_hook"] = long(b.hook)
+    fields["charge"] = b.result[0]
+    fields["calls"] += 1
+}
+
+test "script projection custom registration and interpreter ABI boundaries" {
+    let g = _match()?.g
+    let fields:{str:long} = {"charge":90,"cost":3,"limit":100,"calls":0,"seats":254,"short":0}
+    let registry = g.core.native.projections
+    assert !has(registry,"shield")
+    registry["shield"] = projection.Projection {inputs:_inputs,apply:_apply}
+    let custom = registry["shield"]
+    let b = projection.buffer()
+    projection.read(custom,g,fields,b)?
+    assert len(b.players)==254&&len(b.result)==509
+    assert b.args[0]==g.tick&&b.args[1]==90&&b.args[2]==100&&b.args[3]==3
+    b.result[0] = b.args[1]-b.args[3]
+    projection.write(custom,g,fields,b,0)?
+    assert fields["charge"]==87&&fields["calls"]==1
+    for n in [-1,255,254] {
+        if n==254 { pop(b.result) }
+        if let _ = projection.write(custom,g,fields,b,n) { assert false } else why { assert why=="invalid script result" }
+    }
+    fields["seats"] = 255
+    if let _ = projection.read(custom,g,fields,b) { assert false } else why { assert why=="invalid script inputs" }
+    fields["seats"] = 0
+    fields["short"] = 1
+    if let _ = projection.read(custom,g,fields,b) { assert false } else why { assert why=="invalid script inputs" }
+    fields["short"] = 0
+    projection.read(custom,g,fields,b)?
+    assert len(b.players)==0&&len(b.args)==4&&len(b.result)==1
+    assert b.args[1]==87&&fields["calls"]==1
+}
+
+test "script projection resets the hook after commands and rejected inputs" {
+    let g = _match()?.g
+    let fields:{str:long} = {"charge":90,"cost":3,"limit":100,"calls":0,"seats":1,"short":0}
+    let custom = projection.Projection {inputs:_inputs,apply:_apply}
+    let b = projection.buffer()
+    assert b.hook==script_order.TICK
+    for hook in [script_order.DIRECT,script_order.SCRIPTED,script_order.FILTER] {
+        projection.read_hook(custom,g,fields,b,hook)?
+        assert fields["input_hook"]==long(hook)
+        b.result[0] = b.args[1]
+        projection.write(custom,g,fields,b,0)?
+        assert fields["apply_hook"]==long(hook)
+    }
+    fields["short"] = 1
+    if let _ = projection.read_hook(custom,g,fields,b,script_order.DIRECT) {
+        assert false
+    } else why { assert why=="invalid script inputs" }
+    fields["short"] = 0
+    fields["seats"] = 0
+    projection.read(custom,g,fields,b)?
+    assert fields["input_hook"]==long(script_order.TICK)&&len(b.players)==0&&len(b.args)==4
+    b.result[0] = b.args[1]
+    projection.write(custom,g,fields,b,0)?
+    assert fields["apply_hook"]==long(script_order.TICK)&&fields["calls"]==4
+}

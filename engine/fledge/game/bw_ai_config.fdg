@@ -1,0 +1,177 @@
+// Merge rules, map AI and per-player overrides in loadBwAIConfig order.
+use game_data as data
+use game/game_data as rules
+use game/bw_ai_json as j
+use game/bw_ai_profile as profiles
+use game/bw_ai_scripts as scripts
+use game/num
+
+struct Skill { ability,kind:int }
+struct Config {
+	profiles:{str:profiles.Profile}
+	default_profile:str
+	slot_profile:{int:str}
+	bot_slots:[int]
+	mode:int
+	mode_auto:bool
+	role_tags:[u64]
+	domination_tags,koth_tags:u64
+	skills:[Skill]
+	px_per_cell:num.Num
+	blizzard_var,koth_score_var,koth_max_var:str
+	debuts:[scripts.Debut]
+	triggers:scripts.Triggers
+}
+
+fn profile_for(c:Config,slot:int) -> profiles.Profile {
+	let name = has(c.slot_profile,slot) ? c.slot_profile[slot] : c.default_profile
+	if has(c.profiles,name) { return c.profiles[name] }
+	var first = "normal"
+	for k in keys(c.profiles) { if k<first { first = k } }
+	return c.profiles[first]
+}
+
+fn role_of(r:rules.Rules,c:Config,type_:int) -> int {
+	let t = r.types[type_]
+	for i in 1..4 { if (t.tags&c.role_tags[i])!=0 { return i } }
+	if len(t.weapons)>0 { return 2 }
+	if len(t.player_mods)>0 { return 3 }
+	return t.spawn_interval>num.zero() ? 1 : 0
+}
+
+fn _skill_names() -> [str] = [
+		"None","Generic","AverageMorale","BreakAllMagic","Downgrade","FireRing","FogOfWar","Freeze","Hypnosis","IgnoreDefence",
+		"IllusionWave","IncreaseDefence","IncreaseMorale","IncreaseProductionX2","IncreaseUnitsSpeed","Invisibility","Landing","Lock",
+		"Plague","Rage","Reverse","Sabotage","Shield","Spy","Teleport","WarChains","GoHome","Victim","Panic","Reaver","Invulnerability",
+		"Slowdown","BetrayalGarden2","EnhanceWeapon","ChickenCoop","BFG9000","Fortification"]
+
+fn skill_name(k:int) -> str {
+	let names = _skill_names()
+	return k>=0&&k<len(names) ? names[k] : "?"
+}
+
+fn skill_by_name(s:str) -> int {
+	let names = _skill_names()
+	if s=="IncreaseDefense" { return 11 }
+	for i in 0..len(names) { if names[i]==s { return i } }
+	return len(names)
+}
+
+fn _tags(r:rules.Rules,w:str,v:data.Node) -> u64! {
+	if v.kind==data.TEXT { return rules.tag_mask(r,v.text) }
+	if v.kind!=data.LIST { fail(w+": expected a tag or a list of tags") }
+	var bits = u64(0)
+	for x in v.items {
+		if x.kind!=data.TEXT { fail(w+": expected tag names") }
+		bits = bits|rules.tag_mask(r,x.text)
+	}
+	return bits
+}
+
+fn _name(c:Config,w,name:str) -> str! {
+	if !has(c.profiles,name) { fail(w+": unknown profile '"+name+"'") }
+	return name
+}
+fn _players(c:Config,b:data.Node,w:str) -> ! {
+	if data.has_name(b,"difficulty") { c.default_profile = _name(c,w+".difficulty",data.text_in(b,"difficulty",""))? }
+	if !data.has_name(b,"players") { return }
+	let v = data.member(b,"players")
+	if v.kind!=data.OBJECT { fail(w+".players: expected {\"<slot>\": \"<profile>\"}") }
+	for i in 0..len(v.names) {
+		let k = v.names[i]
+		let path = w+".players."+k
+		let slot = j.stol(k)?
+		if slot<1||slot>254 { fail(path+": expected a player slot 1..254") }
+		if v.items[i].kind!=data.TEXT { fail(path+": unknown profile ''") }
+		c.slot_profile[slot] = _name(c,path,j.text(v.items[i]))?
+	}
+}
+
+fn _rules(c:Config,b:data.Node,r:rules.Rules) -> ! {
+	let w = "ai.bw"
+	j.allow(b,w,["difficulty","players","bots","mode","roles","objectives","skills","pxPerCell","vars","profiles"])?
+	if data.has_name(b,"profiles") { profiles.profiles(data.member(b,"profiles"),w+".profiles",c.profiles,r)? }
+	if data.has_name(b,"mode") {
+		let s = data.text_in(b,"mode","")
+		c.mode = j.mode(w+".mode",s)?
+		c.mode_auto = s=="auto"
+	}
+	let roles = data.member(b,"roles")
+	if !j.nil(roles) {
+		let names = ["house","tower","smithy"]
+		j.allow(roles,w+".roles",names)?
+		for i in 0..len(names) {
+			let key = names[i]
+			if data.has_name(roles,key) { c.role_tags[i+1] = _tags(r,w+".roles."+key,data.member(roles,key))? }
+		}
+	}
+	let o = data.member(b,"objectives")
+	if !j.nil(o) {
+		j.allow(o,w+".objectives",["domination","kingOfTheHill"])?
+		if data.has_name(o,"domination") { c.domination_tags = _tags(r,w+".objectives.domination",data.member(o,"domination"))? }
+		if data.has_name(o,"kingOfTheHill") { c.koth_tags = _tags(r,w+".objectives.kingOfTheHill",data.member(o,"kingOfTheHill"))? }
+	}
+	let skills = data.member(b,"skills")
+	if !j.nil(skills) {
+		if skills.kind!=data.OBJECT { fail(w+".skills: expected {\"<player ability>\": \"<bot skill>\"}") }
+		for i in 0..len(skills.names) {
+			let id = skills.names[i]
+			let path = w+".skills."+id
+			let ability = rules.find_player_ability(r,id)
+			if ability<0 { fail(path+": unknown player ability '"+id+"'") }
+			let name = j.text(skills.items[i])
+			let kind = skill_by_name(name)
+			if kind==37 { fail(path+": unknown bot skill '"+name+"' (Freeze, Shield, Hypnosis, ... see docs)") }
+			push(c.skills,Skill {ability,kind})
+		}
+	}
+	c.px_per_cell = j.fx(data.member(b,"pxPerCell"),c.px_per_cell)?
+	if c.px_per_cell<=num.zero() { fail(w+".pxPerCell: must be > 0") }
+	let v = data.member(b,"vars")
+	if !j.nil(v) {
+		j.allow(v,w+".vars",["blizzard","kothScore","kothMax"])?
+		c.blizzard_var = data.text_in(v,"blizzard",c.blizzard_var)
+		c.koth_score_var = data.text_in(v,"kothScore",c.koth_score_var)
+		c.koth_max_var = data.text_in(v,"kothMax",c.koth_max_var)
+	}
+	_players(c,b,w)?
+	let bs = data.member(b,"bots")
+	if !j.nil(bs) {
+		if bs.kind!=data.LIST { fail(w+".bots: expected a list of slots") }
+		for x in bs.items { push(c.bot_slots,j.integer(x,0)?) }
+	}
+}
+
+fn load(ai,level:data.Node,r:rules.Rules) -> Config! {
+	let c = Config {profiles:{},default_profile:"normal",slot_profile:{},bot_slots:[],mode:0,mode_auto:true,
+		role_tags:[0,0,0,0],domination_tags:0,koth_tags:0,skills:[],px_per_cell:num.of(40),
+		blizzard_var:"blizzard",koth_score_var:"koth_{player}",koth_max_var:"koth_max",debuts:[],triggers:scripts.empty()}
+	for n in ["easy","normal","hard","expert","bishop","ashley"] { c.profiles[n] = profiles.builtin(n) }
+	let b = data.member(ai,"bw")
+	if !j.nil(b) { _rules(c,b,r)? }
+	let m = data.member(level,"ai")
+	if !j.nil(m) {
+		j.allow(m,"map ai",["profiles","players","debuts","triggers","difficulty"])?
+		if data.has_name(m,"profiles") { profiles.profiles(data.member(m,"profiles"),"map ai.profiles",c.profiles,r)? }
+		_players(c,m,"map ai")?
+		if data.has_name(m,"debuts") {
+			var levels:{str:int} = {}
+			for k in keys(c.profiles) { levels[k] = c.profiles[k].complexity }
+			c.debuts = scripts.debuts(data.member(m,"debuts"),"map ai.debuts",levels,r)?
+		}
+		if data.has_name(m,"triggers") { c.triggers = scripts.triggers(data.member(m,"triggers"),"map ai.triggers")? }
+	}
+	let players = data.member(level,"players")
+	if players.kind==data.LIST {
+		for i in 0..len(players.items) {
+			let bot = data.member(players.items[i],"bot")
+			if j.nil(bot) { continue }
+			let w = "map player "+str(i+1)+" bot"
+			let name = bot.kind==data.TEXT ? bot.text : data.text_in(bot,"difficulty",c.default_profile)
+			if bot.kind==data.OBJECT { j.allow(bot,w,["difficulty"])? }
+			c.slot_profile[i+1] = _name(c,w,name)?
+			push(c.bot_slots,i+1)
+		}
+	}
+	return c
+}

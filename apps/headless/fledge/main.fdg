@@ -1,0 +1,52 @@
+// Files and streams for apps/headless. The game module owns the match and playback.
+// GPU-TWIN and SIMD exempt for file access, environment and command dispatch.
+use cli
+use encoding
+use fs
+use game/headless_cli
+use game/twin_profile
+use time
+use terminal
+use game/actor_content
+use game/headless_build
+use game/standalone_templates
+use process
+use standalone_build
+
+if feature("interpreter") {
+	extern fn _close_live() = "nemi_script_close_live"
+}
+
+// The existing standard cli diagnostic writer preserves stderr without log prefixes.
+extern fn _stderr(text: str) = "fdg_cli_eprint"
+
+// The runtime uses a large block buffer for pipes. Deliver each console
+// line before the simulation can block on a checkpoint or another file.
+fn _stdout(line:str) {
+	print(line)
+	terminal.write("")
+}
+
+fn _read(file: str) -> [u8]! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return encoding.bytes(fs.read(file, 0, info.size)?)
+}
+
+fn _write(file: str, data: [u8]) -> bool {
+	if let _ = fs.write(file, str(data)) { return true }
+	return false
+}
+
+fn _append(path,text:str) {
+	if let _ = fs.append(path,text) {} else _ {}
+}
+
+fn main() {
+	let profiler = twin_profile.open(key=>process.env(key),()=>time.monotonic(),()=>time.now(),_append)
+	let reply = headless_cli.run_console(args(), fs.join(standalone_templates.folder(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none, process.env("NEMI_PLANET_HPA")??"", process.env("NEMI_VISION")??"", actor_content.disk(), line => _stderr(line),profiler,_stdout)
+	if feature("interpreter") { _close_live() }
+	if reply.out!="" { print(reply.out) }
+	if reply.error!="" { _stderr(reply.error+"\n") }
+	exit(reply.code)
+}

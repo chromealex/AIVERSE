@@ -9,12 +9,14 @@
 // What the rules remember between two steps lies in `scripts.state(g)` and, for one unit, in `scripts.data(g, unit)`: only that is saved,
 // goes into the checksum and comes back when time is turned back. A variable of a module does none of that.
 use game/ability_data
+use game/project_budget as budget
 use game/archive
 use game/command
 use game/components
 use game/digest
 use game/effects
 use game/events
+use game/fixed
 use game/game
 use game/game_core
 use game/game_state
@@ -26,6 +28,7 @@ use game/outside
 use game/pairs
 use game/pools
 use game/script_commands
+use game/script_event_names as catalog
 use game/sides
 use game/simulation
 use game/tables
@@ -55,10 +58,15 @@ struct Event {
 	cx: int // cell of the field
 	cz: int
 	text: str
+	has_text: bool // an explicitly empty chat or trigger message still sets text
 }
 
 // With what a function is called that the rules know by its name.
+enum CallKind { Action, Condition, Effect, Timer }
+
 struct Call {
+	kind: CallKind
+	payload: tables.Value // JSON arguments can be scalar or nil
 	player: int // whose trigger, ability or area
 	unit: pools.Entity // who set it off, who cast
 	target: pools.Entity
@@ -119,10 +127,13 @@ struct Said {
 }
 
 struct Scripts {
+	declared_user:bool // A declared chunk owns save state even when its source is missing.
 	handlers: [_Handler]
 	actions: {str: fn(game.Game, Call)}
 	conditions: {str: fn(game.Game, Call) -> bool}
 	orders: {str: fn(game.Game, Order) -> bool}
+	// Project handlers that need tick and sequence take the validated command.
+	native_orders: {str: fn(script_commands.ScriptCommandDef,command.Command) -> bool}
 	vetoes: {str: fn(game.Game, int, str) -> str?}
 	damage: (fn(game.Game, Blow) -> num.Num)?
 	may_order: (fn(game.Game, command.Command) -> str?)?
@@ -134,9 +145,22 @@ struct Scripts {
 	inside_hook: bool
 	effects: [_Pending]
 	said: [Said]
+	errors: long // lifetime of ScriptEngine, outside snapshots and checksums
+	missing_command_logged: bool
+	// Ephemeral work limits. Neither the save nor the checksum owns a VM counter.
+	script_limit,command_limit:long
+	budget_tick:long
+	shared_budget:budget.Budget
+	player_budgets:{int:budget.Budget}
+	active_command:budget.Budget?
 	listen: (fn(Said))? // a log on the screen
+	// ScriptEngine::enter and pushData track work until the next flush.
+	state_dirty:bool
+	data_dirty:[pools.Entity]
+	data_seen:[long] // indexed by live entity slot, generation + one or zero
 	// what is saved and goes into the checksum
 	state: tables.Table
+	deferred_state: str // canonical host bytes until the first state(g) call
 	data: pools.Pool[tables.Table]
 	started: bool
 	disabled: [int] // a flag for each handler: a save has them since handlers in Lua could fail
@@ -149,10 +173,33 @@ struct Scripts {
 
 fn scripts() -> Scripts {
 	return Scripts {
-		handlers: [], actions: {}, conditions: {}, orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
-		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], listen: none, state: tables.table(),
+		declared_user:false,
+		script_limit:1000000, command_limit:200000, budget_tick:-1,
+		shared_budget:budget.Budget {remaining:0}, player_budgets:{}, active_command:none,
+		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
+		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], errors: 0, missing_command_logged: false, listen: none, state_dirty:false, data_dirty:[], data_seen:[], state: tables.table(), deferred_state:"",
 		data: pools.pool(() => tables.table()), started: false, disabled: [], unknown: [], inside: [], timers: [], next_seq: 0, ready: []
 	}
+}
+
+// ScriptEngine::enter resets the counters lazily. Commands own a separate
+// allowance per player, including callbacks invoked by the command itself.
+fn allowance(g:game.Game,s:Scripts) -> budget.Budget {
+	if s.budget_tick!=g.tick {
+		s.budget_tick=g.tick
+		s.shared_budget.remaining=s.script_limit
+		if len(s.player_budgets)>0 { s.player_budgets={} }
+	}
+	if let b=s.active_command { return b }
+	return s.shared_budget
+}
+
+fn command_allowance(g:game.Game,s:Scripts,player:int) -> budget.Budget {
+	allowance(g,s)
+	if !has(s.player_budgets,player) {
+		s.player_budgets[player]=budget.Budget {remaining:s.command_limit}
+	}
+	return s.player_budgets[player]
 }
 
 // --- what a file of rules registers
@@ -202,8 +249,13 @@ fn on_field_threshold(s: Scripts, field: str, value: num.Num, fall: bool, does: 
 // Functions that rules, triggers, abilities and `after` call by name.
 fn action(s: Scripts, name: str, does: fn(game.Game, Call)) { s.actions[name] = does }
 fn condition(s: Scripts, name: str, holds: fn(game.Game, Call) -> bool) { s.conditions[name] = holds }
-// The function of a command ("fn", "on_command" where the rules name none; "native" the same way): false refuses, then nothing is paid.
+// A command names a function via "fn", defaulting to "on_command". False refuses payment.
 fn on_order(s: Scripts, name: str, takes: fn(game.Game, Order) -> bool) { s.orders[name] = takes }
+// A native module may also consume the decoded order. Its name never
+// participates in script function lookup, even if a script uses the same name.
+fn on_native_order(s: Scripts, name: str, takes: fn(Order) -> bool) {
+	s.native_orders[name] = (d,c) => takes(order_of(d,c))
+}
 // A question of a mechanic: a text refuses, none allows. Every veto below answers so; a text that is not empty is shown to the player.
 fn veto(s: Scripts, name: str, why: fn(game.Game, int, str) -> str?) { s.vetoes[name] = why }
 
@@ -230,17 +282,48 @@ fn of(g: game.Game) -> Scripts? {
 	return none
 }
 fn _of(g: game.Game) -> Scripts = pairs.the(of(g))
-fn state(g: game.Game) -> tables.Table = _of(g).state
+// Short native loans frequently finish without a callback touching state.
+// Discard the previous loan's table and pass untouched bytes back verbatim.
+fn defer_state(s:Scripts,blob:str) {
+	if s.deferred_state=="" { s.state = tables.table() }
+	s.deferred_state = blob
+	s.state_dirty = false
+}
+
+fn state_bytes(s:Scripts) -> str {
+	if s.deferred_state!="" { return s.deferred_state }
+	return tables.as_bytes(s.state)
+}
+
+fn state(g: game.Game) -> tables.Table {
+	let s = _of(g)
+	if s.deferred_state!="" {
+		s.state = tables.table_of(s.deferred_state)
+		s.deferred_state = ""
+	}
+	return s.state
+}
 
 // The table of a unit, made when it is first asked for.
 fn data(g: game.Game, e: pools.Entity) -> tables.Table {
-	let p = _of(g).data
-	if let t = pools.find(p, e) { return t }
-	return pools.alive(g.living, e) ? pools.place(p, e, tables.table()) : tables.table()
+	let s = _of(g)
+	if !pools.alive(g.living,e) { return tables.table() }
+	if pairs.the(g.core.script).user {
+		let slot = int(e.index)
+		while len(s.data_seen)<=slot { push(s.data_seen,0) }
+		let mark = long(e.gen)+1
+		if s.data_seen[slot]!=mark {
+			s.data_seen[slot] = mark
+			push(s.data_dirty,e)
+		}
+	}
+	if let t = pools.find(s.data,e) { return t }
+	return pools.place(s.data,e,tables.table())
 }
 fn has_data(g: game.Game, e: pools.Entity, key: str) -> bool {
+	if !pools.alive(g.living,e) { return false }
 	if let s = of(g) {
-		if let t = pools.find(s.data, e) { return tables.holds(t, key) }
+		if let t = pools.find(s.data, e) { return tables.holds(t, tables.lookup_name(key)) }
 	}
 	return false
 }
@@ -249,21 +332,30 @@ fn clear_data(g: game.Game, e: pools.Entity) { pools.drop(_of(g).data, e) }
 // The action `name` after some seconds, at least a tick from now. It survives a save.
 fn after(g: game.Game, seconds: num.Num, name: str, arg: tables.Value) {
 	let s = _of(g)
-	let t = Timer { tick: g.tick+max(1, num.cut(num.times(seconds, g.tick_rate))), seq: s.next_seq, name, arg: str(tables.bytes(arg)) }
-	s.next_seq += 1
+	var encoded = ""
+	if !tables.is_nothing(arg) {
+		if let bytes = tables.strict_bytes(arg) { encoded = bytes }
+		else why { mistake(g,"after: argument can't be stored: "+why); return }
+	}
+	let delay = max(1, num.cut(num.times(seconds, g.tick_rate)))
+	let t = Timer { tick: (g.tick+delay)&4294967295, seq: s.next_seq, name, arg: encoded }
+	s.next_seq = (s.next_seq+1)&4294967295
 	var i = 0
-	while i<len(s.timers)&&s.timers[i].tick<=t.tick { i += 1 }
+	while i<len(s.timers)&&(s.timers[i].tick<t.tick||(s.timers[i].tick==t.tick&&s.timers[i].seq<=t.seq)) { i += 1 }
 	pairs.put_in(s.timers, i, [t])
 }
 
 fn say(g: game.Game, text: str) { _say(_of(g), false, g.tick, text) }
-fn mistake(g: game.Game, text: str) { if let s = of(g) { wrong(s, g.tick, text) } }
-// Said once: the same mistake comes every tick.
+fn mistake(g: game.Game, text: str) { if let s = of(g) { _say(s, true, g.tick, text) } }
+// Explicit one-off diagnostics. Runtime errors reach logLine even with identical text.
 fn wrong(s: Scripts, tick: long, text: str) {
 	if all(s.said, x => !x.wrong||x.text!=text) { _say(s, true, tick, text) }
 }
 fn _say(s: Scripts, wrong: bool, tick: long, text: str) {
+	if wrong { s.errors += 1 }
 	let x = Said { wrong, tick, text }
+	// ScriptEngine::Impl::logLine evicts before insertion at size > 500.
+	if len(s.said)>500 { remove(s.said,0) }
 	push(s.said, x)
 	if let f = s.listen { f(x) }
 }
@@ -272,86 +364,24 @@ fn has_function(s: Scripts, name: str) -> bool = has(s.actions, name)||has(s.con
 
 // --- events by name
 
-struct _Name {
-	type_: int
-	name: str
-}
-const _TRIGGER_FIRED = 54
-fn _names() -> [_Name] = [
-	_Name { type_: components.EV_SPAWNED, name: "spawned" }, _Name { type_: components.EV_DIED, name: "unit_died" },
-	_Name { type_: components.EV_ATTACK, name: "attack" }, _Name { type_: components.EV_HIT, name: "damage" },
-	_Name { type_: components.EV_TRAIN_STARTED, name: "train_started" }, _Name { type_: components.EV_TRAIN_DONE, name: "trained" },
-	_Name { type_: components.EV_BUILD_PLACED, name: "build_placed" }, _Name { type_: components.EV_BUILD_DONE, name: "built" },
-	_Name { type_: components.EV_GATHERED, name: "gathered" }, _Name { type_: components.EV_CAPTURED, name: "captured" },
-	_Name { type_: components.EV_PLAYER_DEFEATED, name: "player_defeated" }, _Name { type_: components.EV_NOT_ENOUGH, name: "not_enough" },
-	_Name { type_: components.EV_RESEARCHED, name: "researched" }, _Name { type_: components.EV_LEVEL_UP, name: "level_up" },
-	_Name { type_: components.EV_ABILITY, name: "ability" }, _Name { type_: components.EV_MISS, name: "miss" },
-	_Name { type_: components.EV_READY_TO_PLACE, name: "ready_to_place" }, _Name { type_: components.EV_SOLD, name: "sold" },
-	_Name { type_: components.EV_REGION_CLAIMED, name: "region_claimed" }, _Name { type_: components.EV_WAVE, name: "wave" },
-	_Name { type_: components.EV_LOW_POWER, name: "low_power" }, _Name { type_: components.EV_PLAYER_LEFT, name: "player_left" },
-	_Name { type_: components.EV_CHAT, name: "chat" }, _Name { type_: components.EV_UPGRADED, name: "upgraded" },
-	_Name { type_: components.EV_MESSAGE, name: "message" }, _Name { type_: components.EV_DUG, name: "dug" },
-	_Name { type_: components.EV_TERRITORY, name: "territory" }, _Name { type_: components.EV_ROOM_PAINTED, name: "room_painted" },
-	_Name { type_: components.EV_RECRUITED, name: "recruited" }, _Name { type_: components.EV_CREATURE_LEFT, name: "creature_left" },
-	_Name { type_: components.EV_PICKED_UP, name: "picked_up" }, _Name { type_: components.EV_DROPPED, name: "dropped" },
-	_Name { type_: components.EV_SLAPPED, name: "slapped" }, _Name { type_: components.EV_POSSESSED, name: "possessed" },
-	_Name { type_: components.EV_CAMPAIGN_FIGHT_END, name: "campaign_fight_end" }, _Name { type_: components.EV_CAMPAIGN_WOUND, name: "campaign_wound" },
-	_Name { type_: components.EV_PAYDAY, name: "payday" }, _Name { type_: components.EV_PLAYER_ABILITY, name: "player_ability" },
-	_Name { type_: components.EV_PRODUCED, name: "produced" }, _Name { type_: components.EV_DELIVERED, name: "delivered" },
-	_Name { type_: components.EV_ROAD_BUILT, name: "road_built" }, _Name { type_: components.EV_LANES_CHANGED, name: "lanes_changed" },
-	_Name { type_: components.EV_STATUS_START, name: "status_start" }, _Name { type_: components.EV_STATUS_END, name: "status_end" },
-	_Name { type_: components.EV_AREA_START, name: "area_start" }, _Name { type_: components.EV_AREA_TRIGGER, name: "area_trigger" },
-	_Name { type_: components.EV_AREA_END, name: "area_end" }, _Name { type_: components.EV_PROJECTILE_LAUNCH, name: "projectile_launch" },
-	_Name { type_: components.EV_IMPACT, name: "impact" }, _Name { type_: components.EV_CHAIN_JUMP, name: "chain_jump" },
-	_Name { type_: components.EV_CAST_START, name: "cast_start" }, _Name { type_: components.EV_CHANNEL_START, name: "channel_start" },
-	_Name { type_: components.EV_CHANNEL_END, name: "channel_end" }, _Name { type_: components.EV_ALERT, name: "alert" },
-	_Name { type_: components.EV_GARRISON_CHANGED, name: "garrison_changed" }, _Name { type_: components.EV_TRANSIT_START, name: "transit_start" },
-	_Name { type_: components.EV_TRANSIT_END, name: "transit_end" }, _Name { type_: _TRIGGER_FIRED, name: "trigger_fired" },
-	_Name { type_: components.EV_LOADED, name: "loaded" }, _Name { type_: components.EV_UNLOADED, name: "unloaded" },
-	_Name { type_: components.EV_CYCLE_PHASE, name: "cycle_phase" }, _Name { type_: components.EV_TRADED, name: "traded" },
-	_Name { type_: components.EV_DIPLOMACY, name: "diplomacy" }, _Name { type_: components.EV_ITEM, name: "item" },
-	_Name { type_: components.EV_MERGED, name: "merged" }, _Name { type_: components.EV_OBJECTIVE, name: "objective" },
-	_Name { type_: components.EV_DIALOG, name: "dialog" }, _Name { type_: components.EV_CAMERA, name: "camera" },
-	_Name { type_: components.EV_MISSION_END, name: "mission_end" }, _Name { type_: components.EV_LEARNED, name: "learned" },
-	_Name { type_: components.EV_CREW_KILLED, name: "crew_killed" }, _Name { type_: components.EV_CREWED, name: "crewed" },
-	_Name { type_: components.EV_INFECTED, name: "infected" }, _Name { type_: components.EV_SUBMERGED, name: "submerged" },
-	_Name { type_: components.EV_TRAP_FIRED, name: "trap_fired" }, _Name { type_: components.EV_GROUP_TELEPORT, name: "group_teleport" },
-	_Name { type_: components.EV_PAVED, name: "paved" }, _Name { type_: components.EV_MORALE, name: "morale" }, _Name { type_: components.EV_TURN, name: "turn" },
-	_Name { type_: components.EV_RAID_PHASE, name: "raid_phase" }, _Name { type_: components.EV_RAID_POINT, name: "raid_point" },
-	_Name { type_: components.EV_RAID_CHANNEL, name: "raid_channel" }, _Name { type_: components.EV_RAID_EXTRACTED, name: "raid_extracted" },
-	_Name { type_: components.EV_RAID_LOOT, name: "raid_loot" }, _Name { type_: components.EV_RAID_INTERACT, name: "raid_interact" },
-	_Name { type_: components.EV_RAID_OBJECTIVE, name: "raid_objective" }, _Name { type_: components.EV_RAID_PLAYER, name: "raid_player" },
-	_Name { type_: components.EV_PROG_XP, name: "progression_xp" }, _Name { type_: components.EV_PROG_LEVEL, name: "progression_level" },
-	_Name { type_: components.EV_PROG_OFFER, name: "progression_offer" }, _Name { type_: components.EV_PROG_PERK, name: "progression_perk" },
-	_Name { type_: components.EV_PROG_RECRUIT, name: "progression_recruit" }, _Name { type_: components.EV_PROG_ORB, name: "progression_orb" },
-	_Name { type_: components.EV_PROG_SUMMON, name: "progression_summon" }, _Name { type_: components.EV_BOSS_ENGAGED, name: "boss_engaged" },
-	_Name { type_: components.EV_BOSS_PHASE, name: "boss_phase" }, _Name { type_: components.EV_BOSS_ENRAGED, name: "boss_enraged" },
-	_Name { type_: components.EV_BOSS_ADDS, name: "boss_adds" }, _Name { type_: components.EV_BOSS_DEFEATED, name: "boss_defeated" },
-	_Name { type_: components.EV_BOSS_WINDOW, name: "boss_window" }, _Name { type_: components.EV_TELEGRAPH_START, name: "telegraph_start" },
-	_Name { type_: components.EV_TELEGRAPH_STRIKE, name: "telegraph_strike" }, _Name { type_: components.EV_TELEGRAPH_END, name: "telegraph_end" },
-	_Name { type_: components.EV_ATTACK_RELEASED, name: "attack_release" }, _Name { type_: components.EV_ATTACK_WINDUP, name: "attack_start" },
-	_Name { type_: components.EV_ATTACK_CANCELLED, name: "attack_cancelled" }, _Name { type_: components.EV_ATTACK_RECOVERY_END, name: "attack_recovery_end" },
-	_Name { type_: components.EV_BOUNTY, name: "bounty" }, _Name { type_: components.EV_REMOVED, name: "removed" }
-]
-
 // Events that say more than `Any` does: these come first, whatever the order in which handlers were registered.
-fn _first_names() -> [_Name] = [
-	_Name { type_: components.EV_DIED, name: "unit_died" }, _Name { type_: components.EV_SPAWNED, name: "spawned" },
-	_Name { type_: components.EV_BUILD_DONE, name: "built" }, _Name { type_: components.EV_TRAIN_DONE, name: "trained" },
-	_Name { type_: components.EV_RESEARCHED, name: "researched" }, _Name { type_: components.EV_CAPTURED, name: "captured" },
-	_Name { type_: components.EV_PLAYER_DEFEATED, name: "player_defeated" }, _Name { type_: components.EV_ABILITY, name: "ability" },
-	_Name { type_: components.EV_HIT, name: "damage" }, _Name { type_: components.EV_LEVEL_UP, name: "level_up" },
-	_Name { type_: components.EV_UPGRADED, name: "upgraded" }
+fn _first_names() -> [catalog.Name] = [
+	catalog.Name { type_: components.EV_DIED, name: "unit_died" }, catalog.Name { type_: components.EV_SPAWNED, name: "spawned" },
+	catalog.Name { type_: components.EV_BUILD_DONE, name: "built" }, catalog.Name { type_: components.EV_TRAIN_DONE, name: "trained" },
+	catalog.Name { type_: components.EV_RESEARCHED, name: "researched" }, catalog.Name { type_: components.EV_CAPTURED, name: "captured" },
+	catalog.Name { type_: components.EV_PLAYER_DEFEATED, name: "player_defeated" }, catalog.Name { type_: components.EV_ABILITY, name: "ability" },
+	catalog.Name { type_: components.EV_HIT, name: "damage" }, catalog.Name { type_: components.EV_LEVEL_UP, name: "level_up" },
+	catalog.Name { type_: components.EV_UPGRADED, name: "upgraded" }
 ]
 
-fn _type_in(all: [_Name], name: str) -> int {
+fn _type_in(all: [catalog.Name], name: str) -> int {
 	for n in all { if n.name==name { return n.type_ } }
 	return -1
 }
 fn _named(name: str) -> int = _type_in(_first_names(), name)
-fn event_type(name: str) -> int = _type_in(_names(), name)
+fn event_type(name: str) -> int = _type_in(catalog.entries(), name)
 fn event_name(type_: int) -> str {
-	for n in _names() { if n.type_==type_ { return n.name } }
+	for n in catalog.entries() { if n.type_==type_ { return n.name } }
 	return "event"
 }
 
@@ -359,7 +389,7 @@ fn _event(g: game.Game, name: str) -> Event {
 	return Event {
 		name, type_: -1, player: 0, tick: g.tick, at: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, unit: pools.nobody(), other: pools.nobody(),
 		value: 0, amount: num.zero(), owner: 0, other_owner: -1, kind: "", resource: "", critical: false, surrendered: false, area: "", field: "",
-		cx: -1, cz: -1, text: ""
+		cx: -1, cz: -1, text: "", has_text: false
 	}
 }
 
@@ -404,10 +434,10 @@ fn event_of(g: game.Game, ev: simulation.SimEvent) -> Event {
 	} else if t==components.EV_PLAYER_LEFT {
 		e.kind = n==0 ? "empty" : n==1 ? "human" : "computer"
 	} else if t==components.EV_CHAT {
-		if let m = ev.message { e.text = m.text }
+		if let m = ev.message { e.text = m.text; e.has_text = true }
 	} else if t==components.EV_MESSAGE {
 		let all = game_state.trigger_state(g).messages
-		if n>=0&&n<len(all) { e.text = all[int(n)] }
+		if n>=0&&n<len(all) { e.text = all[int(n)]; e.has_text = true }
 	}
 	return e
 }
@@ -415,7 +445,51 @@ fn event_of(g: game.Game, ev: simulation.SimEvent) -> Event {
 // --- a match
 
 // After the setup of the match: areas and fields are there. A mistake in the rules is said, and the handler stays silent.
-fn begin(g: game.Game, s: Scripts) {
+// Like ScriptEngine.cpp, report once per dirty table in access order.
+// Repeated callback entries can report the same path again. Diagnostics
+// are transient, outside the serialized state and hash.
+fn _clean(s:Scripts) {
+	s.state_dirty = false
+	for e in s.data_dirty { s.data_seen[int(e.index)] = 0 }
+	pairs.clear(s.data_dirty)
+}
+
+fn restored(g:game.Game) {
+	if let s = of(g) { _clean(s) }
+}
+
+fn flush(g:game.Game) {
+	if let s = of(g) {
+		if !pairs.the(g.core.script).user { return }
+		if s.state_dirty&&s.deferred_state=="" {
+			let path = tables.omission(s.state)
+			if path!="" {
+				_say(s,true,g.tick,"state"+path+" can't be kept in state (integers, fx, strings, booleans, tables with integer/string keys only): left out of the saved state")
+			}
+		}
+		for e in s.data_dirty {
+			if !pools.alive(g.living,e) { continue }
+			if let t = pools.find(s.data,e) {
+				let path = tables.omission(t)
+				if path!="" { _say(s,true,g.tick,"game.data"+path+" can't be stored (left out)") }
+			}
+		}
+		_clean(s)
+	}
+}
+
+fn bind_handlers(g: game.Game, s: Scripts) { _bind(g,s,false) }
+
+// A borrowed match can already contain the hooks of an earlier session.
+// On refresh the host replaces the field configuration, not the handlers.
+fn bind_host(g:game.Game,s:Scripts,refresh:bool) {
+	if !refresh { _bind(g,s,true); return }
+	for h in s.handlers {
+		if h.when==When.Threshold { h.index = _threshold(g,h,true) }
+	}
+}
+
+fn _bind(g:game.Game,s:Scripts,reuse:bool) {
 	let known = game_core.trigger_set(g)
 	for h in s.handlers {
 		if h.when==When.Every { h.period = max(1, num.cut(num.times(h.value, g.tick_rate))) }
@@ -423,25 +497,38 @@ fn begin(g: game.Game, s: Scripts) {
 			h.index = triggers.find_area(known, h.area)
 			if h.index<0 { wrong(s, g.tick, "on_enter, on_leave: unknown area '"+h.area+"' (map \"areas\")") }
 		}
-		if h.when==When.Threshold { h.index = _threshold(g, h) }
+		if h.when==When.Threshold { h.index = _threshold(g, h, reuse) }
 		if h.when==When.Threshold&&h.index<0 { wrong(s, g.tick, "on_field_threshold: unknown field '"+h.field+"'") }
 		push(s.disabled, 0)
 		push(s.inside, [])
 	}
+}
+
+fn begin(g: game.Game, s: Scripts) {
+	bind_handlers(g, s)
 	let r = pairs.the(g.core.rules)
 	for list in r.payloads {
 		for e in list {
 			if e.kind==ability_data.EffectKind.Script&&!has(s.actions, e.script_fn) { wrong(s, g.tick, "effect 'script': no action '"+e.script_fn+"'") }
 		}
 	}
-	for c in s.commands { if !has(s.orders, _function(c)) { wrong(s, g.tick, "command '"+c.id+"': no function "+_function(c)) } }
+	s.state_dirty = true
+	flush(g)
 }
-fn _function(c: script_commands.ScriptCommandDef) -> str = c.native=="" ? c.fn_ : c.native
 
-fn _threshold(g: game.Game, h: _Handler) -> int {
+fn _threshold(g: game.Game, h: _Handler, reuse:bool) -> int {
 	if let d = grid_fields.grid_fields_data(g) {
 		let f = grid_fields.grid_field_find(d, h.field)
-		if f>=0 { return grid_fields.grid_field_add_hook(g, f, outside.grid_field_data_raw(d.defs[f], h.value), h.fall) }
+		if f>=0 {
+			let raw = outside.grid_field_data_raw(d.defs[f], h.value)
+			if reuse {
+				for i in d.hooks_of[f] {
+					let hook = d.hooks[i]
+					if hook.field==f&&hook.value_==raw&&hook.fall==h.fall { return i }
+				}
+			}
+			return grid_fields.grid_field_add_hook(g,f,raw,h.fall)
+		}
 	}
 	return -1
 }
@@ -454,6 +541,7 @@ fn _do(g: game.Game, h: _Handler, e: Event) {
 
 // A step: the start of the match, timers, handlers of time, events of the step, areas, fields, effects of abilities.
 fn tick(g: game.Game, s: Scripts) {
+	s.state_dirty = true
 	let many = len(s.handlers)
 	if !s.started {
 		s.started = true
@@ -463,8 +551,9 @@ fn tick(g: game.Game, s: Scripts) {
 		let t = s.timers[0]
 		remove(s.timers, 0)
 		let c = new_call(g)
+		c.kind = CallKind.Timer
 		c.arg = t.arg=="" ? tables.Nothing : _value(t.arg)
-		c.args = tables.table_of(t.arg)
+		match c.arg { Group(t_) => c.args=t_, _ => {} }
 		run(g, s, t.name, c)
 	}
 	if g.tick>0 {
@@ -582,40 +671,46 @@ fn _crossings(g: game.Game, s: Scripts) {
 
 fn new_call(g: game.Game) -> Call {
 	return Call {
+		kind:CallKind.Action, payload:tables.Nothing,
 		player: 0, unit: pools.nobody(), target: pools.nobody(), at: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, tick: g.tick, trigger: "",
 		args: tables.table(), arg: tables.Nothing, scale: num.one(), source_type: "", targets: []
 	}
 }
 fn call_with(g: game.Game, args: json_tree.Tree, player: int, unit: pools.Entity, at: vec.V3, trigger: str) -> Call {
 	let c = new_call(g)
-	c.args = _args(args)
+	_args(g,c,args)
 	c.player = player
 	c.unit = pools.alive(g.living, unit) ? unit : pools.nobody()
 	c.at = at
 	c.trigger = trigger
 	return c
 }
-fn _args(j: json_tree.Tree) -> tables.Table = match tables.of_json(j) {
-	Group(t) => t
-	_ => tables.table()
+fn _args(g:game.Game,c:Call,j:json_tree.Tree) {
+	if let v = tables.push_json(j) {
+		c.payload = v
+		match v { Group(t) => c.args=t, _ => {} }
+	} else why { mistake(g,why) }
 }
 
 fn _unknown(s: Scripts, name: str, tick: long) {
 	if has_value(s.unknown, name) { return }
 	push(s.unknown, name)
 	sort(s.unknown)
-	wrong(s, tick, "no function '"+name+"' in the rules of the game")
+	_say(s, true, tick, "script function '"+name+"' is not defined")
 }
 fn has_value(list: [str], name: str) -> bool = any(list, x => x==name)
 
 fn run(g: game.Game, s: Scripts, name: str, c: Call) {
 	if has(s.actions, name) {
+		s.state_dirty = true
 		let f = s.actions[name]
 		f(g, c)
 	} else { _unknown(s, name, g.tick) }
 }
 fn holds(g: game.Game, s: Scripts, name: str, c: Call) -> bool {
 	if has(s.conditions, name) {
+		s.state_dirty = true
+		c.kind = CallKind.Condition
 		let f = s.conditions[name]
 		return f(g, c)
 	}
@@ -627,13 +722,14 @@ fn holds(g: game.Game, s: Scripts, name: str, c: Call) -> bool {
 fn queue_effect(g: game.Game, s: Scripts, name: str, args: json_tree.Tree, ctx: game_state.EffectCtx, targets: [pools.Entity]) {
 	let c = new_call(g)
 	let types = pairs.the(g.core.rules).types
+	c.kind = CallKind.Effect
 	c.player = ctx.owner
 	c.unit = ctx.caster
 	c.target = ctx.target_
 	c.at = ctx.point
-	c.args = _args(args)
+	_args(g,c,args)
 	c.scale = ctx.scale
-	c.source_type = ctx.source_type<len(types) ? types[ctx.source_type].id : ""
+	c.source_type = ctx.source_type>=0&&ctx.source_type<len(types) ? types[ctx.source_type].id : ""
 	c.targets = targets
 	push(s.effects, _Pending { name, call: c })
 }
@@ -643,20 +739,24 @@ fn queue_effect(g: game.Game, s: Scripts, name: str, args: json_tree.Tree, ctx: 
 // What a rule does that is asked asks nothing itself.
 fn _ask[T](s: Scripts, other: T, question: fn() -> T) -> T {
 	if s.inside_hook { return other }
+	s.state_dirty = true
 	s.inside_hook = true
 	let x = question()
 	s.inside_hook = false
 	return x
 }
 
+fn refusal_message(g:game.Game,player:int,text:str) {
+	if player<=0 { return }
+	let list=game_state.trigger_state(g).messages
+	let i=pairs.place(list,text)
+	if i==len(list) { push(list,text) }
+	events.emit(g,simulation.sim_event_with3(components.EV_MESSAGE,player,pools.nobody(),pools.nobody(),i))
+}
+
 fn _allowed(g: game.Game, player: int, why: str?) -> bool {
 	if let text = why {
-		if text!=""&&player>0 {
-			let list = game_state.trigger_state(g).messages
-			let i = pairs.place(list, text)
-			if i==len(list) { push(list, text) }
-			events.emit(g, simulation.sim_event_with3(components.EV_MESSAGE, player, pools.nobody(), pools.nobody(), i))
-		}
+		if text!="" { refusal_message(g,player,text) }
 		return false
 	}
 	return true
@@ -701,8 +801,10 @@ fn may(g: game.Game, s: Scripts, name: str, player: int, arg: str) -> bool {
 // Seconds until a player may give a command again.
 fn cooldown(g: game.Game, player, index: int) -> num.Num {
 	if let s = of(g) {
-		if player<1||player>len(s.ready)||index<0||index>=len(s.commands) { return num.zero() }
-		let at = s.ready[player-1][index]
+		if player<1||player>len(s.ready)||player>=sides.slots(g)||g.tick_rate==0||index<0||index>=len(s.commands) { return num.zero() }
+		let row = s.ready[player-1]
+		if index>=len(row) { return num.zero() }
+		let at = row[index]
 		if at>g.tick { return num.ratio(at-g.tick, g.tick_rate) }
 	}
 	return num.zero()
@@ -754,28 +856,36 @@ fn valid(g: game.Game, d: script_commands.ScriptCommandDef, c: command.Command) 
 	return !d.need_units||len(keep)>0
 }
 
+fn new_order(player:int, id:str, units:[pools.Entity]) -> Order =
+	Order { player, id, units, args: tables.table() }
+
+// Both hosts have already validated the argument slots and enum indices.
+fn order_arg(o:Order, name:str, kind:script_commands.ArgKind, values:[str], v,z:long) {
+	if kind==script_commands.ArgKind.Enum {
+		tables.set_text(o.args, name, values[int(v)])
+	} else if kind==script_commands.ArgKind.Bool {
+		tables.set_flag(o.args, name, v!=0)
+	} else if kind==script_commands.ArgKind.Point {
+		tables.put(o.args, name, tables.point(num.from_steps(v), num.from_steps(z)))
+	} else {
+		tables.set_whole(o.args, name, v)
+	}
+}
+
 fn order_of(d: script_commands.ScriptCommandDef, c: command.Command) -> Order {
-	let o = Order { player: c.player, id: d.id, units: c.units, args: tables.table() }
+	let o = new_order(c.player, d.id, c.units)
 	var k = 0
 	for a in d.args_ {
-		let v = c.args_[k]
-		if a.kind==script_commands.ArgKind.Enum {
-			tables.set_text(o.args, a.name, a.values[int(v)])
-		} else if a.kind==script_commands.ArgKind.Bool {
-			tables.set_flag(o.args, a.name, v!=0)
-		} else if a.kind==script_commands.ArgKind.Point {
-			tables.put(o.args, a.name, tables.point(num.from_steps(v), num.from_steps(c.args_[k+1])))
-		} else {
-			tables.set_whole(o.args, a.name, v)
-		}
-		k += script_commands.slots(a)
+		let width = script_commands.slots(a)
+		order_arg(o, a.name, a.kind, a.values, c.args_[k], width==2 ? c.args_[k+1] : 0)
+		k += width
 	}
 	return o
 }
 
 // What is wrong with a command is not said: it may come from another machine.
 fn give(g: game.Game, s: Scripts, from: command.Command) {
-	if from.param<0||from.param>=len(s.commands)||from.player==0||from.player>=sides.slots(g) { return }
+	if from.param<0||from.param>=len(s.commands)||from.player<=0||from.player>=sides.sides_of(g,g.player_economy) { return }
 	let i = int(from.param)
 	let d = s.commands[i]
 	let c = command.clone_command(from)
@@ -783,27 +893,43 @@ fn give(g: game.Game, s: Scripts, from: command.Command) {
 	if len(s.ready)>0&&s.ready[c.player-1][i]>g.tick { return }
 	let stock = sides.of(g, g.player_economy, c.player).stock
 	for p in d.cost { if p.a>=len(stock)||stock[p.a]<p.b { return } }
-	let name = _function(d)
-	if !has(s.orders, name) {
-		wrong(s, g.tick, "command '"+d.id+"': no function "+name)
-		return
+	if d.native!="" {
+		// NativeModule::scriptCommand defaults to refusal.
+		if !has(s.native_orders,d.native) { return }
+		let dispatch = s.native_orders[d.native]
+		if !dispatch(d,c) { return }
+	} else {
+		// ScriptEngine::enter precedes even a failed global lookup.
+		s.state_dirty = true
+		let name = d.fn_
+		if !has(s.orders, name) {
+			if !s.missing_command_logged {
+				s.missing_command_logged = true
+				_say(s,true,g.tick,"script command '"+d.id+"': no function "+name)
+			}
+			return
+		}
+		let takes = s.orders[name]
+		if !takes(g, order_of(d, c)) { return }
 	}
-	let takes = s.orders[name]
-	if !takes(g, order_of(d, c)) { return }
 	let paid = sides.of(g, g.player_economy, c.player).stock
 	for p in d.cost { paid[p.a] = paid[p.a]-p.b }
 	if d.cooldown<=num.zero() { return }
 	if len(s.ready)==0 {
 		for _ in 1..sides.slots(g) { push(s.ready, array(len(s.commands), long(0))) }
 	}
-	s.ready[c.player-1][i] = g.tick+max(1, num.ceiled(num.times(d.cooldown, g.tick_rate)))
+	// ScriptEngine::payScriptCommand rounds the product to Q16 in both
+	// modes. Round up from one step to avoid overflow near the Q16 limit.
+	let steps = num.steps(num.times(d.cooldown, g.tick_rate))
+	let ticks = 1+(max(1, steps)-1)/fixed.Q16_ONE
+	s.ready[c.player-1][i] = (g.tick+ticks)&4294967295
 }
 
 // --- checksum and save, as they were with handlers in Lua
 
 fn hash(h: digest.Hasher, s: Scripts, user: bool) {
 	if user {
-		digest.text(h, tables.as_bytes(s.state))
+		digest.text(h, state_bytes(s))
 		digest.narrow(h, s.started ? 1 : 0)
 		for d in s.disabled { digest.narrow(h, d) }
 		for n in s.unknown { digest.text(h, n) }
@@ -849,6 +975,7 @@ fn _list[T](a: archive.Archive, list: [T], least: int, blank: fn() -> T, each: f
 
 // A game without scripts of its own saves only when its commands may be given again, and since version 19.
 fn io(a: archive.Archive, s: Scripts, seats: int, own: bool) {
+	if !a.writing { s.budget_tick=-1 }
 	if !own {
 		if a.format_version<19||a.native_timers==2 {
 			if !a.writing { s.ready = [] }
@@ -858,8 +985,11 @@ fn io(a: archive.Archive, s: Scripts, seats: int, own: bool) {
 		_io_ready(a, s, seats)
 		return
 	}
-	let bytes = archive.text(a, a.writing ? tables.as_bytes(s.state) : "")
-	if !a.writing { s.state = tables.table_of(bytes) }
+	let bytes = archive.text(a, a.writing ? state_bytes(s) : "")
+	if !a.writing {
+		if s.deferred_state!="" { defer_state(s,bytes) }
+		else { tables.restore(s.state,tables.table_of(bytes)) }
+	}
 	s.started = archive.flag(a, s.started)
 	s.disabled = _list(a, s.disabled, 1, () => 0, x => archive.small(a, x, 1))
 	s.unknown = _list(a, s.unknown, 8, () => "", x => archive.text(a, x))
@@ -887,17 +1017,34 @@ fn _io_timer(a: archive.Archive, t: Timer) -> Timer {
 // One row more than there are seats: the first one is of no player.
 fn _io_ready(a: archive.Archive, s: Scripts, seats: int) {
 	let many = len(s.commands)
-	let n = archive.count(a, len(s.ready)==0 ? 0 : (seats+1)*many, 4)
+	let rows = len(s.ready)
+	// Save.cpp ioCooldowns: once present there is one complete row per
+	// permanent seat, even for players no longer alive.
+	if a.writing&&rows!=0&&(rows!=seats||many==0) {
+		archive.fail(a)
+		return
+	}
+	let n = archive.count(a, rows==0 ? 0 : (seats+1)*many, 4)
 	if !a.ok||n!=0&&n!=(seats+1)*many {
 		archive.fail(a)
 		return
 	}
 	if !a.writing { s.ready = [] }
 	if n==0 { return }
-	for _ in 0..many { if archive.half(a, 0)!=0 { archive.fail(a) } }
+	for _ in 0..many {
+		if archive.half(a,0)!=0||!a.ok { archive.fail(a); return }
+	}
 	for p in 0..seats {
-		if !a.writing { push(s.ready, array(many, long(0))) }
-		for i in 0..many { s.ready[p][i] = archive.half(a, s.ready[p][i]) }
+		if a.writing {
+			let row=s.ready[p]
+			if len(row)!=many { archive.fail(a); return }
+			for t in row { archive.half(a,t) }
+		} else {
+			let row:[long]=array(many,0)
+			for i in 0..many { row[i]=archive.half(a,0) }
+			if !a.ok { return }
+			push(s.ready,row)
+		}
 	}
 }
 
@@ -912,6 +1059,8 @@ fn io_data(g: game.Game, a: archive.Archive, s: Scripts) {
 		}
 		return
 	}
+	let previous:{u64:tables.Table} = {}
+	for i in 0..len(s.data.owner) { previous[pools.packed(s.data.owner[i])] = s.data.data[i] }
 	pools.empty(s.data)
 	for _ in 0..n {
 		let e = archive.entity(a, pools.nobody())
@@ -921,6 +1070,10 @@ fn io_data(g: game.Game, a: archive.Archive, s: Scripts) {
 			archive.fail(a)
 			return
 		}
-		pools.place(s.data, e, t)
+		if has(previous,pools.packed(e)) {
+			let old = previous[pools.packed(e)]
+			tables.restore(old,t)
+			pools.place(s.data,e,old)
+		} else { pools.place(s.data,e,t) }
 	}
 }

@@ -57,8 +57,8 @@ What the workers of the port found out, so that nobody finds it out twice. How t
 
 - A new field of the rules: the same place in `rules_data.fdg`, `rules_packets.fdg` (take and put) and `engine/game/fledge/RulesFields.h`.
 - `MatchCrossing.cpp` lends a match to Fledge. Do not develop it: it goes with setup, saves and the world.
-- `engine/fledge/game` has many files of navigation too: `MapGrid.h`, `GridLinks.h`, `CompositePlanner`, `PathRequestQueue` are there. Missing by name: `requestPath`, `servePathRequests`, `setPathMode`,
-  `prepareHpa`, `prepareNavMesh`.
+- Match navigation uses `game/map_grid.fdg` for `request_path`, `serve_path_requests`, `set_path_mode`, `prepare_hpa` and `prepare_nav_mesh`.
+  Repeated callers can lend their last answers to `serve_path_requests_into`. It overwrites them. `game/path_request_queue.fdg` owns the grid jobs, priorities, cancellation and result cache.
 - Old fault kept on purpose: ores and trees that start at negative x or z never appear. Mending it changes existing worlds.
 - Fault that `main` has too: `WorldScene` refused every piece of a world with a model without `.batching.json` or `.wind.json`, so `examples/world/streamed` showed nothing. It is mended in the port only.
 - `NemiGame` opens a match of characters only with `"module": "actor"` in `game.json`.

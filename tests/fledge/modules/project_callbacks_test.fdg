@@ -1,0 +1,279 @@
+use game/headless_rules as attached
+use game/match_run as run
+use game/match_setup as setup
+use game/rule_scripts as scripts
+use game/tables
+use game_data as data
+
+fn _plan(source:str) -> attached.Factory! {
+	let name="scripts/dispatch.lua"
+	let files=data.new_object()
+	data.put(files,name,data.text_of(source))
+	return attached.factory([name],none,files,"headless")?
+}
+
+fn _match(source:str) -> setup.Played! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""areas"":{""west"":[0,0,4,4]},""entities"":[{""type"":""scout"",""pos"":[2,2],""owner"":1},{""type"":""scout"",""pos"":[9,9],""owner"":2}]}")
+	w.script=attached.make(_plan(source)?)
+	return setup.begin(w)?
+}
+
+test "project queued timer values, registration order, rollback and restore" {
+	let m=_match(@"
+	function delayed(arg)
+		state.order=state.order..arg.tag
+		if arg.tag=='A' then game.after(0,'delayed',{tag='C'}) end
+	end
+	function on_start() state.order=state.order..'S' end
+	on('start',function()
+		state.order='s'
+		local item={tag='A'}
+		game.after(fx(1,20),'delayed',item)
+		item.tag='B'
+		game.after(0,'delayed',item)
+		item.tag='never'
+	end)
+	function on_tick(t) if t==1 then state.order=state.order..'T' end end
+	on('tick',function(t) if t==1 then state.order=state.order..'t' end end)")?
+	let r=m.run
+	let s=scripts._of(m.g)
+	run.step(r)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="sS"&&len(s.timers)==2
+	let moment=run.moment(r)
+	let disk=run.write(r)
+	run.step(r)
+	run.step(r)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="sSABtTC"&&len(s.timers)==0
+	let sum=run.checksum(r)
+	run.go_back(r,moment)
+	run.step(r)
+	run.step(r)
+	assert run.checksum(r)==sum
+	assert run.read(r,disk)==""
+	run.step(r)
+	run.step(r)
+	assert run.checksum(r)==sum
+}
+
+test "project scheduled failures disable the name or handler independently" {
+	let m=_match(@"
+	function broken(a) state.calls=state.calls+1; error('timer') end
+	on('start',function() state.calls=0; game.after(0,'broken'); game.after(0,'broken') end)
+	on('tick',function() state.calls=state.calls+10; error('tick') end)")?
+	let s=scripts._of(m.g)
+	for i in 0..4 { run.step(m.run) }
+	assert len(s.unknown)==1&&s.unknown[0]=="broken"&&s.disabled[1]==1
+	assert tables.whole(s.state,"calls")==11&&len(s.said)==2
+}
+
+test "project area, field and fractional timer registration" {
+	let m=_match(@"
+	on_area('west','enter',function(e) state.who=e.owner; state.zone=e.area end)
+	every(fx(1,2),function(tick) state.clock=tick end)")?
+	let s=scripts._of(m.g)
+	for i in 0..11 { run.step(m.run) }
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.whole(s.state,"clock")==10
+	assert tables.whole(s.state,"who")==1&&tables.text(s.state,"zone")=="west"
+	let other=attached.make(_plan("on_field_threshold('fire',fx(3,4),function(e) game.log(e.value) end,'fall')")?)
+	assert len(other.handlers)==1&&other.handlers[0].fall
+}
+
+test "project unsupported forms leave no partial handlers" {
+	for code in ["function game(x) end","function before_damage(1) end","function f(a,) end",
+		"on('missing_hook',function(e) end)","on_area('x','other',function() end)",
+		"every(fx(1,0),function() end)","on_field_threshold('x',1,function() end,'up')"] {
+		if let _=_plan("function ready() end "+code) { assert false }
+	}
+}
+
+test "project file helper closures see lexical names before callback parameters" {
+	let m=_match(@"
+	local function value() return 1 end
+	local function saved() return value() end
+	local function value() return 2 end
+	local function recurse(n)
+		if n==0 then return saved(),value() end
+		return recurse(n-1)
+	end
+	on('start',function()
+		local x,y=recurse(3)
+		state.order=x..':'..y
+	end)
+	on('tick',function(value)
+		state.order=state.order..':'..saved()..':'..value
+	end)")?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="1:2:1:0"
+}
+
+test "project file helper bindings cannot leak, mutate or resolve forward" {
+	let helper="local function f() return 1 end "
+	let cb="on('start',function() state.n=f() end) "
+	for code in [cb+helper,helper+"function f() end "+cb,
+		helper+"on('start',function() f=nil end)",
+		"local function f() return g() end local function g() return 2 end "+cb] {
+		if let _=_plan(code) { assert false }
+	}
+	let files=data.new_object()
+	data.put(files,"scripts/a.lua",data.text_of(helper+cb))
+	data.put(files,"scripts/b.lua",data.text_of(cb))
+	if let _=attached.factory(["scripts/a.lua","scripts/b.lua"],none,files,"headless") { assert false }
+}
+
+test "project registration keeps its original local handler" {
+	let m=_match(@"
+	local function init(...) state.order=select('#',...) end
+	on('start',init)
+	local function add(t) state.order=state.order..'a'..t end
+	on('tick',add)
+	local function add(t) state.order=state.order..'b'..t end
+	on('tick',add)")?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="0a0b0"
+}
+
+test "project registered globals retain identity across replacement" {
+	let m=_match(@"
+	function on_start() state.order=(state.order or '')..'s' end
+	on('start',on_start)
+	on('start',on_start)
+	function on_tick(t) state.order=state.order..'a'..t end
+	on('tick',on_tick)
+	function on_tick(t) state.order=state.order..'b'..t end")?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="ssa0b0"
+}
+
+test "project imports isolate declarations and share function aliases" {
+	let files=data.new_object()
+	data.put(files,"scripts/main.lua",data.text_of(@"
+		local k=42
+		local first=require 'lib.add'
+		local second=require('scripts/lib/add.lua')
+		local function combine(x) return first(x)+k end
+		local k=8
+		on('start',function()
+			assert(first==second)
+			state.order=combine(1)..':'..k
+		end)"))
+	data.put(files,"scripts/lib/add.lua",data.text_of(@"
+		local k=require('lib.base')
+		local function add(x) return x+k end
+		return add"))
+	data.put(files,"scripts/lib/base.lua",data.text_of("return 3"))
+	let f=attached.factory(["scripts/main.lua"],none,files,"headless")?
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+	w.script=attached.make(f)
+	let m=setup.begin(w)?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="46:8"
+}
+
+test "project imports reject cycles, missing sources and capture of importer locals" {
+	for body in ["require('lib.bad')","require 'missing'","local function f() return k end return f","return {}"] {
+		let files=data.new_object()
+		data.put(files,"scripts/main.lua",data.text_of("local k=7 local f=require('lib.bad') on('start',function() state.v=f() end)"))
+		data.put(files,"scripts/lib/bad.lua",data.text_of(body))
+		if let _=attached.factory(["scripts/main.lua"],none,files,"headless") { assert false }
+	}
+}
+
+fn _library_plan(source,body:str) -> attached.Factory! {
+	let files=data.new_object()
+	data.put(files,"scripts/main.lua",data.text_of("local lib=require('lib.maths') local alias=require 'scripts/lib/maths.lua' on('start',function() "+body+" end)"))
+	data.put(files,"scripts/lib/maths.lua",data.text_of(source))
+	return attached.factory(["scripts/main.lua"],none,files,"headless")?
+}
+
+test "project libraries expose shared constants and nested calls" {
+	for code in [@"
+		local m={}
+		m.offset=fx(1,2)
+		function m.pair(n) return m.add(n),n+1 end
+		function m.add(n) return fx(n)+m.offset end
+		return m",@"
+		local function pair(n) return fx(n)+fx(1,2),n+1 end
+		return {pair=pair,offset=fx(1,2)}"] {
+		let f=_library_plan(code,@"
+			assert(lib==alias and lib.pair==alias.pair)
+			local x,y=lib.pair(3)
+			assert(x==fx(7,2) and alias.offset==fx(1,2))
+			state.order='ok'..y")?
+		let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+		w.script=attached.make(f)
+		let m=setup.begin(w)?
+		let s=scripts._of(m.g)
+		run.step(m.run)
+		if len(s.said)>0 { fail(s.said[0].text) }
+		assert tables.text(s.state,"order")=="ok4"
+	}
+}
+
+test "project libraries reject mutable exports before installation" {
+	for body in ["lib.n=3","local copy=lib copy.n=2","table.insert(lib,4)","lib=nil","state.copy=lib"] {
+		if let _=_library_plan("return {n=1}",body) { fail(body) }
+	}
+	for code in ["return {n=game.tick()}","return {nested={}}","local m={} function m.set() m.n=3 end return m"] {
+		if let _=_library_plan(code,"state.x=lib.n") { fail(code) }
+	}
+}
+
+fn _late(source,library:str) -> attached.Factory! {
+	let files=data.new_object()
+	data.put(files,"scripts/main.lua",data.text_of(source))
+	data.put(files,"scripts/lib/tool.lua",data.text_of(library))
+	return attached.factory(["scripts/main.lua"],none,files,"headless")?
+}
+
+test "project delayed loads share exports with later top-level registrations" {
+	let f=_late(@"
+		on('start',function()
+			require 'lib.tool'
+			local a=require('lib.tool')
+			state.order=a.add(4)
+		end)
+		local eager=require 'scripts/lib/tool.lua'
+		on('tick',function(t)
+			local b=require('lib.tool')
+			assert(b==eager)
+			state.order=state.order..':'..require('lib.tool').add(t)
+		end)",@"
+		local function add(x) return x+7 end
+		on('start',function() state.order=state.order..'S' end)
+		return {add=add}")?
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+	w.script=attached.make(f)
+	let m=setup.begin(w)?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="11S:7"
+	let disk=run.write(m.run)
+	run.step(m.run)
+	let hash=run.checksum(m.run)
+	assert run.read(m.run,disk)==""
+	run.step(m.run)
+	assert run.checksum(m.run)==hash
+}
+
+test "project delayed module loading rejects unsafe imports before dispatch" {
+	let cb="on('tick',function() local x=require('lib.tool') end)"
+	for mod in ["on('tick',function() end)","function on_start() end","require 'missing'"] {
+		if let _=_late(cb,mod) { fail(mod) }
+	}
+	for body in ["local x=require('lib.tool') x.v=0","state.x=require('lib.tool')","require('missing')"] {
+		if let _=_late("on('tick',function() "+body+" end)","return {v=1}") { fail(body) }
+	}
+}

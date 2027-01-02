@@ -1,0 +1,89 @@
+// Reference: tests/fledge/compare/old_sums/hash_incremental.cpp
+use game/hash_sections as h
+use game/num
+use game/vec
+use desync
+use encoding
+use match_bytes as bytes
+
+fn _run(p:h.Pass) {
+	h.label(p,"prefix")
+	h.signed_narrow(p,-3)
+	h.narrow(p,0x80000000)
+	assert h.value(p)==2729511908667769763
+	h.section(p,"body",18446744073709551615,0)
+	h.label(p,"speed")
+	h.fixed(p,-3)
+	h.floating(p,encoding.f64_from_bits(9223372036854775808))
+	h.section(p,"ignore",0,301)
+	h.point(p,vec.V3 {x:num.one(),y:num.of(-2),z:num.ratio(3,2)})
+	let data:[u8] = [97,0,122]
+	h.text(p,str(data))
+	h.raw(p,[1,0,254])
+	let body = num.FLOAT ? u64(12476066372684280702) : u64(8728813033962346773)
+	let all_ = num.FLOAT ? u64(3678520342140499332) : u64(1453640808535081659)
+	assert h.value(p)==(p.sectioning ? body : all_)
+	h.finish(p)
+	h.finish(p)
+	assert h.value(p)==(p.sectioning ? u64(14695981039346656037) : all_)
+	h.raw(p,[])
+	h.section(p,"empty",0,300)
+	h.section(p,"last",8,1)
+	h.wide(p,18446744073709551615)
+	h.label(p,"speed")
+	h.signed_wide(p,unchecked(long(u64(9223372036854775808))))
+	h.finish(p)
+	h.label(p,"prefix")
+	h.narrow(p,4)
+	h.finish(p)
+	if !p.sectioning {
+		assert h.value(p)==(num.FLOAT ? u64(6054686590133796088) : u64(3487241517251960935))
+		assert len(p.out.parts)==0&&len(p.out.values)==0
+		return
+	}
+	let parts = p.out.parts
+	assert h.value(p)==14695981039346656037&&len(parts)==5
+	assert parts[0].hash==2729511908667769763&&parts[0].level==1
+	assert parts[1].hash==body&&parts[1].level==1&&parts[1].id==18446744073709551615
+	assert parts[2].hash==14695981039346656037&&parts[2].level==255&&parts[2].count==0
+	assert parts[3].hash==8650808187456981853&&parts[3].id==8
+	assert parts[4].hash==14788350434610717105
+	assert str(bytes.slice(p.out.text,parts[4].name,parts[4].size))=="(start)"
+}
+
+test "incremental Hash.h value and repeated finishes match both native scalar overloads" {
+	_run(h.ordinary())
+	let compact = h.begin(300,false,[])
+	_run(compact)
+	assert len(compact.out.values)==0&&len(compact.out.labels)==0
+	let p = h.begin(300,true,[])
+	_run(p)
+	let v = p.out.values
+	let parts = p.out.parts
+	assert len(p.out.labels)==3&&len(v)==12
+	assert parts[0].count==2&&parts[1].count==7&&parts[3].count==2&&parts[4].count==1
+	assert parts[3].first==9&&parts[4].first==11
+	assert v[0].kind=='i'&&v[0].label==1&&v[0].bits==18446744073709551613&&v[0].number==13837309855095848960
+	assert v[1].kind=='u'&&v[1].label==1&&v[1].bits==2147483648&&v[1].number==4746794007248502784
+	assert v[2].kind=='x'&&v[2].bits==18446744073709551613&&v[2].number==13765252261057921024
+	assert v[3].kind=='d'&&v[3].bits==0&&v[3].number==9223372036854775808
+	for i in 2..9 { assert v[i].label==2 }
+	for i in 4..7 { assert v[i].kind==(num.FLOAT ? 'd' : 'x') }
+	assert v[4].number==4607182418800017408&&v[5].number==13835058055282163712&&v[6].number==4609434218613702656
+	assert v[7].kind=='s'&&v[7].bits==16560493500796669818&&v[7].number==4613937818241073152
+	assert v[8].kind=='b'&&v[8].bits==15033874379553785486&&v[8].number==4613937818241073152
+	assert v[9].label==0&&v[9].bits==18446744073709551615&&v[9].number==4895412794951729152
+	assert v[10].label==2&&v[10].bits==9223372036854775808&&v[10].number==14114281232179134464
+	assert v[11].label==1&&v[11].bits==4&&v[11].number==4616189618054758400
+}
+
+test "incremental Hash.h preserves previous id at the label limit" {
+	let p = h.begin(1,true,[])
+	p.out.labels = array(65535,desync.DesyncLabel {at:0,size:0})
+	p.ids["existing"] = 42
+	h.label(p,"existing")
+	h.label(p,"overflow")
+	h.signed_narrow(p,1)
+	h.finish(p)
+	assert len(p.out.labels)==65535&&p.out.values[0].label==42
+}

@@ -1,0 +1,132 @@
+use game/components
+use game/pools
+use game/match_setup as setup
+use game/num
+use game/rule_api as rules
+use game/rule_scripts
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""areas"":{""west"":[0,0,4,4]},""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2},{""type"":""hall"",""pos"":[9,9],""owner"":1}]}"
+const RULES = @"{""types"":{""pawn"":{""name"":""Pawn"",""health"":{""max"":40,""armor"":0},""move"":{""speed"":4},""energy"":{""max"":15,""start"":8},""upgrades"":[""hall""],""tags"":[""guard""]},""scout"":{""move"":{""speed"":5}},""hall"":{""hp"":90,""structure"":{""footprint"":[2,2]}}},""statuses"":{""slow"":{""duration"":2}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+fn _match() -> setup.Played! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	w.script=rule_scripts.scripts()
+	return setup.begin(w)?
+}
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin actions read orders and movement without changing Income" {
+	let h=_hook(@"function tick(s)
+		local e=game.units({owner=1,kind='unit'})[1]
+		if not game.idle(e) or game.current_order(e)~=nil or game.target(e)~=nil then error('idle') end
+		if #game.orders(e)~=0 or #game.path(e)~=0 or game.orders(nil)~=nil or game.idle(nil)~=nil then error('empty') end
+		local x,z=game.velocity(e)
+		local v,m=game.energy(e)
+		if x~=fx(0) or z~=fx(0) or v>m or m~=fx(15) then error('energy') end
+		if select('#',game.facing(e))~=2 or select('#',game.velocity(nil))~=1 then error('results') end
+		if game.spawn('pawn',1,-1,1)~=nil or game.attack_event(e,nil) or game.kill(nil) then error('missing') end
+		if game.set_garrison(e,4) or game.set_pos(e,-1,3) or game.set_facing(e,0,0) then error('invalid') end
+		if game.tick()%game.tick_rate()==0 then
+			for _,p in ipairs(game.players()) do
+				if game.player_alive(p) then game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+			end
+		end
+	end")?
+	let m=_match()?
+	h.fields={"resource":0,"amount":327680}
+	for i in 0..42 { m.g.tick=i; twin.tick(h,m.g) }
+	if h.errors!=0 { fail(h.last) }
+}
+
+test "twin actions execute a scripted encounter in order" {
+	let h=_hook(@"function tick(s)
+		local a=game.spawn('pawn',257,3,7)
+		local b=game.spawn('pawn',255,5,7)
+		if not a or game.owner(a)~=1 or game.owner(b)~=255 then error('spawn') end
+		if not game.attack_event(a,b) or game.hp(b)~=fx(40) then error('attack') end
+		if not game.damage(b,10,a,'unknown') or game.hp(b)~=fx(30) then error('damage') end
+		if not game.heal(b,100) or game.hp(b)~=fx(40) then error('heal') end
+		if not game.set_hp(b,20) or not game.set_stat_base(b,'hp',80) or game.hp(b)~=fx(20) then error('fraction') end
+		if not game.set_stat_base(b,'hp',nil) or game.hp(b)~=fx(20) then error('restore') end
+		if not game.set_energy(b,50) or game.energy(b)~=fx(15) then error('clamp') end
+		if not game.set_owner(b,2) or game.owner(b)~=2 then error('owner') end
+		if not game.add_status(b,'slow',nil,a) or not game.has_status(b,'slow') then error('status') end
+		if not game.buff(b,'armor',2,nil,1) or game.stat(b,'armor')~=fx(2) then error('buff') end
+		if not game.teleport(b,4,4,true) or not game.set_facing(b,0,3) then error('teleport') end
+		local dx,dz=game.facing(b)
+		if dx~=fx(0) or dz~=fx(1) then error('normalize') end
+		if not game.impulse(b,2,0) or game.pos(b)~=fx(6) then error('impulse') end
+		if not game.knockback(b,5,4,-3) or game.pos(b)~=fx(5) then error('pull') end
+		if not game.transform(a,'scout') or game.type_of(a)~='scout' then error('transform') end
+		if not game.kill(b,0) or game.alive(b) or game.attack_event(a,b) then error('kill') end
+		if not game.heal(b,100) or game.hp(b)~=fx(0) then error('dead') end
+		s.v.target=b
+	end")?
+	let m=_match()?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	let e=pools.unpacked(unchecked(u64(h.fields["target"])))
+	assert (pools.get(m.g.unit,e).flags&components.UNIT_SILENT)!=0
+}
+
+test "twin actions order snapshots retain stale order targets but combat checks liveness" {
+	let m=_match()?
+	let a=m.placed[0]
+	let b=m.placed[1]
+	let o=components.new_order()
+	o.type_=components.OrderType.AttackMove
+	o.target_=b
+	o.param=7
+	o.state=3
+	o.point=rules.at(num.of(3),num.of(4))
+	let queue=pools.get(m.g.orders,a).queue
+	push(queue,o)
+	let mobile=pools.get(m.g.mobile,a)
+	mobile.moving=true
+	mobile.goal=rules.at(num.of(5),num.of(6))
+	push(mobile.path,o.point)
+	let h=_hook(@"function tick(s)
+		local e=game.units()[1]
+		local q=game.orders(e)
+		local o=game.current_order(e)
+		if game.idle(e) or #q~=1 or o.order~='attack_move' or o.param~=7 or o.state~=3 then error('queue') end
+		if o.target~=q[1].target or o.x~=fx(3) or o.z~=fx(4) then error('point') end
+		local path=game.path(e)
+		if #path~=2 or path[2].x~=fx(5) then error('path') end
+		if game.target(e)==nil then s.v.stale=1 else s.v.hit=1 end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	assert h.fields["hit"]==1
+	o.target_=pools.Entity {index:b.index,gen:b.gen+1}
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	assert h.fields["stale"]==1
+}
+
+test "twin actions check arguments before stale handles" {
+	let m=_match()?
+	for expr in ["game.spawn('pawn',99,1,1)","game.spawn('bad',1,1,1)","game.damage(nil,false)","game.heal(nil,nil)",
+		"game.buff(nil,'bad')","game.set_stat_base(nil,'bad')","game.set_owner(nil,255)","game.add_status(nil,'missing')",
+		"game.set_energy(nil,true)","game.set_pos(nil,0)","game.knockback(nil,1,1)","game.transform(game.units()[1],'hall')"] {
+		let h=_hook("function tick(s) "+expr+" end")?
+		twin.tick(h,m.g)
+		assert h.errors==1
+	}
+}
+
+test "twin actions keep the hp fraction when a user script enables base stat overrides" {
+	let m=_match()?
+	if let engine=m.g.core.script { engine.user=true } else { fail("missing script engine") }
+	let h=_hook(@"function tick(s)
+		local e=game.units({owner=1,kind='unit'})[1]
+		if not game.set_hp(e,20) or not game.set_stat_base(e,'hp',80) or game.hp(e)~=fx(40) then error('fraction') end
+		if not game.set_stat_base(e,'hp',nil) or game.hp(e)~=fx(20) then error('restore') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+}

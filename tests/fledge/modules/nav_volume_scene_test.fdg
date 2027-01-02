@@ -1,0 +1,128 @@
+use game/volume_navigation as nav
+use game/grid_links as links
+use air_ways as air
+use game/num
+use game/pairs
+use space
+use game/static_mesh_scene as scene
+use game_data as data
+use game/ground_mesh
+use game/nav_mesh
+use navigation/ground
+use navigation/mesh
+
+fn _v(x,y,z:int) -> space.Three[num.Num] = space.Three {x:num.of(x),y:num.of(y),z:num.of(z)}
+fn _mix(h:[long],v:long) { h[0]=((h[0]^(v&0xffffffff))*16777619)&0xffffffff }
+
+fn _queries(h:[long],g:air.Air[num.Num],extra:links.GridLinks?) {
+	let budgets:[long]=[0,1,40,4294967295]
+	for budget in budgets {
+		for smooth in [false,true] {
+			for pair in [[0,11],[11,0],[22,22],[0,54],[1,45],[12,239]] {
+				let a=nav.center(g,nav.cell_at(g,pair[0]))
+				let t=nav.center(g,nav.cell_at(g,pair[1]))
+				t.y+=num.ratio(1,7)
+				if let p=nav.find_path(g,a,t,budget,smooth,extra) {
+					_mix(h,p.expanded)
+					_mix(h,p.partial ? 1 : 0)
+					_mix(h,len(p.points))
+					_mix(h,len(p.cells))
+					_mix(h,len(p.via_link))
+					for pt in p.points {
+						_mix(h,num.steps(pt.x))
+						_mix(h,num.steps(pt.y))
+						_mix(h,num.steps(pt.z))
+					}
+					for cell in p.cells { _mix(h,cell) }
+					for j in p.via_link { _mix(h,j) }
+				} else { _mix(h,99) }
+			}
+		}
+	}
+}
+
+// Cumulative unsigned hashes from findVolumePath in VolumeNavigation.h.
+test "nav volume scene 240 partial, joined and smoothed paths" {
+	let g=pairs.the(air.air(_v(-1,0,0),_v(11,4,5),num.one(),num.ratio(1,4),[
+		air.Block {low:_v(5,-1,-1),high:_v(5,9,10)},air.Block {low:_v(3,1,1),high:_v(3,1,1)}]))
+	let h:[long]=[7]
+	for b in g.blocked { _mix(h,b) }
+	for i in 0..len(g.blocked) {
+		let cell=pairs.the(nav.cell_of(g,air.middle(g,i)))
+		assert nav.index(g,cell)==i&&nav.solid(g,cell)==(g.blocked[i]!=0)
+	}
+	assert nav.cell_of(g,_v(11,0,0))==none&&nav.solid(g,nav.Cell {x:-1,y:0,z:0})
+	let l=links.make_grid_links(240,[
+		links.GridLink {from:1,to:9,cost:7,bidirectional:true,enabled:true,ticks:8},
+		links.GridLink {from:2,to:10,cost:1,bidirectional:false,enabled:false,ticks:5}])
+	_queries(h,g,none)
+	assert h[0]==4206220495
+	_queries(h,g,links.new_grid_links())
+	assert h[0]==1195523943
+	_queries(h,g,l)
+	assert h[0]==216252361
+	links.set_enabled(l,0,false)
+	_queries(h,g,l)
+	assert h[0]==1217386033
+	links.set_enabled(l,1,true)
+	_queries(h,g,l)
+	assert h[0]==929166741
+}
+
+const VERTICES="[[-1,0.1,0],[6,0.1,0],[6,0.1,5],[-1,0.1,5]]"
+
+fn _doc(vertices,indices,extra:str) -> data.Node! =
+	data.parse("{\"bodies\":[{\"id\":\"scan\",\"motion\":\"static\",\"shape\":\"mesh\",\"vertices\":"+vertices+",\"indices\":["+indices+"]"+extra+"}]}")
+
+test "nav volume scene baked geometry keeps numeric mode through the mesh" {
+	let ts=scene.triangles(_doc(VERTICES,"0,1,2,0,2,3","")?)?
+	assert len(ts)==2&&ts[0].a.y==(num.FLOAT ? 0.1 : 0.100006103515625)
+	assert ts[1].c.x == -1.0&&ts[1].c.z==5.0&&ts[1].area==0
+	let s=ground.settings(mesh.vec(-1.0,-1.0,0.0),mesh.vec(6.0,6.0,5.0))
+	s.radius=0.0
+	s.cell=1.0
+	let m=nav_mesh.new_mesh()
+	assert ground_mesh.build(m,s,ts,[],[])&&nav_mesh.rect_count(m)==1
+	let expected:u64=num.FLOAT ? 10799081082473677915 : 3232058507405822754
+	assert nav_mesh.digest(m)==expected
+}
+
+fn _error(d:data.Node) -> str {
+	if let ts=scene.triangles(d) { return "" } else why { return why }
+}
+
+test "nav volume scene rejects mixed, transformed and malformed static input" {
+	assert _error(data.parse("{}")?)=="expected one static mesh"
+	assert _error(data.parse("{\"bodies\":[{},{}]}")?)=="expected one static mesh"
+	for extra in [",\"sensor\":true",",\"position\":null",",\"axis\":[1,0,0]",",\"angle\":0"] {
+		assert _error(_doc(VERTICES,"0,1,2",extra)?)=="expected a static mesh with baked coordinates"
+	}
+	for i in ["-1","999999","0.5","null","0.0","\"2\""] {
+		assert _error(_doc(VERTICES,i+",1,2","")?)=="invalid static mesh index"
+	}
+	assert _error(_doc(VERTICES,"1e0,1,2","")?)=="number '1e0' is not a plain decimal (exponents are not allowed in game data)"
+	assert _error(_doc(VERTICES,"9223372036854775808,1,2","")?)=="integer '9223372036854775808' is out of range"
+	assert _error(_doc(VERTICES,"0,1","")?)=="invalid static mesh size"
+	assert _error(_doc("[[0,0],[1,0,0],[2,0,0]]","0,1,2","")?)=="expected a three-component vertex"
+	for x in ["null","100001","-100001"] {
+		assert _error(_doc("[["+x+",0,0],[1,0,0],[2,0,0]]","0,1,2","")?)=="invalid mesh coordinate"
+	}
+}
+
+test "nav volume scene checks cardinalities before touching vertices" {
+	let d=_doc(VERTICES,"0,1,2","")?
+	let b=data.member(d,"bodies").items[0]
+	let v=data.member(b,"vertices")
+	let ix=data.member(b,"indices")
+	let malformed=data.nothing()
+	// At the limits the decoder reaches the first malformed vertex.
+	// One more vertex or triangle must fail the size check first.
+	v.items=map(range(0,65536),i=>malformed)
+	ix.items=map(range(0,3*131072),i=>malformed)
+	assert _error(d)=="expected a three-component vertex"
+	for _ in 0..3 { push(ix.items,malformed) }
+	assert _error(d)=="invalid static mesh size"
+	ix.items=[malformed,malformed,malformed]
+	push(v.items,malformed)
+	assert _error(d)=="invalid static mesh size"
+}

@@ -1,0 +1,100 @@
+// CommunityServerExtension.cpp. The optional registry exists only on the
+// server. It never relaxes the relay's reserved command checks.
+use data_fields as fields
+use fs
+use game/ai_llm_host as host
+use game/ai_llm_spool as spool
+use game/community_confirmed as confirmed
+use game/community_session as session
+use game/gather_lab
+use game/server_data
+use game/server_session as server
+use game_data as data
+use match_host as relay
+use match_house as house
+
+const GAME = "org.aiverse.universal_ai.gather"
+const MAP = "maps/gather.json"
+
+struct Lease { room:long,input:confirmed.Input,files:spool.Spool }
+struct Registry {
+	dir,parent:str
+	read:fn(str)->str!
+	log:fn(str)
+	active:Lease?
+	owner:relay.Server?
+}
+
+fn accepts(c:relay.MachineCase) -> bool {
+	return c.game==GAME&&c.map.file==MAP&&len(c.players)==2&&c.rules.ticks==20&&
+		c.players[0].slot==1&&c.players[0].kind==house.HUMAN&&
+		c.players[1].slot==2&&c.players[1].kind==house.BOT
+}
+
+fn reference(d:server_data.MatchData,c:relay.MachineCase) -> session.Session! {
+	if !accepts(c)||d.module!="game"||d.sum!=c.map.sum { fail("unexpected Gather Lab room") }
+	let modules = data.member(d.rules,"nativeModules")
+	if modules.kind!=data.LIST||len(modules.items)!=1||data.text_in(modules.items[0],"id","")!="ai_gather_lab" {
+		fail("unexpected Gather Lab modules")
+	}
+	let cfg = data.member(data.member(modules.items[0],"config"),"community")
+	if fields.whole_in(cfg,"llmReplyTicks",0)?<=0&&fields.whole_in(cfg,"llmStrategyTicks",0)?<=0 {
+		fail("Community LLM is not enabled in the exact match rules")
+	}
+	return session.start(data.write(d.rules),data.write(d.map_),c.seed,c.rules.ticks,c.rules.delay)?
+}
+
+fn _release(r:Registry) {
+	if let lease = r.active {
+		host.close(lease.input.pump)
+		spool.close(lease.files)
+		r.active = none
+	}
+}
+fn _update(r:Registry) {
+	if let s = r.owner {
+		if let a = r.active { if !has(s.machines,a.room) { _release(r) } }
+	}
+}
+fn _start(r:Registry,s:relay.Server) -> ! { r.owner = s }
+fn _close(r:Registry) { _release(r); r.owner = none }
+
+fn _open(r:Registry,c:relay.MachineCase) -> relay.Machine! {
+	let s = reference(server_data.load(r.dir,MAP,r.read)?,c)?
+	let files = spool.open(fs.join(r.parent,"room-"+str(c.room)),1,30000)?
+	let p = host.create(spool.transport(files))
+	if let i = confirmed.input(s,p,c.rules.sums) {
+		r.active = Lease {room:c.room,input:i,files}
+		let quoted = replace(replace(files.path,"\\","\\\\"),"\"","\\\"")
+		r.log("Community LLM server spool: \""+quoted+"\"")
+		return confirmed.machine(i)
+	} else why {
+		host.close(p)
+		spool.close(files)
+		fail(why)
+	}
+}
+
+fn _make(r:Registry,c:relay.MachineCase) -> relay.Machine? {
+	if !accepts(c) { return none }
+	_update(r)
+	if r.active!=none { return none }
+	if let m = _open(r,c) { return m } else why { return none }
+}
+
+fn configure(doc:data.Node,cfg:relay.Settings,read:fn(str)->str!,private_:fn(str)->bool) -> server.Extension! {
+	let parent = data.member(doc,"spoolParent")
+	if doc.kind!=data.OBJECT||len(doc.names)!=1||parent.kind!=data.TEXT {
+		fail("community-llm requires {spoolParent: private directory}")
+	}
+	if cfg.machines!=none||cfg.replays=="" { fail("community-llm requires exclusive system input slot and replay directory") }
+	if len(cfg.games)!=1||!has(cfg.games,GAME) { fail("community-llm requires a dedicated Gather Lab server game directory") }
+	if !private_(parent.text) { fail("spoolParent must be an absolute private existing directory") }
+	let r = Registry {dir:cfg.games[GAME],parent:parent.text,read,log:cfg.log,active:none,owner:none}
+	cfg.machines = relay.Machines {kind:gather_lab.REPLY,make:c=>_make(r,c)}
+	return server.Extension {start:s=>_start(r,s),update:t=>_update(r),close:()=>_close(r)}
+}
+
+fn factory(read:fn(str)->str!) -> server.Factory = server.Factory {
+	name:"community-llm",configure:(doc,cfg)=>configure(doc,cfg,read,spool.private_parent)
+}

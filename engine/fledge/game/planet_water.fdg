@@ -1,6 +1,7 @@
 // The seas of planets in a match (engine/game/Planets.cpp, engine/world/nereid): what bodies meet in them, what the water does to those, splashes and
 // wakes, and ships and debris that the current carries.
 use game/archive
+use game/system_access as access
 use game/rule_book as book
 use game/components
 use game/game
@@ -230,7 +231,11 @@ fn setup(s: start.Start, run: match_run.Run) {
 	let drifts = map(bodies, j => book.flag(s.r, book.at(s.r, j, "nereid"), "drift", false))
 	if any(drifts, x => x) {
 		persistent_ecs.component(run.parts, g.living, g.water_drifter, "nereid.water_drifter", 1, (a, x) => seas.WaterDrifterComponent { enabled: archive.flag(a, x.enabled) })
-		match_run.add(run, "nereid.sphere.drift", false, g => sys_drift(g, drifts))
+		let a = access.named("nereid.sphere.drift")
+		access.read(a,["Mobile","Unit","WaterDrifterComponent","WaterSphereComponent","WaterSphereWavesComponent"])
+		access.read_world(a,["GameState","RulesConfig"])
+		access.write(a,["Transform"])
+		push(run.systems,match_run.System {name:a.name,always:false,access:a,run:g=>sys_drift(g,drifts)})
 	}
 	let on_ground = start.rules_of(s).terrain.model==game_data.TerrainModel.Heightfield
 	match_run.add(run, "nereid.sphere.probe", false, g => sys_probes(g))

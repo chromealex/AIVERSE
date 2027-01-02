@@ -13,7 +13,7 @@ use game/live_command
 use game/match_letters as letters
 use game/match_peer
 use game/match_run
-use game/num
+use lockstep_mode
 use map_info
 use match_bytes as bytes
 use match_house as house
@@ -301,7 +301,7 @@ fn _is_recovered(c: Client) -> bool {
 // `run` was made from `c.start` just now, with the role LockstepPeer.
 fn attach(c: Client, run: match_run.Run) {
 	if let s = c.start {
-		if num.FLOAT {
+		if !lockstep_mode.SUPPORTED {
 			_refuse(c, "net.error.numeric_mode", house.NUMERIC_MODE)
 			return
 		}
@@ -368,12 +368,16 @@ fn advance(c: Client, seconds: f64) -> int {
 	return int(c.tell(ADVANCE, 0, 0))
 }
 
-// Also gives the match free.
-fn leave_match(c: Client) {
+// Release the local simulation without giving up the room seat.
+fn finish_match(c: Client) {
 	c.payload = none
 	_drop_match(c)
 	c.start = none
 	c.tell(LEAVE, 0, 0)
+}
+
+fn leave_match(c: Client) {
+	finish_match(c)
 	leave_room(c)
 }
 

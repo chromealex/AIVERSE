@@ -1,0 +1,106 @@
+use game/attack_timing as timing
+use game/combat
+use game/components as types
+use game/game_core
+use game/game_data as data
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+
+fn _match(weapons: str, second: bool) -> setup.Played! {
+	let rows = join(array(12, "\"............\""), ",")
+	let other = second ? ",{\"type\":\"shooter\",\"owner\":1,\"pos\":[2,4]}" : ""
+	let map_ = "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"shooter\",\"owner\":1,\"pos\":[2,2]},{\"type\":\"target\",\"owner\":2,\"pos\":[4,2]}"+other+"]}"
+	let rules = "{\"types\":{\"shooter\":{\"weapons\":["+weapons+"]},\"target\":{\"health\":{\"max\":100000}}}}"
+	let m = setup.begin(setup.Wish {rules, map_,seed:7,rate:20,ways:0,host:none,script:none,delay:2,record:false,role:run.Role.Offline})?
+	let c = pools.get(m.g.combat,m.placed[0])
+	c.target_ = m.placed[1]
+	c.auto_target = false
+	return m
+}
+
+fn _events(m: setup.Played, kind: int) -> int {
+	var n = 0
+	for e in m.g.events { if e.a==m.placed[0]&&e.type_==kind { n++ } }
+	return n
+}
+
+// tests/tests_gameplay_kits.cpp, precise_windup_subtick_recovery_and_cancellation.
+test "weapon cadence overlaps cooldown and recovery, preserving sub-tick credit" {
+	let m = _match("{\"range\":8,\"damage\":1,\"cooldown\":0.005,\"windup\":0.005,\"backswing\":0.01,\"preciseCooldown\":true}",false)?
+	let windup = num.ratio(5,1000)
+	let rest = num.ratio(1,100)
+	var releases = 0
+	for i in 1..21 {
+		assert run.step(m.run)
+		releases += _events(m,types.EV_ATTACK_RELEASED)
+		if i==1 { assert releases>1 }
+		assert releases==num.floored((num.times(m.g.dt,i)-windup)/(windup+rest))+1
+	}
+}
+
+test "weapon cadence cancels on lost range and starts from zero credit" {
+	let m = _match("{\"range\":3,\"damage\":1,\"cooldown\":0.02,\"windup\":0.3,\"preciseCooldown\":true}",false)?
+	let c = pools.get(m.g.combat,m.placed[0])
+	let t = pools.row(m.g.transform,m.placed[1])
+	assert run.step(m.run)
+	assert c.attack_timing[0].phase==timing.WeaponAttackPhase.Windup&&_events(m,types.EV_ATTACK_RELEASED)==0
+	m.g.transform.data[t].pos.x = num.of(10)
+	assert run.step(m.run)
+	assert c.attack_timing[0].phase==timing.WeaponAttackPhase.Idle&&_events(m,types.EV_ATTACK_CANCELLED)==1
+	assert _events(m,types.EV_ATTACK_RELEASED)==0
+	for _ in 0..10 { assert run.step(m.run) }
+	m.g.transform.data[t].pos.x = num.of(4)
+	c.target_ = m.placed[1]
+	var elapsed = num.zero()
+	var released = false
+	for _ in 0..20 {
+		assert run.step(m.run)
+		elapsed += m.g.dt
+		released = _events(m,types.EV_ATTACK_RELEASED)>0
+		assert released==(elapsed+num.from_float(1e-9)>=num.ratio(3,10))
+		if released { break }
+	}
+	assert released
+}
+
+test "weapon cadence separates mixed slots and consecutive attackers" {
+	let m = _match("{\"range\":8,\"damage\":1,\"cooldown\":1,\"windup\":0.3},{\"range\":8,\"damage\":1,\"cooldown\":1,\"preciseCooldown\":false},{\"range\":8,\"damage\":1,\"cooldown\":1}",true)?
+	let first = pools.get(m.g.combat,m.placed[0])
+	let other = pools.get(m.g.combat,m.placed[2])
+	timing.begin_attack_windup(other.attack_timing[0],m.placed[1],num.of(1))
+	first.cooldown[1] = num.one()
+	first.cooldown[2] = num.one()
+	other.cooldown[2] = num.ratio(1,100)
+	let buff = types.buff_with(data.Stat.AttackSpeed,num.zero(),num.of(2),100,data.NO_TYPE)
+	pools.put(m.g.buffs,m.placed[0],types.buffs_with([buff]))
+	game_core.sys_weapon_cadence(m.g)
+	let spent = m.g.dt*num.of(2)
+	assert first.cooldown[0]==-spent&&first.cooldown[1]==num.one()&&first.cooldown[2]==num.one()-spent
+	assert other.cooldown[2]<num.zero()
+	combat.sys_weapons(m.g)
+	assert first.cooldown[1]==num.one()-spent&&first.cooldown[2]==num.one()-spent
+	assert first.attack_timing[0].phase==timing.WeaponAttackPhase.Windup
+	assert other.attack_timing[0].phase==timing.WeaponAttackPhase.Idle&&other.cooldown[2]==num.zero()
+}
+
+test "weapon cadence spends fresh attack speed during legacy windup and recovery" {
+	let m = _match("{\"range\":8,\"damage\":1,\"cooldown\":0.4,\"windup\":0.08,\"backswing\":0.08,\"preciseCooldown\":false}",false)?
+	let c = pools.get(m.g.combat,m.placed[0])
+	let state = c.attack_timing[0]
+	game_core.sys_weapon_cadence(m.g)
+	combat.sys_weapons(m.g)
+	assert state.phase==timing.WeaponAttackPhase.Windup&&_events(m,types.EV_ATTACK_RELEASED)==0
+	let buff = types.buff_with(data.Stat.AttackSpeed,num.zero(),num.of(2),100,data.NO_TYPE)
+	pools.put(m.g.buffs,m.placed[0],types.buffs_with([buff]))
+	game_core.sys_weapon_cadence(m.g)
+	combat.sys_weapons(m.g)
+	assert state.phase==timing.WeaponAttackPhase.Recovery&&_events(m,types.EV_ATTACK_RELEASED)==1
+	let remaining = c.cooldown[0]
+	game_core.sys_weapon_cadence(m.g)
+	assert c.cooldown[0]==remaining
+	combat.sys_weapons(m.g)
+	assert state.phase==timing.WeaponAttackPhase.Idle&&_events(m,types.EV_ATTACK_RECOVERY_END)==1
+	assert c.cooldown[0]==remaining-num.times(m.g.dt,2)
+}

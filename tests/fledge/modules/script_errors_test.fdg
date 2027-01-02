@@ -1,0 +1,84 @@
+use game/game
+use game/native
+use game/native_fields as wire
+use game/native_registry as reg
+use game/project_modules as mods
+use game/command
+use game/components
+use game/headless_rules
+use game/match_run as run
+use game/match_setup as setup
+use game/rule_scripts as rules
+use game_data as data
+
+fn _empty(g:game.Game,s:wire.Projection,cfg:data.Node) -> ! {}
+fn _factory(x:reg.Context) -> native.Entry! = reg.legacy(x,1,none,_empty,none,none)?
+
+fn _match() -> setup.Played! {
+	let name="scripts/errors.lua"
+	let files=data.new_object()
+	data.put(files,name,data.text_of(@"
+        function on_command() error('retry') end
+        function broken() error('disabled') end
+        function fill() print('line') end
+    "))
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1}]}")
+	w.rules=@"{""types"":{""scout"":{""health"":{""max"":40}}},
+		""nativeModules"":[{""id"":""none""}],""commands"":{""fail"":{},""miss"":{""fn"":""absent""},""other"":{""fn"":""gone""},""typed"":{""native"":""none""}}}"
+	w.script=headless_rules.make(headless_rules.factory([name],none,files,"headless")?)
+	let defs=[reg.Definition {id:"none",version:1,create:_factory}]
+	return setup.begin_with(w,(r,s,rules_,level,placed)=>mods.attach_registered(r,s,rules_,level,placed,defs))?
+}
+
+fn _give(m:setup.Played,id:int) {
+	let c=command.new_command()
+	c.player=1
+	c.type_=components.CMD_SCRIPT
+	c.param=id
+	rules.give(m.g,rules._of(m.g),c)
+}
+
+fn _heard(s:rules.Scripts,counts:[long],e:rules.Said) {
+	if e.wrong { push(counts,s.errors) }
+}
+
+test "script error totals: ScriptEngine counts repeated command errors and keeps totals through eviction and rollback" {
+	// tests/fledge/compare/old_sums/script_errors.cpp
+	let m=_match()?
+	let s=rules._of(m.g)
+	assert s.errors==0&&len(s.commands)==4
+	let snap=run.moment(m.run)
+	let sum=run.checksum(m.run)
+	let counts:[long]=[]
+	s.listen=e=>_heard(s,counts,e)
+	_give(m,3)
+	_give(m,0)
+	_give(m,0)
+	assert s.errors==2&&len(s.said)==2&&s.said[0].text==s.said[1].text
+	_give(m,1)
+	_give(m,2)
+	assert s.errors==3&&s.said[2].text=="script command 'miss': no function absent"
+	for _ in 0..2 { rules.may(m.g,s,"broken",1,"") }
+	assert s.errors==4
+	for _ in 0..501 { rules.may(m.g,s,"fill",1,"") }
+	assert len(s.said)==501&&all(s.said,x=>!x.wrong)
+	run.go_back(m.run,snap)
+	assert run.checksum(m.run)==sum&&s.errors==4
+	_give(m,2)
+	assert s.errors==4
+	rules.may(m.g,s,"broken",1,"")
+	assert s.errors==5&&len(counts)==5&&len(s.said)==501
+	for i in 0..5 { assert counts[i]==i+1 }
+	s.listen=none
+}
+
+test "script error totals: one-off diagnostics and runtime errors use different repetition rules" {
+	let m=_match()?
+	let s=rules._of(m.g)
+	let bytes=run.write(m.run)
+	for _ in 0..2 { rules.wrong(s,0,"same") }
+	assert s.errors==1
+	for _ in 0..2 { rules.mistake(m.g,"same") }
+	assert s.errors==3&&len(s.said)==3
+	assert run.read(m.run,bytes)==""&&s.errors==3
+}

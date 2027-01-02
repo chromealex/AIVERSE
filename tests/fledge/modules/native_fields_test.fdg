@@ -1,0 +1,74 @@
+use game/archive as ar
+use game/digest
+use game/native_fields as state
+
+const LOW: long = -9223372036854775807-1
+const HIGH: long = 9223372036854775807
+
+// Native.cpp hashState and Archive.h map<string, int64_t> followed by
+// map<string, vector<int64_t>>. Both maps have the same two independent keys.
+fn _payload() -> [u8] = [
+	2,0,0,0,
+	1,0,0,0,97, 255,255,255,255,255,255,255,255,
+	1,0,0,0,122, 1,0,0,0,1,0,0,0,
+	2,0,0,0,
+	1,0,0,0,97, 2,0,0,0, 0,0,0,0,0,0,0,128, 255,255,255,255,255,255,255,127,
+	1,0,0,0,122, 0,0,0,0
+]
+
+test "native fields hash and save follow bytewise key order and signed 64 bit values" {
+	let f: {str: long} = {"z":4294967297,"a":-1}
+	let v: {str: [long]} = {"z":[],"a":[LOW,HIGH]}
+	let h = digest.new_hasher()
+	state.hash(h,f,v)
+	assert digest.value_of(h)==6987361826530983123
+	let a = ar.writer()
+	assert state.write(a,f,v)
+	let expected = _payload()
+	assert len(a.data)==len(expected)
+	for i in 0..len(expected) { assert a.data[i]==expected[i] }
+	push(a.data,99)
+	let r = ar.reader(a.data)
+	r.from_steps = true
+	let fields: {str: long} = {"old":9}
+	let arrays: {str: [long]} = {"old":[9]}
+	assert state.read(r,fields,arrays)&&r.ok&&ar.left(r)==1
+	assert len(fields)==2&&fields["a"] == -1&&fields["z"]==4294967297
+	assert len(arrays)==2&&len(arrays["z"])==0&&arrays["a"][0]==LOW&&arrays["a"][1]==HIGH
+	assert state.read(ar.reader([0,0,0,0,0,0,0,0]),fields,arrays)
+	assert len(fields)==0&&len(arrays)==0
+}
+
+fn _reject(bytes: [u8]) {
+	let f: {str: long} = {"old":9}
+	let v: {str: [long]} = {"old":[7]}
+	let a = ar.reader(bytes)
+	assert !state.read(a,f,v)&&!a.ok
+	assert len(f)==1&&f["old"]==9&&len(v)==1&&v["old"][0]==7
+}
+
+test "native fields restore is atomic across truncated vectors and impossible counts" {
+	let bytes = _payload()
+	for i in 0..len(bytes) { _reject(bytes[0..i]) }
+	for at in [0,4,30,34,39,64] {
+		let broken = _payload()
+		for i in 0..4 { broken[at+i] = 255 }
+		_reject(broken)
+	}
+	let w = ar.writer()
+	assert !state.read(w,{},{})&&!w.ok
+	let r = ar.reader(bytes)
+	assert !state.write(r,{},{})&&!r.ok&&r.at==0
+}
+
+test "native fields consume duplicate keys with Archive map emplace semantics" {
+	let bytes = _payload()
+	bytes[21] = 97
+	bytes[63] = 97
+	let f: {str: long} = {}
+	let v: {str: [long]} = {}
+	let a = ar.reader(bytes)
+	assert state.read(a,f,v)&&ar.left(a)==0
+	assert len(f)==1&&f["a"] == -1
+	assert len(v)==1&&len(v["a"])==2&&v["a"][0]==LOW
+}

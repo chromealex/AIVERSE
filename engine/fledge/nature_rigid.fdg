@@ -1,0 +1,117 @@
+// Optional host barrier of PhysisTerraWeaveFallBridge.h. Only the ledger and
+// rooted land belong to the simulation. The scene and its frame stay local.
+// GPU-TWIN: exempt. Ordered host callbacks on an existing rigid scene.
+use body_rules as rules
+use box3d/maths
+use box3d/types
+use fallen_tree as tree
+use nature_falls as falls
+use nature_parts as parts
+use nature_world as nw
+use plant_soil as soil
+use real
+use rigid_scene as rigid
+
+struct Host {
+	scene: rigid.Solids
+	handles: {str: long}
+	mine: [falls.Made]
+	spec: fn(long) -> tree.ToppledForm?
+	visible: fn(soil.PlantId, bool)
+}
+
+fn host(scene: rigid.Solids, spec: fn(long) -> tree.ToppledForm?, visible: fn(soil.PlantId, bool)) -> Host {
+	return Host { scene, handles: {}, mine: [], spec, visible }
+}
+
+fn _key(p: soil.PlantId) -> str = str(p.species)+":"+str(p.key)
+
+fn body(h: Host, p: soil.PlantId) -> long {
+	let k = _key(p)
+	return has(h.handles, k) ? h.handles[k] : rigid.NO_BODY
+}
+
+// Other sources such as soil erosion can create a body in the same forest.
+// Only a successful creation during reconcile gives PHYSIS ownership.
+fn create_body(h: Host, f: falls.Fall, spec: tree.ToppledForm) -> bool {
+	if !tree.good(spec)||f.plant.species==0||f.plant.key==0||f.kind==soil.GRASS||f.x < -soil.FIELD||f.x>soil.FIELD||f.z < -soil.FIELD||f.z>soil.FIELD||f.holds>1000 { return false }
+	let k = _key(f.plant)
+	if has(h.handles, k) {
+		if rigid.lives(h.scene, h.handles[k]) { return true }
+		remove(h.handles, k)
+	}
+	if len(h.handles)>=falls.MOST_BOUND { return false }
+	// LandMoves.cpp::fallingBody chooses a stable direction only for the body.
+	var dx = f.to_x
+	var dz = f.to_z
+	if dx==0&&dz==0 {
+		let k = soil.falls_to(f.plant)
+		dx = soil.east(k)
+		dz = soil.south(k)
+	}
+	let b = tree.falls(f.x, f.z, f.planted, dx, dz, spec)
+	if b.fault!=tree.FINE { return false }
+	let w = rigid.wish(rules.FREE, rules.CAPSULE)
+	w.radius = b.radius
+	w.half = b.half
+	w.place = b.place
+	w.turn = maths.make_quat_from_axis_angle(b.axis, b.tilt)
+	w.spin = b.spin
+	w.density = spec.density
+	w.friction = spec.friction
+	w.slows = 0.08
+	w.turns_slower = 0.12
+	w.category = rigid.FREE_ONES
+	let id = rigid.create(h.scene, w)
+	if id==rigid.NO_BODY { return false }
+	h.handles[k] = id
+	return true
+}
+
+fn _fell(h: Host, f: falls.Fall) -> bool {
+	if let spec = h.spec(f.plant.species) { return create_body(h, f, spec) }
+	return false
+}
+
+fn erase(h: Host, p: soil.PlantId, restore: bool) {
+	let k = _key(p)
+	if !has(h.handles, k) { return }
+	if restore { h.visible(p, true) }
+	rigid.destroy(h.scene, h.handles[k])
+	remove(h.handles, k)
+}
+
+fn _pose(s: rigid.Solids, id: long) -> falls.Pose {
+	let q = rigid.turn(s, id)
+	return falls.Pose { place: rigid.place(s, id), turn: vec4(q.v.x, q.v.y, q.v.z, q.s), speed: rigid.speed(s, id), spin: rigid.spin(s, id) }
+}
+
+fn _put(s: rigid.Solids, id: long, p: falls.Pose) -> bool {
+	let t = p.turn
+	let q = types.Quat { v: vec3(t.x, t.y, t.z), s: t.w }
+	return rigid.put_at(s, id, p.place, q)&&rigid.set_speed(s, id, p.speed)&&rigid.set_spin(s, id, p.spin)
+}
+
+fn _bodies(h: Host) -> falls.Bodies {
+	return falls.Bodies {
+		there: p => rigid.lives(h.scene, body(h, p)), fell: f => _fell(h, f)
+		hide: p => h.visible(p, false), gone: (p, restore) => erase(h, p, restore)
+		pose: p => _pose(h.scene, body(h, p)), put: (p, x) => _put(h.scene, body(h, p), x)
+	}
+}
+
+fn reconcile(h: Host, f: falls.Falls, land: falls.Land?) -> falls.Reconciled = falls.reconcile(f, land, h.mine, _bodies(h))
+fn capture(h: Host) -> falls.PoseFrame = falls.capture(u64(h.scene.tick), h.mine, _bodies(h))
+fn restore(h: Host, frame: falls.PoseFrame) -> bool = falls.recall(frame, h.mine, _bodies(h))
+fn forget(h: Host) { h.mine = [] }
+
+struct Result {
+	delivery: nw.Told
+	physics: falls.Reconciled
+}
+
+// After wind stress and root updates, before the scene owner's fixed step.
+fn advance[T: real.Real](h: Host, f: falls.Falls, n: parts.Nature[T], land: falls.Land, most: int) -> Result! {
+	let delivery = falls.dispatch(f, n, land, most)?
+	return Result { delivery, physics: reconcile(h, f, land) }
+}

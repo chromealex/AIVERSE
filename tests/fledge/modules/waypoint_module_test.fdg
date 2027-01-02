@@ -1,0 +1,274 @@
+use archive as ar
+use ecs_world as world
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/num
+use game/pools
+use game/waypoint_module as routes
+use game_data as data
+use mind_turns as turns
+use process
+
+test "WaypointPolicy.h command acceptance, arrival, retry and exhaustion" {
+	let p = routes.initial()
+	assert routes.valid(p)&&routes.facts(p)==0&&routes.desired(p)==1
+	assert !routes.observe(p,false,true,true,0,false)&&p.visited==0
+	assert routes.observe(p,true,true,false,0,false)&&p.revision==1
+	routes.attempted(p,0)
+	assert !routes.observe(p,true,true,false,19,true)&&p.revision==1
+	assert routes.observe(p,true,true,false,20,true)&&p.revision==2
+	routes.attempted(p,20)
+	assert !routes.observe(p,true,false,true,21,true)&&routes.facts(p)==0
+	assert routes.observe(p,true,true,true,22,true)&&routes.facts(p)==1&&p.revision==3
+	assert routes.desired(p)==2&&p.retry_at==22
+	let a = ar.writer()
+	routes.progress_part(a,p)
+	assert a.ok&&len(a.data)==17
+	routes.attempted(p,22)
+	assert !routes.observe(p,true,true,false,23,true)
+	assert routes.observe(p,true,true,true,24,true)&&routes.facts(p)==3&&p.revision==4
+	assert routes.desired(p)==0
+	assert routes.observe(p,true,true,true,30,true)&&p.revision==4
+	let replay = routes.progress_part(ar.reader(a.data),routes.initial())
+	routes.attempted(replay,22)
+	assert routes.observe(replay,true,true,true,24,true)
+	assert replay.visited==p.visited&&replay.revision==p.revision
+	let exhausted = routes.initial()
+	exhausted.revision = turns.LAST
+	assert !routes.observe(exhausted,true,true,true,1,false)&&exhausted.visited==0
+	assert !routes.observe(exhausted,true,true,false,1,true)
+	routes.attempted(exhausted,turns.NEVER-1)
+	assert exhausted.retry_at==turns.NEVER
+	a.data[0] = 3
+	let bad = ar.reader(a.data)
+	routes.progress_part(bad,routes.initial())
+	assert !bad.ok
+}
+
+fn _read(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/universal_ai/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+// A test host supplies the original placement order (five distinct units)
+// and installs the demo after the core systems, as in the native executable.
+fn _attach(m: run.Run, cfg: data.Node, found: [routes.Routes]) -> ! {
+	let start = len(m.systems)
+	push(found,routes.install(m,m.g.unit.owner[..],cfg)?)
+	let staged = m.systems[start..]
+	m.systems = m.systems[..start]
+	push(m.on_ready,()=>_last(m,staged))
+	push(m.g.core.native.entries,native.Entry {
+		id:"ai_waypoints",version:1,command:0,config:data.write(cfg),fields:{},valid:(a,b)=>len(b)==0
+	})
+}
+fn _last(m: run.Run, staged: [run.System]) { for system in staged { push(m.systems,system) } }
+const _CAPTURE = "{\"capacity\":5,\"labels\":[1,2]}"
+
+fn _match(found: [routes.Routes],mode:int) -> setup.Played! {
+	if mode==5 { return _configured(found,mode,"true",_CAPTURE)? }
+	return _configured(found,mode,"","")?
+}
+
+fn _configured(found: [routes.Routes],mode:int,authorization,capture:str) -> setup.Played! {
+	let rules = data.parse(_read("rules.json")?)?
+	let entry = data.member(rules,"nativeModules").items[0]
+	var cfg = data.member(entry,"config")
+	if mode<4 {cfg=data.without(cfg,"decisionAnalysis")}
+	if mode<3 {cfg=data.without(cfg,"livingWorld")}
+	if mode<2 {cfg=data.without(cfg,"onlineLearning")}
+	if mode<1 {cfg=data.without(cfg,"learnedModel"); pop(data.member(cfg,"actors").items)}
+	if authorization!="" { data.put(cfg,"authorizeCapture",data.parse(authorization)?) }
+	if capture!="" { data.put(data.member(cfg,"planning"),"capture",data.parse(capture)?) }
+	data.put(entry,"config",cfg)
+	let host = setup.Host { characters:false,begin:(s,m)=>_attach(m,cfg,found) }
+	return setup.begin(setup.Wish {
+		rules:data.write(rules),map_:_read("maps/waypoints.json")?,seed:29,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+}
+
+test "three authored waypoint planners drive real game orders and resume after 60 ticks" {
+	let all: [routes.Routes] = []
+	let m = _match(all,0)?
+	let r = all[0]
+	let fixed: [u64] = [9384316912560638244,13607534968280073445,6003517400731469745,5099424129453482717]
+	let floating: [u64] = [8588449835005412644,4307074810314220626,4185035712423983619,6054355680160764607]
+	let checks = num.FLOAT ? floating : fixed
+	var at = 0
+	for i in 1..601 {
+		assert run.step(m.run)
+		if i!=1&&i!=60&&i!=200&&i!=600 { continue }
+		assert unchecked(u64(run.checksum(m.run)))==checks[at]
+		at++
+		for k in 0..3 {
+			let b = r.bindings[k]
+			let e = pools.in_world(b.actor)
+			let p = r.progress.data[world.row(r.progress,e)]
+			let pos = pools.get(m.g.transform,b.actor).pos
+			if i>=200 {
+				assert num.steps(pos.x)==(num.FLOAT ? 1961806 : 1961874)
+				assert num.steps(pos.z)==(num.FLOAT ? 360120 : 360119)+k*393216
+				assert p.revision==3&&p.retry_at==137
+			}
+			assert p.visited==(i<200 ? 0 : 2)
+			assert p.accepted==(i<200 ? 1 : 2)
+			assert r.memory.data[world.row(r.memory,e)].head[2]==u64(p.accepted)
+			assert r.people.data[world.row(r.people,e)].big[2]==u64(p.accepted)
+		}
+		if i==60 {
+			let expected = run.checksum(m.run)
+			let bytes = run.write(m.run)
+			assert run.step(m.run)
+			assert run.read(m.run,bytes)==""&&run.checksum(m.run)==expected
+		}
+	}
+}
+
+test "pinned and online policies agree with GameCore, including a pending trial at restore" {
+	let fixed:[[u64]]=[[596203393928899809,3796983417872955219,11929490986009084253,16508495891785709777],[7919383924746550696,691951118735527448,16477875776314550563,14205905307293350147]]
+	let floating:[[u64]]=[[4007550012582641117,101579434677359112,12086841768103614196,11443679784898472836],[13058010635312499400,3715318685309254359,6524885198092318618,6443398215977726606]]
+	for mode in 1..3 {
+		let all:[routes.Routes]=[]
+		let m=_match(all,mode)?
+		let r=all[0]
+		let checks=num.FLOAT ? floating[mode-1] : fixed[mode-1]
+		var at=0
+		for i in 1..601 {
+			assert run.step(m.run)
+			if i!=1&&i!=60&&i!=200&&i!=600 {continue}
+			let sum=unchecked(u64(run.checksum(m.run)))
+			assert sum==checks[at]
+			at++
+			let e=pools.in_world(r.bindings[3].actor)
+			let p=r.progress.data[world.row(r.progress,e)]
+			assert p.visited==(i<200 ? 0 : 2)
+			if let l=r.learn {
+				if mode==2 {
+					let v=l.trials.data[world.row(l.trials,e)]
+					assert v.mid[13]==(i<200 ? 1:0)
+					assert len(v.receipts)==(i<200 ? 0:6)
+					if i>=200 {assert v.rewards[3]==1000&&v.rewards[9]==1000}
+				}
+			} else {assert false}
+			if i==60 {
+				let bytes=run.write(m.run)
+				assert run.step(m.run)
+				assert run.read(m.run,bytes)==""&&unchecked(u64(run.checksum(m.run)))==sum
+			}
+		}
+		if let l=r.learn {
+			let model=pools.get(l.state.models,l.model)
+			model.actions[1]++
+			let altered=run.write(m.run)
+			model.actions[1]--
+			assert run.read(m.run,altered)=="persistent ECS: ai.model.pin.waypoints: Pinned AI model differs from match setup"
+		}
+	}
+}
+
+// Six committed planner orders compete for five slots. The learned actor
+// moves as well, but its predictions must never be teacher demonstrations.
+fn _samples(r: routes.Routes, tick: int) {
+	if let owner=r.capture {
+		if let s=owner.current {
+			let ids: [u64] = [256,257,258,22274,22785]
+			let n=tick<=60 ? 3 : 5
+			assert s.capacity==5&&len(s.ids)==n&&len(s.actions)==n&&len(s.inputs)==8*n
+			for i in 0..n {
+				assert s.ids[i]==ids[i]
+				assert s.actions[i]==(i<3 ? 1 : 2)
+				for k in 0..8 {
+					assert s.inputs[8*i+k]==(k==(i<3 ? 0 : 1) ? 1000 : 0)
+				}
+			}
+		} else { assert false }
+	} else { assert false }
+}
+
+fn _collective(mode:int,checks:[u64])->! {
+	let all:[routes.Routes]=[]
+	let m=_match(all,mode)?
+	let r=all[0]
+	var at=0
+	for i in 1..601 {
+		assert run.step(m.run)
+		if i!=1&&i!=60&&i!=200&&i!=600 {continue}
+		let sum=unchecked(u64(run.checksum(m.run)))
+		assert sum==checks[at]
+		at++
+		if mode==5 { _samples(r,i) } else { assert r.capture==none }
+		for k in 0..3 {
+			let b=r.bindings[k]
+			let lane=routes._lane(r,b,m.g.tick)
+			assert len(lane)==2&&lane[0]==r.bindings[2-k].points[0]
+			let e=pools.in_world(b.actor)
+			let p=r.progress.data[world.row(r.progress,e)]
+			if mode>=4 {
+				if let a=r.review {
+					let x=a.reflections.data[world.row(a.reflections,e)]
+					let forecast=a.predictions.data[world.row(a.predictions,e)]
+					if i==1 {
+						assert forecast.sampled&&len(forecast.ranked)==5&&forecast.ranked[0]==1
+						assert x.pending&&len(x.past)==0
+					}
+					if i==600 {
+						assert !x.pending&&len(x.past)==32&&x.sampled&&x.history==x.big[1]
+						assert x.past[15]==1000000&&x.past[31]==1000000
+					}
+				} else {assert false}
+			}
+			if i==600 {assert p.visited==2&&p.accepted==2}
+		}
+		if i==60 {
+			let bytes=run.write(m.run)
+			assert run.step(m.run)
+			assert run.read(m.run,bytes)==""&&unchecked(u64(run.checksum(m.run)))==sum
+			if mode==5 { _samples(r,i) }
+		}
+	}
+	if let owner=r.capture {
+		if let s=owner.current {
+			// A structurally valid capture cannot override the configured limit on load.
+			s.capacity=6
+			let altered=run.write(m.run)
+			s.capacity=5
+			assert run.read(m.run,altered)=="persistent ECS: ai.training.capture.config: AI capture vocabulary or capacity differs"
+		}
+	}
+}
+test "CollectiveRoute.h assigns lanes across the map and synchronizes the second leg" {
+	let fixed:[u64]=[7994839837789654299,17468850220489822128,11129886851239935724,36006054794968882]
+	let floating:[u64]=[15684298125087624719,29735685609615888,4692891563396038016,10395887578969404598]
+	_collective(3,num.FLOAT ? floating:fixed)?
+}
+
+test "RouteAnalysis.h on the complete authored project including online trials and group roles" {
+	let fixed:[u64]=[14713250011504576532,11323389388182409799,4530883296450904756,5785071771644612442]
+	let floating:[u64]=[9394118930211131060,2514181490596059399,8812851116979390004,7120749917867010034]
+	_collective(4,num.FLOAT ? floating:fixed)?
+}
+
+test "WaypointModule.cpp captures only authorized planner receipts across save and capacity exhaustion" {
+	let fixed:[u64]=[11877761800177175321,2472386470518198554,766307505370806854,17420458230435342100]
+	let floating:[u64]=[8716316379072630233,1140339388306201354,3989460058869796670,8823579123364234972]
+	_collective(5,num.FLOAT ? floating:fixed)?
+}
+
+fn _rejected(authorization,capture:str) {
+	let all:[routes.Routes]=[]
+	if let _ = _configured(all,5,authorization,capture) { assert false } else why { assert why!="" }
+}
+
+test "waypoint capture requires an explicit boolean, matching configuration and both route labels" {
+	_rejected("",_CAPTURE)
+	_rejected("false",_CAPTURE)
+	_rejected("1",_CAPTURE)
+	_rejected("true","")
+	_rejected("true","{\"labels\":[1,3]}")
+	_rejected("true","{\"labels\":[1,1]}")
+	_rejected("true","{\"labels\":[1]}")
+	_rejected("true","{\"capacity\":0,\"labels\":[1,2]}")
+	_rejected("true","{\"capacity\":4097,\"labels\":[1,2]}")
+}

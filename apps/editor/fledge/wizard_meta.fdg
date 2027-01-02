@@ -151,10 +151,18 @@ fn _upgrades(g: kit.Game) -> data.Node! {
 			kit.doc("{'resource':'$0','amount':50}", [data.text_of(resources[0])])?)?
 	}
 	let config = kit.doc("{'player':1,'upgrades':'$0'}", [all.felt])?
-	let head = "-- Meta upgrades in the match (game wizard; the menu's ui/wizard.json \"upgrades\" share the ids). Runtime: scripts/wizard/meta_bonus.lua"
-	data.put(g.files, "scripts/wizard/meta_config.lua", data.text_of($"{head}\nreturn {kit.lua(config)}\n"))
-	let script = "scripts/wizard/meta_bonus.lua"
-	if !contains(kit.texts_in(g.rules, "scripts"), script) { kit.set_rule(g, "scripts", kit.longer(g.rules, "scripts", script)) }
+	if kit.is_true(g.given, "standaloneFledge") {
+		let path = "scripts/wizard/meta_config.json"
+		data.put(g.files, path, config)
+		if !contains(kit.texts_in(g.rules, "wizardData"), path) {
+			kit.set_rule(g, "wizardData", kit.longer(g.rules, "wizardData", path))
+		}
+	} else {
+		let head = "-- Meta upgrades in the match (game wizard; the menu's ui/wizard.json \"upgrades\" share the ids). Runtime: scripts/wizard/meta_bonus.lua"
+		data.put(g.files, "scripts/wizard/meta_config.lua", data.text_of($"{head}\nreturn {kit.lua(config)}\n"))
+		let script = "scripts/wizard/meta_bonus.lua"
+		if !contains(kit.texts_in(g.rules, "scripts"), script) { kit.set_rule(g, "scripts", kit.longer(g.rules, "scripts", script)) }
+	}
 	return all.shown
 }
 
@@ -465,14 +473,17 @@ fn report(g: kit.Game) {
 	let warnings = kit.texts_in(g.given, "warned")
 	if len(warnings)>0 { push(out, "\n## Проверьте\n\n") }
 	for s in warnings { push(out, $"- {s}\n") }
+	let standalone = kit.is_true(g.given, "standaloneFledge")
+	let steps = standalone ? "scripts/wizard/tutorial_steps.json" : "scripts/wizard/tutorial_steps.lua"
+	let bonus = standalone ? "scripts/wizard/meta_config.json" : "scripts/wizard/meta_config.lua` + `scripts/wizard/meta_bonus.lua"
 	push(out, @"
 ## Где что лежит
 
-- Обучение: `maps/wiz_tutorial.json`, шаги `scripts/wizard/tutorial_steps.lua`, тексты `lang/*.json` (`wiz.tut.*`).
+- Обучение: `maps/wiz_tutorial.json`, шаги `"+steps+@"`, тексты `lang/*.json` (`wiz.tut.*`).
 - Подсказки в бою: `scripts/wizard/hints.json` (`wiz.hint.*`).
 - Уровни: `maps/wiz_level_*.json` (генератор карт, `generate`), награды и звёзды — `ui/wizard.json` → `levels`.
 - Мета: `ui/wizard.json` (валюты, награды, улучшения, награда дня, реклама), `ui/shop.json`, `ui/profile.json`, экраны `ui/screens/`.
-- Улучшения в матче: `scripts/wizard/meta_config.lua` + `scripts/wizard/meta_bonus.lua`.
+- Улучшения в матче: `"+bonus+@"`.
 - Покупки и реклама: `game.json` → `plugins`, `store`, `ads` (docs/plugins.md).
 
 ## Дальше

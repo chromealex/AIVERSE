@@ -1,0 +1,141 @@
+// Inputs and exact native outputs from compare/old_sums/replica_prefab.cpp.
+use replica_prefab as prefab
+use game_data as data
+use match_bytes as bytes
+use encoding
+use time
+use ecs_replica as replica
+use ecs_world as world
+use replica_authority as server
+use replica_guest as client
+use replica_guest_test as scene
+use replica_schema as schema
+use replica_layout as wire
+
+fn _example() -> prefab.Playback {
+	let p=prefab.playback("P-2")
+	p.clip.name="run"
+	p.clip.tick=4294967295
+	p.clip.speed=1.25
+	let binary:[u8]=[97,0,98]
+	p.previous.name=str(binary)
+	p.previous.tick=2
+	p.previous.speed=8.0
+	p.previous.loop=false
+	return p
+}
+
+test "replica prefab timing on the native encode decode loop" {
+	let p=_example()
+	let start=time.monotonic()
+	var sum:long=0
+	for i in 0..10000 {
+		p.clip.tick=i
+		if let found=prefab.decode(prefab.encode(p)) { sum+=found.clip.tick } else { assert false }
+	}
+	let elapsed=time.monotonic()-start
+	assert sum==49995000&&elapsed>=0
+}
+
+fn _bad(s:str) -> ! {
+	let node=data.parse(s)?
+	if let _=prefab.read(node) { assert false } else why { assert why==prefab.INVALID }
+}
+
+test "replica prefab local catalog checks asset, hierarchy and transform before use" {
+	let s="{\"prefabs\":[{\"id\":\"P-2\",\"parts\":[{\"model\":\"a/b\",\"rotation\":[1,2,-3,4]},{\"parent\":0,\"sprite\":\"a/c\"}]}],\"replication\":[{\"visual\":\"prefab\",\"prefab\":\"P-2\"}]}"
+	let catalog=prefab.read(data.parse(s)?)?
+	let parts=catalog["P-2"]
+	assert len(parts)==2&&!parts[0].sprite&&parts[0].parent== -1&&parts[0].scale[1]==1.0
+	assert parts[1].sprite&&parts[1].parent==0&&parts[1].asset=="a/c"&&parts[1].rotation[3]==1.0
+	let bits:[u64]=[0x3e3af4ba,0x3ebaf4ba,0xbf0c378c,0x3f3af4ba]
+	for i in 0..4 { assert encoding.f32_bits(f64(parts[0].rotation[i]))==bits[i] }
+	for path in ["",".","..","a/.","a/../b","a//b","a/b/","/x","a:b","a\\b","a\nb"] { assert !prefab.valid_path(path) }
+	assert prefab.valid_path("a/.../x.y")&&prefab.valid_id("_Z3-")&&!prefab.valid_id("a.z")
+	_bad("{\"prefabs\":null}")?
+	_bad("{\"replication\":[{\"visual\":\"prefab\",\"prefab\":\"missing\"}]}")?
+	let entry="{\"id\":\"P\",\"parts\":[{\"model\":\"a\"}]}"
+	_bad("{\"prefabs\":["+entry+","+entry+"]}")?
+	for extra in ["\"model\":\"b\"","\"parent\":1","\"parent\":0.1","\"parent\":\"0\"","\"unknown\":1","\"offset\":[1,2]","\"scale\":[1,0,1]","\"rotation\":[0,0,0,0]","\"offset\":[1,2,1025]"] {
+		_bad("{\"prefabs\":[{\"id\":\"P\",\"parts\":[{\"model\":\"a\"},{\"sprite\":\"b\","+extra+"}]}]}")?
+	}
+}
+
+test "replica prefab exact bytes, all single-byte substitutions and animation time" {
+	let p=_example()
+	let raw=prefab.encode(p)
+	assert bytes.same(raw,[3,0,0,0,80,45,50,3,0,0,0,114,117,110,255,255,255,255,0,0,160,63,1,3,0,0,0,97,0,98,2,0,0,0,0,0,0,65,0,154,153,25,62])
+	assert prefab.elapsed(p.clip,4294967295.5,0.25)==0.125&&prefab.elapsed(p.clip,123.0,0.25)==0.0
+	assert prefab.sample(p.clip,3.5,1.5)==1.375&&prefab.sample(p.previous,3.5,1.5)==1.5&&prefab.sample(p.clip,1.0,0.0)==0.0
+	var accepted=0
+	var mask:long=0
+	for i in 0..len(raw) {
+		assert prefab.decode(raw[0..i])==none
+		let changed=raw[..]
+		for c in 0..256 {
+			changed[i]=c
+			mask=(mask*16777619)&0xffffffff
+			if let found=prefab.decode(changed) {
+				accepted++
+				mask=(mask+1)&0xffffffff
+				assert bytes.same(prefab.encode(found),changed)
+			}
+		}
+	}
+	assert accepted==5528&&mask==689986326
+	push(raw,0)
+	assert prefab.decode(raw)==none
+	let long_name="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	p.prefab=long_name
+	p.clip.name=long_name
+	p.previous.name=long_name
+	assert len(prefab.encode(p))==226&&prefab.decode(prefab.encode(p))!=none
+	p.prefab="P"
+	p.clip.name=long_name+"a"
+	assert prefab.decode(prefab.encode(p))==none
+}
+
+test "replica prefab playback reaches the ECS subscriber as a reliable byte field" {
+	let defs=schema.schema()
+	let d=schema.definition("animated")
+	var f=schema.field_def(wire.OF_BYTES)
+	f.reliable=true
+	d.fields=[f]
+	d.names=["playback"]
+	d.always=true
+	let kind=schema.add(defs,d)?
+	let w=scene.World {defs,s:server.server(defs,server.defaults()),guests:[],ticks:0}
+	let g=scene._add(w,0)
+	scene._run(w,15)
+	let live=world.world()
+	let link=replica.bridge(w.s,live,121)
+	let e=world.create(live.entities)
+	let id=replica.bind(link,e,kind)
+	let packet=prefab.encode(_example())
+	assert replica.publish(link,e,[server.Update {field:0,value:schema.text(packet)}])
+	scene._run(w,15)
+	let received=client.latest(g,id,0).text
+	assert bytes.same(received,packet)
+	if let p=prefab.decode(received) { assert p.prefab=="P-2"&&p.clip.tick==4294967295&&p.previous.name==_example().previous.name } else { assert false }
+	server.close(w.s)
+}
+
+test "replica prefab maximum catalog and per-entry part counts" {
+	let scene_data=data.parse("{\"prefabs\":[]}")?
+	let entries=data.member(scene_data,"prefabs")
+	for i in 0..64 {
+		let row=data.parse("{\"id\":\"p"+str(i)+"\",\"parts\":[{\"model\":\"x\"}]}")?
+		push(entries.items,row)
+	}
+	let parts=data.member(entries.items[0],"parts")
+	for i in 1..32 { push(parts.items,parts.items[0]) }
+	let catalog=prefab.read(scene_data)?
+	assert len(catalog)==64&&len(catalog["p0"])==32
+	push(entries.items,data.parse("{\"id\":\"extra\",\"parts\":[{\"model\":\"x\"}]}")?)
+	if let _=prefab.read(scene_data) { assert false } else why { assert why==prefab.INVALID }
+	entries.items=entries.items[0..64]
+	push(parts.items,parts.items[0])
+	if let _=prefab.read(scene_data) { assert false } else why { assert why==prefab.INVALID }
+	let path:[u8]=array(240,97)
+	assert prefab.valid_path(str(path))&&!prefab.valid_path(str(path)+"x")
+}

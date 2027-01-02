@@ -80,20 +80,110 @@ fn search[G: Guess](cost, round: [u32], before: [int], now: long, start, goal, m
 	return s
 }
 
+// Sliced and spherical searches always keep their wide heap. The serial
+// flat search can use the same ordering in one word on bounded maps.
+interface _Queue {
+	fn empty_(q: Self) -> bool
+	fn offer_(q: Self, total, h: long, cell: int)
+	fn take_(q: Self) -> u128
+}
+
+struct _Wide { heap: collections.Heap[u128] }
+// Keep the cheapest new arrival outside the heap. Along a clear segment
+// it is often the next cell, so no heap repair is needed in either direction.
+struct _Small { heap: collections.Heap[u64], pending: u64, ready: bool }
+
+impl _Queue for _Wide {
+	fn empty_(q: _Wide) -> bool = len(q.heap.a)==0
+	fn offer_(q: _Wide, total, h: long, cell: int) { collections.heap_push(q.heap,_entry(total,h,cell)) }
+	fn take_(q: _Wide) -> u128 = collections.heap_pop(q.heap)??0
+}
+
+impl _Queue for _Small {
+	fn empty_(q: _Small) -> bool = !q.ready&&len(q.heap.a)==0
+	fn offer_(q: _Small, total, h: long, cell: int) {
+		let key = u64(total)<<32|u64(h)<<16|u64(cell)
+		if !q.ready {
+			q.pending = key
+			q.ready = true
+		} else if key<q.pending {
+			collections.heap_push(q.heap,q.pending)
+			q.pending = key
+		} else {
+			collections.heap_push(q.heap,key)
+		}
+	}
+	fn take_(q: _Small) -> u128 {
+		var value = q.pending
+		if q.ready&&(len(q.heap.a)==0||value<=q.heap.a[0]) {
+			q.ready = false
+		} else {
+			value = collections.heap_pop(q.heap)??0
+		}
+		return _entry(long(value>>32),long((value>>16)&65535),int(value&65535))
+	}
+}
+
+// Finish a fresh, unsliced search. The compact heap is private to this
+// call. The caller only consumes the final labels, state and cells.
+// At most 65536 cells. A simple path costs at most 65535*(14+25+30*1024),
+// and its heuristic at most 4095*14. Even their sum fits in 32 bits.
+fn finish_flat(s: Search, l: map_steps.Land, b: map_steps.Body, g: Straight) {
+	_finish_flat(s,l,b,g,-1)
+}
+
+// The job only needs the partial path. A closed goal cannot be entered:
+// every step in map_steps._go requires an open destination. The initial
+// cell can itself be closed, so keep its heuristic in the bound.
+// Outside the 5x5 square, octile distance is at least 3 straight steps.
+fn finish_blocked(s: Search, p: map_steps.Plane, g: Straight) {
+	let w = g.width
+	let x = g.x
+	let y = g.y
+	let h = len(p.open)/w
+	var least = min(s.nearest,3*map_steps.STRAIGHT)
+	for row in max(0,y-2)..min(h,y+3) {
+		for col in max(0,x-2)..min(w,x+3) {
+			let cell = row*w+col
+			if p.open[cell]!=0 { least = min(least,from(g,cell)) }
+		}
+	}
+	_finish_flat(s,p.land,p.body,g,least)
+}
+
+fn _finish_flat(s: Search, l: map_steps.Land, b: map_steps.Body, g: Straight, least: long) {
+	let n = len(l.steps)
+	if n<=65536&&l.width>0&&l.width<=4096&&n<=l.width*4096&&g.width==l.width&&
+		g.x>=0&&g.x<g.width&&g.y>=0&&g.y<4096&&b.size<=1024&&map_steps.is_flat(l) {
+		let q = _Small {heap:collections.heap[u64](),pending:0,ready:false}
+		offer_(q,s.nearest,s.nearest,s.start)
+		_scan(s,l,b,g,2147483647,q,least)
+	} else {
+		go_on(s,l,b,g,2147483647)
+	}
+}
+
 // Looks at up to `work` cells and returns how many it were.
 fn go_on[G: Guess](s: Search, l: map_steps.Land, b: map_steps.Body, guess: G, work: int) -> int {
+	return _scan(s,l,b,guess,work,_Wide {heap:s.open},-1)
+}
+
+fn _scan[G: Guess, Q: _Queue](s: Search, l: map_steps.Land, b: map_steps.Body, guess: G, work: int, q: Q, least: long) -> int {
 	let costs = s.cost
 	let round = s.round
 	let before = s.before
 	let now = s.now
 	let free = b.size<=0&&len(b.taken)==0
+	// A nonnegative clearance penalty cannot improve an already cheaper
+	// arrival. Keep the original arithmetic for oversized input radii.
+	let bounded = b.size<=2147483647/30
 	let flat = map_steps.is_flat(l)
 	let offsets = l.offsets
 	var used = 0
 	while s.state==GOING&&used<work {
 		if s.left<=0 { s.state = FAILED; break }
-		if len(s.open.a)==0 { break }
-		let top = collections.heap_pop(s.open)??0
+		if empty_(q) { break }
+		let top = take_(q)
 		let cell = int(long(top&0xffffffff))
 		let h = long(top>>32&0xffffffff)
 		let here = long(costs[cell])
@@ -102,21 +192,28 @@ fn go_on[G: Guess](s: Search, l: map_steps.Land, b: map_steps.Body, guess: G, wo
 		s.left -= 1
 		if cell==s.goal { s.best = cell; s.state = FOUND; break }
 		if h<s.nearest { s.nearest = h; s.best = cell }
+		// best changes only on strict improvement. With a consistent
+		// heuristic and nonnegative penalties, its settled path is final.
+		if h==least { s.state = FAILED; break }
 		let ways = int(l.steps[cell])
 		for way in 0..8 {
 			if ways>>way&1==0 { continue }
 			let to = flat ? cell+offsets[way] : l.beside[cell*8+way]
 			var cost = here+map_steps.length(way)
-			if !free { cost += map_steps.trouble(b, to) }
-			if round[to]==now&&costs[to]<=cost { continue }
+			let known = round[to]==now
+			if bounded&&known&&costs[to]<=cost { continue }
+			if !free {
+				cost += map_steps.trouble(b, to)
+				if known&&costs[to]<=cost { continue }
+			}
 			round[to] = now
 			costs[to] = cost
 			before[to] = cell
 			let more = from(guess, to)
-			collections.heap_push(s.open, _entry(cost+more, more, to))
+			offer_(q,cost+more,more,to)
 		}
 	}
-	if s.state==GOING&&(len(s.open.a)==0||s.left<=0) { s.state = FAILED }
+	if s.state==GOING&&(empty_(q)||s.left<=0) { s.state = FAILED }
 	return used
 }
 

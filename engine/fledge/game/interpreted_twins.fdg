@@ -1,0 +1,87 @@
+// The script is an interpreter program, compiled once for this comparison.
+// The same ECS system slot runs on the same tick as its compiled peer.
+// GPU-TWIN and SIMD exempt for serial external script calls.
+use game/match_run as sim
+use game/native
+use game/twin_hook
+use game/headless_parity as shared
+use game/interpreted_tick as runtime
+use game/twin_parity as policy
+use game_data as data
+use headless_options as cli
+use fs
+
+// Probe only the two supported layouts, once per projected module. Never
+// build a path from an invalid name or read a file before ruling out a clash.
+fn find(project,id:str,registered:bool) -> str! {
+	if !cli.twin_name(id) { fail("invalid Fledge twin module") }
+	if !registered { return "" }
+	let root=fs.join(project,"native")
+	let leaf=id+".twin.fdg"
+	let flat=fs.join(root,leaf)
+	let nested=fs.join(root,id+"/"+leaf)
+	let direct=fs.exists(flat)
+	if fs.exists(nested) {
+		if direct { fail("ambiguous Fledge twin for "+id) }
+		return nested
+	}
+	return direct ? flat : ""
+}
+
+// argv selects modules, but the project's registration order determines the
+// tick-zero edit sequence in the replay. Never probe an unrequested file.
+fn install(a:cli.Args,r:sim.Run,read:fn(str)->str!) -> ! {
+	let me=r.g.core.native
+	for id in a.fledge_twins {
+		if !native.loaded(me,id)||!has(me.projections,id) { fail("invalid Fledge twin module "+id) }
+	}
+	for entry in me.entries {
+		let id=entry.id
+		if !contains(a.fledge_twins,id) { continue }
+		let file=find(a.project,id,true)?
+		if file=="" { fail("missing Fledge twin for "+id) }
+		let source=read(file)?
+		if source=="static" { fail("expected Fledge source") }
+		if sim.apply_data(r,native.twin_target(id),data.bytes_of(source))!=sim.EditResult.Ok {
+			fail(r.why=="" ? "cannot install Fledge twin "+id : r.why)
+		}
+	}
+}
+
+if feature("interpreter") {
+	fn _compare(a:cli.Args,read:fn(str)->str!,programs:[runtime.Script]) -> policy.Answer! {
+		let manifest=data.parse(read(a.project+"/game.json")?)?
+		let left=shared.baseline(a,manifest,read)?
+		let right=shared.baseline(a,manifest,read)?
+		let report=shared.empty()?
+		let me=right.g.core.native
+		for e in me.entries {
+			let id=e.id
+			let file=find(a.project,id,has(me.projections,id))?
+			if file=="" {
+				push(data.member(report,"missing").items,data.text_of(id))
+				continue
+			}
+			let source=read(file)?
+			let s=runtime.prepare(me,id,source,e.fields)?
+			push(programs,s)
+			twin_hook.install_program(right,id,s)?
+			push(data.member(report,"twinned").items,data.text_of(id))
+		}
+		let result=shared.compare_labelled(left,right,a.twin_ticks,report,shared.driver(left,right),"compiled","interpreted")
+		if left.g.core.native.script_error!="" { fail(left.g.core.native.script_error) }
+		if me.script_error!="" { fail(me.script_error) }
+		result?
+		shared.finish(report)?
+		return policy.labelled(report,a.seed,a.require_twins,"FLEDGE")?
+	}
+
+	fn compare(a:cli.Args,read:fn(str)->str!) -> policy.Answer! {
+		let programs:[runtime.Script]=[]
+		let result=_compare(a,read,programs)
+		for s in programs { let close=s.close; close() }
+		return result?
+	}
+} else {
+	fn compare(a:cli.Args,read:fn(str)->str!) -> policy.Answer! { fail("Fledge interpreter is unavailable") }
+}

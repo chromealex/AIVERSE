@@ -1,0 +1,80 @@
+// JsonCompose.h on the shared game_data parser, merge, inheritance and
+// split rules. Project I/O and editor provenance only, outside simulation.
+// GPU-TWIN / SIMD exempt: ordered file requests and tree assembly.
+use fs
+use game_data as data
+
+struct Origin {
+	files: [str] // root first, depth first, also when a path occurs twice
+	text: [str]  // unmodified file contents, by position in files
+	pieces: str
+}
+
+struct Part { path: str, doc: data.Node }
+
+fn file_reader(path: str) -> str! {
+	let size = fs.info(path)?.size
+	if size>2147483647 { fail(path+": too large") }
+	return fs.read(path, 0, size)?
+}
+
+// As in composed(), queue reads in discovery order and cache successes.
+// The owner then traverses in include order, providing file-specific errors.
+// Input spelling is native only for the root. Includes use generic paths.
+fn composed(path: str, read: fn(str) -> str!) -> data.Composed! {
+	let first = target.os=="windows" ? replace(path,"\\","/") : path
+	let names: [str] = []
+	let texts: [str] = []
+	let have: {str: bool} = {}
+	let queue = data.wanted("", "", first)
+	var i = 0
+	while i<len(queue) {
+		let name = queue[i]
+		i++
+		if has(have, name) { continue }
+		if let text = read(name) {
+			have[name] = true
+			push(names, name)
+			push(texts, text)
+			for next in data.wanted(name, text, first) { push(queue, next) }
+		} else why {
+			if why==name+": too large" { fail(why) }
+		}
+	}
+	return data.compose(first, names, texts)?
+}
+
+fn files(path: str, read: fn(str) -> str!) -> [str]! = composed(path, read)?.files
+
+// Capture provenance only for editors. The ordinary loader never needs
+// to serialize the piece map or to retain the source files after loading.
+fn origin(c: data.Composed) -> Origin =
+	Origin {files: copy(c.files), text: map(c.files, name => c.texts[name]), pieces: data.origin_of(c)}
+
+// Inspect only immediate entries in top-level collections. Names inside
+// other nested data are not directives, and do not enter a loader access log.
+fn needs_extends(doc: data.Node) -> bool {
+	if doc.kind!=data.OBJECT { return false }
+	for section in doc.items {
+		for entry in section.items { if data._is_entry(entry) { return true } }
+	}
+	return false
+}
+
+// Each entry must own its nested objects and arrays even when several
+// entries inherit the same base. Edits must not reach the input either.
+fn resolve_extends(doc: data.Node) -> data.Node! = data.twin(data.resolve(doc)?)
+
+fn read_composed(path: str, read: fn(str) -> str!) -> data.Node! {
+	let doc = composed(path, read)?.doc
+	if needs_extends(doc) { return resolve_extends(doc)? }
+	return doc
+}
+
+// No origin means a new unsaved document. split_up may borrow subtrees,
+// so detach before handing the result to callers that edit individual files.
+fn split_composed(doc: data.Node, source: Origin) -> [Part]! {
+	let count = max(1, len(source.files))
+	let parts = data.split_up(data.twin(doc), source.pieces, count)?
+	return map(range(0, count), i => Part {path: len(source.files)==0 ? "" : source.files[i], doc: parts[i]})
+}

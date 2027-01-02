@@ -207,7 +207,7 @@ fn _uniforms(g: gpu.Gpu, view: mat4, lit: bool, light: SpriteLight, bind: fn(int
 // The quads that were uploaded, those with the same picture and the same flags in one draw.
 fn flush(g: gpu.Gpu, own: [u32], quads: [sprite_rows.SpriteQuad], order: [int], view: mat4, light: SpriteLight, bind: fn(int) -> bool) -> int {
 	let can_light = light.there&&own[LIT_MIXED]!=0&&own[LIT_DECAL]!=0
-	let runs = sprite_rows.runs(quads, order, can_light ? 0xffffffff : 0xfffffffe)
+	let runs = sprite_rows.runs(quads, order, _light_mask(can_light))
 	var draws = 0
 	var start: long = 0
 	var set = false
@@ -276,4 +276,11 @@ fn draw_ripples(g: gpu.Gpu, own: [u32], texts: [str], corners: int, quads: long,
 		draws += 1
 	}
 	return draws
+}
+
+fn _light_mask(enabled: bool) -> u32 = enabled ? u32(0xffffffff) : u32(0xfffffffe)
+
+test "sprite lighting only masks flag zero" {
+	assert _light_mask(true)==u32(0xffffffff)
+	assert _light_mask(false)==u32(0xfffffffe)
 }

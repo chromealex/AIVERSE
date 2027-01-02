@@ -322,16 +322,23 @@ fn height_at(me: Surface, p: vec.V3) -> num.Num {
 	return bilinear(corner(me, bi, face[0], cx, cy), corner(me, bi, face[0], cx+1, cy), corner(me, bi, face[0], cx, cy+1), corner(me, bi, face[0], cx+1, cy+1), a[0]-num.of(cx), bb[0]-num.of(cy))
 }
 
+// The cell row spans all six faces. Corner rows have an extra boundary
+// on each face. A smaller moon may leave padding at the right of a row.
+fn first_corner(b: BodyDef, row, x: int) -> int {
+	let y = row-b.row_base
+	return b.corner_base+(y+y/b.face_size)*(b.face_size+1)+x
+}
+
+fn mean_height(a,b,c,d: int) -> num.Num = num.from_steps(long(a+b+c+d)<<(fixed.Q16_FRAC_BITS-6))
+
 fn cell_height(me: Surface, c: int) -> num.Num {
-	let b: [int] = [0]
-	let f: [int] = [0]
-	let x: [int] = [0]
-	let y: [int] = [0]
-	if !cell_face(me, c, b, f, x, y) {
-		return num.zero()
-	}
-	let s = corner(me, b[0], f[0], x[0], y[0])+corner(me, b[0], f[0], x[0]+1, y[0])+corner(me, b[0], f[0], x[0], y[0]+1)+corner(me, b[0], f[0], x[0]+1, y[0]+1)
-	return num.from_steps(s<<(fixed.Q16_FRAC_BITS-6))
+	if c<0||c>=me.w*me.h { return num.zero() }
+	let b = me.bodies[body_of_cell(me,c)]
+	let x = c%me.w
+	if x>=b.face_size { return num.zero() }
+	let i = first_corner(b,c/me.w,x)
+	let j = i+b.face_size+1
+	return mean_height(me.corners[i],me.corners[i+1],me.corners[j],me.corners[j+1])
 }
 
 fn corner(me: Surface, body: int, face: int, i: int, j: int) -> int {
@@ -377,20 +384,23 @@ fn body_at(me: Surface, p: vec.V3) -> int {
 }
 
 fn offset(me: Surface, c: int, dx2: int, dy2: int) -> int {
-	let b: [int] = [0]
-	let f: [int] = [0]
-	let x: [int] = [0]
-	let y: [int] = [0]
-	if !cell_face(me, c, b, f, x, y) {
-		return -1
-	}
-	let cs = pairs.the(me.tab).cs[b[0]]
-	let o = outside.cube_sphere_offset(cs, cube_sphere.cell_id(cs, f[0], x[0], y[0]), dx2, dy2)
+	// Same bounds and face coordinates as cell_face, without out arrays per offset.
+	if c<0||c>=me.w*me.h { return -1 }
+	let tab = pairs.the(me.tab)
+	let row = c/me.w
+	let body = tab.body_of_row[row]
+	let b = me.bodies[body]
+	let x = c%me.w
+	if x>=b.face_size { return -1 }
+	let r = row-b.row_base
+	let cs = tab.cs[body]
+	let id = cube_sphere.cell_id(cs, r/b.face_size, x, r%b.face_size)
+	let o = outside.cube_sphere_offset(cs, id, dx2, dy2)
 	if o<0 {
 		return -1
 	}
 	let d = cube_sphere.cell(cs, o)
-	return grid_cell(me, b[0], d.face, d.x, d.y)
+	return grid_cell(me, body, d.face, d.x, d.y)
 }
 
 fn surface_build(me: Surface) {

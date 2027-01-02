@@ -1,0 +1,55 @@
+// The offline CLI owns file errors and output order. Archive data is binary,
+// including embedded zero bytes. GPU-TWIN and SIMD exempt for serial file I/O.
+use fs
+use game_data as data
+use headless_bot_file as sidecar
+use relaunch
+
+fn read(path:str) -> str! {
+	let info = fs.info(path)?
+	if !info.is_file { fail("expected a file") }
+	return fs.read(path,0,info.size)?
+}
+
+fn write(path,bytes:str) -> bool {
+	if let _ = fs.write(path,bytes) { return true }
+	return false
+}
+
+// Use the host's own representation (binary strings or byte buffers) so
+// the full simulation archive never needs copying just to write the pair.
+fn write_pair[T](path:str,bytes,ai:T,size,seconds,checksum:long,writer:fn(str,T)->bool) -> str! {
+	if !writer(path,bytes) { fail("Save failed: cannot write "+path) }
+	if !writer(path+".ai",ai) { fail("Save failed: cannot write "+path+".ai") }
+	let sum = relaunch.hex16(checksum)
+	return $"Saved {path}: t={seconds}s, {size} bytes, checksum {sum}"
+}
+
+fn save(path,bytes:str,seconds:long,checksum:u64,slots:[long],state:fn(int)->str) -> str! {
+	if len(bytes)==0 { fail("Save failed: cannot serialize match") }
+	let doc = data.new_object()
+	for i in 0..len(slots) {
+		let slot = int(slots[i])
+		let raw = state(i)
+		if raw=="" { fail($"Save failed: bot {slot} state") }
+		// Native state may point into a buffer reused by the next callback.
+		sidecar.put(doc,slot,raw,"")
+	}
+	return write_pair(path,bytes,data.indented(doc,2),len(bytes),seconds,unchecked(long(checksum)),write)?
+}
+
+fn loaded(path:str,seconds:long) -> str = $"Loaded {path}: t={seconds}s"
+
+// A missing archive is passed to the simulation as an empty stream. The
+// sidecar is optional, but a present malformed file is a JSON exception.
+fn load(path:str,quiet:bool,slots:[long],restore:fn(str)->str,seconds:fn()->long,
+	apply:fn(int,str)->bool,emit:fn(str)->bool) -> bool! {
+	let why = restore(read(path)??"")
+	if why!="" { emit("Load failed: "+why); return false }
+	if !quiet&&!emit(loaded(path,seconds())) { return false }
+	if let text = read(path+".ai") {
+		let problem = sidecar.restore(text,slots,apply)?
+		if problem!="" { emit(problem); return false }
+	}
+	return true
+}

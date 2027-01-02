@@ -1,0 +1,128 @@
+use game/headless_twins as twins
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use game/command
+use game/game
+use headless_options as cli
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+const GOOD=@"local SIZE=table.count({x=9,[-7]=4,[false]=3})
+function tick(s)
+  if game.tick()~=0 then return end
+  for _,p in pairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+  local t=setmetatable({z=7,[2]=5,[0]=4,[-3]=3,[false]=1,[true]=2,a=6},{__index={a=19}})
+  print(SIZE,table.count(t),table.count(s))
+  for k,v in sorted_pairs(t) do
+    print(k,v)
+    if k==false then t[true]=12 t.a=nil t.z=nil t.new=77 t[5]=88 end
+  end
+  local count=table.count
+  print(count(t),t[false],t[true])
+  local a={11,12,13}
+  a.name='row'
+  for k,v in pairs(a) do
+    if k==1 then a[2]='next' a[3]=nil end
+    print(k,v)
+  end
+  for k,v in pairs(s) do print(k,type(v)) end
+end"
+
+const BAD=@"function tick(s)
+  local t=game.tick()
+  if t==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end
+  if t==0 then for k in pairs(nil) do end
+  elseif t==1 then for k in sorted_pairs(9) do end
+  elseif t==2 then table.count(false)
+  elseif t==3 then table.count()
+  elseif t==4 then for k in pairs(s.a) do end
+  end
+end"
+
+fn _read(path,source:str) -> str! {
+	if path=="p/game.json" { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if path=="p/rules.json" { return RULES }
+	if path=="p/a.json" { return MAP }
+	if path=="income.lua" { return source }
+	fail("unexpected "+path)
+}
+
+fn _run(source:str,code:int) -> [str]! {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--quiet","--seed","37","--twin-ticks","5"],"p")?
+	let lines:[str]=[]
+	let reply=twins.compare_logging(a,path=>_read(path,source)?,{"income":"income.lua"},line=>push(lines,line))?
+	if reply.code!=code||len(lines)==0||!contains(reply.out,"\"firstDivergence\":-1") { fail(reply.out) }
+	return lines
+}
+
+test "twin pairs and table count match the native income hook and mutable raw key order" {
+	let lines=_run(GOOD,0)?
+	let expected=["3\t7\t3","false\t1","true\t12","-3\t3","0\t4","2\t5","a\t19","z\tnil","7\t1\t12",
+		"1\t11","2\tnext","3\tnil","name\trow","a\tuserdata","id\tstring","v\tuserdata"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin pairs reports Script.cpp diagnostics at the calling line" {
+	let lines=_run(BAD,1)?
+	let expected=["pairs: table expected, got nil","pairs: table expected, got number",
+		"bad argument #1 to 'count' (table expected, got boolean)",
+		"bad argument #1 to 'count' (table expected, got no value)","pairs: table expected, got userdata"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] tick: income.twin.lua:"+str(i+4)+": "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+fn _hook(s:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(s)?,{})?
+
+test "twin pairs snapshots array keys without leaking loop bindings or command state" {
+	let h=_hook(@"function filter_command(s,c)
+		local k=7
+		s.a.row={11,12}
+		for k,v in pairs(s.a.row) do
+			s.a.row={9}
+			s.v.sum=(s.v.sum or 0)+v
+		end
+		for k,v in pairs(c) do
+			if k=='args' then v[1]=80 break end
+		end
+		for k in pairs({[true]=1}) do return k and table.count(c)==12 and c.args[1]==80 end
+		return false
+	end")?
+	let c=command.new_command()
+	c.args_=[2]
+	assert twin.invoke(h,game.new_game(),"filter_command","",c)
+	assert h.fields["sum"]==23&&c.args_[0]==2&&len(h.locals)==0
+}
+
+test "twin pairs charges key snapshots and rejects invalid bindings" {
+	let h=_hook("function tick(s) for k in pairs(s.a.items) do break end end")?
+	h.arrays["items"]=array(40,long(1))
+	h.budget=16
+	if let _ = twin._block(h,game.new_game(),h.bodies["tick"]) { assert false }
+	else why { assert why=="tick instruction limit exceeded" }
+	for body in ["for k in pairs(k) do end","for k in pairs({}) do end s.v.n=k",
+		"local pairs=unknown for k in pairs({}) do end","for i in illegal({}) do end"] {
+		if let _ = _hook("function tick(s) "+body+" end") { assert false } else _ {}
+	}
+}
+
+test "twin pairs allows a local count field and state aliases without losing boolean keys" {
+	let h=_hook(@"function tick(s)
+		local keys={8}
+		keys[false]=3 keys[true]=7 keys[true]=nil
+		local table={count=41}
+		for k,v in pairs(s) do
+			if k=='v' then v.answer=keys[false]+table.count end
+			if k=='a' then v.saved=keys end
+		end
+		local alias=s.a
+		s.v.copy=alias.saved[1]
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["answer"]==44&&h.fields["copy"]==8
+}

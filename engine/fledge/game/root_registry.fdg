@@ -1,0 +1,198 @@
+// TerraWeaveRootEvents.h. A transient, species/key-ordered index over the
+// authority snapshot. Soil sampling stays in plant_soil. Staged decisions,
+// stable fall order and publication are serial, SIMD/GPU-TWIN exempt.
+use forest
+use game/pairs
+use nature_falls as terra
+use plant_soil as soil
+
+const MAX = 1000000
+const NETWORK = 65536
+struct Registry { plants:[terra.Rooted] }
+value struct Support { id:soil.PlantId, kind,height:int, hold:soil.RootHold }
+value struct Change { id:soil.PlantId, state:Support, fallen:bool }
+value struct Fall {
+	id:soil.PlantId
+	kind:int
+	x,z:long
+	height,dx,dz,holds,exposed:int
+	revision,tick:u64
+}
+struct Update { changed:[Change], fell:[Fall] }
+value struct Dirty { x0,z0,x1,z1:long }
+
+fn empty() -> Registry = Registry {plants:[]}
+fn snapshot(r:Registry) -> [terra.Rooted] = copy(r.plants)
+fn exchange(r,other:Registry) {
+	let rows = r.plants
+	r.plants=other.plants
+	other.plants=rows
+}
+
+fn _same(a,b:soil.PlantId) -> bool = forest._same(a,b)
+fn sound(p:terra.Rooted,grass:bool) -> bool {
+	if p.x< -soil.FIELD||p.x>soil.FIELD||p.z< -soil.FIELD||p.z>soil.FIELD { return false }
+	if p.roots.kind!=soil.GRASS { return terra.fault_of(p)=="" }
+	return grass&&!p.fallen&&!p.hold.falls&&p.id.key!=0&&p.id.species!=0&&soil.good_roots(p.roots)&&soil.good_care(p.care)&&
+		(p.hold_of.key==0||_same(p.hold_of,p.id)&&p.hold_kind==soil.GRASS)&&
+		p.hold.holds>=0&&p.hold.holds<=1000&&p.hold.lost==0
+}
+
+fn restore(r:Registry,rows:[terra.Rooted],grass:bool) -> bool {
+	if len(rows)>MAX { return false }
+	let ordered=copy(rows)
+	if !pairs.is_sorted(ordered,(a,b)=>forest.plant_before(a.id,b.id)) { sort_by(ordered,(a,b)=>forest.plant_before(a.id,b.id)) }
+	for i in 0..len(ordered) {
+		if !sound(ordered[i],grass)||i>0&&_same(ordered[i-1].id,ordered[i].id) { return false }
+	}
+	r.plants=ordered
+	return true
+}
+fn _lower(r:Registry,id:soil.PlantId) -> int = pairs.lower_by(r.plants,id,(p,k)=>forest.plant_before(p.id,k))
+fn index(r:Registry,id:soil.PlantId) -> int {
+	let i=_lower(r,id)
+	return i<len(r.plants)&&_same(r.plants[i].id,id) ? i : -1
+}
+fn find(r:Registry,id:soil.PlantId) -> terra.Rooted? {
+	let i=index(r,id)
+	return i<0 ? none : r.plants[i]
+}
+fn _reset(source:terra.Rooted) -> terra.Rooted {
+	var p=source
+	p.fallen=false
+	p.hold=soil.RootHold {lost:0,holds:1000,shown:false,falls:false,x:0,z:0}
+	p.hold_kind=soil.TREE
+	p.hold_height=0
+	p.hold_of=soil.PlantId {key:0,species:0}
+	return p
+}
+
+// Only the anchor and environment are inputs. Re-registration never revives a tree.
+fn upsert(r:Registry,source:terra.Rooted) -> bool {
+	var p=_reset(source)
+	if !sound(p,false) { return false }
+	let i=_lower(r,p.id)
+	if i<len(r.plants)&&_same(r.plants[i].id,p.id) {
+		let old=r.plants[i]
+		p.hold=old.hold
+		p.hold_kind=old.hold_kind
+		p.hold_height=old.hold_height
+		p.hold_of=old.hold_of
+		p.fallen=old.fallen
+		r.plants[i]=p
+	} else {
+		if len(r.plants)>=MAX { return false }
+		insert(r.plants,i,p)
+	}
+	return true
+}
+
+fn erase(r:Registry,id:soil.PlantId) -> bool {
+	let i=index(r,id)
+	if i<0 { return false }
+	remove(r.plants,i)
+	return true
+}
+fn environment(r:Registry,id:soil.PlantId,care:soil.PlantCare) -> bool {
+	let i=index(r,id)
+	if i<0||!soil.good_care(care) { return false }
+	r.plants[i].care=care
+	return true
+}
+fn reset_fall(r:Registry,id:soil.PlantId) -> bool {
+	let i=index(r,id)
+	if i<0 { return false }
+	r.plants[i]=_reset(r.plants[i])
+	return true
+}
+
+fn state(p:terra.Rooted,h:soil.RootHold) -> Support = Support {id:p.id,kind:p.roots.kind,height:p.planted,hold:h}
+fn _fits(p:terra.Rooted,s:Support) -> bool {
+	let h=s.hold
+	return _same(p.id,s.id)&&s.kind==p.roots.kind&&h.lost>=0&&h.lost<=p.roots.depth&&h.holds>=0&&h.holds<=1000&&
+		h.x>= -1000&&h.x<=1000&&h.z>= -1000&&h.z<=1000
+}
+
+fn _apply(rows:[terra.Rooted],i:int,c:Change) {
+	rows[i].hold=c.state.hold
+	rows[i].hold_kind=c.state.kind
+	rows[i].hold_of=c.state.id
+	rows[i].hold_height=c.state.height
+	rows[i].fallen=c.fallen
+}
+
+fn receive(r:Registry,changes:[Change]) -> bool {
+	if len(changes)>NETWORK { return false }
+	let rows=array(len(changes),0)
+	let seen:{int:bool}={}
+	for i in 0..len(changes) {
+		let c=changes[i]
+		let j=index(r,c.id)
+		if j<0||has(seen,j)||!_fits(r.plants[j],c.state) { return false }
+		seen[j]=true
+		rows[i]=j
+	}
+	for i in 0..len(changes) { _apply(r.plants,rows[i],changes[i]) }
+	return true
+}
+
+fn unchanged(p:terra.Rooted,h:soil.RootHold) -> bool {
+	let a=p.hold
+	return _same(p.hold_of,p.id)&&p.hold_kind==p.roots.kind&&p.hold_height==p.planted&&a.lost==h.lost&&a.holds==h.holds&&
+		a.shown==h.shown&&a.falls==h.falls&&a.x==h.x&&a.z==h.z
+}
+fn event(p:terra.Rooted,h:soil.RootHold,revision,tick:u64) -> Fall {
+	var dx=h.x
+	var dz=h.z
+	if dx==0&&dz==0 {
+		let k=soil.falls_to(p.id)
+		dx=soil.east(k)
+		dz=soil.south(k)
+	}
+	return Fall {id:p.id,kind:p.roots.kind,x:p.x,z:p.z,height:p.planted,dx,dz,holds:h.holds,exposed:h.lost,revision,tick}
+}
+
+// Work on an already isolated planetary row, or stage a registry change.
+// Support height must match on a new measurement, unlike network replay.
+fn transition(p:terra.Rooted,s:Support) -> Change? {
+	if !_fits(p,s)||s.height!=p.planted { return none }
+	return Change {id:p.id,state:s,fallen:p.fallen||s.hold.falls}
+}
+// Planet geometry has already staged its rows and must also stage receipts.
+fn observe(rows:[terra.Rooted],i:int,h:soil.RootHold) -> bool? {
+	let p=rows[i]
+	let c=transition(p,state(p,h))?
+	if unchanged(p,h) { return false }
+	_apply(rows,i,c)
+	return true
+}
+fn selected(r:Registry,evaluate:fn(terra.Rooted)->Support?,revision,tick:u64) -> Update? {
+	let out=Update {changed:[],fell:[]}
+	let pending:[int]=[]
+	for i in 0..len(r.plants) {
+		let p=r.plants[i]
+		if p.roots.kind==soil.GRASS { continue }
+		if let s=evaluate(p) {
+			let c=transition(p,s)?
+			if unchanged(p,s.hold) { continue }
+			if c.fallen&&!p.fallen { push(out.fell,event(p,s.hold,revision,tick)) }
+			push(pending,i)
+			push(out.changed,c)
+		}
+	}
+	for i in 0..len(pending) { _apply(r.plants,pending[i],out.changed[i]) }
+	return out
+}
+
+fn _measure(p:terra.Rooted,d:Dirty,ground:fn(long,long)->int) -> Support? {
+	let radius=long(p.roots.radius)
+	if p.x+radius<d.x0||p.x-radius>=d.x1||p.z+radius<d.z0||p.z-radius>=d.z1 { return none }
+	return state(p,soil.hold(p.x,p.z,p.planted,p.roots,ground))
+}
+
+fn ground_change(r:Registry,ground:fn(long,long)->int,dirty:Dirty,vertices:int,revision,tick:u64) -> Update? {
+	if vertices==0 { return Update {changed:[],fell:[]} }
+	return selected(r,p=>_measure(p,dirty,ground),revision,tick)
+}
+fn initialize(r:Registry,ground:fn(long,long)->int,revision,tick:u64) -> Update? =
+	ground_change(r,ground,Dirty {x0: -soil.FIELD,z0: -soil.FIELD,x1:soil.FIELD,z1:soil.FIELD},1,revision,tick)

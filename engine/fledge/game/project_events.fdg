@@ -1,0 +1,98 @@
+// ScriptEngine.cpp pushEvent, pushSimEvent, tickAreas and tickFieldHooks.
+// Serial projection of one already resolved event into a fresh Lua callback
+// argument. No scan of the match and no parallel simulation work.
+use game/components as c
+use game/game
+use game/grid_fields as grid
+use game/pools
+use game/rule_scripts as rules
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _set(f:{str:vm.Value},key:str,e:pools.Entity) {
+	if e.index!=pools.NONE { f[key]=units._handle(e) }
+}
+
+fn _named(f:{str:vm.Value},g:game.Game,e:rules.Event) {
+	let t=e.type_
+	if t==c.EV_SPAWNED||t==c.EV_DIED||t==c.EV_TRAIN_DONE||t==c.EV_BUILD_DONE||t==c.EV_UPGRADED {
+		_set(f,"unit",e.unit)
+		f["owner"]=vm._number(e.player)
+		f["unit_type"]=vm._text(e.kind)
+		if t==c.EV_TRAIN_DONE { _set(f,"producer",e.other) }
+		if t==c.EV_DIED&&e.other.index!=pools.NONE {
+			_set(f,"killer",e.other)
+			if e.other_owner>=0 { f["killer_owner"]=vm._number(e.other_owner) }
+		}
+	} else if t==c.EV_RESEARCHED {
+		_set(f,"producer",e.unit)
+		if e.kind!="" { f["tech"]=vm._text(e.kind) }
+	} else if t==c.EV_CAPTURED {
+		_set(f,"unit",e.unit)
+		_set(f,"by",e.other)
+		f["owner"]=vm._number(e.player)
+		f["old_owner"]=vm._number(e.value)
+	} else if t==c.EV_PLAYER_DEFEATED {
+		f["surrendered"]=vm._bool(e.surrendered)
+	} else if t==c.EV_ABILITY {
+		_set(f,"caster",e.unit)
+		_set(f,"target",e.other)
+		f["index"]=vm._number(e.value)
+		if pools.alive(g.living,e.unit)&&pools.has(g.unit,e.unit) { f["ability"]=vm._text(e.kind) }
+	} else if t==c.EV_HIT {
+		_set(f,"unit",e.unit)
+		_set(f,"source",e.other)
+	} else if t==c.EV_LEVEL_UP {
+		_set(f,"unit",e.unit)
+		f["level"]=vm._number(e.value)
+	}
+}
+
+fn _any(f:{str:vm.Value},e:rules.Event) {
+	_set(f,"unit",e.unit)
+	_set(f,"other",e.other)
+	f["value"]=vm._number(e.value)
+	let t=e.type_
+	if t==c.EV_PLAYER_LEFT {
+		f["controller"]=vm._text(e.kind)
+	} else if t==c.EV_STATUS_START||t==c.EV_STATUS_END {
+		if e.kind!="" { f["status"]=vm._text(e.kind) }
+	} else if t==c.EV_CHAT||t==c.EV_MESSAGE {
+		if e.has_text { f["text"]=vm._text(e.text) }
+	} else if t==c.EV_BOUNTY {
+		f["amount"]=vm._fx(e.amount)
+		if e.other_owner>=0 { f["victim_owner"]=vm._number(e.other_owner) }
+		if e.kind!="" { f["unit_type"]=vm._text(e.kind) }
+	} else if e.kind!=""&&(t==c.EV_SPAWNED||t==c.EV_DIED||t==c.EV_TRAIN_STARTED||t==c.EV_TRAIN_DONE||
+		t==c.EV_BUILD_PLACED||t==c.EV_BUILD_DONE||t==c.EV_UPGRADED||t==c.EV_READY_TO_PLACE||t==c.EV_INFECTED) {
+		f["unit_type"]=vm._text(e.kind)
+	}
+	if e.resource!="" { f["resource"]=vm._text(e.resource) }
+}
+
+fn argument(h:vm.Hook,g:game.Game,e:rules.Event,named:bool) -> vm.Value {
+	let f={"event":vm._text(e.name),"x":vm._fx(e.at.x),"z":vm._fx(e.at.z)}
+	if !named&&(e.name=="enter_area"||e.name=="leave_area") {
+		_set(f,"unit",e.unit)
+		f["owner"]=vm._number(e.owner)
+		f["area"]=vm._text(e.area)
+		return vm._record(h,f)
+	}
+	f["player"]=vm._number(e.player)
+	f["tick"]=vm._number(e.tick)
+	if !named&&e.name=="field_threshold" {
+		f["field"]=vm._text(e.field)
+		f["cx"]=vm._number(e.cx)
+		f["cz"]=vm._number(e.cz)
+		f["value"]=vm._number(e.value)
+		if let d=grid.grid_fields_data(g) {
+			let i=grid.grid_field_find(d,e.field)
+			if i>=0&&d.defs[i].fixed { f["value"]=vm._fx(e.amount) }
+		}
+	} else if named { _named(f,g,e) } else { _any(f,e) }
+	if e.type_==c.EV_HIT {
+		f["amount"]=vm._fx(e.amount)
+		f["critical"]=vm._bool(e.critical)
+	}
+	return vm._record(h,f)
+}

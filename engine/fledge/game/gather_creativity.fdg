@@ -1,0 +1,355 @@
+// CommunityCreativity.h and BehaviorCreativityEcs.h. GOAP search, scoring,
+// sequencing and history admission remain in plans.fdg. Only a verified
+// gather order opens a trip, and only its actual delivery counts as a visit.
+// GPU-TWIN and SIMD exempt for serial order admission, receipts and archive IO.
+use archive as ar
+use ecs_world as world
+use game/gather_module as gather
+use game/persistent_ecs as registry
+use game/pools
+use mind_plans as mind
+use mind_turns as turns
+use planning
+use plans
+use world_saves as saves
+
+const CONTEXT: u64 = 1
+const CREDITS = 2048
+
+struct Route { cost: u64, visits, score: long, actions: [u32] }
+struct History { revision, last: u64, rows: [u64], ids: [u32] }
+struct Choice {
+	history: History
+	status, reserved: long
+	limited: bool
+	routes: [Route]
+	context, model, observed, previous: u64
+	tick, definition: long
+	facts, yes, no: u64
+	sampled: bool
+}
+struct Trip { model, revision: u64, target: pools.Entity, action, accepted_at: long, active: bool }
+struct Creativity {
+	l: gather.Lab
+	worker, may_work: fn(pools.Entity) -> bool
+	plan: mind.MindPlan
+	model: u64
+	choices: world.Pool[Choice]
+	trips: world.Pool[Trip]
+}
+
+fn initial() -> Choice = Choice {
+	history: History { revision:0,last:0,rows:[],ids:[] }, status:0,reserved:0,limited:false,routes:[],
+	context:0,model:0,observed:0,previous:0,tick:0,definition:0,facts:0,yes:0,no:0,sampled:false
+}
+
+fn blank_trip() -> Trip = Trip { model:0,revision:0,target:pools.nobody(),action:0,accepted_at:0,active:false }
+fn _valid_trip(t: Trip) -> bool {
+	if t.active { return t.model!=0&&t.revision!=0&&t.target.index!=pools.NONE&&t.action>=1&&t.action<=2 }
+	return t.model==0&&t.revision==0&&t.target.index==pools.NONE&&t.action==0&&t.accepted_at==0
+}
+
+fn trip_part(a: ar.Archive, old: Trip) -> Trip {
+	let model = ar.unsigned(a,old.model)
+	let revision = ar.unsigned(a,old.revision)
+	let target = pools.of_world(ar.entity(a,pools.in_world(old.target)))
+	let action = ar.wide(a,old.action,4)
+	let accepted_at = ar.wide(a,old.accepted_at,4)
+	let t = Trip { model,revision,target,action,accepted_at,active:ar.flag(a,old.active) }
+	if !_valid_trip(t) { a.ok = false }
+	return t
+}
+
+fn _same(a,b: [u32]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+fn valid(x: Choice) -> bool {
+	let h = x.history
+	if !plans.sound_past(h.revision,h.last,h.rows,h.ids)||x.previous>h.revision||x.status>plans.COMPLETE||
+		x.reserved>131072||len(x.routes)>plans.PLANS||x.yes&x.no!=0||(x.status==plans.COMPLETE)!=(len(x.routes)>0) { return false }
+	if !x.sampled {
+		return x.context==0&&x.model==0&&x.observed==0&&x.previous==0&&x.tick==0&&x.definition==0&&
+			x.facts==0&&x.yes==0&&x.no==0&&x.status==plans.EMPTY&&x.reserved==0&&!x.limited
+	}
+	if x.context==0||x.model==0||x.definition==0 { return false }
+	for i in 0..len(x.routes) {
+		let p = x.routes[i]
+		if !plans.sound_steps(p.actions)||p.cost==0||p.cost>68719476720||p.score< -70000000000000||p.score>2000000 { return false }
+		if i>0 {
+			let q = x.routes[i-1]
+			if !plans.before(q.score,p.score,q.cost,p.cost,q.actions,p.actions) { return false }
+		}
+		for k in 0..i { if _same(x.routes[k].actions,p.actions) { return false } }
+	}
+	return true
+}
+
+// The common plan routines take six words per history row. The last two
+// address a sequence in ids. Archives store that sequence inline.
+fn _steps(a: ar.Archive, ids: [u32]) -> [u32] {
+	let n = ar.count(a,len(ids),4)
+	if !a.ok||n<1||n>plans.STEPS { a.ok = false; return [] }
+	let out: [u32] = a.writing ? ids : array(n,0)
+	for i in 0..n { out[i] = ar.wide(a,out[i],4) }
+	return out
+}
+fn _append(h: History, context,model,receipt,visits: u64, ids: [u32]) {
+	for x in [context,model,receipt,visits,u64(len(h.ids)),u64(len(ids))] { push(h.rows,x) }
+	for id in ids { push(h.ids,id) }
+}
+fn _ids(h: History, offset: int) -> [u32] {
+	let first = int(h.rows[offset+4])
+	return h.ids[first..first+int(h.rows[offset+5])]
+}
+
+fn choice_part(a: ar.Archive, old: Choice) -> Choice {
+	let x = a.writing ? old : initial()
+	if a.writing&&!valid(x) { a.ok = false; return x }
+	let h = x.history
+	h.revision = ar.unsigned(a,h.revision)
+	h.last = ar.unsigned(a,h.last)
+	let n = ar.count(a,len(h.rows)/6,36)
+	if !a.ok||n>16 { a.ok = false; return x }
+	for i in 0..n {
+		let k = 6*i
+		let context = ar.unsigned(a,a.writing ? h.rows[k] : 0)
+		let model = ar.unsigned(a,a.writing ? h.rows[k+1] : 0)
+		let receipt = ar.unsigned(a,a.writing ? h.rows[k+2] : 0)
+		let visits = ar.wide(a,a.writing ? long(h.rows[k+3]) : 0,4)
+		let ids = _steps(a,a.writing ? _ids(h,k) : [])
+		if !a.ok { return x }
+		if !a.writing { _append(h,context,model,receipt,u64(visits),ids) }
+	}
+	x.status = ar.wide(a,x.status,1)
+	x.reserved = ar.wide(a,x.reserved,4)
+	x.limited = ar.flag(a,x.limited)
+	let total = ar.count(a,len(x.routes),28)
+	if !a.ok||total>plans.PLANS { a.ok = false; return x }
+	for i in 0..total {
+		let cost = ar.unsigned(a,a.writing ? x.routes[i].cost : 0)
+		let visits = ar.wide(a,a.writing ? x.routes[i].visits : 0,4)
+		let score = ar.wide(a,a.writing ? x.routes[i].score : 0,8)
+		let actions = _steps(a,a.writing ? x.routes[i].actions : [])
+		if !a.ok { return x }
+		if !a.writing { push(x.routes,Route { cost,visits,score,actions }) }
+	}
+	x.context = ar.unsigned(a,x.context)
+	x.model = ar.unsigned(a,x.model)
+	x.observed = ar.unsigned(a,x.observed)
+	x.previous = ar.unsigned(a,x.previous)
+	x.tick = ar.wide(a,x.tick,4)
+	x.definition = ar.wide(a,x.definition,4)
+	x.facts = ar.unsigned(a,x.facts)
+	x.yes = ar.unsigned(a,x.yes)
+	x.no = ar.unsigned(a,x.no)
+	x.sampled = ar.flag(a,x.sampled)
+	if !valid(x) { a.ok = false }
+	return x
+}
+
+fn validate(c: Creativity) -> str {
+	let why = "Community creativity binding invalid"
+	for i in 0..len(c.l.agents) {
+		let who = c.l.agents[i].actor
+		if !gather.creative(c.l,i)||!pools.alive(c.l.m.g.living,who) { continue }
+		let actor = pools.in_world(who)
+		let j = world.row(c.choices,actor)
+		let k = world.row(c.trips,actor)
+		if j<0||k<0 { return why }
+		let x = c.choices.data[j]
+		let t = c.trips.data[k]
+		if !valid(x)||!_valid_trip(t)||x.sampled&&(x.model!=c.model||x.context!=CONTEXT) { return why }
+		if let p = gather.progress(c.l,i) {
+			if t.active&&(!p.in_flight||t.model!=c.model||p.key!=t.action||p.object!=t.target||
+				p.revision!=t.revision||c.l.slots[int(t.action)-1].object!=t.target) { return why }
+		} else { return why }
+		let h = x.history
+		for row in 0..len(h.rows)/6 {
+			let k_ = 6*row
+			let action = h.ids[int(h.rows[k_+4])]
+			if h.rows[k_]!=CONTEXT||h.rows[k_+1]!=c.model||h.rows[k_+5]!=1||action<1||action>2 {
+				return "Community creativity history invalid"
+			}
+		}
+	}
+	return ""
+}
+
+fn present(l: gather.Lab) -> bool = l.community.enabled&&any(l.planner.plans,d=>d.head[0]==gather.CREATIVE)
+
+fn setup(l: gather.Lab, worker, may_work: fn(pools.Entity) -> bool) -> Creativity! {
+	if !present(l)||len(l.slots)!=2 { fail("Community creativity requires two authored nodes") }
+	// gather_module._definition already checked the exact two-action vocabulary.
+	let plan = l.planner.plans[mind._plan_of(l.planner,gather.CREATIVE)]
+	let w = l.planner.turns.world
+	let c = Creativity { l,worker,may_work,plan,model:mind.identity([plan]),choices:world.member(w),trips:world.member(w) }
+	for i in 0..len(l.agents) {
+		if !gather.creative(l,i) { continue }
+		let actor = pools.in_world(l.agents[i].actor)
+		world.put(c.choices,actor,initial())
+		world.put(c.trips,actor,blank_trip())
+	}
+	registry.part(l.m.parts,saves.Part { name:"ai.creativity",version:1,
+		go:a=>saves.pool(a,w,c.choices,initial(),(actor,x)=>choice_part(a,x)) },registry.COMPONENT)
+	registry.part(l.m.parts,saves.Part { name:"demo.ai.community.creative-trip",version:1,
+		go:a=>saves.pool(a,w,c.trips,blank_trip(),(actor,x)=>trip_part(a,x)) },registry.COMPONENT)
+	registry.validator(l.m.parts,"demo.ai.community.creativity",()=>validate(c))
+	return c
+}
+
+fn _goal(s: mind.MindSight) -> planning.Condition = planning.Condition { yes:s.yes,no:s.no }
+
+fn explore(d: mind.MindPlan, model: u64, s: mind.MindSight, h: History) -> Choice {
+	let out: [long] = [0,0,0]
+	let rows = plans.explore(s.facts,_goal(s),d.actions,s.feedback,h.revision,h.last,h.rows,h.ids,
+		CONTEXT,model,[32,128,2,100,100,0,1000],[],[],CREDITS,out)
+	let routes: [Route] = []
+	var at = 0
+	while at<len(rows) {
+		let actions: [u32] = []
+		let end = at+4+int(rows[at+3])
+		for i in at+4..end { push(actions,rows[i]) }
+		push(routes,Route { cost:u64(rows[at+1]),visits:rows[at+2],score:rows[at],actions })
+		at = end
+	}
+	return Choice { history:h,status:out[0],reserved:out[1],limited:out[2]!=0,routes,
+		context:CONTEXT,model,observed:s.revision,previous:h.revision,tick:s.seen,definition:s.plan,
+		facts:s.facts,yes:s.yes,no:s.no,sampled:true }
+}
+
+fn evaluate(c: Creativity, ordinal: int) {
+	let l = c.l
+	let who = l.agents[ordinal].actor
+	let actor = pools.in_world(who)
+	let t = l.planner.turns
+	let now = l.m.g.tick
+	let i = world.row(c.choices,actor)
+	let j = world.row(l.planner.sights,actor)
+	let k = world.row(t.thinkers,actor)
+	let may_work = c.may_work
+	let worker = c.worker
+	if i<0||j<0||k<0||!may_work(who)||!valid(c.choices.data[i]) { return }
+	if let p = gather.progress(l,ordinal) {
+		if p.candidate_tick!=now||p.in_flight { return }
+	} else { return }
+	let s = l.planner.sights.data[j]
+	if s.plan!=gather.CREATIVE||s.seen!=now||t.thinkers.data[k].revision!=s.revision||
+		t.thinkers.data[k].seen!=now||len(s.feedback)>128||!t.shared||!turns.use_turn(t,actor,now,turns.CREATIVITY,CREDITS) { return }
+	if s.yes!=1||s.no!=0||s.facts&~u64(6)!=0||s.facts==0||!worker(who)||c.model==0 { return }
+	world.put(c.choices,actor,explore(c.plan,c.model,s,c.choices.data[i].history))
+}
+
+fn _legal(c: Creativity, s: mind.MindSight, p: Route) -> bool =
+	len(p.actions)==1&&plans.leads(s.facts,_goal(s),c.plan.actions,p.actions,p.cost)
+
+// The caller masks the optional preference during a scored evolution trip.
+fn choose(c: Creativity, ordinal: int, preferred: long) -> long {
+	let l = c.l
+	let actor = pools.in_world(l.agents[ordinal].actor)
+	let t = l.planner.turns
+	let now = l.m.g.tick
+	let i = world.row(l.planner.sights,actor)
+	let j = world.row(l.planner.wants,actor)
+	let k = world.row(l.progress,actor)
+	if i<0||j<0||k<0||!turns.thought(t,actor,now,turns.PLANNING) { return 0 }
+	let s = l.planner.sights.data[i]
+	let intent = l.planner.wants.data[j]
+	let p = l.progress.data[k]
+	if s.plan!=gather.CREATIVE||intent.plan!=s.plan||s.seen!=now||intent.tick!=now||intent.revision!=s.revision||
+		p.revision!=s.revision||p.candidate_tick!=now||intent.waits||intent.status!=mind.FOUND { return 0 }
+	var action = intent.action
+	let row = world.row(c.choices,actor)
+	let participant = world.row(t.thinkers,actor)
+	if row>=0&&participant>=0&&turns.thought(t,actor,now,turns.CREATIVITY) {
+		let x = c.choices.data[row]
+		if valid(x)&&x.sampled&&x.tick==now&&x.observed==s.revision&&t.thinkers.data[participant].revision==s.revision&&
+			x.previous==x.history.revision&&x.definition==s.plan&&x.facts==s.facts&&x.yes==s.yes&&x.no==s.no&&
+			x.status==plans.COMPLETE&&x.model==c.model&&x.context==CONTEXT {
+			let first = x.routes[0]
+			if _legal(c,s,first)&&plans.sound_feedback(s.feedback) {
+				let feedback = plans.feedback_of(s.feedback,first.actions[0])
+				if feedback!=plans.GOES_ON&&feedback!=3 { action = first.actions[0] }
+			}
+			if preferred>=1&&preferred<=2&&plans.feedback_of(s.feedback,preferred)==plans.READY {
+				for route in x.routes {
+					if _legal(c,s,route)&&route.actions[0]==preferred { action = preferred; break }
+				}
+			}
+		}
+	}
+	if action<1||action>2||s.facts&(u64(1)<<int(action))==0||s.facts&1!=0 { return 0 }
+	let slot = int(action)-1
+	let target = l.slots[slot].object
+	if !pools.alive(l.m.g.living,target) { return 0 }
+	world.changes(l.planner.wants,j)
+	l.planner.wants.data[j].action = action
+	l.planner.wants.data[j].cost = c.plan.actions[slot*5]>>32
+	world.changes(l.progress,k)
+	p.object = target
+	p.slot = target
+	p.key = action
+	return action
+}
+
+fn accepted(c: Creativity, ordinal: int, action: long) -> bool {
+	let actor = pools.in_world(c.l.agents[ordinal].actor)
+	let row = world.row(c.trips,actor)
+	if row<0||c.trips.data[row].active||action<1||action>2||!gather.receipt(c.l,ordinal,action) { return false }
+	if let p = gather.progress(c.l,ordinal) {
+		if p.key!=action||p.object!=c.l.slots[int(action)-1].object { return false }
+		world.put(c.trips,actor,Trip { model:c.model,revision:p.revision,target:p.object,action,accepted_at:c.l.m.g.tick,active:true })
+		return true
+	}
+	return false
+}
+
+fn cancel(c: Creativity, ordinal: int) {
+	let actor = pools.in_world(c.l.agents[ordinal].actor)
+	if world.has(c.trips,actor) { world.put(c.trips,actor,blank_trip()) }
+}
+
+// Plans.cpp moves the visited sequence to the end of the bounded history.
+fn record(h: History, model, receipt: u64, action: long) -> History? {
+	let ids: [u32] = [action]
+	let at = plans.used(h.revision,h.last,h.rows,h.ids,h.revision,receipt,CONTEXT,model,ids)
+	if at<0 { return none }
+	let out = History { revision:h.revision+1,last:receipt,rows:[],ids:[] }
+	var visits: u64 = 1
+	for i in 0..len(h.rows)/6 {
+		let k = 6*i
+		if i==at {
+			visits = h.rows[k+3]
+			if visits<4294967295 { visits += 1 }
+		} else if i!=0||at!=16 {
+			_append(out,h.rows[k],h.rows[k+1],h.rows[k+2],h.rows[k+3],_ids(h,k))
+		}
+	}
+	_append(out,CONTEXT,model,receipt,visits,ids)
+	return out
+}
+
+fn finish(c: Creativity, ordinal: int, deposited: bool) -> bool {
+	let who = c.l.agents[ordinal].actor
+	let actor = pools.in_world(who)
+	let i = world.row(c.trips,actor)
+	if i<0||!c.trips.data[i].active { return true }
+	let t = c.trips.data[i]
+	let j = world.row(c.choices,actor)
+	let now = c.l.m.g.tick
+	let worker = c.worker
+	if j<0||!worker(who)||now<=t.accepted_at { cancel(c,ordinal); return true }
+	let x = c.choices.data[j]
+	if !valid(x)||!deposited { return false }
+	if let p = gather.progress(c.l,ordinal) {
+		if !p.in_flight||p.revision!=t.revision||p.key!=t.action||p.object!=t.target { return false }
+	} else { return false }
+	if let h = record(x.history,t.model,u64((now+1)*256+ordinal),t.action) {
+		world.changes(c.choices,j)
+		x.history = h
+		cancel(c,ordinal)
+		return true
+	}
+	return false
+}

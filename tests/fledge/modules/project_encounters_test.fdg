@@ -1,0 +1,63 @@
+use game/headless_cli as cli
+use game/headless_rules as attached
+use game/num
+use game_data as data
+use match_bytes as bytes
+
+const MAP=@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2,""monsters"":true}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},{""type"":""golem"",""owner"":2,""pos"":[5,2]},{""type"":""mob"",""owner"":2,""pos"":[8,5]}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""types"":{""pawn"":{""health"":{""max"":100}},""golem"":{""health"":{""max"":400}},""mob"":{""health"":{""max"":50}}},""victory"":{""mode"":""survive"",""seconds"":600},""encounters"":{""attacks"":{""slam"":{""shape"":""circle"",""anchor"":""aim"",""radius"":2,""maxRange"":7,""windup"":1,""recovery"":0.6,""cooldown"":3,""damage"":5}},""bosses"":{""golem"":{""engageRange"":12,""phases"":[{""pattern"":[{""attack"":""slam"",""maxRange"":7}]}]}},""mobs"":{""mob"":{}}}}"
+const SOURCE=@"local PHASES={""wakes"",""charges""}
+on(""boss_phase"",function(e) game.log(""phase ""..PHASES[e.value+1]) end)
+on(""start"",function()
+ assert(encounters.active() and encounters.waves_allowed(1))
+end)
+on(""tick"",function(t)
+ if t==2 then
+  local units=encounters.bosses()
+  local b=encounters.boss(units[1])
+  assert(b.engaged and not b.enraged and not b.defeated)
+  game.log(#units,b.phase,b.participant,b.target)
+  game.log(encounters.mob(game.units{type=""mob""}[1]))
+  assert(encounters.cast(units[1],""slam"",fx(2),2,b.target))
+  for i,c in ipairs(encounters.telegraphs()) do
+   game.log(i,c.attack,c.caster,c.x,c.z,c.yaw,c.phase,c.progress)
+  end
+ end
+end)"
+
+fn _run(rules,source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(rules),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(source)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "project encounter reports and a second cast match the original Lua runner" {
+	let out=_run(RULES,SOURCE)?
+	let expected=num.FLOAT ? "7d159ba0229837f4" : "b6a8d2d0a0dfb787"
+	for line in ["[script t=0] phase wakes","[script t=2] 1 0 0 2","[script t=2] hunt",
+		"[script t=2] 1 slam 3 2 2 -0.25 windup 100","[script t=2] 2 slam 3 2 2 -0.25 windup 0","Checksum: "+expected] {
+		if !contains(out,line) { fail(out[len(out)-min(len(out),700)..]) }
+	}
+}
+
+test "absent encounter queries and local library shadowing" {
+	let rules=split(RULES,",\"encounters\"")[0]+"}"
+	let out=_run(rules,@"on('start',function()
+		assert(not encounters.active() and encounters.waves_allowed(-1))
+		assert(#encounters.bosses()==0 and #encounters.telegraphs()==0)
+		assert(encounters.boss(1)==nil and encounters.mob(1)==nil)
+		local encounters={active=function() return 'local' end}
+		game.log(encounters.active())
+	end)")?
+	assert contains(out,"[script t=0] local")
+}
+
+test "phase lists cannot escape to mutable state" {
+	for code in ["labels[1]='x'","local a=labels","state.labels=labels","table.insert(labels,1)"] {
+		let inputs=data.new_object()
+		data.put(inputs,"scripts/custom.lua",data.text_of("local labels={'phase'} on('start',function() "+code+" end)"))
+		if let _=attached.factory(["scripts/custom.lua"],none,inputs,"headless") { fail(code) }
+	}
+}

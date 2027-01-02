@@ -1,0 +1,59 @@
+// Project-local bot settings, matching engine/bots/Config.h. Missing keys
+// use the preset only when its value is valid for this particular field.
+use game/num
+use game_rows as doc
+use rules_doc as rules
+
+fn keys(b:rules.Book[num.Num],allowed:[str]) -> ! {
+	let root = doc.At {row:0}
+	if !rules.is_object(b,root) { fail("bots: expected object") }
+	// The schema reader observes the walk. On the match path compare
+	// names in the document and only materialize an offending key.
+	if b.hears {
+		for item in rules.members(b,root) {
+			if !any(allowed,k=>k==item.name) { fail("bots: unknown setting '"+item.name+"'") }
+		}
+		return
+	}
+	var row = 1
+	for _ in 0..rules.size(b,root) {
+		var known = false
+		for k in allowed {
+			if doc.says(b.doc,row,k) { known = true; break }
+		}
+		if !known { fail("bots: unknown setting '"+doc.text_of(b.doc,row)+"'") }
+		row = doc.after(b.doc,row+1)
+	}
+}
+
+fn preset(b:rules.Book[num.Num]) -> str! {
+	let at = rules.at(b,doc.At {row:0},"preset")
+	if at.row>=0&&!rules.is_text(b,at) { fail("bots.preset: expected string") }
+	return rules.as_text(b,at,"normal")
+}
+
+fn integer(b:rules.Book[num.Num],key:str,fallback,low,high:long) -> long! {
+	let at = rules.at(b,doc.At {row:0},key)
+	if at.row<0 {
+		if fallback<low||fallback>high { fail("bots."+key+": incompatible default; set explicitly") }
+		return fallback
+	}
+	if !rules.is_number(b,at) { fail("bots."+key+": expected integer") }
+	let value = rules.as_real(b,at,num.zero())?
+	if num.steps(value)%65536!=0 { fail("bots."+key+": expected integer") }
+	let n = num.floored(value)
+	if n<low||n>high { fail("bots."+key+": outside range") }
+	return n
+}
+
+fn number(b:rules.Book[num.Num],key:str,fallback,low,high:num.Num) -> num.Num! {
+	let at = rules.at(b,doc.At {row:0},key)
+	if at.row<0 {
+		if fallback<low||fallback>high { fail("bots."+key+": incompatible default; set explicitly") }
+		return fallback
+	}
+	if !rules.is_number(b,at) { fail("bots."+key+": expected number") }
+	let value = rules.as_real(b,at,num.zero())?
+	if value<low||value>high { fail("bots."+key+": outside range") }
+	return value
+}

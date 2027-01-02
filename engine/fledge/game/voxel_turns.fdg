@@ -1,0 +1,170 @@
+// VoxelTicks.h and record 121. One pending turn per block.
+// GPU-TWIN and SIMD exempt: ordered block mutations and save data.
+use best_first as queue
+use game/voxel_content as rules
+use game/voxel_world as world
+use hashes
+use voxel_saves as saves
+use voxel_ticks as ticks
+
+struct Turn { at, number:u64, p:ticks.Spot, key:str }
+struct State {
+	sequence, last:u64
+	started:bool
+	pending:{str:Turn}
+	next:queue.Frontier[Turn]
+}
+struct Change { x,y,z,old:int }
+struct Report { changed:[Change], processed,random_ticks:int, budget_hit:bool }
+
+fn _before(a,b:Turn)->bool {
+	if a.at!=b.at {return a.at<b.at}
+	if a.number!=b.number {return a.number<b.number}
+	if a.p.x!=b.p.x {return a.p.x<b.p.x}
+	if a.p.y!=b.p.y {return a.p.y<b.p.y}
+	return a.p.z<b.p.z
+}
+fn state()->State = State {sequence:0,last:0,started:false,pending:{},next:queue.frontier(_before)}
+fn _key(x,y,z:int)->str = $"{x}/{y}/{z}"
+fn _put(s:State,t:Turn) {
+	s.pending[t.key]=t
+	queue.add(s.next,t)
+}
+// A rescheduled entry no longer has the number in pending. Bound the
+// space used by these obsolete entries even when the clock is stopped.
+fn _compact(s:State) {
+	if len(s.next.heap)<=2*len(s.pending)+64 {return}
+	s.next=queue.frontier(_before)
+	for k in keys(s.pending) {queue.add(s.next,s.pending[k])}
+}
+fn schedule(s:State,x,y,z:int,at:u64)->bool {
+	let key=_key(x,y,z)
+	if has(s.pending,key)&&s.pending[key].at<=at {return false}
+	s.sequence=unchecked(s.sequence+1)
+	_put(s,Turn {at,number:s.sequence,p:ticks.Spot{x,y,z},key})
+	_compact(s)
+	return true
+}
+fn _current(s:State,t:Turn)->bool = has(s.pending,t.key)&&s.pending[t.key].number==t.number
+
+fn _what(w:world.World,x,y,z:int)->int {
+	if let chunk=world.chunk(w,x>>4,y>>4,z>>4) { return _read(chunk,x,y,z) }
+	return -1
+}
+
+fn _read(chunk:world.Chunk,x,y,z:int)->int {
+	let i=world._at(x,y,z)
+	return (int(chunk.blocks[i])<<8)|int(chunk.meta[i])
+}
+
+// Growth draws its first block from this chunk. Above and notification
+// probes can cross any face and must still see the live adjacent chunk.
+struct Cursor { current:world.Chunk }
+fn _probe(w:world.World,c:Cursor,x,y,z:int)->int {
+	let chunk=c.current
+	if x>>4==chunk.x&&y>>4==chunk.y&&z>>4==chunk.z { return _read(chunk,x,y,z) }
+	return _what(w,x,y,z)
+}
+fn _change(w:world.World,out:Report,x,y,z,id,carried:int)->bool {
+	let old=world.set(w,x,y,z,id,carried)
+	if old<0 {return false}
+	push(out.changed,Change{x,y,z,old})
+	return true
+}
+fn _report()->Report = Report{changed:[],processed:0,random_ticks:0,budget_hit:false}
+fn _work(s:State,w:world.World,c:rules.Content,now:u64,out:Report)->ticks.Work = ticks.Work {
+	kinds:c.kinds,meets:c.meets,fall_wait:c.fall_wait,
+	what:(x,y,z)=>_what(w,x,y,z),
+	set:(x,y,z,id,carried)=>_change(w,out,x,y,z,id,carried),
+	later:(x,y,z,delay)=>schedule(s,x,y,z,unchecked(now+u64(delay)))
+}
+fn notify(s:State,w:world.World,c:rules.Content,x,y,z:int,now:u64) {
+	ticks.notify(_work(s,w,c,now,_report()),ticks.Spot{x,y,z})
+}
+
+fn step(s:State,w:world.World,c:rules.Content,now:u64,rng:[long])->Report? = step_active(s,w,c,now,rng,none)
+// A chunk filter limits only growth. Scheduled blocks still run everywhere.
+fn step_active(s:State,w:world.World,c:rules.Content,now:u64,rng:[long],active:{long:bool}?)->Report? {
+	if s.started&&now<=s.last {return none}
+	s.started=true
+	s.last=now
+	let out=_report()
+	let work=_work(s,w,c,now,out)
+	while len(s.next.heap)>0&&s.next.heap[0].at<=now {
+		let t=s.next.heap[0]
+		if !_current(s,t) { queue.take(s.next)
+			continue }
+		if out.processed>=c.max_updates {out.budget_hit=true
+			break}
+		queue.take(s.next)
+		remove(s.pending,t.key)
+		out.processed++
+		ticks.turn(work,t.p)
+	}
+	_compact(s)
+	if c.random_ticks>0 {
+		let resident=world.resident_order(w)
+		if len(resident)==0 { return out }
+		let cursor=Cursor {current:resident[0]}
+		work.what=(x,y,z)=>_probe(w,cursor,x,y,z)
+		for chunk in resident {
+			if chunk.non_air==0 {continue}
+			if let keys=active { if !has(keys,world.key_of(w,chunk.x,chunk.y,chunk.z)) {continue} }
+			cursor.current=chunk
+			ticks.grow(work,chunk.x*16,chunk.y*16,chunk.z*16,c.random_ticks,rng)
+			out.random_ticks+=c.random_ticks
+		}
+	}
+	return out
+}
+
+fn _ordered(s:State)->[Turn] {
+	let q=queue.Frontier {heap:s.next.heap[..],before:_before}
+	let out:[Turn]=[]
+	while len(q.heap)>0 {
+		let t=queue.take(q)
+		if _current(s,t) {push(out,t)}
+	}
+	return out
+}
+fn hash(s:State)->u64 {
+	var h=hashes.fnv64_word(1469598103934665603,s.sequence,8)
+	h=hashes.fnv64_word(h,s.last,8)
+	h=hashes.fnv64_word(h,s.started ? 1 : 0,1)
+	for t in _ordered(s) {
+		h=hashes.fnv64_word(h,t.at,8)
+		h=hashes.fnv64_word(h,t.number,8)
+		h=hashes.fnv64_word(h,unchecked(u64(t.p.x)),4)
+		h=hashes.fnv64_word(h,unchecked(u64(t.p.y)),4)
+		h=hashes.fnv64_word(h,unchecked(u64(t.p.z)),4)
+	}
+	return h
+}
+fn save(s:State)->[long]? {
+	if s.sequence>9223372036854775807||s.last>9223372036854775807 {return none}
+	let d:[long]=[1,saves.TURNS,long(s.sequence),long(s.last),s.started ? 1 : 0,len(s.pending)]
+	for t in _ordered(s) {
+		if t.at>9223372036854775807 {return none}
+		push(d,long(t.at))
+		push(d,long(t.number))
+		push(d,t.p.x)
+		push(d,t.p.y)
+		push(d,t.p.z)
+	}
+	return d
+}
+fn load(d:[long])->State? {
+	if !saves.turns_good(d,1<<20) {return none}
+	let s=state()
+	s.sequence=u64(d[2])
+	s.last=u64(d[3])
+	s.started=d[4]==1
+	for i in 0..int(d[5]) {
+		let k=6+i*5
+		let p=ticks.Spot{x:int(d[k+2]),y:int(d[k+3]),z:int(d[k+4])}
+		let key=_key(p.x,p.y,p.z)
+		if has(s.pending,key) {return none}
+		_put(s,Turn{at:u64(d[k]),number:u64(d[k+1]),p,key})
+	}
+	return s
+}

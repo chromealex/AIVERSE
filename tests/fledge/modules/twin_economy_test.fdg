@@ -1,0 +1,129 @@
+use game/command
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/num
+use game/sides
+use game/twin_hook
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _match(seed:u64) -> run.Run! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann"",""team"":3},{""name"":""Bob"",""team"":4}],""entities"":[{""type"":""pawn"",""pos"":[3,3],""owner"":1}]}")
+	w.rules=@"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":7},""wood"":{""kind"":""stock"",""start"":3}}}"
+	w.seed=seed
+	w.rate=20
+	return setup.begin(w)?.run
+}
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin economy reads installed seed and clock on real native commands" {
+	let r=_match(unchecked(u64(long(-17))))?
+	let me=r.g.core.native
+	let fields:{str:long}={}
+	me.legacy_ticks["permit"]=true
+	push(me.entries,native.Entry {id:"permit",fields,version:1,command:35001,config:"{}",valid:(a,b)=>true})
+	let h=twin_hook.install(r,"permit",@"function command(s,c)
+		if game.api_version()=='5.0' then s.v.version=5 end
+		s.v.seed,s.v.tick,s.v.rate=game.seed(),game.tick(),game.tick_rate()
+		s.v.time=game.time():rawof()
+		s.v.taken=game.take(c.player,'gold',fx(3,2)):rawof()
+	end",fields)?
+	r.g.tick=31
+	let c=command.new_command()
+	c.type_=35001
+	c.player=1
+	native.command(me,c)
+	assert h.errors==0&&fields["seed"]== -17&&fields["version"]==5
+	assert fields["tick"]==31&&fields["rate"]==20&&fields["time"]==101581
+	assert fields["taken"]==98304&&sides.of(r.g,r.g.player_economy,1).stock[0]==num.from_steps(360448)
+}
+
+test "twin economy player snapshots have identity without writing back" {
+	let h=_hook(@"local function team(p) return p.team end
+		function tick(s)
+			local p=game.player(fx('1.75'))
+			local alias=p
+			s.v.slot,s.v.team=p.slot,team(p)
+			if p.name=='Ann' and p.controller=='human' and p.alive and p.faction~=nil and fx.is(p.supply) and fx.is(p.supply_cap) then s.v.ok=1 end
+			alias.name,alias.team='edit',8
+			p.alive=nil
+			if alias==p and p~=game.player(1) and p.name=='edit' and alias.alive==nil and game.player(1).name=='Ann' then s.v.copy=1 end
+			if game.team(1)==3 and game.team(2)==4 and game.player(0)==nil and not game.player_alive(257) then s.v.players=1 end
+			if game.hostile(1,2) and game.hostile(255,1) and not game.hostile(0,255) and not game.hostile(255,255) then s.v.hostile=1 end
+		end")?
+	let r=_match(37)?
+	let before=run.checksum(r)
+	twin.tick(h,r.g)
+	assert h.errors==0&&len(h.records)==0&&before==run.checksum(r)
+	assert h.fields["slot"]==1&&h.fields["team"]==3&&h.fields["ok"]==1
+	assert h.fields["copy"]==1&&h.fields["players"]==1&&h.fields["hostile"]==1
+}
+
+test "twin economy resource snapshots remain stable across transfers" {
+	let h=_hook(@"function tick(s)
+		local stock=game.resources(1)
+		local k='gold'
+		local taken=game.take(1,k,fx(5,2))
+		game.give(2,k,taken)
+		s.v.before=stock[k]:rawof()
+		local alias=stock
+		alias[k]=fx(1)
+		s.v.edited=stock.gold:int()
+		s.v.left=game.resources(1)[k]:rawof()
+		s.v.right=game.resource(2,'gold'):rawof()
+		s.v.none=game.take(1,k,-1):rawof()
+		s.v.all=game.take(1,k,99):rawof()
+		s.v.wood=game.resource(1,'wood\0ignored'):int()
+		if game.resources(1).missing==nil and #stock==0 then s.v.ok=1 end
+	end")?
+	let r=_match(37)?
+	twin.tick(h,r.g)
+	assert h.errors==0&&h.fields["before"]==458752&&h.fields["edited"]==1
+	assert h.fields["left"]==294912&&h.fields["right"]==622592&&h.fields["none"]==0
+	assert h.fields["all"]==294912&&h.fields["wood"]==3&&h.fields["ok"]==1
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.zero()
+	assert sides.of(r.g,r.g.player_economy,2).stock[0]==num.from_steps(622592)
+}
+
+test "twin economy rejects invalid owners and names before mutation" {
+	let r=_match(37)?
+	let before=run.checksum(r)
+	for expr in ["game.team(0)","game.hostile(1,256)","game.hostile(-1,1)","game.resource(0,'gold')",
+		"game.resources(257)","game.take(1,'ore',1)","game.take(1,0,1)","game.take(1,'gold',false)"] {
+		let h=_hook("function tick(s) local a=game.resources(1) "+expr+" end")?
+		twin.tick(h,r.g)
+		assert h.errors==1&&len(h.records)==0&&run.checksum(r)==before
+	}
+	if let _=_hook("local x=game.team(1) function tick(s) end") { assert false } else _ {}
+	if let _=syntax.parse("function tick(s) local x=game.time() end") { assert false } else _ {}
+}
+
+test "twin economy income round trip uses the same queries as native parity" {
+	let r=_match(37)?
+	let h=_hook(@"function tick(s)
+		if game.api_version()~='5.0' or game.seed()~=37 then error('config') end
+		if game.time():rawof()~=fx.raw((game.tick()*65536+game.tick_rate()//2)//game.tick_rate()):rawof() then error('clock') end
+		local player=game.player(1)
+		if player.name~='Ann' or not player.alive or not fx.is(player.supply_cap) then error('player') end
+		if game.team(1)~=player.team or not game.hostile(1,2) then error('teams') end
+		if game.tick()%game.tick_rate()~=0 then return end
+		for _,p in ipairs(game.players()) do
+			if game.player_alive(p) then
+				local id=twin.resource_name(s.v.resource)
+				local before=game.resources(p)
+				local amount=fx.raw(s.v.amount)
+				game.give(p,id,amount)
+				local taken=game.take(p,id,fx('1.5'))
+				if taken~=fx('1.5') or before[id]+amount-taken~=game.resource(p,id) then error('stock') end
+				game.give(p,id,taken)
+			end
+		end
+	end")?
+	h.seed=r.seed
+	h.fields={"resource":0,"amount":327680}
+	for i in 0..42 { r.g.tick=i; twin.tick(h,r.g) }
+	assert h.errors==0&&sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(22)
+}

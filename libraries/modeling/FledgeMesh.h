@@ -1,6 +1,7 @@
 #pragma once
 // Documents and meshes of the modeling library as the Fledge parts take and give them. Only for the .cpp files of this folder.
 #include "engine/fledge/Call.h"
+#include "engine/core/ExactNumber.h"
 #include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <charconv>
@@ -91,8 +92,14 @@ inline Json done(std::string_view what, std::initializer_list<Value> values = {}
 inline Json word(std::string_view text) { return Json::string(std::string(text)); }
 // With all of its digits.
 inline Json same(float number) {
+#if defined(__APPLE__) && ((__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ < 130300 && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)) || \
+                          (__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__ < 160300 && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)))
+    // Older Apple deployment targets lack floating-point to_chars.
+    return Json::numberText(exactNumber(number));
+#else
     char text[32];
     return Json::numberText(std::string(text, std::to_chars(text, text + sizeof text, number).ptr));
+#endif
 }
 
 // `call(triangle, known, &vertices)` gives a mesh; false if it does not know what is asked.

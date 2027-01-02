@@ -1,0 +1,29 @@
+// demos/selection-targeting/native/SelectionRules.cpp.
+// GPU-TWIN and SIMD exempt for order dispatch and ordered unit changes.
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/gameplay_actions as actions
+use game/rule_scripts
+use game_data as data
+
+fn _type(g: game.Game, cfg: data.Node, key, fallback: str) -> long! {
+	let id = defs.find_type(core.rules(g),data.text_in(cfg,key,fallback))
+	if id<0 { fail("native module 'selection_range': unknown type in '"+key+"'") }
+	return long(id)
+}
+
+fn setup(g: game.Game, cfg: data.Node) -> {str:long}! {
+	let plain = _type(g,cfg,"plain","oak")?
+	let marked = _type(g,cfg,"marked","markedOak")?
+	return {"marked":marked,"plain":plain}
+}
+
+fn order(g: game.Game, fields: {str:long}, o: rule_scripts.Order) -> bool {
+	if o.id!="enable_oaks"&&o.id!="disable_oaks" { return false }
+	let enable = o.id=="enable_oaks"
+	let from = int(fields[enable ? "plain" : "marked"])
+	let to = int(fields[enable ? "marked" : "plain"])
+	for e in actions.units_of(g,o.player,from) { actions.transform_unit(g,e,to) }
+	return true
+}

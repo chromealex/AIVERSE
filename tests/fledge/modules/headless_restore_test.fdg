@@ -1,0 +1,119 @@
+use game/headless_cli as cli
+use match_bytes as bytes
+use game/command
+use game/computer_player_host as host
+use game/headless_restore as check
+use game/match_run as run
+use game/match_setup as setup
+use headless_options as options
+
+fn _match() -> run.Run! {
+	let rows = join(array(12, "\"............\""), ",")
+	let m = setup.begin(setup.Wish {
+		rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":100000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_: "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+	})?
+	return m.run
+}
+fn _step(r: run.Run) {
+	for p in run.seats(r) { host.computer_player_update(r.g, p.slot, long(r.seed)) }
+	assert run.step(r)
+}
+
+test "snapshot, serialized, fresh serialized reproduce commands, two AI seats and next tick" {
+	let a=options.parse(["--verify-restore-at","1","--verify-restore-ticks","10"],"game")?
+	let r=_match()?
+	let baseline=_match()?
+	for x in [r,baseline] {
+		for tick in [3,22] {
+			let cmd=command.new_command()
+			cmd.tick=tick
+			cmd.player=1
+			cmd.seq=tick
+			cmd.args_=[4,5]
+			run.inject(x,cmd)
+		}
+	}
+	let c=check.begin(a,r,()=>_match())?
+	let lines:[str]=[]
+	for i in 0..31 {
+		check.before(c,r)?
+		_step(r)
+		_step(baseline)
+		assert check.after(c,r,lines)
+		assert run.checksum(r)==run.checksum(baseline)
+		assert len(lines)==(i<29 ? 0 : 3)
+	}
+	assert len(r.executed)>=2
+	assert check.finish(c,r).code==0
+	assert join(lines,"\n")=="Restore OK (snapshot): 10 per-tick checks, from tick 20\nRestore OK (serialized): 10 per-tick checks, from tick 20\nRestore OK (fresh serialized): 10 per-tick checks, from tick 20"
+}
+
+test "bad interval, late load, not reached and disabled" {
+	let a=options.parse(["--verify-restore-ticks","1"],"game")?
+	let r=_match()?
+	let c=check.begin(a,r,()=>_match())?
+	assert check.finish(c,r).code==2
+	assert check.finish(c,r).error=="restore verification interval was not reached"
+	_step(r)
+	if let _=check.begin(a,r,()=>_match()) { assert false } else why { assert why=="restore verification requires 1..100000 ticks within the match interval" }
+	let off=check.begin(options.usual("game"),r,()=>_match())?
+	check.before(off,r)?
+	assert check.after(off,r,[])&&!off.started&&check.finish(off,r).code==0
+}
+
+fn _missing() -> run.Run! { fail("no project") }
+
+test "restore errors stop at first mismatch" {
+	let a=options.parse(["--verify-restore-ticks","2"],"game")?
+	for mode in 0..5 {
+		let r=_match()?
+		let c=check.begin(a,r,()=>_missing())?
+		let lines:[str]=[]
+		check.before(c,r)?
+		_step(r)
+		assert check.after(c,r,lines)
+		if mode==0 { c.initial=0 }
+		if mode==1 { c.expected[0]=0 }
+		if mode==2 { c.bytes=[] }
+		if mode==3 { c.saved[1]="" }
+		_step(r)
+		assert !check.after(c,r,lines)
+		let want=["Restore FAILED (snapshot): initial checksum","Restore DESYNC (snapshot) at tick 1","Restore FAILED (serialized): not a save state","Restore FAILED (serialized): bot 2 state","Restore FAILED (fresh serialized): no project"]
+		assert lines[len(lines)-1]==want[mode]
+	}
+}
+
+fn _save_mid_check(files:{str:[u8]},name:str,raw:[u8]) -> bool {
+	files[name] = raw
+	// A second export replaces the project while the running match is saved.
+	if name=="checkpoint" {
+		for path in ["game.json","rules.json","map.json"] { files["p/"+path] = bytes.letters("{") }
+	}
+	return true
+}
+
+test "restore reuses the initial project when the files change between snapshot and verification" {
+	let checks:[str] = []
+	for cow in [false,true] {
+		let files = {
+			"p/game.json":bytes.letters(@"{""maps"":[{""file"":""map.json""}]}"),
+			"p/map.json":bytes.letters(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+				""entities"":[{""type"":""hall"",""owner"":1,""pos"":[3,3]},{""type"":""hall"",""owner"":2,""pos"":[8,8]}]}"),
+			"p/rules.json":bytes.letters(@"{""victory"":{""mode"":""score"",""seconds"":100000,""keyLoses"":false},
+				""types"":{""hall"":{""structure"":true,""health"":{""max"":500},""footprint"":[2,2]}}}")
+		}
+		let args = ["--quiet","--max-seconds","3","--verify-restore-ticks","30","--save","checkpoint","--save-at","1"]
+		if cow { push(args,"--cow-snapshots") }
+		let reply = cli.run(args,"p","test",name=>has(files,name) ? files[name] : fail(name),
+			(name,raw)=>_save_mid_check(files,name,raw))
+		assert str(files["p/game.json"])=="{"&&len(files["checkpoint"])>0
+		assert reply.code==0&&reply.error==""
+		for name in ["snapshot","serialized","fresh serialized"] {
+			assert contains(reply.out,$"Restore OK ({name}): 30 per-tick checks, from tick 0")
+		}
+		push(checks,split(reply.out,"Checksum: ")[1])
+	}
+	assert checks[0]==checks[1]
+}

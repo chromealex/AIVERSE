@@ -1,0 +1,139 @@
+// nemilib/net/Admission.h. The caller owns the host clock and verifier.
+// GPU-TWIN and SIMD exempt for at most 64 ordered connection callbacks.
+use net_conn as net
+use encoding
+
+struct Principal { player,audience:str,slot:int,expires:long }
+struct Access { principal:Principal,revoked:bool }
+struct Admission { access:Access,connection:net.Conn }
+struct Pending { pipe:net.Conn,born:long }
+struct Gate { audience:str,pending:[Pending] }
+
+fn gate(audience:str) -> Gate = Gate {audience,pending:[]}
+
+fn _token(s:str) -> bool {
+	if len(s)==0||len(s)>256 { return false }
+	for i in 0..len(s) { if s[i]<33||s[i]>126 { return false } }
+	return true
+}
+
+fn _header(b:[u8],kind:int) -> bool =
+	len(b)>=6&&b[0]=='A'&&b[1]=='I'&&b[2]=='V'&&b[3]=='A'&&b[4]==1&&b[5]==kind
+
+fn _expired(born,now:long) -> bool = born<0||now<born||now-born>=10000
+
+// Both decorators expose the ordered channel only. Admission.h inherits
+// the default Conn datagram methods even when the carrier supports UDP.
+struct Link {
+	pipe:net.Conn
+	access:Access?
+	token:str
+	born:long
+	sent,ready,closed:bool
+}
+
+fn _close(x:Link) {
+	x.closed = true
+	x.token = ""
+	if let a = x.access { a.revoked = true }
+	x.pipe.close()
+}
+
+fn _state(x:Link) -> net.ConnState {
+	if x.closed { return net.ConnState.Closed }
+	if let a = x.access { if a.revoked { return net.ConnState.Closed } }
+	let state = x.pipe.state()
+	return x.ready||state==net.ConnState.Closed ? state : net.ConnState.Connecting
+}
+
+fn _update(x:Link,now:long) {
+	if x.closed { return }
+	if let a = x.access {
+		if a.revoked||now<0||now>=a.principal.expires { _close(x); return }
+		x.pipe.update(now)
+		return
+	}
+	if now<0 { _close(x); return }
+	x.pipe.update(now)
+	if x.born<0 { x.born = now }
+	if now<x.born||(!x.ready&&_expired(x.born,now)) { _close(x); return }
+	if !x.sent&&x.pipe.state()==net.ConnState.Connected {
+		net.say(x.pipe,encoding.bytes("AIVA"+chr(1)+chr(1)+x.token))
+		x.token = ""
+		x.sent = true
+	}
+	if !x.ready {
+		if x.pipe.size()>6 { _close(x); return }
+		if let b = net.hear(x.pipe) {
+			if len(b)!=6||!_header(b,2) { _close(x); return }
+			x.ready = true
+		}
+	}
+}
+
+fn _open(x:Link) -> bool = _state(x)==net.ConnState.Connected
+fn _say(x:Link,p:ptr,n:int) { if _open(x) { x.pipe.say(p,n) } }
+fn _show(x:Link,p:ptr,n:int) { if _open(x) { x.pipe.show(p,n) } }
+fn _take(x:Link,p:ptr) { if _open(x) { x.pipe.take(p) } }
+fn _ignore(p:ptr) {}
+
+fn _wrap(x:Link) -> net.Conn {
+	return net.Conn {
+		name:x.access==none ? "admitted client" : "authorized game connection",
+		say:(p,n)=>_say(x,p,n),
+		show:(p,n)=>_show(x,p,n),
+		size:()=>_open(x) ? x.pipe.size() : -1,
+		take:p=>_take(x,p),
+		throw:(p,n)=>false,catch_size:()=>0,catch:_ignore,
+		update:now=>_update(x,now),state:()=>_state(x),round:()=>x.pipe.round(),
+		close:()=>_close(x)
+	}
+}
+
+// As for net_conn, the holder closes both successful and abandoned links.
+fn client(pipe:net.Conn,token:str) -> net.Conn {
+	let x = Link {pipe,access:none,token,born:-1,sent:false,ready:false,closed:false}
+	if !_token(token) { _close(x) }
+	return _wrap(x)
+}
+
+fn enqueue(g:Gate,pipe:net.Conn,now:long) -> bool {
+	if now<0||len(g.audience)==0||len(g.audience)>128||len(g.pending)>=64 {
+		pipe.close()
+		return false
+	}
+	push(g.pending,Pending {pipe,born:now})
+	return true
+}
+
+fn _accept(p:net.Conn,audience:str,now:long,verify:(fn(str,str,long)->Principal?)?) -> Admission? {
+	let check = verify?
+	let b = net.hear(p)?
+	if len(b)<=6||!_header(b,1) { return none }
+	let token = str(b[6..])
+	if !_token(token) { return none }
+	let who = check(token,audience,now)?
+	if len(who.player)==0||len(who.player)>128||who.audience!=audience||
+		who.slot<1||who.slot>200||who.expires<=now { return none }
+	let principal = Principal {player:who.player,audience:who.audience,slot:who.slot,expires:who.expires}
+	let access = Access {principal,revoked:false}
+	net.say(p,[65,73,86,65,1,2])
+	let link = Link {pipe:p,access,token:"",born:now,sent:true,ready:true,closed:false}
+	return Admission {access,connection:_wrap(link)}
+}
+
+fn poll(g:Gate,now:long,verify:(fn(str,str,long)->Principal?)?) -> [Admission] {
+	let out:[Admission] = []
+	let keep:[Pending] = []
+	for row in g.pending {
+		let p = row.pipe
+		if now>=0 { p.update(now) }
+		if _expired(row.born,now)||p.state()==net.ConnState.Closed { p.close(); continue }
+		if p.size()<0 { push(keep,row); continue }
+		if p.size()>262 { p.close(); continue }
+		if let a = _accept(p,g.audience,now,verify) { push(out,a) }
+		else { p.close() }
+	}
+	g.pending = keep
+	return out
+}

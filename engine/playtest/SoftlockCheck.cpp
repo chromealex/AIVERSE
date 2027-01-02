@@ -8,14 +8,11 @@
 namespace nemi::playtest {
 
 const char* softlockStatusName(SoftlockStatus s) {
-    switch (s) {
-        case SoftlockStatus::Safe: return "safe";
-        case SoftlockStatus::Stuck: return "stuck";
-        case SoftlockStatus::NoGoal: return "no-goal";
-        case SoftlockStatus::BudgetExceeded: return "budget-exceeded";
-        case SoftlockStatus::Invalid: return "invalid";
-    }
-    return "?";
+    static const auto names = [] {
+        const fledge::detail::ThreadMemory memory;
+        return fledge::detail::texts(nemi_fdg_softlock_statuses());
+    }();
+    return names[std::min(size_t(s), names.size() - 1)].c_str();
 }
 
 namespace {
@@ -72,21 +69,13 @@ struct Written {
 
 struct Steps {
     const SoftlockMap& map;
-    std::vector<SoftlockStep> room = std::vector<SoftlockStep>(64), all;
-    int cell = -1;
+    std::vector<SoftlockStep> row;
 
-    explicit Steps(const SoftlockMap& m) : map(m) {}
-
-    static int32_t of(void* self, int32_t cell, int32_t from) {
-        Steps& s = *static_cast<Steps*>(self);
-        if (from == 0 || s.cell != cell) {
-            s.all.clear();
-            s.map.steps(cell, s.all);
-            s.cell = cell;
-        }
-        const size_t first = std::min(size_t(from), s.all.size());
-        std::copy_n(s.all.begin() + ptrdiff_t(first), std::min(s.all.size() - first, s.room.size()), s.room.begin());
-        return int32_t(s.all.size());
+    static fl_arr_int of(void* self, int32_t cell) {
+        auto& s = *static_cast<Steps*>(self);
+        s.row.clear();
+        s.map.steps(cell, s.row);
+        return {reinterpret_cast<int32_t*>(s.row.data()), int64_t(s.row.size() * 3)};
     }
 };
 
@@ -115,18 +104,13 @@ struct Read {
 
 SoftlockResult checkSoftlock(const SoftlockMap& map, const SoftlockOptions& options) {
     SoftlockResult r;
-    if (map.cells <= 0 || map.walkable.size() != size_t(map.cells) || !map.steps) r.error = "the map has no cells";
-    else if (options.budget == 0) r.error = "budget must be positive";
-    if (!r.error.empty()) return r;
     Written model(map);
-    Steps steps(map);
+    Steps steps{map, {}};
     static_assert(sizeof(SoftlockStep) == 3 * sizeof(int32_t));
     const ThreadMemory memory;
     fl_arr_long made{};
-    if (nemi_fdg_softlock({model.row.data(), int64_t(model.row.size())}, {model.names.data(), int64_t(model.names.size())},
-                          {const_cast<uint8_t*>(map.walkable.data()), int64_t(map.walkable.size())},
-                          {reinterpret_cast<int32_t*>(steps.room.data()), int64_t(steps.room.size() * 3)}, {&Steps::of, &steps},
-                          int64_t(std::min(options.budget, kMost)), int32_t(std::min(options.maxFindings, kMost)), options.reduce, &made)) {
+    if (nemi_fdg_softlock(items(std::span(model.row)), items(std::span(model.names)), items(std::span(map.walkable)),
+                          map.cells, bool(map.steps), {&Steps::of, &steps}, options.budget, options.maxFindings, options.reduce, &made)) {
         r.error = nemi_fdg_error();
         return r;
     }

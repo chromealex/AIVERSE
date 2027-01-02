@@ -1,0 +1,19 @@
+use game/match_run as run
+use game/match_setup as setup
+
+test "world systems rewind without project schemas" {
+	let r = setup.begin(setup._matter_fixture())?.run
+	assert len(r.project_parts.all)==0&&len(r.moment_parts.all)>0
+	assert run.step(r)
+	let original = run.write(r)
+	let m = run.moment(r)
+	assert run.step(r)
+	let expected = run.write(r)
+	run.go_back(r,m)
+	assert str(run.write(r))==str(original)
+	let shared = run.share_moment(r)
+	assert run.step(r)&&str(run.write(r))==str(expected)
+	run.go_back(r,shared)
+	assert str(run.write(r))==str(original)
+	assert run.step(r)&&str(run.write(r))==str(expected)
+}

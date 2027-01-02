@@ -1,0 +1,75 @@
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_code as code
+use game_data as data
+
+if feature("interpreter") {
+	const TARGET = "fledge:income"
+	const OTHER = "lua:income"
+	const LANGUAGE = "Fledge"
+	const SOURCE = "fn tick(now,rate,resource,amount:long) -> long { return amount }"
+} else {
+	const TARGET = "lua:income"
+	const OTHER = "fledge:income"
+	const LANGUAGE = "Lua"
+	const SOURCE = "function tick(s) end"
+}
+
+const CODE = "code:income"
+const KEY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+fn _offer(v:code.Version) { assert v.tick!=none }
+
+fn _match() -> run.Run! {
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[]}")
+	wish.rules = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""victory"":{""mode"":""survive"",""seconds"":600},
+		""resources"":{""gold"":{""kind"":""stock""}},""nativeModules"":[{""id"":""income""}]}"
+	let r = setup.begin(wish)?.run
+	code.offer(r,"income",KEY,_offer)?
+	return r
+}
+
+test "native target selects one owner and checks both orders of conflicting history" {
+	let a = _match()?
+	let b = _match()?
+	assert native.twin_target("income")==TARGET
+	assert has(a.g.core.native.setup,TARGET)&&!has(a.g.core.native.setup,OTHER)
+	assert a.owner_titles[TARGET]=="Native module income "+LANGUAGE+" twin"
+	assert run.check_data(a,OTHER,SOURCE)=="unknown target"
+	assert run.apply_data(a,OTHER,data.bytes_of(SOURCE))==run.EditResult.UnknownField
+	let version = "{\"code\":\""+KEY+"\"}"
+	assert run.apply_data(a,TARGET,data.bytes_of(SOURCE))==run.EditResult.Ok
+	assert run.check_data(a,CODE,version)=="the "+LANGUAGE+" twin is active: send "+TARGET+" static first"
+	assert run.apply_data(b,CODE,data.bytes_of(version))==run.EditResult.Ok
+	assert run.check_data(b,TARGET,SOURCE)=="a desktop code version is active: send code:income static first"
+	let dest = _match()?
+	let before = run.checksum(dest)
+	let left = map(a.executed,c=>c)
+	let right = b.executed
+	for c in right { push(a.executed,c) }
+	assert run.read(dest,run.write(a))=="invalid native configuration record"
+	for c in left { push(b.executed,c) }
+	assert run.read(dest,run.write(b))=="invalid native configuration record"
+	assert run.checksum(dest)==before
+}
+
+test "native target keeps history after static and stops a trapped interpreter before advancing" {
+	let a = _match()?
+	let dest = _match()?
+	assert run.apply_data(a,TARGET,data.bytes_of(SOURCE))==run.EditResult.Ok
+	assert run.read(dest,run.write(a))==""&&run.data_state(dest,TARGET)==SOURCE
+	a.g.core.native.entries[0].fields["extra"] = 9
+	assert run.apply_data(a,TARGET,data.bytes_of("static"))==run.EditResult.Ok
+	assert run.read(dest,run.write(a))==""&&run.data_state(dest,TARGET)=="static"
+	assert dest.g.core.native.entries[0].fields["extra"]==9&&len(dest.g.core.native.twin_history)==0
+	assert dest.g.core.native.script_error==""
+	if feature("interpreter") {
+		let trap = "fn tick(now,rate,resource,amount:long) -> long { return amount/now }"
+		assert run.apply_data(dest,TARGET,data.bytes_of(trap))==run.EditResult.Ok
+		assert !run.step(dest)&&dest.g.tick==0
+		assert dest.why==dest.g.core.native.script_error&&contains(dest.why,"division by zero")
+	} else {
+		assert run.step(dest)&&dest.g.tick==1
+	}
+}

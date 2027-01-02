@@ -1,0 +1,97 @@
+// apps/city/main.cpp runBots. GPU-TWIN and SIMD exempt for ordered client IO.
+// The host supplies monotonic milliseconds, epoch seconds and an optional view.
+use game/city_project as project
+use battle_options
+use city
+use city_load as report
+use game/city_load_run as load
+use game/city_client as client
+use game/headless_rules
+use net_conn as net
+
+struct Mirror { update:fn(f64), report:fn()->str }
+struct Host {
+	connect:fn(str,int)->net.Conn?
+	now,unix:fn()->long
+	sleep:fn(int)
+	mirror:(fn(load.Prepared,client.Client,u64)->Mirror!)?
+}
+struct Result { code:int, out,error:str }
+
+fn _failed(error:str) -> Result = Result {code:1,out:"",error}
+
+fn _run(a:load.Settings,p:load.Prepared,connect,key:str,h:Host,clients:[client.Client]) -> Result! {
+	let content=project.content_id(p.rules,p.world)
+	var colon=len(connect)-1
+	while colon>=0&&connect[colon]!=':' { colon-- }
+	if colon<0 { return _failed("--connect HOST:PORT") }
+	let name=connect[..colon]
+	let port=int(battle_options._signed_bits(connect[colon+1..])&65535)
+	let secret=city.from_hex(key)
+	let thumbs:[[report.CityThumb]]=[]
+	for i in 0..a.players {
+		if let conn=h.connect(name,port) {
+			let player=$"bot-{i+1}"
+			let ticket:[u8]=key=="" ? [] : city.ticket(secret,player,h.unix()+3600)
+			push(clients,client.open(conn,content,player,ticket))
+			push(thumbs,load.thumb(a.seed,i))
+		} else { return _failed("cannot connect") }
+	}
+	var view:Mirror?=none
+	if let open=h.mirror {
+		if len(clients)==0 { return _failed("cannot connect") }
+		view=open(p,clients[0],a.seed)?
+	}
+	let start=h.now()
+	var frame=start
+	var sample=start
+	let totals:[long]=[long(a.players),0,a.seconds,0,0,0,0,0]
+	let duration=unchecked(u64(a.seconds)*1000)
+	while true {
+		let now=h.now()
+		if unchecked(u64(now-start))>duration { break }
+		if let m=view {
+			client.poll(clients[0],now)
+			m.update(f64(now-frame)/1000.0)
+			frame=now
+		}
+		for i in 0..len(clients) {
+			let c=clients[i]
+			client.poll(c,now)
+			if client.ready(c) {
+				if let cmd=load.wander(thumbs[i],now,c.slot) { client.submit(c,cmd) }
+			}
+		}
+		if now-sample>=1000 {
+			sample=now
+			for c in clients {
+				if client.ready(c) {
+					totals[6]+=len(c.entities)
+					totals[7]+=1
+				}
+			}
+		}
+		h.sleep(5)
+	}
+	for c in clients {
+		if client.ready(c) { totals[1]+=1 }
+		totals[3]+=c.bytes_in
+		totals[4]+=c.bytes_out
+		totals[5]+=c.snapshots
+	}
+	var out=report.far(totals)
+	if let m=view { out+="\n"+m.report() }
+	return Result {code:totals[1]==len(clients) ? 0 : 2,out,error:""}
+}
+
+fn bots(a:load.Settings,connect,key:str,read:fn(str)->str!,binding:headless_rules.Binding?,host:Host) -> Result! {
+	let p=load.prepare(read,a.map_file,a.patch,max(1,a.seats),binding)?
+	let clients:[client.Client]=[]
+	if let result=_run(a,p,connect,key,host,clients) {
+		for c in clients { client.close(c) }
+		return result
+	} else why {
+		for c in clients { client.close(c) }
+		fail(why)
+	}
+}

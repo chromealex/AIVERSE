@@ -39,6 +39,8 @@ fn dents(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r,
 // Of bodies that physics carries: for a host with physics, if a type of the rules has such a recipe (deformation_motion.carried).
 fn carried_dents(r: persistent_ecs.Registry, g: game.Game) {
 	let id = "game.deformation.motion"
+	// Host motion has no crossing pool. Preserve its schema in rollback moments.
+	r.world_parts[id] = true
 	persistent_ecs.component(r, g.living, g.deformation_motion, id, 3, (a, x) => deformation_motion.save(a, x))
 	persistent_ecs.older_component(r, g.living, g.deformation_motion, id, 2, (a, x) => deformation_motion.save_2(a, x))
 	persistent_ecs.older_component(r, g.living, g.deformation_motion, id, 1, (a, x) => deformation_motion.save_1(a, x))
@@ -192,17 +194,7 @@ fn _pose(a: archive.Archive, x: components.AuthoredPose) -> components.AuthoredP
 }
 
 // A dent that no surface could have is a broken save.
-fn is_sound(s: object_deformation.DeformationShape) -> bool {
-	if s.columns<2||s.columns>48||s.rows<2||s.rows>48 { return false }
-	for p in s.points {
-		for v in [p.x, p.y, p.z, p.radius, p.dx, p.dy, p.dz, p.strength] {
-			let n = num.float(v)
-			if !(n>=-32767.0&&n<=32767.0) { return false }
-		}
-		if p.radius<=num.zero()||p.strength<num.zero() { return false }
-	}
-	return true
-}
+fn is_sound(s: object_deformation.DeformationShape) -> bool = object_deformation.valid(s, false)
 
 fn _deformation(a: archive.Archive, x: object_deformation.ObjectDeformation) -> object_deformation.ObjectDeformation {
 	var s = object_deformation.DeformationShape { columns: 12, rows: 8, by_health: false, points: [] }

@@ -24,8 +24,8 @@ fn search_step_of(n: int) -> SearchStep {
 }
 
 struct SearchStats {
-	popped: int
-	settled: int
+	popped: long
+	settled: long
 	stopped: bool
 	exhausted: bool
 }
@@ -97,7 +97,7 @@ fn search_frontier_push(me: SearchFrontier, e: pairs.Pair[long, int]) {
 	pairs.push_heap(me.heap, (a, b) => clones.before_pair_long_int(b, a))
 }
 
-fn run_best_first_search3(open: SearchFrontier2, max_settled: int, visit: fn(graph_search.QueueNode) -> SearchStep, expand: fn(graph_search.QueueNode, SearchFrontier2)) -> SearchStats {
+fn run_best_first_search3(open: SearchFrontier2, max_settled: long, visit: fn(graph_search.QueueNode) -> SearchStep, expand: fn(graph_search.QueueNode, SearchFrontier2)) -> SearchStats {
 	let st = new_search_stats()
 	while !search_frontier_empty2(open)&&st.settled<max_settled {
 		let e = search_frontier_pop(open)

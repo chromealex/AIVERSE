@@ -1,0 +1,31 @@
+// The native describe callback at 7797673086, joining accepted IDs with LF.
+use community_catalog
+use game/community_host as local
+use game/gather_llm_strategy as plans
+use game/gather_story as story
+use hashes
+
+fn _check(catalog: u64, option: bool, count: int, expected: u64) {
+	let labels: [str] = []
+	for id in 1..(count+1) {
+		let text = local.describe(catalog,option,id)??""
+		assert text!=""
+		push(labels,text)
+	}
+	assert hashes.fnv64(join(labels,"\n"))==expected
+	for id in [long(-1),0,long(count+1),4294967295] {
+		assert local.describe(catalog,option,id)==none
+	}
+}
+
+test "community catalogs preserve every approved native label and reject unknown input" {
+	assert plans.CATALOG==0x434f4d4d53545231&&story.DIALOGUE_CATALOG==0x434f4d4d4c4c4d31
+	_check(plans.CATALOG,false,5,0x08b8fe6a0dfa1d69)
+	_check(plans.CATALOG,true,2,0x3e7427197fe67d26)
+	_check(story.DIALOGUE_CATALOG,false,4,0x9777733ab82e009e)
+	_check(story.DIALOGUE_CATALOG,true,3,0x10a5bfacb5a11456)
+	for option in [false,true] {
+		assert local.describe(18446744073709551615,option,1)==none
+		assert community_catalog.describe(1,2,3,option,1)==none
+	}
+}

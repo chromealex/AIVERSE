@@ -155,13 +155,13 @@ fn _back(by: [int], to: int) -> [int] {
 // The cells like this one, its own among them.
 fn alike(m: map_ground.MapFold, x, y: int) -> [int] {
 	if m.kind==map_ground.NONE { return [y*m.wide+x] }
-	let own = map_ground.cell(m, map_ground.fold(m, map_ground.middle(x, y)))
-	return map(range(0, m.n), k => _at(map_ground.cell(m, map_ground.image(m, k, map_ground.middle(int(own.x), int(own.y)))), m.wide))
+	let own = map_ground.fold_cell(m,x,y).point
+	return map(range(0, m.n), k => _at(map_ground.image_cell(m,k,int(own.x),int(own.y)), m.wide))
 }
 
 fn _alike_corners(m: map_ground.MapFold, x, y: int) -> [int] {
 	if m.kind==map_ground.NONE { return [y*(m.wide+1)+x] }
-	let own = map_ground.nearest(m, map_ground.fold(m, map_ground.corner(x, y)))
+	let own = map_ground.fold_corner(m,x,y)
 	return map(range(0, m.n), k => _at(map_ground.nearest(m, map_ground.image(m, k, map_ground.corner(int(own.x), int(own.y)))), m.wide+1))
 }
 

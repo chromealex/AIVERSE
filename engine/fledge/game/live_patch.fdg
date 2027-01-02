@@ -1,0 +1,252 @@
+// The paused match side of live_session. No edit bypasses match_run's
+// command validation, recording, component writers or live data owners.
+use game/live_command as op
+use game/live_edits as fields
+use game/match_run as run
+use game/native
+use game/num
+use game/pairs
+use game/persistent_ecs as ecs
+use game/pools
+use game/vec
+use json_tree as json
+use live_session as live
+use object_patch as wire
+use patch_payloads
+
+fn entity(target: str) -> pools.Entity? {
+	let ids = patch_payloads.numbers(target,"entity:",2,4294967295)
+	if len(ids)!=2||ids[0]==pools.NONE { return none }
+	return pools.Entity { index: ids[0], gen: ids[1] }
+}
+
+fn address(e: pools.Entity) -> str = $"entity:{e.index}:{e.gen}"
+
+fn _fields(r: run.Run) -> [fields.Field] {
+	if r.g.core.grid { return fields.fields_for(r.g) }
+	return map(r.g.core.native.live_fields,b => fields.copy_field(b.field))
+}
+
+struct Shape { current: ecs.Reading }
+
+fn _know(r: run.Run, e: pools.Entity, s: Shape, what: int, component, name: str) -> long {
+	if what==wire.FIELD {
+		for f in _fields(r) {
+			if f.component==component&&f.name==name {
+				return f.kind==fields.ValueKind.Whole ? 1 : f.kind==fields.ValueKind.Number ? 2 : 3
+			}
+		}
+		return 0
+	}
+	if what==wire.CAN_REMOVE||what==wire.CAN_SPAWN { return r.g.core.grid ? 1 : 0 }
+	if what==wire.PLAYERS { return len(run.seats(r)) }
+	if what==wire.USUAL {
+		s.current = ecs.component_value(r.parts,component,none)
+		return s.current.found==ecs.Found.Present ? 1 : 0
+	}
+	s.current = ecs.component_value(r.parts,component,e)
+	return s.current.found==ecs.Found.Failed ? -1 : s.current.found==ecs.Found.Present ? 1 : 0
+}
+
+fn _shape(v: ecs.Reading, what, i: int) -> long {
+	if what==wire.KNOWN { return v.traced ? 1 : 0 }
+	if what==wire.BYTES { return len(v.bytes) }
+	if what==wire.BYTE { return v.bytes[i] }
+	if what==wire.FIELDS { return len(v.widths) }
+	return v.widths[i]
+}
+
+fn parse(r: run.Run, target, payload: str) -> [op.LiveEdit]! {
+	var e = pools.nobody()
+	if let found = entity(target) { e = found }
+	let whose = target=="world" ? wire.WORLD : e.index==pools.NONE ? wire.NOBODY : pools.alive(r.g.living,e) ? wire.ENTITY : wire.GONE
+	let s = Shape { current: ecs.empty_value(ecs.Found.Failed) }
+	let said = wire.edits(whose,payload,(what,c,f) => _know(r,e,s,what,c,f),(what,i) => _shape(s.current,what,i))?
+	let out: [op.LiveEdit] = []
+	for x in said {
+		let point = vec.V3 { x: num.from_steps(x.point[0]), y: num.from_steps(x.point[1]), z: num.from_steps(x.point[2]) }
+		push(out,op.LiveEdit { op: x.what, entity: e, component: x.component, field: x.field, value: x.values, point, bytes: x.bytes })
+	}
+	return out
+}
+
+struct Prepared {
+	r: run.Run
+	editable: fn() -> bool
+	changed: (fn(long,long,str) -> !)?
+	tick: u64
+	target: str
+	payload: [u8]
+	edits: [op.LiveEdit]
+	before: run.Moment?
+	before_sum, after_sum: long
+	executed: int
+	published: bool
+	spawned: [pools.Entity]
+	refusal: run.EditResult
+	error: str
+}
+
+struct Adapter {
+	r: run.Run?
+	kind: int
+	editable: (fn() -> bool)?
+	changed: (fn(long,long,str) -> !)?
+	before_prepare: (fn(str) -> !)?
+	last: Prepared?
+	error: str
+}
+
+fn adapter(r: run.Run?, kind: int, editable: (fn() -> bool)?) -> Adapter =
+	Adapter { r, kind, editable, changed: none, before_prepare: none, last: none, error: "" }
+
+fn forget(a: Adapter) { a.last = none }
+
+fn supports(a: Adapter, kind: int, target: str) -> bool {
+	if kind!=a.kind { return false }
+	if kind==live.OBJECT { return target=="world"||entity(target)!=none }
+	return kind==live.LOGIC&&a.r!=none&&run._owner(pairs.the(a.r),target)>=0
+}
+
+fn _allowed(r: run.Run, editable: fn() -> bool, tick: u64) -> bool =
+	editable()&&run._may_edit(r)&&u64(r.g.tick)==tick
+
+fn expected(p: Prepared) -> long? {
+	if p.published { return p.after_sum }
+	return none
+}
+
+fn _notify(p: Prepared, sum: long) -> ! {
+	if let changed = p.changed { changed(p.r.g.tick,sum,p.target)? }
+}
+
+fn publish(p: Prepared) -> int! {
+	let r = p.r
+	if p.published||!_allowed(r,p.editable,p.tick) { return live.UNCHANGED }
+	p.before = run.moment(r)
+	p.before_sum = run.checksum(r)
+	p.spawned = []
+	var result = run.EditResult.Ok
+	if len(p.edits)==0 {
+		result = run.apply_data(r,p.target,p.payload)
+		if result==run.EditResult.Refused { p.error = r.why }
+	} else {
+		for edit in p.edits {
+			let made: [pools.Entity] = []
+			result = run.apply_edit(r,edit,made)
+			if result!=run.EditResult.Ok { break }
+			for e in made { if e.index!=pools.NONE { push(p.spawned,e) } }
+		}
+	}
+	if result!=run.EditResult.Ok {
+		p.refusal = result
+		run.go_back(r,pairs.the(p.before))
+		return run.checksum(r)==p.before_sum ? live.UNCHANGED : live.UNKNOWN
+	}
+	p.after_sum = run.checksum(r)
+	p.executed = len(r.executed)
+	p.published = true
+	_notify(p,p.after_sum)?
+	return live.DONE
+}
+
+fn rollback(p: Prepared) -> int! {
+	let r = p.r
+	if !p.published||!_allowed(r,p.editable,p.tick)||len(r.executed)!=p.executed||run.checksum(r)!=p.after_sum { return live.UNCHANGED }
+	run.go_back(r,pairs.the(p.before))
+	if run.checksum(r)!=p.before_sum { return live.UNKNOWN }
+	p.published = false
+	_notify(p,p.before_sum)?
+	return live.DONE
+}
+
+fn prepare(a: Adapter, o: live.Offer, bytes: [u8]) -> live.Change? {
+	if a.kind==live.LOGIC { a.error = "" }
+	if a.r==none||a.editable==none { return none }
+	let r = pairs.the(a.r)
+	let editable = pairs.the(a.editable)
+	if !_allowed(r,editable,o.tick)||!supports(a,o.kind,o.target) { return none }
+	var edits: [op.LiveEdit] = []
+	if a.kind==live.LOGIC {
+		if r.session&&starts_with(o.target,"code:") {
+			a.error = "a code: module is loaded on this machine only; in a network match use "+native.twin_target("<id>")+" or native:<id>"
+			return none
+		}
+		if let before = a.before_prepare {
+			match before(o.target) { ok => {} err(e) => { a.error = e; return none } }
+		}
+		a.error = run.check_data(r,o.target,str(bytes))
+		if a.error!="" { return none }
+	} else {
+		match parse(r,o.target,str(bytes)) {
+			ok(parsed) => { edits = parsed }
+			err(e) => { a.error = e; return none }
+		}
+	}
+	let p = Prepared {
+		r, editable, changed: a.changed, tick: o.tick, target: o.target, payload: a.kind==live.LOGIC ? bytes[..] : [], edits
+		before: none, before_sum: 0, after_sum: 0, executed: 0, published: false, spawned: [], refusal: run.EditResult.Ok, error: ""
+	}
+	a.last = p
+	return live.Change { poll: () => live.READY, publish: () => publish(p)??live.UNKNOWN, rollback: () => rollback(p)??live.UNKNOWN, release: _release }
+}
+
+fn _release() {}
+
+fn owner(a: Adapter) -> live.Owner = live.Owner { supports: (kind,target) => supports(a,kind,target), prepare: (o,b) => prepare(a,o,b) }
+
+fn targets(r: run.Run) -> json.Tree {
+	let rows: [json.Tree] = []
+	for o in r.owners {
+		push(rows,json.object(["target","title","maxBytes","changed"],[json.text(o.target),json.text(get(r.owner_titles,o.target,"")),json.literal(str(o.most)),json.flag(run.is_reloaded(r,o.target))]))
+	}
+	return json.object(["targets"],[json.list(rows)])
+}
+
+fn schema(r: run.Run) -> json.Tree {
+	let rows: [json.Tree] = []
+	for f in _fields(r) {
+		let kind = f.kind==fields.ValueKind.Whole ? "integer" : f.kind==fields.ValueKind.Three ? "vec3" : "number"
+		var readable = true
+		for b in r.g.core.native.live_fields {
+			if b.field.component==f.component&&b.field.name==f.name { readable = b.read!=none }
+		}
+		push(rows,json.object(["component","field","title","kind","readable"],[json.text(f.component),json.text(f.name),json.text(f.title),json.text(kind),json.flag(readable)]))
+	}
+	let ids = filter(ecs.component_ids(r.parts),id => op.is_name(id))
+	return json.object(["fields","spawn","remove","components"],[json.list(rows),json.flag(r.g.core.grid),json.flag(r.g.core.grid),json.list(map(ids,id => json.text(id)))])
+}
+
+fn _number(x: long) -> json.Tree = json.decimals(f64(x)/65536.0,5)
+
+fn field_values(r: run.Run, e: pools.Entity) -> json.Tree {
+	var out = json.object([],[])
+	if !pools.alive(r.g.living,e) { return out }
+	for f in _fields(r) {
+		if let v = fields.value(r.g,e,f.component,f.name) {
+			if len(v)!=(f.kind==fields.ValueKind.Three ? 3 : 1) { continue }
+			let value = f.kind==fields.ValueKind.Whole ? json.literal(str(v[0])) : f.kind==fields.ValueKind.Number ? _number(v[0]) : json.list(map(v,x => _number(x)))
+			var c = json.part(out,f.component)
+			if c.kind!=json.OBJECT { c = json.object([],[]) }
+			out = json.with(out,f.component,json.with(c,f.name,value))
+		}
+	}
+	return out
+}
+
+fn component_values(r: run.Run, e: pools.Entity) -> json.Tree {
+	var out = json.object([],[])
+	if !pools.alive(r.g.living,e) { return out }
+	for id in ecs.component_ids(r.parts) {
+		let v = ecs.component_value(r.parts,id,e)
+		if v.found!=ecs.Found.Present { continue }
+		if v.traced&&len(v.widths)<=512 {
+			let slots = map(wire.slots(v.bytes,v.widths),x => json.literal(str(x)))
+			let widths = map(v.widths,x => json.literal(str(x)))
+			out = json.with(out,id,json.object(["slots","widths"],[json.list(slots),json.list(widths)]))
+		} else {
+			out = json.with(out,id,json.object(["hex"],[json.text(wire.hex(v.bytes))]))
+		}
+	}
+	return out
+}

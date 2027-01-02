@@ -992,7 +992,7 @@ fn ability_silenced(g: game.Game, tick: long, player: int, index: int) -> bool {
 	if player>=sides.slots(g) {
 		return false
 	}
-	let slot = player<sides.sides_of(g, g.side_abilities)&&index<len(sides.of(g, g.side_abilities, player).list) ? sides.of(g, g.side_abilities, player).list[index].slot : -1
+	let slot = player<sides.sides_of(g, g.side_abilities)&&index>=0&&index<len(sides.of(g, g.side_abilities, player).list) ? sides.of(g, g.side_abilities, player).list[index].slot : -1
 	for in_ in sides.of(g, g.player_economy, player).statuses {
 		let d = rules.statuses[in_.def]
 		if (d.flags&ability_data.ST_SILENCE)==0||in_.until<=tick {

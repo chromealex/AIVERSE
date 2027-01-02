@@ -1,0 +1,112 @@
+use archive as ar
+use ecs
+use ecs_world as world
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use game/process_frame as frames
+use game/process_evolve as land
+use game/surface
+use game/vec
+use game_data as data
+
+struct Fixture { r:run.Run, s:land.Runtime, surf:surface.Surface }
+
+fn _fill(r:run.Run, m:data.Node, placed:[pools.Entity], found:[Fixture]) -> ! {
+	let plan = doc.prepare(r.g.living,m,data.new_object(),placed,(e,k)=>false)?
+	assert plan.flags["evolve"]
+	let s = land.attach(r,plan.items,m,placed)?
+	push(found,Fixture { r,s,surf:pairs.the(pairs.the(r.g.state).grid.surf) })
+}
+
+fn _entity(body:str, x:int) -> str =
+	"{\"type\":\"scout\",\"owner\":1,\"at\":{\"body\":\""+body+"\",\"face\":0,\"x\":"+str(x)+",\"y\":3},"+
+	"\"components\":{\"EvolveRegion\":{\"durability\":1000000000,\"fertility\":200000000,\"succession\":0,\"pollution\":0,\"enabled\":true},"+
+	"\"EvolveArea\":{\"halfWidthCm\":3000,\"halfDepthCm\":3000,\"offsetXcm\":0,\"offsetZcm\":0,\"enabled\":true}}}"
+
+fn _fixture() -> Fixture! {
+	let found:[Fixture] = []
+	let map_ = "{\"world\":{\"start\":\"terra\",\"bodies\":[{\"id\":\"terra\",\"kind\":\"planet\",\"radius\":64,\"faceSize\":8},"+
+		"{\"id\":\"moon\",\"kind\":\"moon\",\"radius\":64,\"faceSize\":8}]},"+
+		"\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"entities\":["+
+		_entity("terra",7)+","+_entity("terra",6)+","+_entity("moon",7)+"]}"
+	let p = setup.begin_with(setup.Wish {
+		rules:"{\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4}}}}"
+		map_,seed:61,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	},(r,s,rules,m,placed)=>_fill(r,m,placed,found))?
+	assert len(p.placed)==3
+	return found[0]
+}
+
+// checkPlanetEvolveHydration in world_processes_gamecore_native_test.cpp.
+// Use the smaller checkPlanetEvolveRegions grid for both bodies.
+test "EVOLVE Surface hydrates transform origins and persists only spherical areas" {
+	let f = _fixture()?
+	let s = f.s
+	assert kept._find(f.r.parts,"evolve.surface_area")>=0&&kept._find(f.r.parts,"evolve.area")<0
+	assert len(s.areas.owner)==0&&len(s.surfaces.owner)==3
+	let area = s.surfaces.data[0]
+	assert area.body==0&&area.local.half_x==3000&&s.surfaces.data[2].body==1
+	let index = pairs.the(land.surface_index(s,f.r.g,f.surf))
+	let ids = land.query(index,s,f.surf,area.origin)
+	assert len(ids)>0&&ecs.same(ids[0],s.regions.owner[0])&&s.regions.data[0].fertility==200000000
+	let a = ar.writer()
+	land._surface_io(a,area)
+	assert len(a.data)==61&&a.data[24]==0&&a.data[60]==1
+	a.data[27]=255
+	let b = ar.reader(a.data)
+	land._surface_io(b,area)
+	assert !b.ok
+	// A persisted local offset leaves the simulation origin fixed.
+	let before = run.share_moment(f.r)
+	run.before_write(f.r)
+	let local = land.Area { x:4000,z:100,half_x:100,half_z:120,on:true }
+	world.put(s.surfaces,s.regions.owner[0],land.SurfaceArea { origin:area.origin,body:area.body,local })
+	assert !land.contains(f.surf,s.surfaces.data[0],pairs.the(frames.frame(f.surf,area.origin)))
+	let fresh = _fixture()?
+	assert run.read(fresh.r,run.write(f.r))==""&&run.checksum(fresh.r)==run.checksum(f.r)
+	assert fresh.s.surfaces.data[0].origin==area.origin&&fresh.s.surfaces.data[0].local.x==4000
+	run.go_back(f.r,before)
+	assert s.surfaces.data[0].local.x==0&&s.surfaces.data[0].local.half_x==3000
+}
+
+// Same seam, radii, half bounds and observer as checkPlanetEvolveRegions.
+test "EVOLVE Surface crosses a face seam and snapshots bounds with live region values" {
+	let f = _fixture()?
+	let s = f.s
+	let surf = f.surf
+	let start = surface.grid_cell(surf,0,0,7,3)
+	let seam = surface.neighbor(surf,start,0)
+	let face = [0]
+	let x = [0]
+	let y = [0]
+	assert surface.cell_face(surf,seam,[0],face,x,y)&&face[0]!=0
+	let origin = surface.cell_center(surf,start)
+	let neighbor = surface.cell_center(surf,seam)
+	let moon = surface.cell_center(surf,surface.grid_cell(surf,1,face[0],x[0],y[0]))
+	let positions = [origin,neighbor,moon]
+	for i in 0..3 {
+		let area = s.surfaces.data[i]
+		world.put(s.surfaces,s.regions.owner[i],land.SurfaceArea { origin:positions[i],body:area.body,local:area.local })
+	}
+	let index = pairs.the(land.surface_index(s,f.r.g,surf))
+	let ids = land.query(index,s,surf,neighbor)
+	assert len(ids)==2&&ecs.same(ids[0],s.regions.owner[0])&&ecs.same(ids[1],s.regions.owner[1])
+	let remote = land.query(index,s,surf,moon)
+	assert len(remote)==1&&ecs.same(remote[0],s.regions.owner[2])
+	let here = pairs.the(frames.frame(surf,origin))
+	assert pairs.the(land.offset(surf,here,here))==vec.new_v2()
+	assert land.offset(surf,here,pairs.the(frames.frame(surf,moon)))==none
+	assert land.direction(here,num.of(64),num.of(300),num.zero())==none
+	s.regions.data[1].on=false
+	s.surfaces.data[0].local.on=false
+	assert len(land.query(index,s,surf,neighbor))==1
+	let next = pairs.the(land.surface_index(s,f.r.g,surf))
+	assert len(land.query(next,s,surf,neighbor))==0
+	s.surfaces.data[2].body=0
+	assert land.surface_index(s,f.r.g,surf)==none
+}

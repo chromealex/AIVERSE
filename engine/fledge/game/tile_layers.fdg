@@ -1,0 +1,101 @@
+// Tiles.cpp. Keep the compact tile_maps table for play and expand its
+// names and variants only when the caller wants a tileset view.
+use data_fields as fields
+use game/tiles
+use game/num
+use game_data as data
+use game_rows as doc
+use tile_maps as tm
+
+struct Layer { path: str, grid: tm.Map }
+value struct Cell { under, top: int }
+
+fn rows_of(bytes: [u8], offset, w, h: int) -> data.Node {
+	let rows = data.new_list()
+	for i in 0..h {
+		let at = offset+w*i
+		push(rows.items, data.text_of(str(bytes[at..at+w])))
+	}
+	return rows
+}
+
+fn describe(t: tm.Tiles) -> tiles.Tileset {
+	let n = t.set
+	let terrains: [tiles.TileTerrain] = []
+	for i in 0..n[tm.SORTS] {
+		let row = tm.HEAD+tm.SORT*i
+		let label = 2+3*i
+		let plain: [tiles.TileVariant] = []
+		for k in 0..n[row+tm.PLAINS] {
+			let at = n[row+tm.PLAIN]+2*k
+			push(plain,tiles.TileVariant {tile:n[at],weight:n[at+1]})
+		}
+		let join = n[row+tm.JOIN]
+		let count = join==0 ? 0 : join==tm.BLOB ? 47 : 16
+		let first = n[row+tm.JOINED]
+		let same = n[row+tm.SAME]
+		let color: [u8] = []
+		for k in 0..3 { push(color,n[row+tm.COLOUR+k]) }
+		push(terrains,tiles.TileTerrain {
+			id:t.texts[label],name:t.texts[label+1],field_resource:t.texts[label+2],
+			ch:n[row+tm.LETTER],cell:n[row+tm.CELL],level:n[row+tm.LEVEL],
+			field_density:n[row+tm.DENSITY],color,tiles:plain,
+			auto_kind:tiles.auto_tile_of(join),auto_tiles:n[first..first+count],
+			same:n[same..same+n[row+tm.SAMES]],under:n[row+tm.UNDER],depleted:n[row+tm.DEPLETED]
+		})
+	}
+	return tiles.Tileset {name:t.texts[0],atlas:t.texts[1],tile_w:n[tm.WIDE],tile_h:n[tm.HIGH],
+		columns:n[tm.COLUMNS],nearest:n[tm.NEAREST]!=0,terrains,table:n}
+}
+
+fn read(text:str) -> tiles.Tileset! = describe(tm.read(doc.read(data.bytes_of(text))?,num.one())?)
+
+// Json::getInt reads fractions through the active Real format.
+fn integer(node:data.Node,other:long) -> int! {
+	if num.FLOAT&&node.kind==data.NUMBER&&contains(node.text,".") {
+		return fields.narrow(num.cut(fields.number(node,num.zero())?))
+	}
+	return fields.narrow(fields.whole(node,other)?)
+}
+
+fn load(layer:data.Node,set:[int],w,h:int) -> Layer! {
+	let seed = integer(data.member(layer,"seed"),0)?
+	let cells = tiles.cells_of(w,h)
+	let sorts:[u8] = array(cells,0)
+	let fixed = array(cells,-1)
+	let both = data.new_list()
+	push(both.items,data.member(layer,"rows"))
+	push(both.items,data.member(layer,"fixed"))
+	tm.layer(set,doc.read(data.bytes_of(data.write(both)))?,w,h,sorts,fixed)?
+	return Layer {path:data.text_in(layer,"tileset",""),grid:tm.Map {set,sorts,fixed,wide:w,high:h,seed}}
+}
+
+fn save(layer:Layer) -> data.Node {
+	let m = layer.grid
+	let out = data.new_object()
+	data.put(out,"tileset",data.text_of(layer.path))
+	if m.seed!=0 { data.put(out,"seed",data._plain(data.NUMBER,str(long(m.seed)&4294967295))) }
+	data.put(out,"rows",rows_of(tm.letters(m.set,m.sorts),0,m.wide,m.high))
+	let fixed = data.new_list()
+	for i in 0..len(m.fixed) {
+		if m.fixed[i]<0 { continue }
+		let entry = data.new_list()
+		for value_ in [i%m.wide,i/m.wide,m.fixed[i]] { push(entry.items,data.number_of(value_)) }
+		push(fixed.items,entry)
+	}
+	if len(fixed.items)>0 { data.put(out,"fixed",fixed) }
+	return out
+}
+
+fn resolve(layer:Layer,x,y,w,h:int) -> [Cell] {
+	let m = layer.grid
+	let count = tiles.cells_of(w,h)
+	let out = array(count,Cell {under:-1,top:-1})
+	if count==0||len(m.set)==0||x<0||y<0||x>m.wide-w||y>m.high-h { return out }
+	let pairs = array(2*count,-1)
+	tm.show(m,x,y,w,h,pairs)
+	for i in 0..count { out[i] = Cell {under:pairs[2*i],top:pairs[2*i+1]} }
+	return out
+}
+
+fn cell(layer:Layer,x,y:int) -> Cell = resolve(layer,x,y,1,1)[0]

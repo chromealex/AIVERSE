@@ -1,0 +1,162 @@
+use game/chance
+use game/game
+use game/lab_bench as bench
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_api as api
+use game/rule_scripts as rules
+use game/tables as tab
+
+const RULES = @"{""victory"":""noStructures"",""types"":{
+""hall"":{""health"":{""max"":1000},""structure"":{""footprint"":[3,3]}},
+""dummy"":{""name"":""Dummy"",""health"":{""max"":100},""move"":{""speed"":2,""radius"":0.3},""sight"":2}}}"
+const MAP = @"{""size"":[24,24],""players"":[{""team"":1},{""team"":2}],""entities"":[
+{""type"":""hall"",""owner"":1,""pos"":[3,3]},{""type"":""hall"",""owner"":2,""pos"":[20,20]}],
+""triggers"":[{""id"":""cfg"",""once"":true,""event"":{""type"":""start""},""actions"":[
+{""type"":""setVariable"",""name"":""bench_n"",""value"":4},
+{""type"":""setVariable"",""name"":""bench_mode"",""value"":MODE}]}]}"
+
+fn _open(mode:int) -> run.Run! {
+	let s = rules.scripts()
+	bench.register(s)
+	let w = setup._small(replace(MAP,"MODE",str(mode)))
+	w.rules = RULES
+	w.script = s
+	return setup.begin(w)?.run
+}
+
+fn _first(mode:int) -> run.Run! {
+	let r = _open(mode)?
+	assert run.step(r)
+	let s = rules._of(r.g)
+	assert len(s.said)==1&&s.said[0].text==$"bench: n=4 spawned=4 mode={mode}"
+	assert tab.whole(s.state,"mode")==mode
+	return r
+}
+
+fn _neutral(g:game.Game) -> [pools.Entity] = api.units(g,api.of_owner(0))
+
+test "Lab bench idle, position sums and fresh unit tables" {
+	let idle = _first(0)?
+	assert len(_neutral(idle.g))==4
+	assert tab.as_bytes(rules.state(idle.g))==tab.as_bytes(_empty())
+	let read = _first(1)?
+	// A 2 by 2 square centred at (12,12) with four 100-HP units.
+	assert tab.number(rules.state(read.g),"sum")==num.of(496)
+	let r = _first(2)?
+	assert tab.number(rules.state(r.g),"sum")==num.of(4)
+	let e = _neutral(r.g)[0]
+	let rec = bench._unit(r.g,e)
+	assert tab.unit(rec,"id")==e&&tab.text(rec,"type")=="dummy"&&tab.text(rec,"name")=="Dummy"
+	assert tab.flag(rec,"alive")&&!tab.flag(rec,"structure")&&tab.number(rec,"max_hp")==num.of(100)
+	assert tab.holds(rec,"tags")&&tab.holds(rec,"statuses")
+	assert api.set_hp(r.g,e,num.of(50))
+	assert run.step(r)&&tab.number(rules.state(r.g),"sum")==num.of(3)
+	assert tab.number(rec,"hp")==num.of(100)
+}
+
+fn _empty() -> tab.Table {
+	let t = tab.table()
+	tab.set_whole(t,"mode",0)
+	tab.set_number(t,"sum",num.zero())
+	tab.group(t,"u")
+	return t
+}
+
+test "Lab bench state rows and entity data save independently" {
+	for mode in [3,6] {
+		let r = _first(mode)?
+		let rows = tab.group(rules.state(r.g),"u")
+		let e = _neutral(r.g)[0]
+		assert tab.size(rows)==(mode==3 ? 4 : 0)
+		assert rules.has_data(r.g,e,"x")== (mode==6)
+		let entry = mode==3 ? tab.group_at(rows,unchecked(long(pools.packed(e)))) : rules.data(r.g,e)
+		assert tab.size(entry)==3&&tab.number(entry,"hp")==num.of(100)
+		assert tab.number(entry,"x")==num.ratio(23,2)&&tab.number(entry,"z")==num.ratio(23,2)
+		let saved = run.write(r)
+		let other = _open(mode)?
+		assert len(saved)>0&&run.read(other,saved)==""
+		assert run.checksum(r)==run.checksum(other)
+		assert run.step(r)&&run.step(other)&&run.checksum(r)==run.checksum(other)
+	}
+}
+
+test "Lab bench order uses two draws per neutral unit on tick zero and every twentieth tick" {
+	let r = _open(4)?
+	let rng = chance.clone_random(r.g.chance)
+	assert run.step(r)
+	for e in _neutral(r.g) {
+		let p = api.order_target(r.g,e)?
+		assert p.x==num.of(chance.between(rng,8,16))
+		assert p.z==num.of(chance.between(rng,8,16))
+	}
+	assert chance.state(rng)==chance.state(r.g.chance)
+	let s = rules._of(r.g)
+	r.g.tick = 19
+	rules.tick(r.g,s)
+	assert chance.state(rng)==chance.state(r.g.chance)
+	r.g.tick = 20
+	rules.tick(r.g,s)
+	for i in 0..8 { chance.between(rng,8,16) }
+	assert chance.state(rng)==chance.state(r.g.chance)
+}
+
+fn _field(r:run.Run,values:[int],expected:long) {
+	let f = tab.group(rules.state(r.g),"f")
+	assert tab.size(f)==4096
+	let keys_ = [1,64,65,4096]
+	for i in 0..4 { assert tab.as_whole(tab.of(f,keys_[i]),-1)==values[i] }
+	var sum:long = 0
+	for i in 1..4097 { sum += tab.as_whole(tab.of(f,i),-1) }
+	assert sum==expected
+}
+
+test "Lab bench field preserves one-based row crossings and integer division" {
+	let r = _first(5)?
+	_field(r,[656,691,735,201],2037771)
+	assert run.step(r)
+	_field(r,[508,611,686,187],2029262)
+}
+
+test "Lab bench neighbours include self, structures and only the first hundred centres" {
+	let r = _first(7)?
+	assert tab.number(rules.state(r.g),"sum")==num.of(16)
+	let e = _neutral(r.g)[0]
+	assert api.set_position(r.g,e,api.at(num.of(5),num.of(3)))
+	let hundred = array(101,e)
+	assert bench._near(r.g,hundred)==200
+}
+
+test "Lab bench diffusion keeps previous cells and reads both ends of a sparse halo" {
+	let state = tab.table()
+	let old = tab.group(state,"f")
+	for i in [-63,0,1,2,65,4097,4160] { tab.put_at(old,i,tab.Whole(8)) }
+	bench._diffuse(state)
+	let out = tab.group(state,"f")
+	assert tab.size(out)==4096&&tab.size(old)==7
+	assert bench._cell(out,1)==8&&bench._cell(out,4096)==2
+	assert bench._cell(out,64)==2&&bench._cell(old,4096)==0
+}
+
+test "Lab bench state replaces the entire previous group each tick" {
+	let r = _first(3)?
+	let prev = tab.group(rules.state(r.g),"u")
+	tab.set_whole(prev,"marker",1)
+	assert run.step(r)
+	let curr = tab.group(rules.state(r.g),"u")
+	assert tab.size(curr)==4&&!tab.holds(curr,"marker")&&tab.whole(prev,"marker")==1
+}
+
+test "Lab bench radius includes exact boundaries across adjacent buckets" {
+	let r = _first(7)?
+	let units = _neutral(r.g)
+	let center = api.at(num.of(7),num.of(8))
+	assert api.set_position(r.g,units[0],center)
+	assert api.set_position(r.g,units[1],api.at(num.of(10),num.of(8)))
+	assert api.set_position(r.g,units[2],api.at(num.of(7),num.of(5)))
+	assert api.set_position(r.g,units[3],api.at(num.of(7),num.of(11)+num.from_steps(2)))
+	let exact = api.units(r.g,api.around(center,num.of(3)))
+	assert len(exact)==3&&bench._near(r.g,[units[0]])==len(exact)
+}

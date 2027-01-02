@@ -1,0 +1,82 @@
+// The numbers of a random material, its model and what a draw changes, for the old C++.
+use drawn_model
+use model_draft
+use model_trial
+use subsurface
+
+fn _f(o: [f64], v: f32) { push(o, f64(v)) }
+fn _b(o: [f64], v: bool) { push(o, v ? 1.0 : 0.0) }
+fn _i(o: [f64], v: long) { push(o, f64(v)) }
+fn _v2(o: [f64], v: vec2) { for x in [v.x, v.y] { _f(o, x) } }
+fn _v3(o: [f64], v: vec3) { for x in [v.x, v.y, v.z] { _f(o, x) } }
+fn _v4(o: [f64], v: vec4) { for x in [v.x, v.y, v.z, v.w] { _f(o, x) } }
+
+@export(look_inputs) fn look_inputs(seed: int) -> [f64] {
+	let o: [f64] = []
+	let d = model_trial.dice(seed)
+	let m = model_trial.full_model(d)
+	let l = model_trial.full_look(d)
+	let e = model_trial.some_extra(d)
+	_i(o, len(m.pictures))
+	for p in m.pictures {
+		_i(o, p.card)
+		_i(o, p.cover)
+		_i(o, long(p.made))
+		for b in [p.retired, p.two_numbers, p.heights, p.linear] { _b(o, b) }
+	}
+	let lights = [drawn_model.Light.Real, drawn_model.Light.Plain, drawn_model.Light.Skin, drawn_model.Light.Eye, drawn_model.Light.Hair, drawn_model.Light.Cloth]
+	let teams = [model_draft.Team.None, model_draft.Team.Tint, model_draft.Team.Mask, model_draft.Team.BaseAlpha, model_draft.Team.VertexAlpha]
+	let modes = [subsurface.Mode.None, subsurface.Mode.Wrap, subsurface.Mode.Thin, subsurface.Mode.Volume]
+	for i in 0..6 { if lights[i]==l.light { _i(o, i) } }
+	for i in 0..5 { if teams[i]==l.team { _i(o, i) } }
+	_i(o, l.alpha==model_draft.Alpha.Opaque ? 0 : l.alpha==model_draft.Alpha.Mask ? 1 : 2)
+	for b in [l.fringe, l.own_shade, l.back_shade, l.vertex_colours] { _b(o, b) }
+	_v4(o, l.colour)
+	_v3(o, l.glow)
+	for x in [l.metal, l.rough, l.bumps, l.occlusion, l.glow_strength, l.cutoff, l.team_strength, l.uv_turn, l.shadow_spread, l.through, l.scatter, l.scatter_wide,
+		l.scatter_deep] { _f(o, x) }
+	_v2(o, l.uv_at)
+	_v2(o, l.uv_size)
+	_v4(o, l.fixed_light)
+	_v2(o, l.fixed_shade)
+	_v3(o, l.scatter_colour)
+	_v2(o, l.human)
+	_v4(o, l.eye)
+	for x in [l.picture, l.metal_picture, l.normals, l.occlusion_picture, l.glow_picture, l.team_picture] { _i(o, x) }
+	_i(o, len(l.made))
+	for x in l.made { _i(o, long(x)) }
+	for x in l.graph_pictures { _i(o, x) }
+	for x in l.graph_made { _i(o, long(x)) }
+	if let g = l.graph {
+		_b(o, true)
+		_i(o, g.linear)
+		_b(o, g.scatters)
+	} else { _b(o, false) }
+	let b = l.block
+	for i in 0..4 { if modes[i]==b.mode { _i(o, i) } }
+	_v3(o, b.colour)
+	_v3(o, b.free)
+	_v3(o, b.tint)
+	for x in [b.strength, b.backlight, b.falloff, b.wrap, b.thin, b.thickness, b.forward, b.bends] { _f(o, x) }
+	_i(o, b.picture)
+	_i(o, b.channel)
+	for x in [b.lamps, b.ambient, b.occluded] { _b(o, x) }
+	if let g = e.grains {
+		_b(o, true)
+		_v4(o, g)
+	} else { _b(o, false) }
+	_f(o, e.snow)
+	_v4(o, e.reveal)
+	_v4(o, e.reveal_axis)
+	return o
+}
+
+@export(look_words) fn look_words(seed: int) -> [long] = model_trial.look_words(seed)
+@export(slot_words) fn slot_words(seed: int) -> [long] = model_trial.slot_words(seed)
+@export(slot_inputs) fn slot_inputs(seed: int) -> [long] {
+	let d = model_trial.dice(seed)
+	let w = model_trial.slot_wants(d)
+	let o: [long] = [w.slots, w.graph ? 1 : 0, w.graph_pictures, w.graph_pages ? 1 : 0, w.pages ? 1 : 0, w.around ? 1 : 0, w.cover ? 1 : 0]
+	for _ in 0..3 { push(o, model_trial.chance(d, 30) ? 1 : 0) }
+	return o
+}

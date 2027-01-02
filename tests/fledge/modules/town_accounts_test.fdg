@@ -1,0 +1,110 @@
+use game/archive as ar
+use game/career
+use game/carrying_over as transfer
+use game/commerce as trade
+use game/command
+use game/components
+use game/match_run as run
+use game/match_setup as setup
+use game/num as n
+use game/pairs
+use json_tree as tree
+
+fn _match_() -> setup.Played! {
+	let wish = setup._small(@"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],""premises"":[
+		{""id"":""kiosk"",""at"":[5,5],""price"":500,""rentWeek"":70},
+		{""id"":""flat"",""kind"":""flat"",""at"":[8,12],""price"":300,""rentWeek"":40},
+		{""id"":""hall"",""at"":[3,4],""price"":1,""public"":true}]}")
+	wish.rules = @"{""types"":{""car"":{""hp"":20}},""resources"":{""cash"":{""start"":1000}},
+		""careers"":{""trader"":{""open"":true,""ranks"":[{""name"":""worker"",""perks"":[""shop""]},{""name"":""owner"",""points"":5,""perks"":[""boss""]}]},
+		""cop"":{""ranks"":[{""name"":""guard""}]}},
+		""commerce"":{""currency"":""cash"",""dayMinutes"":5,""sellShare"":0.5,""accounts"":""external"",
+		""bank"":{""unsecured"":2000,""collateralShare"":0.5},
+		""businesses"":{""kiosk"":{""kinds"":[""shop""],""staff"":2,""incomeDay"":50,""costDay"":10,""setup"":100}},
+		""offers"":{""wheels"":{""vehicle"":""car"",""price"":20}}}}"
+	return setup.begin(wish)?
+}
+
+test "town accounts career ranks, invitation gate, Q16 transfer and mismatched archive" {
+	let g = _match_()?.g
+	let i = career.career_index(g,"trader")
+	assert i==1&&career.career_rank(g,1,i)== -1
+	let cmd = command.new_command()
+	cmd.player = 1
+	cmd.type_ = components.CMD_CAREER
+	cmd.param = career.ordinal_career_op(career.CareerOp.Join)
+	assert career.career_command(g,cmd)&&career.career_rank(g,1,0)== -1
+	cmd.param += i<<8
+	assert career.career_command(g,cmd)&&career.career_rank(g,1,i)==0
+	assert career.career_add(g,1,i,n.ratio(21,4))==1&&career.career_has_perk(g,1,"shop")&&career.career_has_perk(g,1,"boss")
+	let saved = transfer.save_careers(g,1)
+	assert tree.write(saved)==@"{""trader"":344064}"
+	transfer.load_careers(g,2,saved)?
+	assert career.career_rank(g,2,i)==1&&career.career_add(g,2,i,n.of(-7))== -1
+	assert tree.write(transfer.save_careers(g,2))==@"{""trader"":0}"
+	assert career.career_leave(g,2,i)&&!career.career_leave(g,2,i)
+	transfer.load_careers(g,1,tree.read(@"{""unknown"":77,""cop"":-16}")?)?
+	assert tree.write(transfer.save_careers(g,1))==@"{""cop"":0}"
+	let a = ar.writer()
+	career.io_careers(g,a)
+	assert len(a.data)==62
+	a.data[4] = 3
+	let b = ar.reader(a.data)
+	career.io_careers(g,b)
+	assert !b.ok
+}
+
+test "town accounts external bind and bank, visitor revenue, restore and sale" {
+	let m = _match_()?
+	let g = m.g
+	assert transfer.load_account(g,77,tree.read(@"{""wallet"":65536000}")?)?
+	assert !transfer.load_account(g,77,tree.read("{}")?)?&&trade.commerce_bind(g,1,77)&&!trade.commerce_bind(g,2,77)
+	assert trade.commerce_cash(g,1)==n.of(1000)&&trade.commerce_day(g)==0
+	assert trade.commerce_premise(g,"kiosk")==0&&trade.commerce_business(g,"kiosk")==0&&trade.commerce_offer(g,"wheels")==0
+	assert trade.commerce_act(g,1,trade.CommerceOp.Buy,0,0)&&trade.commerce_act(g,1,trade.CommerceOp.Open,0,0)
+	assert trade.commerce_credit_limit(g,1)==n.of(2250)
+	assert trade.commerce_refusal(g,1,trade.CommerceOp.Borrow,0,2251)=="over the credit limit"
+	assert trade.commerce_act(g,1,trade.CommerceOp.Hire,0,0)&&trade.commerce_act(g,1,trade.CommerceOp.Manager,0,0)
+	assert trade.commerce_expected_today(g,pairs.the(g.commerce_store).premises[0])==n.of(25)
+	assert trade.commerce_visit(g,0)&&trade.commerce_cash(g,1)==n.ratio(805,2)
+	let bytes = run.write(m.run)
+	let hash = run.checksum(m.run)
+	trade.commerce_fine(g,1,n.of(500))
+	assert pairs.the(trade.commerce_account(g,1)).debt==n.ratio(195,2)
+	assert run.read(m.run,bytes)==""&&run.checksum(m.run)==hash
+	trade.commerce_unbind(g,1)
+	assert trade.commerce_slot_of(g,1)==0&&trade.commerce_cash(g,1)==n.zero()
+	assert trade.commerce_sell_out(g,77)&&pairs.the(trade.commerce_account_by_id(g,77)).wallet==n.ratio(1305,2)
+	assert tree.write(transfer.save_account(g,77))==@"{""wallet"":42762240,""debt"":0,""missed"":0,""day"":0,""premises"":[]}"
+}
+
+test "town accounts accepts only arrays of properties and numeric ammunition" {
+	let g = _match_()?.g
+	let premises = pairs.the(g.commerce_store).premises
+	premises[0].stash_ammo = [11,12,13]
+	premises[1].stash_ammo = [14]
+	assert transfer.load_account(g,1,tree.read(@"{""premises"":{""x"":{""id"":""kiosk"",""owns"":true}}}")?)?
+	assert premises[0].owner==0
+	assert transfer.load_account(g,2,tree.read(@"{""premises"":[
+		{""id"":""kiosk"",""owns"":true,""business"":""kiosk"",""staff"":8,""stashAmmo"":[""42"",-1,1000001]},
+		{""id"":""flat"",""rents"":true,""business"":""kiosk"",""stashAmmo"":{""zero"":33}},
+		{""id"":""hall"",""owns"":true}]}")?)?
+	assert premises[0].owner==2&&premises[0].staff==2&&premises[0].business==0
+	assert premises[0].stash_ammo[0]==0&&premises[0].stash_ammo[1]==0&&premises[0].stash_ammo[2]==1000000
+	assert premises[1].tenant==2&&premises[1].business== -1&&premises[1].stash_ammo[0]==14
+	assert premises[2].owner==0
+}
+
+test "town accounts Json integer checks overflow and parses fractions in the match format" {
+	let g = _match_()?.g
+	transfer.load_careers(g,1,tree.read(@"{""cop"":1.999999}")?)?
+	let expected = n.FLOAT ? 1 : 2
+	assert n.steps(pairs.the(career.progress_mut(g,1,0)).points)==expected
+	let invalid = tree.read(@"{""wallet"":9223372036854775808}")?
+	if let ignored = transfer.load_account(g,45,invalid) { assert false }
+	else why { assert why=="integer '9223372036854775808' is out of range" }
+	match transfer.load_careers(g,1,tree.read(@"{""cop"":2e4}")?) {
+		ok=>assert false
+		err(why)=>assert contains(why,"exponents")
+	}
+}

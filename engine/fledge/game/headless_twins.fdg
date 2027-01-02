@@ -1,0 +1,135 @@
+// apps/headless/main.cpp luaTwinParity and engine/livepatch/LuaTwinParity.h.
+// Two independent games compare the compiled module to the legacy
+// tick imported from the project. Reject unsupported source before stepping.
+use game/headless_parity as shared
+use game/twin_hook
+use game/twin_parity as policy
+use game/twin_tick as tick
+use game/match_run as sim
+use game/pairs
+use fs
+use game_data as data
+use headless_options as cli
+
+if !feature("interpreter") {
+	struct Reply { code: int, out, error: str }
+
+	// Sorting each directory before descending follows std::filesystem::path
+	// component ordering. Sorting full strings would place "a.b/" before "a/".
+	fn _walk(dir: str, out: {str:str}) {
+		let names = fs.list(dir)??[]
+		sort(names)
+		for name in names {
+			let path = fs.join(dir, name)
+			if fs.is_dir(path) {
+				if !fs.is_link(path) { _walk(path, out) }
+			} else if ends_with(name, ".twin.lua") {
+				let id = name[..len(name)-len(".twin.lua")]
+				if !has(out,id) {
+					if let info = fs.info(path) { if info.is_file { out[id] = path } } else _ {}
+				}
+			}
+		}
+	}
+
+	// First matching filename in sorted directory order, like findLuaTwins.
+	fn find(project: str) -> {str: str} {
+		let out: {str: str} = {}
+		_walk(fs.join(project, "native"), out)
+		return out
+	}
+
+	// LuaTwinParity.h still runs both unmodified matches when every twin
+	// is missing. In that case the CLI reports ticks but cannot succeed.
+	fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! = shared.baseline(a,manifest,read)?
+
+	fn _compare(left,right:sim.Run,limit:u64,report:data.Node,drive:(fn(sim.Run,int))?) -> ! =
+		shared.compare_labelled(left,right,limit,report,drive,"cpp","lua")
+
+	fn _bind(r:sim.Run,sources:{str:str},report:data.Node) -> {str:tick.Hook} {
+		let hooks:{str:tick.Hook} = {}
+		for e in r.g.core.native.entries {
+			let id = e.id
+			if !has(sources,id) {
+				push(data.member(report,"missing").items,data.text_of(id))
+				continue
+			}
+			let source = sources[id]
+			let result = sim.apply_data(r,"lua:"+id,data.bytes_of(source))
+			if result!=sim.EditResult.Ok {
+				let why = result==sim.EditResult.Refused&&r.why!="" ? r.why : "refused"
+				push(data.member(report,"refused").items,data.text_of(id+": "+why))
+				continue
+			}
+			push(data.member(report,"twinned").items,data.text_of(id))
+			// "static" restores the compiled hooks and has no Lua diagnostics.
+			if let h = twin_hook.status(r.g,id) { hooks[id] = h }
+		}
+		return hooks
+	}
+
+	// LuaTwinParity.h accepts an unchanged pair with no matching sources.
+	// Only the CLI requires a twin and optionally rejects missing modules.
+	fn parity(make:fn()->sim.Run!,sources:{str:str},limit:u64,drive:(fn(sim.Run,int))?) -> data.Node! {
+		let left = make()?
+		let right = make()?
+		return _pair(left,right,sources,limit,drive)?
+	}
+
+	fn _pair(left,right:sim.Run,sources:{str:str},limit:u64,drive:(fn(sim.Run,int))?) -> data.Node! {
+		let report = shared.empty()?
+		let hooks = _bind(right,sources,report)
+		if len(data.member(report,"refused").items)>0 { return report }
+		_compare(left,right,limit,report,drive)?
+		if data.member(report,"ticks").text=="0"&&data.member(report,"firstDivergence").text!="-1" { return report }
+		let errors = data.member(report,"errors")
+		for id in pairs.in_order_of_keys(hooks) {
+			let h = hooks[id]
+			if h.errors==0 { continue }
+			let info = data.new_object()
+			data.put(info,"count",data.parse(str(h.errors))?)
+			data.put(info,"last",data.text_of(h.last))
+			data.put(errors,id,info)
+		}
+		shared.finish(report)?
+		return report
+	}
+
+	// Read only requested ids, retaining the native distinction between a
+	// missing file and a discovered file whose stream could not be opened.
+	fn sources_for(found:{str:str},ids:[str],read:fn(str)->str!) -> {str:str} {
+		let sources:{str:str} = {}
+		for id in ids {
+			if has(found,id) { sources[id] = read(found[id])??"" }
+		}
+		return sources
+	}
+
+	fn _project(a:cli.Args,read:fn(str)->str!,found:{str:str},stderr:(fn(str))?) -> data.Node! {
+		let manifest = data.parse(read(a.project+"/game.json")?)?
+		let module = data.text_in(manifest,"module","game")
+		if module!="game"&&module!="voxel" {
+			let report = shared.empty()?
+			push(data.member(report,"refused").items,data.text_of("simulation: not a GameCore game"))
+			return report
+		}
+		let left = _baseline(a,manifest,read)?
+		let sources = sources_for(found,map(left.g.core.native.entries,e=>e.id),read)
+		let right = _baseline(a,manifest,read)?
+		twin_hook.diagnostics(left,stderr)
+		twin_hook.diagnostics(right,stderr)
+		return _pair(left,right,sources,a.twin_ticks,shared.driver(left,right))?
+	}
+
+	fn compare_sources(a: cli.Args, read: fn(str) -> str!, found:{str:str}) -> Reply! {
+		return compare_logging(a,read,found,none)?
+	}
+
+	fn compare_logging(a:cli.Args,read:fn(str)->str!,found:{str:str},stderr:(fn(str))?) -> Reply! {
+		let report = _project(a,read,found,stderr)?
+		let result = policy.answer(report,a.seed,a.require_twins)?
+		return Reply {code:result.code,out:result.out,error:""}
+	}
+
+	fn run(a: cli.Args, read: fn(str) -> str!) -> Reply! = compare_sources(a,read,find(a.project))?
+}

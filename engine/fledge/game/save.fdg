@@ -118,7 +118,7 @@ fn io_state(g: game.Game, a: archive.Archive, s: game_state.GameState) {
 	if !a.writing {
 		s.vision_token = 0
 	}
-	// a loaded state never matches a vision cache (Vision.cpp)
+	// a loaded state never matches a vision cache (vision.fdg)
 	if a.format_version<20 {
 		io_legacy_regions(g, a, s)
 	}

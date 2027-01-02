@@ -1,0 +1,111 @@
+// GameCore::sphereFootprint/footprintAt/snapToFootprint (257968fad3)
+// and Surface.offset (183c6849c7). Go straight to the cube primitives
+// and address the packed grid by row, independently of the game adapters.
+use cube_sphere as cube
+use game/game
+use game/game_core as core
+use game/game_data as data
+use game/match_setup as setup
+use game/num
+use game/surface
+use game/vec
+use space
+
+fn _world() -> surface.Surface {
+	let planet = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(32),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(planet)
+	moon.id = "moon"
+	moon.kind = surface.BodyKind.Moon
+	moon.face_size = 5
+	moon.radius = num.of(11)
+	let s = surface.Surface {bodies:[planet,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	for i in 0..len(s.corners) { s.corners[i] = (i*37)%57-17 }
+	return s
+}
+
+fn _check(g:game.Game,t:data.UnitType,s:surface.Surface,body:int,ball:cube.CubeSphere[num.Num],p:vec.V3) -> bool {
+	let origin = surface.anchor(body)
+	let d = p-origin
+	let at = cube.spot_at(ball,space.Three {x:d.x,y:d.y,z:d.z})
+	let hw = num.ratio(t.footprint_w,2)
+	let hh = num.ratio(t.footprint_h,2)
+	let x = int(num.floored(at.x-hw+num.ratio(1,2)))
+	let y = int(num.floored(at.y-hh+num.ratio(1,2)))
+	let valid = x>=0&&y>=0&&x+t.footprint_w<=ball.side&&y+t.footprint_h<=ball.side
+	let x0 = [-2]
+	let y0 = [-3]
+	core.footprint_at(g,t,p,x0,y0,s)
+	let snapped = core.snap_to_footprint(g,t,p,s)
+	if valid {
+		assert x0[0]==x&&y0[0]==body*48+at.face*ball.side+y
+		assert snapped==origin+surface.face_point(s,body,at.face,num.of(x)+hw,num.of(y)+hh,true)
+	} else {
+		assert x0[0]==-1&&y0[0]==-1
+		assert snapped==surface.project(s,p,num.zero())
+	}
+	return valid
+}
+
+test "planet building anchors round half cells and reject footprints across a seam" {
+	let s = _world()
+	let m = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}"))?
+	let t = core.rules(m.g).types[0]
+	for body in 0..2 {
+		let n = s.bodies[body].face_size
+		let ball = cube.sphere(n,num.zero())
+		for face in 0..6 {
+			for size in [[1,1],[2,2],[3,2],[2,3],[3,3]] {
+				t.footprint_w = size[0]
+				t.footprint_h = size[1]
+				let middle = num.ratio(n,2)
+				let centre = surface.anchor(body)+surface.face_point(s,body,face,middle,middle,true)
+				assert _check(m.g,t,s,body,ball,centre)
+				for x in [0,n/2,n-1] {
+					for y in [0,n/2,n-1] {
+						let c = (body*48+face*n+y)*8+x
+						let fits = _check(m.g,t,s,body,ball,surface.cell_center(s,c))
+						if size[0]==1 { assert fits }
+						if size[0]==3&&(x==0||x==n-1) { assert !fits }
+					}
+				}
+				for a in [0,n] {
+					for b in [num.zero(),middle,num.of(n)] {
+						let p = surface.anchor(body)+surface.face_point(s,body,face,num.of(a),b,false)
+						assert !_check(m.g,t,s,body,ball,p)||size[0]==1
+					}
+				}
+			}
+		}
+	}
+}
+
+test "planet offsets preserve cube walk order across seams and reject padded cells" {
+	let s = _world()
+	assert s.w==8&&s.h==78
+	assert surface.offset(s,-1,0,0)==-1&&surface.offset(s,s.w*s.h,0,0)==-1
+	for body in 0..2 {
+		let n = s.bodies[body].face_size
+		let ball = cube.sphere(n,num.zero())
+		for row in 0..6*n {
+			for x in 0..s.w {
+				let c = (body*48+row)*s.w+x
+				if x>=n {
+					assert surface.offset(s,c,-1,0)==-1
+					continue
+				}
+				for dx in [-n,1-n,-1,0,1,n-1,n] {
+					for dy in [-n,1-n,-1,0,1,n-1,n] {
+						let k = cube.beside(ball,row*n+x,dx,dy)
+						let expected = k<0 ? -1 : (body*48+k/n)*s.w+k%n
+						assert surface.offset(s,c,dx,dy)==expected
+					}
+				}
+			}
+		}
+	}
+}

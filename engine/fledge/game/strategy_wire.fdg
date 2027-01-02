@@ -1,0 +1,365 @@
+// nemilib/strategy/Persistence.h, version 1 inside NativeBytes, version 1.
+// GPU-TWIN and SIMD exempt for canonical ordered archive fields.
+use bignum
+use card_stack as cards
+use factory
+use game/archive as ar
+use game/native_fields as wire
+use game/pairs
+use game/strategy_state as demo
+use puzzle_machine as machine
+use rhythm
+use room_run as rooms
+use turn_order as turns
+use zone_graph as zones
+
+const _LIMIT = 2097152
+fn _names() -> [str] = ["number","offline","turns","cards","puzzle","factory","zones","rhythm","run","machine"]
+
+fn _count(a:ar.Archive,n,size,limit:int) -> int {
+	let m = ar.count(a,n,size)
+	if m>limit||!a.writing&&m>ar.left(a)/size { a.ok = false; return 0 }
+	return m
+}
+fn _int(a:ar.Archive,v:int) -> int = ar.signed(a,v,4)
+fn _long(a:ar.Archive,v:long) -> long = ar.wide(a,v,8)
+
+fn _ints(a:ar.Archive,values:[int],limit:int) -> [int] {
+	let n = _count(a,len(values),4,limit)
+	let out = a.writing ? values : array(n,0)
+	for i in 0..n {
+		let x = _int(a,out[i])
+		if !a.writing { out[i] = x }
+	}
+	return out
+}
+fn _bytes(a:ar.Archive,values:[u8],limit:int) -> [u8] {
+	let n = _count(a,len(values),1,limit)
+	let out:[u8] = a.writing ? values : array(n,0)
+	for i in 0..n {
+		let x = ar.small(a,int(out[i]),1)
+		if !a.writing { out[i] = x }
+	}
+	return out
+}
+
+fn _big(a:ar.Archive,v:bignum.Big) -> bignum.Big {
+	if a.writing { ar.text(a,bignum.text(v)); return v }
+	let text = ar.text(a,"")
+	if let n = bignum.parse(text) {
+		if bignum.text(n)==text { return n }
+	}
+	a.ok = false
+	return v
+}
+
+fn _machine(a:ar.Archive,s:demo.State) -> bool {
+	for i in 0..machine.REGISTERS {
+		let x = _int(a,s.registers[i])
+		if !a.writing { s.registers[i] = x }
+	}
+	let memory = _ints(a,s.memory,machine.MOST)
+	let input = _ints(a,s.input,machine.MOST)
+	let out = _ints(a,s.output,machine.MOST)
+	var now = s.now
+	now.at = _int(a,now.at)
+	now.read = _int(a,now.read)
+	now.steps = _long(a,now.steps)
+	now.halted = ar.flag(a,now.halted)
+	now.fault = ar.small(a,now.fault,1)
+	now.output = len(out)
+	if !a.writing { s.memory = memory; s.input = input; s.output = out; s.now = now }
+	return machine.valid_state(now,len(memory),len(input))
+}
+
+fn _position(a:ar.Archive,p:demo.Position) -> demo.Position {
+	let player = _int(a,p.player)
+	let boxes = _ints(a,p.boxes,256)
+	if len(boxes)<1||player<0||player>=4096 { a.ok = false }
+	for i in 0..len(boxes) {
+		if boxes[i]<0||boxes[i]>=4096||boxes[i]==player||i>0&&boxes[i]<=boxes[i-1] { a.ok = false }
+	}
+	return demo.Position {player,boxes}
+}
+
+fn _history(a:ar.Archive,rows:[demo.Position]) -> [demo.Position] {
+	let n = _count(a,len(rows),12,4096)
+	let out:[demo.Position] = []
+	for i in 0..n {
+		if a.writing { _position(a,rows[i]) }
+		else { push(out,_position(a,demo.Position {player:0,boxes:[]})) }
+	}
+	return out
+}
+
+fn _factory(a:ar.Archive,s:demo.State) -> bool {
+	let tick = ar.unsigned(a,s.built)
+	let count = _count(a,len(s.nodes),40,4096)
+	if count==0 { return false }
+	let nodes:[long] = []
+	let stock:[long] = []
+	let capacity:[long] = []
+	let size = len(s.stock)/len(s.nodes)
+	for i in 0..count {
+		let id = _long(a,a.writing ? s.nodes[i] : long(0))
+		if _long(a,id)!=id { return false }
+		push(nodes,id)
+		for j in 0..2 {
+			let n = _count(a,size,8,64)
+			let items = j==0 ? s.stock : s.capacity
+			if n==0||j==0&&i>0&&n*i!=len(stock)||j==1&&n*(i+1)!=len(stock) { return false }
+			for k in 0..n {
+				let v = _long(a,a.writing ? items[i*n+k] : long(0))
+				if j==0 { push(stock,v) } else { push(capacity,v) }
+			}
+		}
+	}
+	if !a.writing { s.nodes = nodes; s.stock = stock; s.capacity = capacity; s.built = tick }
+	return factory.valid(nodes,stock,capacity)
+}
+
+fn _rhythm(a:ar.Archive,s:demo.State) -> bool {
+	var b = s.beat
+	b.time = _long(a,b.time)
+	b.delay = _long(a,b.delay)
+	b.last = ar.unsigned(a,b.last)
+	b.score = ar.unsigned(a,b.score)
+	b.combo = _int(a,b.combo)
+	b.best = _int(a,b.best)
+	let held = _bytes(a,s.held,rhythm.MOST_LANES)
+	let results = _bytes(a,s.results,rhythm.MOST_NOTES)
+	let heads = _bytes(a,s.heads,rhythm.MOST_NOTES)
+	if !a.writing { s.beat = b; s.held = held; s.results = results; s.heads = heads }
+	return rhythm.valid(b,held,results,heads)
+}
+
+fn _turns(a:ar.Archive,s:demo.State) -> bool {
+	let count = _count(a,len(s.actors),33,turns.MOST)
+	if !a.writing { s.actors = [] }
+	for i in 0..count {
+		var row = a.writing ? s.actors[i] : turns.TurnRow {id:0,owner:0,initiative:0,most:0,points:0,alive:false}
+		row.id = _long(a,row.id)
+		if _long(a,row.id)!=row.id { return false }
+		row.owner = _int(a,row.owner)
+		row.initiative = _int(a,row.initiative)
+		row.most = _int(a,row.most)
+		row.points = _int(a,row.points)
+		row.alive = ar.flag(a,row.alive)
+		if !a.writing { push(s.actors,row) }
+	}
+	if _count(a,len(s.order),8,turns.MOST)!=count { return false }
+	if !a.writing { s.order = array(count,long(0)) }
+	for i in 0..count {
+		let id = _long(a,s.order[i])
+		if !a.writing { s.order[i] = id }
+	}
+	let n = _count(a,len(s.pending),33,turns.MOST_PENDING)
+	if !a.writing { s.pending = [] }
+	for i in 0..n {
+		var t = a.writing ? s.pending[i] : turns.TurnDeed {sequence:0,actor:0,target:0,kind:0,cost:0,reaction:false}
+		t.sequence = ar.unsigned(a,t.sequence)
+		t.actor = _long(a,t.actor)
+		t.target = _long(a,t.target)
+		t.kind = _int(a,t.kind)
+		t.cost = _int(a,t.cost)
+		t.reaction = ar.flag(a,t.reaction)
+		if !a.writing { push(s.pending,t) }
+	}
+	var p = s.place
+	p.round = ar.unsigned(a,p.round)
+	p.last = ar.unsigned(a,p.last)
+	let at = _long(a,long(p.at))
+	if at<0||at>1024 { return false }
+	p.at = int(at)
+	if !a.writing { s.place = p }
+	return turns.valid(s.actors,s.order,s.pending,p)
+}
+
+fn _cards(a:ar.Archive,g:cards.Game) -> bool {
+	let seats = _count(a,len(g.seats),32,8)
+	if seats<2 { return false }
+	if !a.writing { g.seats = []; g.held = []; g.ends = [] }
+	var at = 0
+	for i in 0..seats {
+		var p = a.writing ? g.seats[i] : cards.StackSeat {health:0,guard:0,energy:0}
+		p.health = _int(a,p.health)
+		p.guard = _int(a,p.guard)
+		p.energy = _int(a,p.energy)
+		if !a.writing { push(g.seats,p) }
+		for j in 0..cards.PLACES {
+			let n = _count(a,a.writing ? g.ends[cards.PLACES*i+j]-at : 0,8,cards.MOST_CARDS-at)
+			for k in 0..n {
+				let v = ar.unsigned(a,a.writing ? g.held[at+k] : u64(0))
+				if !a.writing { push(g.held,v) }
+			}
+			at += n
+			if !a.writing { push(g.ends,at) }
+		}
+	}
+	let count = _count(a,len(g.cards),24,cards.MOST_CARDS)
+	if !a.writing { g.cards = [] }
+	for i in 0..count {
+		var card = a.writing ? g.cards[i] : cards.StackCard {id:0,rule:0,owner:0}
+		card.id = ar.unsigned(a,card.id)
+		if ar.unsigned(a,card.id)!=card.id { return false }
+		card.rule = _int(a,card.rule)
+		card.owner = _int(a,card.owner)
+		if !a.writing { push(g.cards,card) }
+	}
+	var t = g.t
+	t.waiting = _count(a,t.waiting,16,cards.MOST_STACK)
+	if at+t.waiting!=count { return false }
+	for i in 0..t.waiting {
+		var frame = g.stack[i]
+		frame.card = ar.unsigned(a,frame.card)
+		frame.by = _int(a,frame.by)
+		frame.target = _int(a,frame.target)
+		if !a.writing { g.stack[i] = frame; push(g.held,u64(0)) }
+	}
+	t.active = _int(a,t.active)
+	t.priority = _int(a,t.priority)
+	t.passes = _int(a,t.passes)
+	t.turn = ar.unsigned(a,t.turn)
+	t.last = ar.unsigned(a,t.last)
+	if !a.writing { g.t = t }
+	return cards.valid(g)
+}
+
+fn _run(a:ar.Archive,s:demo.State) -> bool {
+	let r = s.run
+	let count = _count(a,len(r.rooms),20,1024)
+	if !a.writing { r.rooms = []; r.offers = []; r.doors = []; r.claims = [] }
+	var index = 0
+	for i in 0..count {
+		var row = a.writing ? r.rooms[i] : rooms.RunSpot {layer:0,cost:0,encounter:0,offers:0,doors:0}
+		row.layer = _int(a,row.layer)
+		row.cost = _int(a,row.cost)
+		row.encounter = _long(a,row.encounter)
+		row.offers = _count(a,row.offers,8,16)
+		for j in 0..row.offers {
+			let v = _long(a,a.writing ? r.offers[index] : long(0))
+			if !a.writing { push(r.offers,v) }
+			index += 1
+		}
+		if !a.writing { push(r.rooms,row) }
+	}
+	if _count(a,count,4,1024)!=count { return false }
+	index = 0
+	for i in 0..count {
+		var row = r.rooms[i]
+		row.doors = _count(a,row.doors,4,16)
+		for j in 0..row.doors {
+			let v = _int(a,a.writing ? r.doors[index] : 0)
+			if !a.writing { push(r.doors,v) }
+			index += 1
+		}
+		if !a.writing { r.rooms[i] = row }
+	}
+	let path = _ints(a,r.path,64)
+	let claims = _count(a,len(r.claims),12,64)
+	var previous = long(-1)
+	for i in 0..claims {
+		let k = ar.half(a,a.writing ? r.claims[i].room : long(0))
+		if k<=previous { return false }
+		previous = k
+		let v = _long(a,a.writing ? r.claims[i].reward : long(0))
+		if !a.writing { push(r.claims,rooms.RunClaim {room:k,reward:v}) }
+	}
+	let phase = ar.small(a,r.phase,1)
+	let last = ar.unsigned(a,s.run_last)
+	if !a.writing { r.phase = phase; r.path = path; s.run_last = last }
+	return rooms.valid(r)
+}
+
+fn _body(a:ar.Archive,s:demo.State,kind:int) -> bool {
+	if ar.half(a,0x53545241)!=0x53545241||ar.small(a,1,2)!=1||ar.small(a,kind,2)!=kind||_long(a,1)!=1 { return false }
+	match kind {
+		1 => {
+			let x = _big(a,s.number)
+			if !a.writing { s.number = x }
+		}
+		2 => {
+			let tick = ar.unsigned(a,s.offline)
+			let n = _count(a,len(s.amounts),5,16)
+			if n==0 { return false }
+			if !a.writing { s.offline = tick; s.amounts = [] }
+			for i in 0..n {
+				let amount = _big(a,a.writing ? s.amounts[i] : bignum.of(0))
+				if !a.writing { push(s.amounts,amount) }
+			}
+		}
+		3 => return _turns(a,s)
+		4 => return _cards(a,s.deck)
+		5 => {
+			let pos = _position(a,s.position)
+			let past = _history(a,s.past)
+			let future = _history(a,s.future)
+			if !a.writing { s.position = pos; s.past = past; s.future = future }
+		}
+		6 => return _factory(a,s)
+		7 => {
+			let out:[int] = []
+			for i in 0..zones.VISITED { push(out,_int(a,s.zone[i])) }
+			let seen = _ints(a,s.zone[zones.VISITED..],4096)
+			for v in seen { push(out,v) }
+			let last = ar.unsigned(a,s.zone_last)
+			if !a.writing { s.zone = out; s.zone_last = last }
+			return zones.state_fits(out)
+		}
+		8 => return _rhythm(a,s)
+		9 => return _run(a,s)
+		10 => return _machine(a,s)
+		_ => return false
+	}
+	return a.ok
+}
+
+fn encode(s:demo.State) -> wire.Projection {
+	let x = wire.empty()
+	x.fields["rate"] = s.rate
+	if let value = s.origin { x.fields["rhythmOrigin"] = value }
+	if let value = s.reward { x.fields["runReward"] = value }
+	let names = _names()
+	for i in 0..len(names) {
+		let a = ar.writer()
+		if !_body(a,s,i+1)||!a.ok||len(a.data)>_LIMIT { pairs.stop("strategy_demo: invalid state") }
+		let array_ = [long(1)]
+		for b in a.data { push(array_,long(b)) }
+		x.arrays[names[i]] = array_
+	}
+	return x
+}
+
+// A detached destination for NativeSystem::encoded. Every mutable field
+// comes from its own archive. The configured rate belongs to this project.
+fn candidate(s:demo.State) -> demo.State = demo.initial(s.rate,n=>long(1))
+
+fn decode(x:wire.Projection,s:demo.State) -> bool {
+	if get(x.fields,"rate",long(0))!=s.rate { return false }
+	s.origin = none
+	s.reward = none
+	if has(x.fields,"rhythmOrigin") {
+		let n = x.fields["rhythmOrigin"]
+		if n<0||n>4294967295 { return false }
+		s.origin = n
+	}
+	if has(x.fields,"runReward") {
+		let n = x.fields["runReward"]
+		if n<0 { return false }
+		s.reward = n
+	}
+	let names = _names()
+	for i in 0..len(names) {
+		if !has(x.arrays,names[i]) { return false }
+		let words = x.arrays[names[i]]
+		if len(words)<2||len(words)>_LIMIT+1||words[0]!=1 { return false }
+		let bytes:[u8] = []
+		for j in 1..len(words) {
+			if words[j]<0||words[j]>255 { return false }
+			push(bytes,int(words[j]))
+		}
+		let a = ar.reader(bytes)
+		if !_body(a,s,i+1)||!a.ok||ar.left(a)!=0 { return false }
+	}
+	return true
+}

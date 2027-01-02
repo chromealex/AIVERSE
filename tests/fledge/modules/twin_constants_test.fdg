@@ -1,0 +1,99 @@
+use game/command
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use fs
+use process
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin constants fold in file order across helper declarations" {
+	let h=_hook(@"local RATE <const> = 3
+		local BASE = (RATE << 4) + 2
+		local function score(n) return BASE+n*FACTOR end
+		function tick(s) s.v.result=score(RATE) end
+		FACTOR=0x5
+		local CAP=FACTOR*BASE
+		function command(s,c) s.v.cap=CAP s.v.next=score(c.param) end")?
+	let g=game.new_game()
+	let c=command.new_command()
+	c.param=2
+	twin.tick(h,g)
+	twin.invoke(h,g,"command","",c)
+	assert h.errors==0&&h.fields["result"]==65&&h.fields["cap"]==250&&h.fields["next"]==60
+}
+
+test "twin constants preserve short circuit and lexical shadows" {
+	let h=_hook(@"local key='x'
+		local missing=nil
+		local enabled=not missing
+		local n=enabled and (-7//3) or (1//0)
+		local function score(n)
+			n=n+10
+			return n
+		end
+		function tick(s)
+			local n=n+1
+			n=score(n)
+			s.v[key]=n
+		end
+		function filter_command(s,c) return enabled and n==-3 end")?
+	let g=game.new_game()
+	for _ in 0..2 {
+		twin.tick(h,g)
+		assert h.fields["x"]==8&&h.errors==0
+		assert twin.invoke(h,g,"filter_command","",command.new_command())
+	}
+}
+
+test "twin constants keep file globals and helpers visible after a hook" {
+	let h=_hook(@"function tick(s) s.v.result=read() end
+		local N <const> = 7
+		local function multiply(x) return x*N end
+		OFFSET=2
+		function read() return multiply(OFFSET)+DELTA end
+		DELTA=3")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["result"]==17
+}
+
+test "twin constants preserve raw fixed settings in both numeric modes" {
+	let h=_hook(@"local SCALE=1<<16
+		local HALF=fx.raw(SCALE//2)
+		local RAW=fx.rawof(HALF)
+		function tick(s) s.v.half=fx.rawof(HALF) s.v.raw=RAW end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["half"]==32768&&h.fields["raw"]==32768
+}
+
+test "twin constants import Pulse keys from immutable strings" {
+	let path=(process.env("CPATH")??"../..")+"/tests/livepatch/twins/pulse_v2.twin.lua"
+	let original=fs.read(path,0,fs.info(path)?.size)?
+	let source="local PERIOD <const> = 'cfg.period'\nlocal AMOUNT='cfg.amount'\n"+
+		join(split(join(split(original,"s.v[\"cfg.period\"]"),"s.v[PERIOD]"),"s.v[\"cfg.amount\"]"),"s.v[AMOUNT]")
+	assert contains(source,"s.v[PERIOD]")&&contains(source,"s.v[AMOUNT]")
+	let a=_hook(original)?
+	let b=_hook(source)?
+	let g=game.new_game()
+	for h in [a,b] { h.fields={"cfg.amount":98304,"cfg.period":7,"pulse":0} }
+	for i in 0..22 {
+		g.tick=i
+		twin.tick(a,g)
+		twin.tick(b,g)
+		assert a.errors==0&&b.errors==0&&a.fields["pulse"]==b.fields["pulse"]
+	}
+	assert b.fields["pulse"]==786432
+}
+
+test "twin constants refuse malformed declarations and mutable or world dependent state" {
+	for source in ["local x=game.tick()","local x=twin.type_name(0)","local x=1//0","local x=fx.raw(false)",
+		"local x=unknown","local x={}","local x=1 x=2","local x <close> = 0","local x=",
+		"local x=1 local x=2","local x=LATER LATER=42","local x=0 local function change() x=x+1 end",
+		"local function f() return 7 end local x=f()","function command(s,c) s.v.f=L end local L=2"] {
+		if let _=_hook(source+" function tick(s) end") { assert false } else _ {}
+	}
+	for prefix in ["local K=1","local K <const> = 1","K=1"] {
+		if let _=_hook(prefix+" function tick(s) K=K+1 end") { assert false } else _ {}
+	}
+	if let _=syntax.parse("local X=2 function tick(s) end") { assert false } else _ {}
+}

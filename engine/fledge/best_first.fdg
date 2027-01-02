@@ -74,6 +74,34 @@ fn search[T](f: Frontier[T], most: int, goes: fn() -> bool, visit: fn(T) -> Step
 	return s
 }
 
+// Multi-source integer Dijkstra, distinct from reverse flow: the caller
+// owns the initial bounds, supplies forward edges and can emit zero cost.
+value struct Seed {
+	cell: long
+	cost: u32
+}
+
+fn _improve(values: [u32], open: Frontier[Seed], cell, candidate, ceiling: long) {
+	if cell<0||cell>=len(values)||candidate>=long(values[cell]) { return }
+	// Compare before clamping. Seeds do not use the edge ceiling.
+	let cost = min(candidate, ceiling)
+	values[cell] = cost
+	add(open, Seed {cell, cost})
+}
+
+fn _expand(values: [u32], open: Frontier[Seed], e: Seed, ceiling: long, relax: fn(long, fn(long, long))) {
+	relax(e.cell, (to, price) => _improve(values, open, to, long(e.cost)+(price&0xffffffff), ceiling))
+}
+
+fn integer_dijkstra(values: [u32], seeds: [Seed], relax: fn(long, fn(long, long)), infinity: long) {
+	let f = frontier[Seed]((a, b) => a.cost<b.cost||a.cost==b.cost&&a.cell<b.cell)
+	for e in seeds { _improve(values, f, e.cell, long(e.cost), 0xffffffff) }
+	// The native unsigned subtraction wraps at zero.
+	let ceiling = ((infinity&0xffffffff)-1)&0xffffffff
+	search(f, ALL, () => true, e => e.cost==values[e.cell] ? Step.Expand : Step.Skip,
+		(e, more) => _expand(values, more, e, ceiling, relax))
+}
+
 value struct _Entry { cost, id: int }
 
 struct _Dice {

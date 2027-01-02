@@ -1,0 +1,3 @@
+use game/server_session as session
+
+fn factories(read:fn(str)->str!) -> [session.Factory] = []

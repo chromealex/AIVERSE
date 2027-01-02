@@ -1,0 +1,152 @@
+use net_admission as auth
+use net_conn as net
+use encoding
+
+fn _principal(token,audience:str,now:long) -> auth.Principal? {
+	if token!="fixture-token" { return none }
+	return auth.Principal {player:"fixture-player",audience,slot:1,expires:1000}
+}
+
+// AdmissionConsumer.cpp, including the first reliable game message.
+test "strategy admission client and server with a revoked lease" {
+	let pair = net.pair(net.usual_pair())
+	let c = auth.client(pair[0],"fixture-token")
+	let gate = auth.gate("fixture-match")
+	assert auth.enqueue(gate,pair[1],0)
+	assert c.state()==net.ConnState.Connecting&&c.name=="admitted client"
+	net.say(c,[9])
+	net.show(c,[9])
+	assert pair[1].size()== -1
+	var peers:[auth.Admission] = []
+	for now in 0..10 {
+		c.update(now)
+		peers = auth.poll(gate,now,_principal)
+		if len(peers)>0 { break }
+	}
+	assert len(peers)==1&&len(gate.pending)==0
+	let a = peers[0]
+	let server = a.connection
+	assert a.access.principal.player=="fixture-player"&&a.access.principal.audience=="fixture-match"
+	c.update(10)
+	assert c.state()==net.ConnState.Connected&&server.name=="authorized game connection"
+	net.say(c,[1,2,3])
+	c.update(11)
+	server.update(11)
+	assert str(net.hear(server)?)==chr(1)+chr(2)+chr(3)
+	net.show(server,[7])
+	assert net.hear(c)?[0]==7&&!net.throw(c,[1])&&!net.throw(server,[1])
+	a.access.revoked = true
+	assert server.state()==net.ConnState.Closed
+	server.update(12)
+	assert c.state()==net.ConnState.Closed
+}
+
+test "strategy admission verifier failures close pending connections" {
+	let gate = auth.gate("match")
+	for scenario in 0..8 {
+		let pair = net.pair(net.usual_pair())
+		let c = auth.client(pair[0],"fixture-token")
+		assert auth.enqueue(gate,pair[1],0)
+		let who = auth.Principal {player:"alice",audience:"match",slot:1,expires:1000}
+		if scenario==1 { who.audience = "another-match" }
+		if scenario==2 { who.expires = 0 }
+		if scenario==3 { who.slot = 0 }
+		if scenario==4 { who.player = "" }
+		if scenario==5 { who.slot = 201 }
+		if scenario==6 { who.player = join(array(129,"x"),"") }
+		c.update(0)
+		if scenario==7 { assert len(auth.poll(gate,0,none))==0 }
+		else { assert len(auth.poll(gate,0,(t,a,n)=>scenario==0 ? none : who))==0 }
+		assert c.state()==net.ConnState.Closed&&len(gate.pending)==0
+	}
+}
+
+test "strategy admission queue bounds timeout and malformed messages" {
+	let g = auth.gate("match")
+	for i in 0..65 {
+		let pair = net.pair(net.usual_pair())
+		assert auth.enqueue(g,pair[1],0)==(i<64)
+	}
+	assert len(g.pending)==64&&len(auth.poll(g,9999,none))==0&&len(g.pending)==64
+	assert len(auth.poll(g,10000,none))==0&&len(g.pending)==0
+	let c = auth.client(net.pair(net.usual_pair())[0],"fixture-token")
+	c.update(0)
+	c.update(10000)
+	assert c.state()==net.ConnState.Closed
+	for token in ["","two words",chr(127),join(array(257,"x"),"")] {
+		assert auth.client(net.pair(net.usual_pair())[0],token).state()==net.ConnState.Closed
+	}
+	let oversized:[u8] = array(300,1)
+	for message in [oversized,encoding.bytes("AIVA"+chr(1)+chr(1)+" "),encoding.bytes("XYZ")] {
+		let pair = net.pair(net.usual_pair())
+		assert auth.enqueue(g,pair[1],1)
+		net.say(pair[0],message)
+		assert len(auth.poll(g,1,_principal))==0&&len(g.pending)==0
+		assert pair[0].state()==net.ConnState.Closed
+	}
+}
+
+test "strategy admission delayed links preserve verifier ownership and expiry" {
+	let setup = net.usual_pair()
+	setup.delay = 5
+	let pair = net.pair(setup)
+	let c = auth.client(pair[0],"fixture-token")
+	let g = auth.gate("match")
+	let who = auth.Principal {player:"alice",audience:"match",slot:200,expires:20}
+	assert auth.enqueue(g,pair[1],0)
+	c.update(0)
+	assert len(auth.poll(g,0,_principal))==0
+	let a = auth.poll(g,5,(t,name,n)=>who)[0]
+	who.expires = 200
+	c.update(9)
+	assert c.state()==net.ConnState.Connecting
+	c.update(10)
+	assert c.state()==net.ConnState.Connected&&c.round()==10
+	a.connection.update(20)
+	assert a.access.revoked&&a.connection.state()==net.ConnState.Closed
+}
+
+test "strategy admission wire version and acknowledgement length" {
+	for ack in ["AIVA"+chr(1)+chr(2)+"x","AIVA"+chr(2)+chr(2),"AIVA"+chr(1)+chr(1)] {
+		let pair = net.pair(net.usual_pair())
+		let c = auth.client(pair[0],"fixture-token")
+		c.update(0)
+		c.update(1)
+		assert str(net.hear(pair[1])?)=="AIVA"+chr(1)+chr(1)+"fixture-token"
+		assert pair[1].size()== -1
+		net.say(pair[1],encoding.bytes(ack))
+		c.update(2)
+		assert c.state()==net.ConnState.Closed
+	}
+	let pair = net.pair(net.usual_pair())
+	let c = auth.client(pair[0],"x")
+	c.update(10)
+	c.update(9)
+	assert c.state()==net.ConnState.Closed
+}
+
+test "strategy admission pending order and maximum token and audience sizes" {
+	let name = join(array(128,"x"),"")
+	let token = join(array(256,"~"),"")
+	let gate = auth.gate(name)
+	let clients:[net.Conn] = []
+	for i in 0..3 {
+		let pair = net.pair(net.usual_pair())
+		assert auth.enqueue(gate,pair[1],0)
+		push(clients,auth.client(pair[0],i==0 ? token : str(i)))
+	}
+	clients[2].update(0)
+	clients[0].update(0)
+	let peers = auth.poll(gate,0,(t,a,n)=>auth.Principal {player:t==token ? name : t,audience:a,slot:1,expires:1000})
+	assert len(peers)==2&&len(gate.pending)==1
+	assert peers[0].access.principal.player==name&&peers[1].access.principal.player=="2"
+	clients[1].update(1)
+	assert len(auth.poll(gate,1,none))==0&&len(gate.pending)==0
+	assert clients[1].state()==net.ConnState.Closed
+	for a in peers { a.connection.close() }
+	for invalid in ["",name+"x"] {
+		let pair = net.pair(net.usual_pair())
+		assert !auth.enqueue(auth.gate(invalid),pair[1],0)
+		assert pair[0].state()==net.ConnState.Closed
+	}
+}

@@ -1,7 +1,7 @@
 // Values of a document of game data with another one for what is missing or of another kind, as engine/data/Json.h answers.
 use game_data as data
+use game_document as document
 use math
-use places
 
 fn is_number(v: data.Node) -> bool = v.kind==data.NUMBER
 
@@ -16,24 +16,14 @@ fn is_list(v: data.Node) -> bool = v.kind==data.LIST
 fn is_nothing(v: data.Node) -> bool = v.kind==data.NOTHING
 
 // A number too large for an f64 is endless, as `strtod` has it.
-fn number(v: data.Node, other: f64) -> f64 {
-	if v.kind!=data.NUMBER { return other }
-	return is_f64(v.text) ? f64(v.text) : (starts_with(v.text, "-") ? -math.INF : math.INF)
-}
+fn number(v: data.Node, other: f64) -> f64 = document.as_double(v,other)
 
 fn text(v: data.Node, other: str) -> str = v.kind==data.TEXT ? v.text : other
 
 fn truth(v: data.Node) -> bool = v.kind==data.TRUTH&&v.text=="true"
 
 // Rounded to so many places, without zeros at the end.
-fn of_number(x: f64, most: int) -> data.Node {
-	var s = places.fixed(x, most)
-	if find(s, ".")>=0 {
-		while ends_with(s, "0") { s = s[..len(s)-1] }
-		if ends_with(s, ".") { s = s[..len(s)-1] }
-	}
-	return data.Node { kind: data.NUMBER, text: s=="-0" ? "0" : s, names: [], items: [] }
-}
+fn of_number(x: f64, most: int) -> data.Node = document.decimal(x,most)
 
 fn of_numbers(xs: [f64], most: int) -> data.Node {
 	let l = data.new_list()

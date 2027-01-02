@@ -15,6 +15,7 @@ use game/sides
 use game/vec
 use data_fields
 use game_data as data
+use game_document as document
 use math
 use mechanic_blocks as blocks
 use mechanic_plan as plans
@@ -65,7 +66,7 @@ fn _body(hp, damage: f64) -> data.Node! {
 	return t
 }
 
-fn _float(x: data.Node, other: f64) -> f64 = x.kind==data.NUMBER ? f64(x.text) : other
+fn _float(x: data.Node, other: f64) -> f64 = document.as_double(x,other)
 
 fn _place(units: data.Node, type: str, player: int, x, z: f64) {
 	let u = data.new_object()

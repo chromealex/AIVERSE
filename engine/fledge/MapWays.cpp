@@ -33,11 +33,6 @@ void mapRoundSteps(const MapGround& g, std::span<const int32_t> changed, std::sp
     nemi_fdg_map_round_steps(numbers(g.beside), bytes(g.open), items(g.level), bytes(g.ramp), g.byLevel, numbers(changed), items(steps));
 }
 
-void mapRoom(int width, std::span<const int32_t> beside, std::span<const uint8_t> closed, std::span<uint8_t> room, const std::array<int, 4>* area) {
-    const ThreadMemory memory;
-    nemi_fdg_map_room(width, numbers(beside), bytes(closed), area ? numbers(*area) : fl_arr_int{}, items(room));
-}
-
 bool mapSees(const MapLand& l, const MapBody& b, int from, int to) {
     const ThreadMemory memory;
     return CALL(map_sees)(Numbers(l, b, {}), bytes(l.steps), bytes(l.open), bytes(b.room), bytes(b.taken), numbers(l.beside), items(l.edges), items(l.middles), from, to);

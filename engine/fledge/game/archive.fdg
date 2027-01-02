@@ -5,6 +5,7 @@ use game/vec
 
 struct Archive {
 	writing: bool
+	widths: [u8]? // only for paused component inspection
 	data: [u8]
 	at: int // of the next byte to read
 	ok: bool
@@ -15,8 +16,8 @@ struct Archive {
 	legacy_planet_v11: bool
 }
 
-fn writer() -> Archive = Archive { writing: true, data: [], at: 0, ok: true, format_version: 4294967295, module_hash_version: 4294967295, from_steps: false, native_timers: 0, legacy_planet_v11: false }
-fn reader(data: [u8]) -> Archive = Archive { writing: false, data: data, at: 0, ok: true, format_version: 4294967295, module_hash_version: 4294967295, from_steps: false, native_timers: 0, legacy_planet_v11: false }
+fn writer() -> Archive = Archive { widths: none, writing: true, data: [], at: 0, ok: true, format_version: 4294967295, module_hash_version: 4294967295, from_steps: false, native_timers: 0, legacy_planet_v11: false }
+fn reader(data: [u8]) -> Archive = Archive { widths: none, writing: false, data: data, at: 0, ok: true, format_version: 4294967295, module_hash_version: 4294967295, from_steps: false, native_timers: 0, legacy_planet_v11: false }
 
 fn new_archive() -> Archive = writer()
 
@@ -26,6 +27,7 @@ fn left(a: Archive) -> int = a.writing ? 0 : len(a.data)-a.at
 
 fn wide(a: Archive, v: long, bytes: int) -> long {
 	if a.writing {
+		if let trace = a.widths { push(trace,bytes) }
 		var x = v
 		for _ in 0..bytes {
 			push(a.data, int(x&255))
@@ -95,6 +97,7 @@ fn count(a: Archive, n, least: int) -> int {
 fn text(a: Archive, s: str) -> str {
 	let n = count(a, len(s), 1)
 	if a.writing {
+		if let trace = a.widths { for _ in 0..n { push(trace,1) } }
 		for b in s { push(a.data, b) }
 		return s
 	}

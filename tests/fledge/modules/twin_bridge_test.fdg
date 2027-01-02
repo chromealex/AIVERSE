@@ -1,0 +1,93 @@
+use game/command
+use game/twin_hook
+use game/match_setup as setup
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+fn _match() -> setup.Played! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	return setup.begin(w)?
+}
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin bridge reports each distinct NativeState error once while counting repeated attempts" {
+	let h=_hook(@"function tick(s)
+		if game.tick()%game.tick_rate()==0 then
+			for _,p in ipairs(game.players()) do
+				if game.player_alive(p) then game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+			end
+		end
+		s.a.bad={1,fx(2)}
+	end")?
+	let m=_match()?
+	h.fields=m.g.core.native.entries[0].fields
+	let lines:[str]=[]
+	h.stderr=line=>push(lines,line)
+	h.arrays["bad"]=[42]
+	for _ in 0..42 { twin_hook._call(h,m.g,"income","tick","",none) }
+	assert h.errors==42&&len(lines)==1&&len(h.logged)==1
+	assert h.last=="tick: s.a.bad[2]: integer expected (fx values raw: fx.rawof(x))"
+	assert lines[0]=="[lua:income] "+h.last+"\n"
+	assert len(h.arrays["bad"])==1&&h.arrays["bad"][0]==42
+}
+
+test "twin bridge materializes the Lua command once per call and copies integer sequences" {
+	let h=_hook(@"local function inspect(x)
+		return x.param+#x.args+x.units[1]
+	end
+	function command(s,c)
+		local prior=c.args
+		if c.param~=5 or c.args[1]~=9 then error('leaked') end
+		c.param,c.args[1]=7,4
+		local alias=c
+		alias.units[1]=17
+		if prior~=alias.args or prior[1]~=4 or c['param']~=7 then error('identity') end
+		s.v.result=inspect(alias)
+		s.a.saved=c.args
+		prior[1]=22
+		c.args={8,9,10}
+		s.v.after=c.args[3]+#c.args
+		s.a.empty=c
+	end")?
+	let m=_match()?
+	let c=command.new_command()
+	c.param=5
+	c.args_=[9,2]
+	for _ in 0..2 {
+		twin.invoke(h,m.g,"command","",c)
+		if h.errors!=0 { fail(h.last) }
+		assert h.fields["result"]==26&&h.fields["after"]==13
+		assert h.arrays["saved"][0]==4&&len(h.arrays["empty"])==0
+		assert c.param==5&&c.args_[0]==9&&len(c.units)==0
+	}
+}
+
+test "twin bridge accepts sparse local flags and stores only dense integer sequence members" {
+	let h=_hook(@"function tick(s)
+		local options={}
+		options[0]=true
+		options[42]=false
+		options[1]=12
+		options.name='x'
+		if options[0] and options[42]==false then s.a.ok=options end
+		options[1]=16
+		s.a.named={key='abc'}
+	end")?
+	twin.tick(h,_match()?.g)
+	if h.errors!=0 { fail(h.last) }
+	assert len(h.arrays["ok"])==1&&h.arrays["ok"][0]==12&&len(h.arrays["named"])==0
+}
+
+test "twin bridge retired hook diagnostics include the replacement" {
+	// Both names are legal Lua locals. Resolving the out-of-scope alias
+	// belongs to import validation after the functions have been parsed.
+	if let _=_hook("function command(s,c) end function tick(state) s.v.x=c.type end") { assert false }
+	else why { assert starts_with(why,"unknown local ") }
+	if let _=syntax.hooks("function allow_send(s) end") { assert false }
+	else why { assert why=="twin: allow_send: this hook is gone since 5.0: write SendGate" }
+}

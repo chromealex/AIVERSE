@@ -1,0 +1,118 @@
+// apps/headless/main.cpp verifyRestore. GPU-TWIN and SIMD exempt for serial replay and comparison.
+use game/headless_script_log as script_log
+use restore_checks as proof
+use replay_checks as checks
+use game/command
+use game/computer_player_host as host
+use game/headless_save as disk
+use game/match_run as run
+use game/rule_scripts
+use headless_options as options
+
+struct Check {
+	enabled, cow, started, done: bool
+	at, ticks, initial: long
+	fresh: fn() -> run.Run!
+	snapshot: run.Moment
+	bytes: [u8]
+	players: [int]
+	saved, extra: [str]
+	expected: [long]
+}
+
+
+fn begin(a: options.Args, r: run.Run, fresh: fn() -> run.Run!) -> Check! {
+	options.validate_restore(a, r.g.tick_rate, r.g.tick)?
+	return Check { enabled: a.verify_restore, cow: a.cow_snapshots, started:false, done:false, at:a.restore_at*r.g.tick_rate, ticks:a.restore_ticks, initial:0, fresh, snapshot:run.new_moment(), bytes:[], players:map(run.seats(r), p=>p.slot), saved:[], extra:[], expected:[] }
+}
+
+fn _memory(r:run.Run, player:int) -> str = host.save_state(r.g,disk._bot(r,player))
+
+fn before(c:Check,r:run.Run) -> ! {
+	if !c.enabled||c.started||r.g.tick!=c.at { return }
+	if c.cow { c.snapshot = run.share_moment(r) } else { run.take_moment(r, c.snapshot) }
+	c.bytes=run.write(r)
+	c.initial=run.checksum(r)
+	c.saved=map(c.players,p=>_memory(r,p))
+	if any(c.saved,x=>x=="") { fail("Restore failed: cannot archive bot state") }
+	for p in c.players { push(c.extra,host.continuation(r.g,disk._bot(r,p))?) }
+	c.started=true
+}
+
+fn _errors(r:run.Run) -> bool {
+	// ScriptEngine::errorCount survives eviction from the bounded diagnostic log.
+	if let s=rule_scripts.of(r.g) { return s.errors>0 }
+	return false
+}
+
+struct Pass {
+	c:Check
+	current,target:run.Run
+	commands:[command.Command]
+	final_bots,final_extra,lines:[str]
+}
+
+fn _load(p:Pass,mode:int) -> str {
+	p.target=p.current
+	if mode==proof.SNAPSHOT { run.go_back(p.target,p.c.snapshot); return "" }
+	if mode==proof.FRESH {
+		if let other=p.c.fresh() {
+			p.target=other
+			script_log.attach(other,true,p.lines)
+		} else why { return why }
+	}
+	return run.read(p.target,p.c.bytes)
+}
+
+fn _bots(p:Pass,loading:bool) -> long {
+	let r=p.target
+	for i in 0..len(p.c.players) {
+		let seat=p.c.players[i]
+		let bot=disk._bot(r,seat)
+		if loading {
+			if !host.load_with_continuation(r.g,bot,p.c.saved[i],p.c.extra[i]) { return long(seat) }
+		} else {
+			if host.save_state(r.g,bot)!=p.final_bots[i] { return long(seat) }
+			if let extra=host.continuation(r.g,bot) {
+				if extra!=p.final_extra[i] { return long(seat) }
+			} else { return long(seat) }
+		}
+	}
+	return -1
+}
+
+fn _sample(p:Pass,advance:bool) -> checks.ReplayMark {
+	let r=p.target
+	if advance {
+		for seat in p.c.players { run.update_bot(r,seat,unchecked(long(r.seed))) }
+		if !run.step(r) { return checks.ReplayMark {tick:-r.g.tick-1,value:0} }
+	}
+	return checks.ReplayMark {tick:r.g.tick,value:run.checksum(r)}
+}
+
+fn _commands(p:Pass) -> bool {
+	if len(p.target.executed)!=len(p.commands) { return false }
+	for i in 0..len(p.commands) {
+		let a=p.target.executed[i]
+		let b=p.commands[i]
+		if a.tick!=b.tick||a.seq!=b.seq||!run._same_edit(a,b) { return false }
+	}
+	return true
+}
+
+fn _line(lines:[str],text:str) -> bool { push(lines,text); return true }
+
+fn after(c:Check,r:run.Run,lines:[str]) -> bool {
+	if !c.started||c.done { return true }
+	push(c.expected,run.checksum(r))
+	if len(c.expected)<c.ticks&&run.result(r)==0 { return true }
+	let p=Pass {c,current:r,target:r,lines,
+		commands:map(r.executed,x=>command.clone_command(x)),
+		final_bots:map(c.players,seat=>_memory(r,seat)),
+		final_extra:map(c.players,seat=>host.continuation(r.g,disk._bot(r,seat))??"")}
+	c.done=proof.verify(c.at,c.initial,c.expected,mode=>_load(p,mode),load=>_bots(p,load),
+		step=>_sample(p,step),()=>_commands(p),()=>_errors(p.target),text=>_line(lines,text))
+	return c.done
+}
+
+fn finish(c:Check,r:run.Run) -> proof.End = proof.finish(!c.enabled||c.done,c.enabled&&c.done&&_errors(r))

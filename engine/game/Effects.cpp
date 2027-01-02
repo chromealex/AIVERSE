@@ -1,6 +1,5 @@
 #include "engine/game/MapZone.h"
 #include "engine/game/fledge/MatchSession.h"
-#include "ProjectileEvents.h"
 // Effect engine: applies payloads (lists of effects) with target filters and shapes, runs statuses
 // (DoT/HoT, shields, flags, stacking, expiry with reverts and follow-up payloads), ground areas
 // (delayed strikes, fields, moving hazards, mines, portals, reveals, soul traps), ability projectiles

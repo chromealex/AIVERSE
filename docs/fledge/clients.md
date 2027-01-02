@@ -2,6 +2,68 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+Run both [Pulse revisions](../agent-handoffs/fledge-clients-pulse-embed.md) through the libfledge interpreter and C API. Check replay-safe NativeState values and per-tick simulation checksums against the old Pulse modules and Lua twins.
+
+Load all gameplay sections once from the project document. Check declaration order, defaults, errors and actor locomotion using the same schema. See [checks](../agent-handoffs/fledge-clients-gameplay-project.md).
+
+[Zone commands and proof](../agent-handoffs/fledge-clients-zone-sequence.md) preserve unsigned command order and softlock witnesses in the strategy demo. Compare original C++ exploration with fixed and float matches.
+
+[NativeLua command tables](../agent-handoffs/fledge-clients-twin-command-tables.md) preserve ordinary Lua indexing, edits and per-hook truth defaults. Compare an actual C++ twin and both numerical modes.
+
+[Battle project files](../agent-handoffs/fledge-clients-battle-reader.md) separate project reads from match state folds during Fledge thread checking. Recheck bindings and the standalone entry point.
+
+[Shared headless Lua parity](../agent-handoffs/fledge-clients-twin-parity.md) moves project selection, source selection and command acceptance into Fledge. Preserve the compatibility host for native setup, bot ownership and native module execution. Compare the CLI with native Income, including refusals and timing.
+
+[NativeLua table.sort](../agent-handoffs/fledge-clients-twin-sort.md) matches the simulation pivot, callback order and failures for native and custom comparisons. Exercise an edited Income project with compiled binaries and compare both numeric modes.
+
+[NativeLua sequence library](../agent-handoffs/fledge-clients-twin-sequence.md) adds table.pack, unpack, insert, remove, move and concat to imported hooks using the existing hook table storage. Check an edited Income twin and native failures, compare timing and run both modes.
+
+[NativeLua local cleanup](../agent-handoffs/fledge-clients-twin-local-close.md) binds immutable local guards, checks declaration lists and closes in reverse order on scope exit. Check native traces and both Fledge modes.
+
+[NativeLua generic for cleanup](../agent-handoffs/fledge-clients-twin-loop-close.md) checks the fourth iterator result and runs its __close method on exhaustion, early exits and errors. Compare native sandbox diagnostics and verify both number modes.
+
+[NativeLua iterator results](../agent-handoffs/fledge-clients-twin-loop-results.md) extend generic for to additional visible names. Check Lua result adjustment, hidden control and lexical scope against C++ Income, then run fixed and float regressions.
+
+[NativeLua iterator aliases](../agent-handoffs/fledge-clients-twin-iterators.md) cover file and hook locals, returned iterator triples, live lookup, exhaustion and generic loops under the hook budget. Compare income with the C++ sandbox in both number modes.
+
+[Mixed NativeLua constructors](../agent-handoffs/fledge-clients-twin-constructors.md) combine positional, named and computed keys, preserving Lua field evaluation, list writes and sparse lengths during hook execution.
+
+[NativeLua ordered iteration](../agent-handoffs/fledge-clients-twin-pairs.md) snapshots sorted keys, looks up values during iteration, and counts raw table entries in imported simulation hooks.
+
+[Wizard tutorial](../agent-handoffs/fledge-clients-wizard-tutorial.md) uses the match script state for the panel, command gate, event counters and automatic play.
+
+[Shared match registration](../agent-handoffs/fledge-clients-shared-registration.md) routes character queries, commands and host persistence through callbacks bound to each match. The grid keeps its existing external host path.
+
+[Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
+
+[Example AI proposals](../agent-handoffs/fledge-clients-example-intents.md) use the existing planning trees, command definitions and encounter gates.
+
+[Script state actions](../agent-handoffs/fledge-clients-script-actions.md) expose trigger variables, team values, unit controls and player casts to compiled rules.
+
+[Camera assets](../agent-handoffs/fledge-clients-camera-scene.md) load project cameras into the scene hierarchy and serialize the authored ECS components.
+
+[Object deformation](../agent-handoffs/fledge-clients-object-deformation.md) shares immutable control snapshots between match queries, collision and persistence.
+
+[Route and game queries](../agent-handoffs/fledge-clients-route-queries.md) cover the route packet, lane order, ability slots and diplomacy fields.
+
+[Strategic campaigns](../agent-handoffs/fledge-clients-strategic.md) keep provinces, armies and factions in a separate world and play simulated battles through the shared match.
+
+[Tile layers](../agent-handoffs/fledge-clients-tile-layers.md) share the same layer reader for map preparation, editing and display.
+
+[Careers and commerce](../agent-handoffs/fledge-clients-town-accounts.md) preserve player progress, external accounts and property through match archives and JSON transfers.
+
+[Voxel server](../agent-handoffs/fledge-clients-voxel-server.md) reads the project and admits UDP and WebSocket players to the voxel session.
+
+[Voxel sessions](../agent-handoffs/fledge-clients-voxel-session.md) handle the protocol handshake, authoritative steps, world replication and movement prediction over the shared connection interface.
+
+[AI6 map state and orders](../agent-handoffs/fledge-clients-bw-ai-rank.md) feed the current battle into the game ranker and apply its direct and synchronized orders.
+
+[Ashley and Bishop](../agent-handoffs/fledge-clients-bw-ai-bots.md) use the Bunker Wars decision modules with saved controller clocks, tasks and pending targets.
+
+[Bunker Wars script execution](../agent-handoffs/fledge-clients-bw-ai-script-run.md) applies scripted openings and trigger actions to the saved bot state.
+
+[Bunker Wars bot state](../agent-handoffs/fledge-clients-bw-ai-state.md) reads both controller archive versions and writes the v2 payload inside a ComputerPlayerHost v4 save.
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | View scripts of games | `engine/fledge/scripts/{view,ui,game,state,native,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
@@ -63,6 +125,99 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+- `engine/gameplay/Configuration.h`: gameplay_settings.fdg and gameplay_spec.fdg hold all sections, typed declaration order, defaults, validation and project results. Actor modes and library startup share the loaded settings. [Checks](../agent-handoffs/fledge-clients-gameplay-project.md).
+- `engine/strategy/ZoneGraph.h`: `zone_graph.fdg` (validation, directed moves, unsigned command order, checkpoints and softlock proofs)
+
+The [standalone presentation example](../agent-handoffs/fledge-world-library-app.md) runs outside the match.
+
+- `examples/native/libraries/AppConsumer.cpp`: `game/library_app.fdg`, `app_screens.fdg`.
+
+The [v8 headless installer](../agent-handoffs/fledge-apps-library-demo.md) uses these ports. Native consumers and the C++ fallback still need the example sources.
+
+- `examples/native/libraries/LibraryDemo.cpp`: `game/library_demo.fdg`, `game/library_startup.fdg`.
+- `examples/native/libraries/BotConsumer.cpp`: `game/library_bots.fdg`.
+- `examples/native/libraries/ActionBotsConsumer.cpp`: `game/library_spawn.fdg`, `game/library_combat.fdg`, `game/library_senses.fdg`, `game/library_action_bots.fdg`, `game/library_objectives.fdg`, `game/library_weapons.fdg`, `game/library_narrative.fdg`, `game/library_interaction.fdg`, `game/library_cinematic.fdg`.
+- `examples/native/libraries/SystemsConsumer.cpp`: `game/library_workshop.fdg`.
+- `examples/native/libraries/Workshop.h`: `game/library_workshop.fdg`.
+- `examples/native/libraries/CardsTurnsConsumer.cpp`: `game/library_cards_turns.fdg`.
+- `examples/native/libraries/EncounterConsumer.cpp`: `game/library_encounter.fdg`.
+- `examples/native/libraries/ProductionSurvivalConsumer.cpp`: `game/library_production_survival.fdg`.
+- `examples/native/libraries/ProgressionConsumer.cpp`: `game/library_progression.fdg`.
+- `examples/native/libraries/PuzzlesConsumer.cpp`: `game/library_puzzles.fdg`.
+- `examples/native/libraries/VehiclesSportsConsumer.cpp`: `game/library_vehicles.fdg`.
+- `examples/native/libraries/ToolkitConsumer.cpp`: `game/library_toolkit.fdg`, `runtime_toolkit.fdg`, `staged_value.fdg`.
+
+- `engine/sim/CameraComponents.h`: `world_cameras.fdg` and `game/camera_scene.fdg` supply camera, output, update and texture dependencies for `camera_order.fdg`.
+- `engine/sim/CameraSceneAsset.h`: `game/camera_scene.fdg` validates and publishes version 1 assets through `game/scene_hierarchy.fdg` and writes authored data.
+- `engine/sim/CameraProjectLoader.h`: `game/camera_scene.fdg` reads the project camera file through `fs` at the caller's request.
+
+- `engine/game/ObjectDeformation.h`: `game/object_deformation.fdg`, `game/deformation_reader.fdg` and `game/saved_parts.fdg` validate, publish and persist control snapshots.
+- `engine/game/DeformationCollision.h`: `game/match_setup.fdg` and `game/deformation_collision.fdg` prepare bodies and sample directional and swept contact.
+
+- `engine/game/StrategicDiplomacy.h`: `campaign_treaties.fdg` and `campaign.fdg` expose the treaty state and operations.
+- `engine/game/StrategicDiplomacy.cpp`: `campaign_treaties.fdg` owns orders, trade, passage, validation, serialization and turn changes.
+- `engine/game/RoutesData.cpp`: `routes_data.fdg`, `game/routes_data.fdg` and `game/route_setup.fdg` share route definitions, packets and geometry.
+- `engine/game/Lanes.cpp`: `game/lanes.fdg` matches endpoints and orders lanes stably by absolute offset.
+- `engine/game/GameQueries.h`: the standalone game stores optional rules in `core.rules` and uses the existing [query owners](../agent-handoffs/fledge-clients-route-queries.md).
+
+- `apps/battle/HeroDuel.h`: `game/battle_duel.fdg` and `hero_duel.fdg` own setup, commands, state, rollback and results.
+- `apps/battle/UnitBattle.h`: `game/battle_project.fdg` exposes the project, map overrides, patch and bot periods. Scripts use compiled rule bindings.
+- `apps/battle/BattleLoad.h`: `battle_options.fdg`, `game/battle_load.fdg` and `game/battle_duel_host.fdg` expose the host, settings, metrics and reports for fixed lockstep.
+
+- `examples/native/income/Income.cpp`: `game/resource_goal.fdg`, `game/native_system.fdg` and `game/project_modules.fdg` for the static and live settings.
+- `examples/native/mechanics520/native/Workshop.cpp`: `game/workshop_module.fdg` in the project registry.
+- `examples/native/mechanics520/WorkshopIntent.h`: `game/example_intents.fdg` selects among offered script commands.
+- `examples/native/transmute/TransmuteIntent.h`: `game/example_intents.fdg` proposes a mass transfer. Execution remains with the command owner.
+- `examples/native/universal_ai/native/DirectorDelivery.h`: `game/director_delivery.fdg` and the existing encounter gates.
+- `examples/native/universal_ai_director/native/DirectorModule.h`: `game/director_module.fdg` stores and validates challenge and alliance progress.
+- `examples/native/world_processes/WorldProcessesModule.cpp`: `game/process_module.fdg` in the project registry.
+- `examples/native/world_processes/planet-demo/native/WorldProcessesModule.cpp`: the factory delegates to the demo's `project_native.fdg`. The optional physics host in `PlanetDemoModule.h` still requires native code.
+
+- `engine/game/Strategic.cpp`: `campaign.fdg`, `game/strategic.fdg` and `game/strategic_match.fdg`.
+- `engine/game/Strategic.h`: `game/strategic.fdg` and `campaign.fdg`.
+
+- `engine/game/Tiles.cpp`: `tile_maps.fdg`, `game/tiles.fdg`, `game/tile_layers.fdg` and `game/battle_map.fdg`.
+
+- `engine/game/Commerce.cpp`: `game/commerce.fdg`, `game/commerce_reader.fdg`, `game/town_setup.fdg` and `game/carrying_over.fdg`.
+- `engine/game/Career.cpp`: `game/career.fdg`, `game/career_reader.fdg`, `game/town_setup.fdg` and `game/carrying_over.fdg`.
+
+- `games/voxel-sandbox/native/Project.h`: `game/voxel_server.fdg`
+- `games/voxel-sandbox/apps/server.cpp`: `game/voxel_server.fdg` and the voxel server Fledge entry point.
+
+- `games/voxel-sandbox/native/VoxelSession.cpp`: `game/voxel_session.fdg`, `game/voxel_replication.fdg`
+- `games/voxel-sandbox/native/VoxelSession.h`: `game/voxel_session.fdg`
+
+- `games/bunker-wars/native/bw-ai/BwAI.h`: `game/bw_ai_profile.fdg`, `game/bw_ai_config.fdg`, `game/bw_ai_scripts.fdg`, `game/bw_ai_state.fdg` and `game/bw_ai_world.fdg` own the profiles, lookup, scripts, bot and battle state.
+- `games/bunker-wars/native/bw-ai/BwAIInternal.h`: `game/bw_ai_controller.fdg`, `game/bw_ai_rank.fdg` and `game/bw_ai_commands.fdg` supply the update context, decisions and command hooks.
+- `games/bunker-wars/native/bw-ai/BwAIFledge.h`: `game/bw_ai_world.fdg` supplies the project's battle rows directly to the typed planners in both numeric modes.
+- `games/bunker-wars/native/bw-ai/BwAIModule.cpp`: the BW project's project_native.fdg installs the version-one module and project_ai.fdg registers the policy.
+- `games/bunker-wars/native/bw-ai/BwAI.cpp`: `game/bw_ai_controller.fdg`, `game/bw_ai_worker.fdg`, `game/bw_ai_state.fdg`
+- `games/bunker-wars/native/bw-ai/BwAIData.cpp`: `game/bw_ai_json.fdg`, `game/bw_ai_profile.fdg`, `game/bw_ai_scripts.fdg`, `game/bw_ai_config.fdg`
+- `games/bunker-wars/native/bw-ai/BwAIScript.cpp`: `game/bw_ai_script_run.fdg`
+- `games/bunker-wars/native/bw-ai/BwAIBots.cpp`: `game/bw_ai_bots.fdg`
+- `games/bunker-wars/native/bw-ai/BwAISkills.cpp`: `game/bw_ai_skills.fdg`
+- `games/bunker-wars/native/bw-ai/BwAIWorld.cpp`: `game/bw_ai_world.fdg`, `game/bw_ai_environment.fdg`, `game/bw_ai_commands.fdg`, `game/bw_ai_rank.fdg`
+
+- `demos/selection-targeting/native/SelectionRules.cpp` uses `game/selection_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `demos/campaign-encounter/native/EncounterRules.cpp` uses `game/outpost_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `demos/fog-memory/native/FogTour.cpp` uses `game/fog_tour.fdg` in standalone matches. Native project builds still link the factory.
+- `demos/order-upgrade/native/CourtyardRules.cpp` uses `game/courtyard_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/action-rpg/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/city-builder/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/colony/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/idle/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/moba/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/survival/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/survivors/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/tower-defense/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/native/universal_ai/native/WaypointModule.cpp`: waypoint_module.fdg, waypoint_learning.fdg and waypoint_capture.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai/native/WaypointModule.h`: waypoint_module.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai/native/WaypointPolicy.h`: waypoint_module.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai/native/CollectiveRoute.h`: waypoint_module.fdg and ai_experience.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai/native/RouteAnalysis.h`: waypoint_analysis.fdg in `engine/fledge/game`. Native project builds still use the factory.
+- `examples/native/universal_ai_director/native/DirectorModule.cpp` uses `game/director_module.fdg` in standalone matches. Native project builds still link the factory.
+- `apps/battle/BattleLoad.cpp` runs in `game/battle_load.fdg` and `game/battle_duel_host.fdg` for both game hosts. Native callers still use the old code. The Fledge runner rejects invalid dimensions, clocks and float lockstep.
+- `apps/battle/UnitBattle.cpp`: `game/battle_project.fdg`, `game/battle_map.fdg`, `game/battle_bot.fdg` serve the load host in `game/battle_load.fdg` and await the native callers
 - `engine/data/AssetLicenses.h`: `asset_licenses.fdg` of nemibuild; the editor calls it still
 - `engine/data/ProjectKeys.h`: `project_keys.fdg`
 - `engine/data/SectionReader.h`: `section_reader.fdg`; for soft ground and heat
@@ -182,7 +337,7 @@ scripts, read anew only when it may have changed. `scripts.py` puts the scripts 
 - 7500 clicks and events by chance leave the same profile, values and requests as the Lua before, once two faults of it are mended there too: the button
   that doubles a reward stayed after it had, and two clicks before the ad had answered gave the reward twice.
 - A change of the profile takes 32 us (Lua 86), a screen and back 62 us (90), a frame of the hints 80 ns (283), of the tutorial 55 ns (130).
-- Still Lua: `tutorial.lua` and `meta_bonus.lua`. They run in the simulation and move with its scripts.
+- The kit ships `tutorial.lua` and `meta_bonus.lua` as simulation scripts. The [compiled tutorial](../agent-handoffs/fledge-clients-wizard-tutorial.md) reads the step table emitted by the wizard.
 
 `fledge_game_menus` compares the kit when its third argument is the folder of the old one.
 
@@ -208,6 +363,8 @@ two and their time. Requests are the same. One frame, Linux x64, GCC, Release:
 - The memory of a script grows by about 14 bytes a frame, 3 MB in an hour at 60 frames, and is freed at the end of the match.
 
 ## Bunker Wars
+
+[Standalone controller](../agent-handoffs/fledge-apps-bw-controller.md) now reads the project binding and supplies battle rows in Fledge. Native builds still need the old controller and ABI declarations. Compare both builds with [Twin Valleys](../agent-handoffs/fledge-sim-headless-bw.md) before deleting the native sources.
 
 The game has a library of its own, `nemi_bunker_wars_fdg` (`games/bunker-wars/fledge`, target `nemi_bunker_wars_fledge`), as its player
 is a native module and not a part of the engine. `BwAIWorld.cpp` reads the battle from the simulation and gives it as rows; the Fledge code
@@ -325,6 +482,14 @@ differs: two clouds of smoke at one place cover the view once, not twice.
 | Crosshair and weapon alone | 0.37 | 0.42 |
 | The panel, two matches | 6.4, 5.1 | 6.7, 4.9 |
 | Buttons on a touch screen | 1.4-1.5 | 1.0 |
+
+## Hosted unit battles
+
+[Battle script bindings](../agent-handoffs/fledge-clients-battle-bindings.md) verify ordered rules and map sources before allocating a match and give each attachment independent compiled rule state.
+
+The [load loop](../agent-handoffs/fledge-clients-battle-load.md) uses the existing match server, clients and simulated datagrams. The [load command](../agent-handoffs/fledge-clients-battle-cli.md) selects the duel or a project in Fledge. The standalone CLI accepts `--rules` with `--rules-project` at build time and an optional `--rules-map`. The updated entry point still needs a built binary comparison for a scripted project.
+
+The move of `apps/battle` is in progress. `game/battle_bot.fdg` queues the steering and taps of `RtsBattleGame::bot`. The timing, random stream and taps agree over 12,800 stationary pilot calls. The two-hero test covers steering. The [project and match stage](../agent-handoffs/fledge-clients-battle-project.md) covers project loading, match creation, rollback positions and results. The network host still owns submission. GPU-TWIN and SIMD exempt for the two scalar deadlines and ordered command appends. Steering uses the existing direct control system. See [battle bot](../agent-handoffs/fledge-clients-battle-bot.md).
 
 ## The duel of the battle network
 
@@ -526,3 +691,708 @@ programs that packages or tests need go there too.
 - 5,800 random meshes and as many scans (.ply, .splat, .aspl, glTF, broken ones, all options) against the C++ before: the same files, answers and
   codes. A scan of SPZ was not among them. `tools/models/test_autolod.py` passes with the new program.
 - 1.6 million triangles: 2.6 against 2.6 s; the garden scan 0.09 against 0.10 s.
+
+## Headless options
+
+`engine/fledge/headless_options.fdg` parses the arguments of
+`apps/headless/main.cpp`. The caller supplies the default project directory
+and owns environment changes, file access and execution. Check the command
+precedence and restore interval with `python3 tools/fledge/module_tests.py headless_options`.
+
+## Headless match setup
+
+`game/headless_project.fdg` opens a grid project at tick zero or restores
+the initial match described by a replay header. The host supplies a reader
+of complete paths. `game/headless_replay` retains playback and data checks.
+Run `python3 tools/fledge/module_tests.py headless_project` for setup tests.
+
+## Observed bot matches
+
+`game/headless_playtest.fdg` writes observed runs, replay files, pictures and
+summary pages for the headless driver. Exercise the file protocol with
+`python3 tools/fledge/module_tests.py headless_playtest`.
+For `--softlock`, the same entry point writes `softlock.json` and numbered
+finding images from `game/headless_softlock.fdg`. The match and observer
+both use `headless_project.prepare` to resolve rules and map assets.
+
+## Generated headless maps
+
+`game/headless_generate.fdg` stages the seeded request beside a recording
+or in a temporary directory. The match setup owns generation. The CLI
+reports the resulting map and saves it when `--gen-out` is set. Run
+`python3 tools/fledge/module_tests.py headless_generate` for the file checks.
+
+## Project rules for headless matches
+
+Build with `--app headless --rules tests/fledge/rules/lab_rules.fdg --rules-project tests/checksums/games/lua_lab` to register the compiled rules for that
+project. The module supplies `register(s: rule_scripts.Scripts)`. Only use a
+module ported from the exact game scripts. A changed source invalidates the
+binding. A generic build refuses scripted matches. Lua twin parity requires
+the original native and Lua runtime and remains a native verification step.
+
+## Headless path workers
+
+`match_run.set_path_workers` selects the maximum number of additional
+workers for unit path searches. Check paths, order and checksums with
+`python3 tools/fledge/module_tests.py headless_workers`.
+
+Headless matches, replay restores and both playtest runs use the CLI
+setting. Zero keeps searches local. Automatic mode allows up to 15
+additional workers and explicit counts are capped at 63. The runtime
+schedules available threads. Each lane uses private scratch. Batches
+smaller than four stay local and scratch size limits wider batches.
+Grid caches are prepared before each batch and results are installed
+in request order. Worker count stays outside the saved simulation.
+
+## Voxel sandbox content
+
+`game/voxel_content.read` takes composed rules and prepares the block
+registry, world generator, block tick tables and game settings. Check the
+conversion with `python3 tools/fledge/module_tests.py voxel_content`.
+
+## Voxel player and mob saves
+
+`game/voxel_roster` initializes players and stores the roster after the
+world and scheduled updates. The checksum uses the native ordering.
+Run `python3 tools/fledge/module_tests.py voxel_roster` for compatibility.
+
+## Headless numeric mode
+
+Use `--app headless --numeric-mode float` with `tools/fledge/build_battle.py`
+or `-DNEMI_NUMERIC_MODE=float` with the standalone CMake target.
+The default remains deterministic. Run `fledge_headless_cli` through CTest.
+For a cross-check against the native float runner, pass `--numeric-mode float`
+to `tests/tools/fledge_headless_interop.py` with both runners and skirmish.
+
+Use one target architecture per build. CMake passes the target CPU to
+Fledge so that a compiler running on another architecture cannot give
+the game its own replay ID. Float replays require an identical build ID.
+
+## Arena sample rules
+
+`game/wave_rules.fdg` shares one implementation of the generated
+ArenaRules in survivors, moba, action-rpg and tower-defense.
+Run `python3 tools/fledge/module_tests.py wave_rules` to check the event
+order, player commands and allowed state changes on restore.
+
+## Universal AI director
+
+The standalone game installs `ai_director_lab` through
+`game/director_module.fdg`. The two factions spend their own grants from
+`mind_turns` and request an alliance through the normal diplomacy command.
+The encounter owner grants rest or allows a challenge. The project consumes
+its events once and checks the spawn cell before issuing an attack.
+
+Run `python3 tools/fledge/module_tests.py director_module` for native
+checkpoints, save and rollback, wounded participants, occupied spawn cells,
+refused alliances and rejected configurations. Persistent state includes the
+shared budget, dispatch stamps, policy, observations, decisions, event cursor
+and progress.
+
+### Learned and social component persistence
+
+`game/ai_policy_parts.fdg` registers the director, frozen model, learned
+input and intent, social query and social intent. These use the native v1
+layout even when a project has no actors of a given kind. Call `learned`,
+`social` and `directors` once per required group during match setup.
+
+Run `python3 tools/fledge/module_tests.py ai_policy_parts director_module`.
+`tests/fledge/ai_policy_parts.cpp` produces the reference archive and hash
+for five nonempty component pools. The tests also check invalid edits,
+entity removal, unsigned action IDs and restoration.
+
+## Waypoint analysis
+
+With `decisionAnalysis` enabled, `game/waypoint_analysis.fdg` uses
+`mind_turns` and `forecast` to predict the next move and summarize observed
+outcomes. A timed-out move contributes no reward. The project verifies the
+lane, actor, idle state and accepted move before reporting observations.
+
+Run `python3 tools/fledge/module_tests.py waypoint_analysis` for five
+native registry checksums, save and resume, observation freshness and the
+per-action success estimate.
+
+## Gather community story
+
+Port the gather example's delivery history, quest and review scene using
+the shared story, journal, dialogue and agent scheduling modules. Preserve
+the independent event cursor and the three persistent component schemas.
+
+`game/gather_story` takes the original deposit ordinals before the
+budget pass and advances `game/gather_journal` once per tick. The first
+repeated worker offers a quest. Three later deliveries complete it and
+a subsequent deposit can open a review between the first two agents.
+The speaker can acknowledge or discuss one of two nodes within the
+current disclosure scope. The external adviser is outside this stage.
+Run `python3 tools/fledge/module_tests.py gather_story` for the event,
+save, restore and dialogue cases.
+
+## Gather community reports
+
+Connect confirmed deposits and SOCIETY samples to the shared rumours
+owner. Preserve per-source watermarks, one-hop delivery and the previous
+sample rule for utility. Cover the two native components, restored
+provenance and the Intelligence channel in a dedicated module test.
+
+`game/gather_reports` stores native intelligence and three source
+watermarks per observer. Fresh messages travel through the strongest
+eligible path for each root, with credibility reduced at every hop.
+A grant can be spent even if disclosure fails. Slot utility uses the
+prior SOCIETY sample and never changes reservations. Run
+`python3 tools/fledge/module_tests.py gather_reports`.
+
+## Optional gather dialogue advice
+
+Port the opt-in single review request from CommunityStory.h. Preserve
+the restricted facts, recheck current legal choices and owner revision,
+and keep the same dialogue scorer and action gate on fallback or reply.
+Exercise waiting, expiry, authorization changes and valid preferences.
+
+`game/gather_story.enable_advice` attaches the single-attempt component
+to the first worker only when dialogue advice is enabled. The request
+contains trust, sociability and permitted firsthand success counts.
+The story waits for a reply or expiry without spending a dialogue grant.
+A permitted response adds 10,000 to one legal choice before local scoring.
+The direct decoder cases in `gather_story_test.fdg` run offline. The
+example's command ID overlaps the live-edit reservation in both hosts.
+
+## Community host recording and replay
+
+Port the offline file path in CommunityLlmHost.cpp through the shared
+replay codec. Keep the local reply command filter, the 100,000 tick bound,
+all checkpoint checks and the final checksum. Test file recording,
+refusal and mismatch diagnostics without starting a transport.
+
+`game/community_replay` records after successful ticks and writes the
+executed commands from the match. Playback opens the recorded rules and
+map through `community_session.make`, without initializing a spool.
+An incompatible input or unexpected command returns 2. A wrong or
+unvisited checksum returns 1. Run
+`python3 tools/fledge/module_tests.py community_replay`.
+
+## Mechanics520 physics bindings and actions
+
+Port the opt-in Polaris, Resonance and Umbra workshop bindings and six
+actions. Keep GameCore movement authoritative. Exercise sparse component
+registration, movement order, save bytes and invalid commands against
+the native workshop expectations.
+
+`game/workshop_physics.install` registers only live, valid authored
+components. `actions` places drive, pin and grip updates before movement
+and clears residual guidance afterward. The existing `magnets`,
+`resonance` and `umbra` policies calculate forces, threshold crossings and
+foot support. Ground links refuse planetary surfaces, and magnetic
+guidance requires synchronous movement. Run
+`python3 tools/fledge/module_tests.py workshop_physics`.
+
+## Historical workshop component saves
+
+Check the six workshop physics schemas against the original fixed and
+float saves at ticks 8, 13 and 31. Share the fixture reader with other
+mechanics tests and compare the selected records byte for byte.
+
+`tests/fledge/modules/workshop_chunks.fdg` checks the historical AVS5
+header and locates the ordered 32-schema section before the final
+checksum. Its `select` and `roundtrip` helpers operate on the caller's
+schema subset. `workshop_archive_test.fdg` verified 36 physics records
+across the six saves by comparing the bytes emitted by the ECS registry.
+
+### Fog memory tour
+
+Move the four timed steps of `demos/fog-memory/native/FogTour.cpp` into
+`game/fog_tour.fdg`. Keep damage, fog memory and order admission in their
+existing gameplay owners. Check the nine native save fields and the
+two pairs of attack orders on the demo map.
+
+The focused Valley test passed in fixed and float modes. It checks the
+registered system with explicit scout position changes between vision
+passes. Full travel time and the Hills map remain to be checked.
+
+### AETHER transport in world_processes
+
+Hydrate the standard gas cells, ducts and fluxes from resolved map
+components. Reuse the AETHER transport kernel and compare the three v1
+component archives, tick refusal and mass movement with the native
+fixture. The optional PHYSIS stratification policy is a separate step.
+
+`game/process_aether.fdg` installs `aether.transport` once when the map
+contains a gas component. It accepts empty links for disabled items and
+checks the full entity generation for populated links. Its four focused
+fixed and float tests include native archive layouts, damaged loads,
+stale references, a one-way valve and atomic rejection of overdraw.
+
+### MORPH constraints in world_processes
+
+Register the four v1 schemas even on an empty map when the suite enables
+MORPH. Reuse the shared constraint kernel for springs, authored forces
+and scheduled impacts. Check atomic updates, persistence and rejection
+of stale node handles. The PHYSIS gravity policy requires a frame owner.
+
+`game/process_morph.fdg` installs `morph.constraints` and archives the
+node, spring, force and impact pools. Its host contact entry point
+combines impulses on a single tick and rejects a conflicting schedule.
+The five focused tests passed in both fixed and float modes.
+
+### CROWD routes and local avoidance
+
+Use the ordinary world_processes CROWD installer on maps without
+Surface. Advance stored waypoint cursors before assigning slots and
+moving agents, then expose the same live agent pool to IMPRINT. Test
+route replacement, persistence and rejection of expired handles.
+
+`game/process_crowd.fdg` installs `crowd.nav_routes` followed by
+`crowd.avoidance`. The host supplies validated X,Z waypoint pairs
+and a navigation revision through `assign_route`. All five focused
+tests passed in fixed and float modes, including the final cursor when
+no new goal remains and competition for a slot in reversed pool order.
+
+### World process coordinate frames
+
+Port the native Surface frame adapter using the existing GameCore
+surface, vector and numeric owners. Check plane and planet distances,
+the six cube faces, seam crossing and rejection of invalid body IDs.
+
+`game/process_frame.fdg` accepts a plane when the Surface is absent.
+On planets it rejects unused body bands before the clamping cell lookup
+and reuses the canonical east, up and south directions. Three tests
+passed in both numeric modes including a cross-face neighbor.
+
+### Planetary GRANULAR fields
+
+Select the Surface gravity adapter at installation. Resolve each enabled
+field's current Transform at the tick, use the local PHYSIS acceleration
+for settlement and preserve the existing mass and source archives.
+Check seam-spanning vertical patches against the native planet fixture.
+
+`process_granular.install` now registers one settlement system in either
+mode. `surface_cell` and `surface_patch` expose the same radial section
+geometry without changing terrain. The planetary checks and the flat
+map save/rollback test passed in both numeric modes.
+
+### Planetary CROWD reservations
+
+Share map hydration with ordinary CROWD, register the three planetary
+schemas and request movement through GameCore orders. Check reservation
+across a face seam, body isolation, terrain passability, optional PHYSIS
+support and bounded retries. Leave existing orders and movement intact.
+
+`process_crowd_surface.install` adds `crowd.surface_slots` with the
+agent, slot and preference archives. Position and movement stay with
+GameCore. The optional support check samples PHYSIS and the terrain
+normal at both endpoints. Three planetary and five flat checks passed
+in fixed and float modes.
+
+### Planet bank soil and erosion plans
+
+Persist the spherical NEREID bank in cubic centimetres. Preview erosion
+and deposition on a copy of the canonical Surface using the shared
+shoreline policy, corner aliases and quantized triangle volumes.
+Keep terrain publication in the host's completed-tick transaction.
+
+`process_bank.install` registers `nereid.planet_bank_soil` v1.
+`process_bank.plan` returns the next soil and optional candidate surface
+without changing either live value. Four checks passed in fixed and
+float modes, including exact cut/fill conservation at a cube corner
+and a retry with a smaller volume budget.
+
+### Planet forest policy
+
+Port map override, ecology settings, flora scales and natural fall recipes from
+WorldProcessesPlanetForestPipeline.h. Test these separately from placement and ticks.
+
+`process_forest_config.effective` selects the whole document, including a
+map's explicit null. `parse` uses `forest.good_species`, `world_papers.tree`
+and `trees.recipe_size` to validate ecology and resolve ARBOR trunks.
+Three focused tests passed in both fixed and float modes. Placement and
+PHYSIS weather binding still belong to the installer.
+
+### Planet forest ecology
+
+Port the resource archive, initial state and staged spherical update with
+`forest.step`. Check canopy, offspring, grass retirement and deadwood
+delivery against the native ecology adapter.
+
+`process_ecology.install` registers `terraweave.forest_ecology` v1 with
+54-byte history or 75-byte lineage records. `advance` returns the next
+ecology, land, root delivery and optional deadwood for publication together.
+The focused fixed and float tests each passed four cases, including retry
+of cross-body seed placement and retirement of inherited grass clumps.
+
+### Planet consequence intents
+
+Port the sorted v1 consequence archive and delivery of a capsule against
+a stored root receipt. Check ARBOR sizing and basis conversion without a
+native physics session.
+
+`process_consequences.install` registers `worldprocess.planet_consequences`
+v1. `deliver` commits the stored fall receipt with its capsule intent.
+`resolve` uses the ledger's remaining mass for ARBOR. Four tests passed
+in each numeric mode. Native motion updates remain outside this stage.
+
+### Dedicated server options
+
+Port the two-pass CLI in `apps/server/main.cpp` over the existing match host
+settings. Check queue defaults and precedence using `apps/server/server.json`.
+Keep parsing independent of any listener, key file or extension code.
+
+`server_options.parse` reads the last complete configuration argument
+through `match_host.load` before applying overrides and the default
+1v1 queue. `control` returns the settings needed for a battle control
+desk after the secure listener reports its port. The four focused cases
+passed in fixed and float modes, with no network or key access.
+
+### Reuse path masks and moving orders
+
+Keep the flat and planetary masks read-only during a batch, refresh
+dirty cells before dispatch, and reuse the output buffer on the
+synchronous path. Check ongoing moves, blocked paths and lane parity
+in the [path reuse tests](../agent-handoffs/fledge-clients-path-reuse.md).
+
+### Avoidance workspace
+
+Reuse the alliance table and cell grid across movement ticks of one game.
+Verify separate games, team changes, grid resizing and restore with the
+original short-match checksums.
+
+`game_core.CoreScratch` now owns the dense cells, active owners and
+alliance table used by `avoidance.move_agents`. In a short Lua Lab
+seed 2 run with bots, RSS growth through tick 500 fell from 55,312 to
+22,592 KiB. All eight sampled checksums through tick 600 matched.
+Long-match memory growth remains open.
+
+### Reuse movement rows across ticks
+
+Keep agent capacity per game while rebuilding the active roster, entity
+indices and requests in native iteration order on each movement step.
+Verify membership changes, restore and checksum stability with
+`avoidance_scratch_test.fdg`. Compare bounded headless memory growth
+as described in [the agent buffer handoff](../agent-handoffs/fledge-clients-avoidance-agents.md).
+
+### Pack ORCA inputs directly
+
+Allocate six values per neighbour in one local array. Compare velocities
+against the previous packing order as neighbour counts change in
+`avoidance_scratch_test.fdg`. See [the solve handoff](../agent-handoffs/fledge-clients-avoidance-solve.md).
+
+### Voxel projects without Lua twins
+
+Follow GameCore setup for both `game` and `voxel` manifests during
+`--lua-twin-parity`. Exercise a voxel world and a grid with the voxel
+alias in [the baseline checks](../agent-handoffs/fledge-clients-voxel-twins.md).
+A run without a compared twin must still fail.
+
+### Read legacy twin tick functions
+
+Parse the bounded Lua subset used by the income and pulse examples into
+Fledge nodes. Validate the complete source before play. Check all three
+tracked twin files, malformed syntax, unsupported operations and depth
+limits in [the syntax handoff](../agent-handoffs/fledge-clients-twin-syntax.md).
+
+### Parse native twin arrays
+
+Represent `s.a` reads, indexed expressions, length, list literals and
+whole-array assignments in the tick tree. Keep key limits and reject
+unsupported writes as covered by [the array syntax checks](../agent-handoffs/fledge-clients-twin-arrays.md).
+
+### Edit local copies of twin arrays
+
+The hook importer supports length, indexed reads and dense integer edits of
+local arrays. A write to the native state still requires whole-array assignment.
+See [the copy checks](../agent-handoffs/fledge-clients-twin-copies.md).
+
+### Resolve native state keys during a hook
+
+The multi-hook importer can use expressions to select values or arrays in
+`s.v` and `s.a`. It checks the resulting string against the 128-byte native limit.
+See [native state keys](../agent-handoffs/fledge-clients-twin-keys.md).
+
+### Iterate arrays in native twins
+
+The multi-hook importer can iterate a local array, a state row, command
+arguments or units, and the result of `game.players()` via `ipairs`.
+See [the loop checks](../agent-handoffs/fledge-clients-twin-ipairs.md).
+
+### Run integer loops in native twins
+
+Imported hooks support inclusive numeric `for` loops with a signed step
+and a scoped `break` in both numeric and `ipairs` loops.
+See [integer loop checks](../agent-handoffs/fledge-clients-twin-ranges.md).
+
+### Check the income twin and planet demo independently
+
+Income ships `examples/native/income/income.twin.fdg`. The legacy sample
+is now a comparison fixture under `tests/livepatch/twins/` and is excluded
+from production progress. See [AUTO checks](../agent-handoffs/fledge-apps-income-fdg-auto.md).
+
+[Source and runner checks](../agent-handoffs/fledge-clients-income-twin-cap.md)
+cover the income twin's storage limit and the boundary of the planet installer's
+optional single-authority physics mode. The [compiled Income callback](../agent-handoffs/fledge-clients-income-callback.md)
+now handles the original and keeps edited sources in the importer.
+The planet installer still needs an owner
+for the optional forest physics authority.
+
+### Bound conditional loops in native twins
+
+Imported `while` and `repeat … until` loops share the invocation budget.
+A repeat condition can read that iteration's locals. Nested breaks stop
+the nearest loop. See [conditional loop checks](../agent-handoffs/fledge-clients-twin-loops.md).
+
+### Call local functions inside imported hooks
+
+Local functions capture lexical variables for one invocation. Calls bind
+positional arguments, return a single result and share the instruction
+budget. See [local function checks](../agent-handoffs/fledge-clients-twin-functions.md).
+
+### Share functions across native twin hooks
+
+Named helpers at file scope receive ordinary arguments or the state and
+command tables of a hook. Preserve declaration order for local functions,
+bind global helpers after parsing the file and prevent hidden mutable
+state. See [file function checks](../agent-handoffs/fledge-clients-twin-file.md).
+
+### Resolve immutable file constants before binding hooks
+
+Local and global scalar declarations use the existing integer and fixed
+operations during preparation. Initializers cannot read match data.
+See [constant checks](../agent-handoffs/fledge-clients-twin-constants.md).
+
+### Assign and return multiple values in imported hooks
+
+Imported functions expand the last bare call in a value list. The hook
+dispatcher still consumes only the first result. Check assignment order,
+aliasing and missing values in [the multiple-result tests](../agent-handoffs/fledge-clients-twin-multiple.md).
+
+### Pass variable arguments to imported functions
+
+Support a final `...` parameter with a separate argument list for each call.
+Check nil preservation, `select`, nested calls and the instruction budget
+against [the variable argument tests](../agent-handoffs/fledge-clients-twin-varargs.md).
+
+### Load groups of immutable file constants
+
+Evaluate all initializers before publishing a group of local or global
+bindings. Check missing values, discarded expressions and visibility in
+[the grouped constant tests](../agent-handoffs/fledge-clients-twin-groups.md).
+
+### Check local constants and nested blocks in imported hooks
+
+Keep names inside `do … end` lexical and check assignments to `<const>`
+bindings before installing hooks. Compare captures, shadowing and exits
+with Lua in [the scope checks](../agent-handoffs/fledge-clients-twin-scope.md).
+
+### Preserve simulation numbers during twin arithmetic
+
+Apply the Lua fx arithmetic and comparison methods to mixed integer and fx
+operands. Keep the simulation value through payment and convert to Q16 at
+explicit raw boundaries. See [the scoped Income checks](../agent-handoffs/fledge-clients-twin-fx.md).
+
+### Construct fx values and call numeric methods
+
+Share the simulation fx API between file constants and live hooks. Compare
+decimal input, rounding, helper functions and method dispatch with
+[the original Lua bindings](../agent-handoffs/fledge-clients-twin-fx-api.md).
+
+### Format fx values and concatenate Lua strings
+
+Match the sandbox's address-free `tostring`, Q16 decimal formatting and
+right-associative `..` expressions. Compare with
+[the original string bindings](../agent-handoffs/fledge-clients-twin-text.md).
+
+### Query a match and update player resources in imported hooks
+
+Read the simulation seed, clock, player and economy snapshots. Compare
+resource transfers, team queries and snapshot isolation against
+[the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
+
+### Resolve the final global hook
+
+Check every imported hook body and evaluate each top-level initializer
+before selecting the surviving callback. Cover replacement by a function,
+a scalar or nil, declaration order and compiled fallback after reload
+in the [redefinition checks](../agent-handoffs/fledge-clients-twin-redefine.md).
+
+### Validate imported hook globals in native order
+
+Evaluate the complete declaration list before checking retired hooks,
+non-function globals and filter declarations. Keep compiled callbacks
+when the chunk defines no hooks. Compare the [admission results](../agent-handoffs/fledge-clients-twin-admission.md)
+with NativeLua and preserve the live edit checks.
+
+### Import simulation sandbox conversions and math
+
+Compare Script.cpp sbToNumber, openSimMath, sbPrint and the simulation
+metatable restrictions with the [imported hook implementation](../agent-handoffs/fledge-clients-twin-base.md).
+Exercise file constants, multiple results and the exact error stream in
+both numeric modes.
+
+### Validate the selected headless module before generation
+
+Follow makeModule before reading generation inputs or overwriting a
+recording’s map. Check rejection and precedence for [combined CLI
+modes](../agent-handoffs/fledge-clients-headless-generation-guard.md).
+
+### Sample imported hooks during normal matches
+
+Honor NEMI_LUA_PROFILE and its period, threshold, line and split settings.
+Preserve the C++ step boundaries and append folded stack files. Check
+[profile output and limits](../agent-handoffs/fledge-clients-twin-profile.md)
+without adding profiler state to simulation archives or checksums.
+
+### Evaluate file constants with IEEE bit-pattern operations
+
+Use the existing f32 and f64 implementations before binding a world.
+Check result adjustment in declaration lists, nested calls and grid
+queries against the [Lua reference](../agent-handoffs/fledge-clients-twin-ieee-constants.md).
+Only scalar results may be captured by hooks.
+
+### Locate runtime failures in imported Lua hooks
+
+Carry source lines through tokenization, parsing and invocation. Compare
+multiline failures, repeated diagnostics and headless parity output with
+the [C++ Lua runtime](../agent-handoffs/fledge-clients-twin-locations.md).
+
+### Match the native hook boundary
+
+Check command copies, sparse local keys, array validation and deduplicated
+diagnostics against NativeLua. Keep both original files pending while the
+importer accepts only part of Lua. Record the [comparison and remaining
+gaps](../agent-handoffs/fledge-clients-twin-bridge.md).
+
+### Use the simulation RNG and report imported Lua hook output
+
+Check shared RNG consumption and separate native twin stderr from the
+normal script log. Compare values and byte separators against
+[the original sandbox](../agent-handoffs/fledge-clients-twin-sandbox.md).
+
+### Change gameplay modifiers and read traffic from imported Lua hooks
+
+Preserve base deformation recipes for hooks even when contacts are disabled.
+Check component replacement, deformation validation, junction lights and
+incident reporting against [the C++ Lua API](../agent-handoffs/fledge-clients-twin-modifiers.md).
+
+### Read script commands and player ability cards in imported Lua hooks
+
+Check ordered command arguments, live cooldowns, ability availability and
+match mode snapshots against [the C++ Lua API](../agent-handoffs/fledge-clients-twin-descriptors.md).
+
+### Issue player commands from imported Lua hooks
+
+Decode named command fields and use shared order, cast, side and outcome
+operations. Check command packing, target validation and ownership against
+[the native Lua hooks](../agent-handoffs/fledge-clients-twin-orders.md).
+
+### Control units from imported Lua hooks
+
+Check spawn, damage, ownership, buffs, movement, order snapshots and
+vital signs through the [shared gameplay actions](../agent-handoffs/fledge-clients-twin-actions.md).
+Compare against NativeLua on a loaded match.
+
+### Read types, terrain and per-unit data in imported Lua hooks
+
+Use the shared rules, map and trigger state for type information, terrain
+queries and variables. Compare the NativeLua snapshot of entity data with
+[the imported hook](../agent-handoffs/fledge-clients-twin-map.md).
+
+### Query units in imported Lua hooks
+
+Decode filters into the same unit queries used by compiled rules. Check
+stable ordering, packed handles, snapshots and multiple return values
+against [the native Lua API](../agent-handoffs/fledge-clients-twin-units.md).
+
+### Read twin command hooks
+
+Accept the four current NativeLua hook signatures in one bounded source.
+Resolve parameter names per function and check the command fields against
+`pushCommand`. Preserve the strict single-tick parser. See
+[the command hook checks](../agent-handoffs/fledge-clients-twin-hooks.md).
+
+### Live Pulse twin checks
+
+Stage both original Pulse twins and exercise live edits, refusal,
+rollback, replay, save and return to the compiled hooks. Run
+`python3 -B tests/tools/fledge_headless_pulse.py --live` for both
+numeric modes and both compiled versions. See
+[the live data checks](../agent-handoffs/fledge-clients-pulse-live.md).
+Check command-only twins that remove or zero the compiled period,
+then restore a valid configuration through the native owner.
+
+### Standard float headless builds
+
+Use the same-architecture native save and resume comparison for the five
+actor templates to extend the desktop default. Keep voxel and remaining
+RTS templates gated on their own float results. Compare the RTS catalog
+against the native runner with the same compiler target before expanding.
+
+Run `python3 -B tests/tools/fledge_headless_float_catalog.py NATIVE_FLOAT FLEDGE_FLOAT TEMPLATES`
+for the 30 standard RTS projects. Use --self-test to check just the comparison logic.
+
+BW project interface. Check all public skill names in both directions
+and validate the explicit installer, controller and battle data contracts
+against the original BW headers and the compiled project acceptance.
+
+### Compile the Income twin
+
+Port the unedited example as an independent Fledge callback using the
+script economy API. Match its file after line ending normalization,
+keep edited Lua in the importer and check both paths against Income.cpp.
+
+### Legacy command fallback in partial module overlays
+
+Preserve the registered compiled script command and filter if a Lua twin
+only supplies some handlers. Check read-only command declarations, the
+mutable built-in command copy and the hook mask across linked versions.
+Compare the script command refusal with the Lua source location.
+See [fallback checks](../agent-handoffs/fledge-clients-native-fallback.md).
+
+### Preserve copied NativeState arrays until writeback
+
+Compare NativeLua arraysIndex and arraysNewIndex with Lua in both numeric
+modes. Keep dense integer rows fast. Allow temporary mixed and sparse
+edits through aliases, preserve direct writes to a throwaway copy and
+report missing array errors after evaluating index expressions. Check
+[writeback and iteration](../agent-handoffs/fledge-clients-twin-array-copy.md).
+
+### Adjust arguments at the native hook boundary
+
+Compare the four NativeLua hook signatures with short and extended
+declarations. Pass only the remaining state, definition ID and command
+to variadic hooks, pad extra named arguments with nil and restore the
+call frame after failure. Keep the strict tick parser separate.
+See the [hook argument comparison](../agent-handoffs/fledge-clients-twin-arity.md).
+
+### Bind the last repeated hook parameter
+
+Compare duplicate names and repeated underscores with Lua's reverse
+local lookup in NativeLua hooks. Preserve argument positions for varargs
+and nil padding, and check that hidden state or command parameters
+cannot leak through an alias. See the [shadowing comparison](../agent-handoffs/fledge-clients-twin-shadow.md).
+
+### Register hook functions by assignment
+
+Import global hook assignments to anonymous functions or previously
+declared helpers. Preserve declaration scope and source locations when
+selecting the last binding. Exercise all four hooks, reset to nil,
+live replacement and save/load against [NativeLua](../agent-handoffs/fledge-clients-twin-assignment.md).
+
+### Capture locals when assigning NativeLua helpers
+
+Support local function literals inside hooks and at file scope, preserve
+function identity through aliases and resolve parallel hook assignments
+in Lua order. Compare shadowing and captures against the original VM
+in [local helper checks](../agent-handoffs/fledge-clients-twin-local-functions.md).
+
+### Assign functions and scalar values in one list
+
+Evaluate NativeLua initializers before publishing any destination.
+Cover literal callbacks, file helpers, nil fallback, surplus expressions
+and repeat assignments. Compare errors and hook results in both numeric
+modes and check [execution costs](../agent-handoffs/fledge-clients-twin-mixed.md).
+
+### NativeLua incomplete top-level statements
+
+Compare refused parity reports with the original NativeLua loader and
+LuaTwinParity formatter. Preserve both module labels and report the
+physical source line for incomplete assignments. Check Lua statement
+separators and the full runtime diagnostic of a mod tick. Check sorted twin
+selection and refusal before the first tick in both numeric modes.
+See [loader diagnostics](../agent-handoffs/fledge-clients-twin-refusal.md).

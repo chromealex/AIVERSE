@@ -56,11 +56,14 @@ void drawMarks(render::FlatDraw& over,const i18n::Localization& lang,std::span<c
 // `measure` gets the text that sets the size of the letters on a touch screen and gives it, 1: as ever.
 template<class Weapon,class Measure>
 void drawPanel(render::FlatDraw& over,const i18n::Localization& lang,std::span<const screen::Mark> marks,Weapon weapon,Measure measure){
-    float scale=1;
+    float scale=1;std::string prefix;
     for(const auto& m:marks){
         const auto text=markText(lang,m,weapon);
         if(m.kind==screen::Kind::Measure){scale=measure(text);continue;}
-        over.row(text,m.color?m.color:~0u,m.w>0?580.f:0.f,scale);
+        if(m.kind==screen::Kind::Join){prefix+=text;prefix+="   ";continue;}
+        if(!prefix.empty())prefix+=text;
+        over.row(prefix.empty()?text:prefix,m.color?m.color:~0u,m.w>0?580.f:0.f,scale);
+        prefix.clear();
     }
 }
 inline screen::Circle circleOf(const lib::mechanics::LastStandingCircle& c){return {c.center.x.toDouble(),c.center.y.toDouble(),c.radius.toDouble()};}

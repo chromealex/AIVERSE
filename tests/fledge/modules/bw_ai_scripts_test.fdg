@@ -1,0 +1,109 @@
+use game/bw_ai_scripts as scripts
+use game/game_data as kinds
+use game/match_setup as setup
+use game/num
+use game_data as data
+
+fn _rules() -> kinds.Rules! {
+	let doc = data.parse(@"{""types"":{""base"":{""hp"":20},""keep"":{""hp"":60}},""playerAbilities"":[{""id"":""dash""},{""id"":""storm""}]}")?
+	return setup.rules_of(doc)?.whole
+}
+
+test "bw script debuts preserve unsigned tick order and resolve names" {
+	let r = _rules()?
+	let doc = data.parse(@"[{""difficulty"":""named"",""slot"":2,""mode"":""domination"",
+		""actions"":[{""tick"":-1,""send"":[1,2,7]},{""tick"":3,""upgrade"":1,""to"":""keep""},
+			{""skill"":""storm"",""at"":[1.25,-2]},{""tick"":3,""send"":[0,1,6],""skill"":""missing""}],
+		""states"":[{""tick"":7,""point"":0,""type"":""base""},{""tick"":-1,""point"":2,""type"":""keep""}]},
+		{""difficulty"":5,""mode"":""auto""},{},{""mode"":""standard""}]")?
+	let ds = scripts.debuts(doc,"map ai.debuts",{"named":8},r)?
+	let d = ds[0]
+	assert d.complexity==8&&d.slot==2&&!d.any_mode&&d.mode==1
+	assert ds[1].complexity==5&&ds[1].any_mode&&ds[2].any_mode&&!ds[3].any_mode
+	let a = d.actions
+	assert len(a)==4&&a[0].kind==2&&a[0].ability==1&&a[0].tick==0
+	assert a[0].point.x==num.ratio(5,4)&&a[0].point.z==num.of(-2)
+	assert a[1].tick==3&&a[1].kind==1&&a[1].type_==kinds.find_type(r,"keep")&&a[1].from==1
+	assert a[2].tick==3&&a[2].kind==0&&a[2].from==0&&a[2].to==1&&a[2].count==6
+	assert a[3].tick==4294967295&&d.states[0].tick==7&&d.states[1].tick== -1
+	assert d.states[1].point==2&&d.states[1].type_==a[1].type_
+}
+
+test "bw script trigger rows retain shared name indices switch order and deed lookup" {
+	let doc = data.parse(@"[{""name"":""go"",""elements"":[{""when"":""any"",""conditions"":[
+		{""type"":""instant""},{""type"":""timer"",""name"":""t""},{""type"":""value"",""name"":""v"",""cmp"":""less"",""value"":1.5},
+		{""type"":""pointCaptured"",""point"":2},{""type"":""unitsMove"",""from"":0,""who"":""enemies"",""minCount"":3,""minSpawned"":4,""progress"":0.5},
+		{""type"":""time"",""value"":4}],""actions"":[
+		{""type"":""setTimer"",""name"":""v"",""seconds"":3},{""type"":""setValue"",""name"":""next"",""value"":7},
+		{""type"":""botAttack"",""sources"":[],""targets"":[7],""count"":0,""useAllUnits"":true},
+		{""type"":""botIgnore"",""points"":[1,2]},{""type"":""botDisable""},{""type"":""botReset""},
+		{""type"":""botMoveUnits"",""from"":0,""to"":1},{""type"":""groupSetState"",""groups"":[""b"",""go"",""absent""],""enabled"":false}
+	]}]},{""name"":""b"",""enabled"":false},{""name"":""b"",""elements"":[{""conditions"":[{""type"":""timer"",""name"":""next""}],
+		""actions"":[{""type"":""botSet"",""attack"":false,""defense"":true,""upgrade"":true}]}]}]")?
+	let t = scripts.triggers(doc,"map ai.triggers")?
+	assert t.groups[0].enabled&&!t.groups[1].enabled
+	assert join(t.names,",")=="t,v,next"
+	let e = t.element_rows
+	assert len(e)==3&&e[0].all==0&&e[1].all==1&&e[1].group==2
+	assert e[1].when==6&&e[1].deeds==8&&e[2].when==7&&e[2].deeds==9
+	let w = t.when_rows
+	for i in 0..6 { assert w[i].kind==i }
+	assert w[2].name==1&&w[2].compare==0&&w[2].value==num.ratio(3,2)
+	assert w[3].point==2&&w[3].outside==2
+	assert w[4].who==3&&w[4].point==4&&w[4].outside==4&&w[4].least==3&&w[4].progress==num.ratio(1,2)
+	assert w[4].from==0&&w[4].to== -1&&w[5].compare==3&&w[6].name==2
+	for i in 0..9 { assert t.deed_rows[i].kind==i&&scripts.action(t,i).kind==i }
+	assert t.deed_rows[0].name==1&&t.deed_rows[0].value==num.of(3)&&t.deed_rows[1].name==2
+	let attack = scripts.action(t,2)
+	assert attack.mask==7&&attack.flag&&attack.flag2&&len(attack.a)==0&&attack.b[0]==7&&attack.count==0
+	assert scripts.action(t,3).a[1]==2&&scripts.action(t,4).flag&&scripts.action(t,6).value==num.of(100)
+	let sw = t.switch_rows
+	assert len(sw)==3&&sw[0].group==1&&sw[1].group==2&&sw[2].group==0&&sw[2].on==0&&sw[0].deed==7
+	let set_ = scripts.action(t,8)
+	assert set_.mask==13&&len(set_.a)==2&&set_.a[0]==2&&set_.a[1]==3
+	scripts.flatten(t)
+	assert len(t.switch_rows)==3&&len(t.deed_of)==9&&len(t.names)==3
+	assert len(scripts.triggers(data.new_list(),"map ai.triggers")?.element_rows)==1
+	assert len(scripts.empty().element_rows)==0
+}
+
+test "bw script rejects invalid points types filters and unknown keys at their native paths" {
+	let r = _rules()?
+	let w = "map ai.debuts"
+	if let _ = scripts.debuts(data.parse(@"[{""difficulty"":""ghost""}]")?,w,{},r) { assert false }
+	else why { assert why=="map ai.debuts[0].difficulty: unknown profile 'ghost'" }
+	if let _ = scripts.debuts(data.parse(@"[{""actions"":[{""upgrade"":0,""to"":""ghost""}]}]")?,w,{},r) { assert false }
+	else why { assert why=="map ai.debuts[0].actions[0].to: unknown type 'ghost'" }
+	if let _ = scripts.debuts(data.parse(@"[{""actions"":[{""send"":[1,-2,3]}]}]")?,w,{},r) { assert false }
+	else why { assert starts_with(why,"map ai.debuts[0].actions[0].send: expected a point index") }
+	let bad = data.parse(@"[{""elements"":[{""conditions"":[{""type"":""unitsMove"",""who"":""teams""}]}]}]")?
+	if let _ = scripts.triggers(bad,"map ai.triggers") { assert false }
+	else why { assert starts_with(why,"map ai.triggers[0].elements[0].conditions(unitsMove).who: unknown players filter") }
+	let wrong = data.parse(@"[{""elements"":[{""actions"":[{""type"":""botReset"",""bad"":1}]}]}]")?
+	if let _ = scripts.triggers(wrong,"map ai.triggers") { assert false }
+	else why { assert why=="map ai.triggers[0].elements[0].actions(botReset): unknown key 'bad' (type)" }
+}
+
+test "bw script accepts the native BwAITests opening and refuses morale actions" {
+	let doc = data.parse(@"{""debuts"":[{""actions"":[{""tick"":5,""send"":[0,99,3]}]}],
+		""triggers"":[{""elements"":[{""conditions"":[{""type"":""time"",""cmp"":"">="",""value"":2}],
+		""actions"":[{""type"":""botAttack"",""targets"":[3]}]}]}]}")?
+	let d = scripts.debuts(data.member(doc,"debuts"),"map ai.debuts",{},_rules()?)?
+	assert d[0].actions[0].tick==5&&d[0].actions[0].to==99
+	let t = scripts.triggers(data.member(doc,"triggers"),"map ai.triggers")?
+	let a = scripts.action(t,0)
+	assert a.mask==2&&a.b[0]==3&&a.count== -1&&t.when_rows[0].value==num.of(2)
+	let wrong = data.parse(@"[{""elements"":[{""conditions"":[{""type"":""timer"",""name"":""t""}],""actions"":[{""type"":""setMorale""}]}]}]")?
+	if let _ = scripts.triggers(wrong,"map ai.triggers") { assert false }
+	else why { assert starts_with(why,"map ai.triggers[0].elements[0].actions(setMorale): unknown action") }
+}
+
+test "bw script propagates native JSON errors from numeric fields" {
+	let r = _rules()?
+	let debut = data.parse(@"[{""actions"":[{""send"":[0,1,9223372036854775808]}]}]")?
+	if let _ = scripts.debuts(debut,"map ai.debuts",{},r) { assert false }
+	else why { assert why=="integer '9223372036854775808' is out of range" }
+	let group = data.parse(@"[{""elements"":[{""actions"":[{""type"":""setTimer"",""seconds"":1e2}]}]}]")?
+	if let _ = scripts.triggers(group,"map ai.triggers") { assert false }
+	else why { assert starts_with(why,"number '1e2' is not a plain decimal") }
+}

@@ -88,6 +88,12 @@ struct Menus {
 	popups: [str]
 	// screens show on the menu screen of the host only
 	active: bool
+	// Android root transitions survive menu memory compaction.
+	startup: bool
+	generation: long
+	retry: str
+	attempt: int
+	delay: f64
 	preview: bool
 }
 
@@ -104,7 +110,7 @@ fn start(state: str) -> Menus {
 
 fn fresh_start() -> Menus {
 	let saved = json.Obj(profiles.named(read_data("saved")))
-	let m = Menus { data: profiles.named(saved), defaults: read_data("ui/profile.json"), catalog: read_data("ui/shop.json"), by_id: {}, prices: {}, offers: [], docs: {}, shown: {}, params: {}, parts: {}, ready: {}, counts_stars: false, made: read_file("ui/wizard.json"), wizard: false, outcome: none, doubled: false, matches: 0, doubling: [], stack: [], popups: [], active: true, preview: false }
+	let m = Menus { data: profiles.named(saved), defaults: read_data("ui/profile.json"), catalog: read_data("ui/shop.json"), by_id: {}, prices: {}, offers: [], docs: {}, shown: {}, params: {}, parts: {}, ready: {}, counts_stars: false, made: read_file("ui/wizard.json"), wizard: false, outcome: none, doubled: false, matches: 0, doubling: [], stack: [], popups: [], active: true, preview: false, startup: false, generation: 0, retry: "", attempt: 0, delay: 0.0 }
 	profiles.fill(saved, m.defaults)
 	for kind in ["items", "products", "rewarded"] {
 		for it in json.items(m.catalog[kind]) { m.by_id[json.str_of(it["id"])] = it }
@@ -330,12 +336,25 @@ fn opened(m: Menus, name: str) {
 	let _ = nemi_menu_hook(name, "open")
 }
 
-fn enter(m: Menus, name: str) {
+fn _trace(name: str, phase, attempt: int) {
+	nemi_menu_event("_nemiStartup", "{\"screen\":"+json.quote(name)+",\"phase\":"+str(phase)+",\"attempt\":"+str(attempt)+"}")
+}
+
+fn _enter(m: Menus, name: str, root: bool) -> bool {
+	m.generation += 1
+	m.retry = ""
 	tell_model(m, name)
 	apply(m)
-	opened(m, name)
+	if root {
+		_trace(name, 1, 0)
+		fill_part(m, name)
+		if !nemi_menu_hook(name, "openRoot") { return false }
+	} else { opened(m, name) }
 	nemi_menu_event("open", "{\"screen\":"+json.quote(name)+"}")
+	return true
 }
+
+fn enter(m: Menus, name: str) { let _ = _enter(m, name, false) }
 
 fn leave(m: Menus, name: str) {
 	let _ = nemi_menu_hook(name, "close")
@@ -360,12 +379,50 @@ fn swap(m: Menus, name: str, params: str, asked: bool) -> bool {
 
 // The screen becomes the first one, without a way back
 fn reset(m: Menus, name: str, params: str, asked: bool) -> bool {
-	if !prepared(m, name, params, asked) { return false }
-	if len(m.stack)>0 { leave(m, top(m)) }
-	m.stack = [name]
-	nemi_menu_current(current(m))
-	enter(m, name)
+	m.retry = ""
+	return _root(m, name, params, asked, 0)
+}
+
+fn _root(m: Menus, name: str, params: str, asked: bool, attempt: int) -> bool {
+	var serial = m.generation
+	if m.startup { _trace(name, 0, attempt) }
+	var ok = prepared(m, name, params, asked)
+	if ok {
+		if len(m.stack)>0 { leave(m, top(m)) }
+		m.stack = [name]
+		nemi_menu_current(current(m))
+		serial = m.generation+1
+		ok = _enter(m, name, m.startup)
+	}
+	if !m.startup { return ok }
+	if m.generation!=serial { return true }
+	if ok { _trace(name, 2, attempt); return true }
+	if attempt<3 {
+		m.retry = name
+		m.attempt = attempt+1
+		m.delay = [0.25, 0.5, 1.0][attempt]
+	}
+	_trace(name, 3, attempt)
+	if attempt==3 {
+		nemi_menu_event("screenError", "{\"screen\":"+json.quote(name)+"}")
+		if m.generation!=serial { return true }
+		let first = json.str_of(read_data("ui/screens.json")["start"])
+		if first!=""&&first!=name { return reset(m, first, "{}", false) }
+		m.active = false
+		apply(m)
+		nemi_menu_engine_menu(true)
+	}
 	return true
+}
+
+fn _advance(m: Menus, dt: f64) {
+	if m.retry=="" { return }
+	m.delay -= dt
+	if m.delay>0.0 { return }
+	let name = m.retry
+	m.retry = ""
+	_trace(name, 4, m.attempt)
+	let _ = _root(m, name, get(m.params, name, "{}"), true, m.attempt)
 }
 
 fn popup(m: Menus, name: str, params: str, asked: bool) -> bool {
@@ -726,6 +783,11 @@ fn on_event(m: Menus, event: str, value: str) {
 // Asks of the host and of scripts; `value` is JSON. false: there is no such screen
 fn on_ask(m: Menus, ask: str, name: str, value: str) -> bool {
 	match ask {
+		"enableStartup" => m.startup = true
+		"advanceStartup" => {
+			_advance(m, profiles.number(json.parse(value)??json.Null))
+			nemi_menu_answer(str(m.retry!=""))
+		}
 		"event" => on_event(m, name, value)
 		"open" => return open(m, name, value, true)
 		"replace" => return swap(m, name, value, true)

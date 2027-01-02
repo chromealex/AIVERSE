@@ -1,0 +1,38 @@
+use game/actor_rules
+use game/bot_config as cfg
+use game/num
+
+fn settings(text:str,default_:long) -> str! {
+	let b = actor_rules.book(text)?
+	cfg.keys(b,["preset","ticks","reach"])?
+	let preset = cfg.preset(b)?
+	let ticks = cfg.integer(b,"ticks",default_,-4,4)?
+	let reach = cfg.number(b,"reach",num.of(1),num.of(-2),num.of(2))?
+	return $"{preset}/{ticks}/{num.steps(reach)}"
+}
+
+fn result(text:str,default_:long) -> str {
+	if let answer=settings(text,default_) { return answer } else why { return why }
+}
+
+test "bot defaults, range and integer checks" {
+	assert result("{}",1)=="normal/1/65536"
+	assert result("{}",5)=="bots.ticks: incompatible default; set explicitly"
+	assert result("{\"ticks\":-4,\"reach\":-2,\"preset\":\"easy\"}",5)=="easy/-4/-131072"
+	assert result("{\"ticks\":4,\"reach\":2}",0)=="normal/4/131072"
+	assert result("{\"ticks\":-4.5}",0)=="bots.ticks: expected integer"
+	assert result("{\"ticks\":-5}",0)=="bots.ticks: outside range"
+	assert result("{\"reach\":2.1}",0)=="bots.reach: outside range"
+	assert result("{\"reach\":true}",0)=="bots.reach: expected number"
+	assert result("{\"ticks\":null}",0)=="bots.ticks: expected integer"
+}
+
+test "bot schema errors preserve the first rejected setting" {
+	assert result("[]",0)=="bots: expected object"
+	assert result("{\"z\":1,\"a\":2}",0)=="bots: unknown setting 'z'"
+	assert result("{\"preset\":false}",0)=="bots.preset: expected string"
+	if let b=actor_rules.book("{}") {
+		if let _=cfg.number(b,"reach",num.of(3),num.zero(),num.one()) { assert false }
+		else why { assert why=="bots.reach: incompatible default; set explicitly" }
+	} else { assert false }
+}

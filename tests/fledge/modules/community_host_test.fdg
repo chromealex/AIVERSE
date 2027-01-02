@@ -1,0 +1,21 @@
+use game/community_host as local
+use game/gather_story as story
+use game/gather_llm_strategy as strategy
+
+test "community CLI accepts only nonzero bounded tick counts" {
+	assert local.ticks("  +01")?==1&&local.ticks("100000")?==100000
+	for bad in ["","0","-1","1 ","1.0","100001","100000000000000000000000000"] {
+		if let _ = local.ticks(bad) { assert false } else why { assert why=="Invalid tick count" }
+	}
+	assert local.usage().code==2
+}
+
+test "community host describes only the original fact and option vocabulary" {
+	for id in 0..7 {
+		assert (local.describe(story.DIALOGUE_CATALOG,true,id)!=none)==(id>=1&&id<=3)
+		assert (local.describe(story.DIALOGUE_CATALOG,false,id)!=none)==(id>=1&&id<=4)
+		assert (local.describe(strategy.CATALOG,true,id)!=none)==(id>=1&&id<=2)
+		assert (local.describe(strategy.CATALOG,false,id)!=none)==(id>=1&&id<=5)
+		assert local.describe(0,true,id)==none&&local.describe(0,false,id)==none
+	}
+}

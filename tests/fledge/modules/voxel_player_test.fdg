@@ -1,0 +1,55 @@
+use game/voxel_player as motor
+use game/num as n
+use game/vec
+use game/command
+
+fn _solid(x,y,z: int) -> bool = x<0||x>=16||y<0||y>=16||z<0||z>=16||y<4+(x>=8 ? 1 : 0)-(z>=8 ? 3 : 0)
+fn _wet(x,y,z: int) -> bool = !_solid(x,y,z)&&x<4&&y<6
+fn _add(s, v: long) -> long = (s*65599+v+10000000)%2147483647
+
+test "voxel movement and day cycle match VoxelGame on 4096 commands" {
+	let cells = motor.Cells { solid: _solid, fluid: _wet }
+	var sum: long = 0
+	for i in 0..4096 {
+		let pos = vec.V3 { x: n.ratio(60+i%105,20), y: n.of(4+i%3), z: n.ratio(140+i%36,20) }
+		let velocity = vec.V3 { x: n.zero(), y: n.of(i%19-14), z: n.zero() }
+		let p = motor.Body { pos, velocity, yaw: n.zero(), pitch: n.zero(), fall_from: n.zero(), grounded: i%3==0, in_fluid: false }
+		let input = motor.Input { forward: (i*53)%2001-1000, right: (i*71)%2001-1000, yaw: n.from_steps(i*13), pitch: n.from_steps(i*19-40000), buttons: i%32, slot: i%10, sequence: i }
+		let c = motor.encode(1,input)
+		assert c.player==1&&c.seq==i
+		if let decoded = motor.decode(c) { motor.move(p,decoded,cells,n.ratio(1,20)) } else { assert false }
+		for v in [p.pos.x,p.pos.y,p.pos.z,p.velocity.x,p.velocity.y,p.velocity.z,p.pitch,p.fall_from] { sum = _add(sum,n.steps(v)) }
+		sum = _add(sum,p.grounded ? 1 : 0)
+		sum = _add(sum,p.in_fluid ? 1 : 0)
+		sum = _add(sum,motor.dark(u64(i),1001))
+		if n.FLOAT {
+			if i==0 { assert sum==26116820 }
+			if i==31 { assert sum==2075850334 }
+			if i==255 { assert sum==1381558025 }
+			if i==4095 { assert sum==1105557570 }
+		} else {
+			if i==0 { assert sum==537524496 }
+			if i==31 { assert sum==2123429744 }
+			if i==255 { assert sum==1258059507 }
+			if i==4095 { assert sum==1688460971 }
+		}
+	}
+}
+
+test "voxel command bounds reject invalid axes angles and slots" {
+	let c = command.new_command()
+	assert motor.decode(c)==none
+	c.type_ = 1
+	let lo: [long] = [-1000,-1000,-1048576,-65536,0,0,0]
+	let hi: [long] = [1000,1000,1048576,65536,31,9,2147483647]
+	for i in 0..7 {
+		c.args_ = lo[..]
+		assert motor.decode(c)!=none
+		c.args_[i] -= 1
+		assert motor.decode(c)==none
+		c.args_ = hi[..]
+		assert motor.decode(c)!=none
+		c.args_[i] += 1
+		assert motor.decode(c)==none
+	}
+}

@@ -1,0 +1,130 @@
+use ecs
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/persistent_ecs as registry
+use game/pools
+use game/process_crowd as people
+use game/process_map as doc
+use game_data as data
+
+struct Fixture { r:run.Run, p:people.Runtime, a,b:pools.Entity }
+
+fn _fixture() -> Fixture! {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let a = pools.born(r.g.living)
+	let b = pools.born(r.g.living)
+	let agents = "{\"id\":\"a\",\"components\":{\"CrowdAgent\":{\"x\":0,\"z\":0,\"goalX\":0,\"goalZ\":0,\"radius\":10,\"speed\":20,\"enabled\":true}}},{\"id\":\"b\",\"components\":{\"CrowdAgent\":{\"x\":200,\"z\":0,\"goalX\":200,\"goalZ\":0,\"radius\":10,\"speed\":20,\"enabled\":true}}}"
+	let map_ = data.parse("{\"entities\":["+agents+"]}")?
+	let plan = doc.prepare(r.g.living,map_,data.new_object(),[a,b],(e,k)=>false)?
+	assert plan.flags["crowd"]&&!plan.flags["crowdGravitySupport"]
+	let p = people.install(r,plan.items)?
+	return Fixture { r,p,a,b }
+}
+
+fn _step(r: run.Run,tick: long) {
+	r.g.tick = tick
+	for s in r.systems { s.run(r.g) }
+}
+
+// CrowdRoutes.h::advanceRoutes commits the cursor even when followWays
+// has no new goal to tell the agent.
+test "process crowd runs routes before avoidance and saves the cursor and revision" {
+	let f = _fixture()?
+	let p = f.p
+	assert join(registry.component_ids(f.r.parts),",")=="crowd.agent,crowd.preference,crowd.route,crowd.slot"
+	assert len(f.r.systems)==2&&f.r.systems[0].name=="crowd.nav_routes"&&f.r.systems[1].name=="crowd.avoidance"
+	let points: [long] = [0,0,20,0,40,0]
+	assert people.assign_route(p,f.a,points,43,0)
+	points[2] = 100
+	assert people.assign_route(p,f.b,[200,0,240,40],44,0)
+	_step(f.r,0)
+	assert p.agents.data[0].goal_x==20&&p.agents.data[0].x==20&&p.routes.data[0].state.cursor==1
+	assert p.agents.data[1].x==220&&p.agents.data[1].z==20&&p.routes.data[1].state.first==0
+	_step(f.r,0)
+	assert p.agents.data[0].x==20&&p.agents.data[1].x==220
+	let saved = ar.writer()
+	assert registry.through(f.r.parts,saved,none)==""
+	_step(f.r,1)
+	_step(f.r,2)
+	assert p.agents.data[0].x==40&&!p.routes.data[0].state.goes&&p.routes.data[0].state.cursor==3
+	assert !p.routes.data[1].state.goes&&p.routes.data[1].state.tick==2
+	assert people.assign_route(p,f.a,[-100,0],99,20)
+	assert registry.through(f.r.parts,ar.reader(saved.data),none)==""
+	assert p.routes.data[0].revision==43&&p.routes.data[0].state.cursor==1&&p.routes.data[0].state.goes
+	_step(f.r,1)
+	assert p.agents.data[0].x==40&&p.agents.data[1].z==40
+}
+
+test "process crowd refuses invalid routes and a stale generation" {
+	let f = _fixture()?
+	let p = f.p
+	assert !people.assign_route(p,f.a,[],1,20)
+	assert !people.assign_route(p,f.a,[1],1,20)
+	assert !people.assign_route(p,f.a,[1000001,5],1,20)
+	assert !people.assign_route(p,f.a,[1,5],1,2001)
+	assert !people.assign_route(p,f.a,array(258,long(0)),1,20)
+	assert people.assign_route(p,f.a,array(256,long(0)),1,20)
+	game.destroy(f.r.g,f.a)
+	let fresh = pools.born(f.r.g.living)
+	assert fresh.index==f.a.index&&fresh.gen!=f.a.gen&&len(p.routes.owner)==0
+	assert !people.assign_route(p,f.a,[10,20],2,10)
+}
+
+test "process crowd preserves the four schemas without agents" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let p = people.install(r,[])?
+	_step(r,1)
+	assert len(p.agents.owner)==0&&len(r.parts.all)==4
+	if let _ = people.install(r,[]) { assert false } else why { assert why=="CROWD already installed" }
+}
+
+test "process crowd reserves slots by entity order and rejects colliding steps" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let a = pools.born(r.g.living)
+	let b = pools.born(r.g.living)
+	let one = pools.born(r.g.living)
+	let two = pools.born(r.g.living)
+	let cfg = data.parse("{\"x\":0,\"z\":0,\"goalX\":0,\"goalZ\":0,\"radius\":10,\"speed\":20,\"enabled\":true}")?
+	let cfg_b = data.parse("{\"x\":40,\"z\":0,\"goalX\":40,\"goalZ\":0,\"radius\":10,\"speed\":20,\"enabled\":true}")?
+	let on = data.parse("{\"enabled\":true}")?
+	let p = people.install(r,[
+		doc.Item { entity:b,kind:"CrowdPreference",links:{"agent":b,"slot0":one,"slot3":two},config:on },
+		doc.Item { entity:a,kind:"CrowdPreference",links:{"agent":a,"slot0":one},config:on },
+		doc.Item { entity:b,kind:"CrowdAgent",links:{},config:cfg_b },
+		doc.Item { entity:a,kind:"CrowdAgent",links:{},config:cfg },
+		doc.Item { entity:one,kind:"CrowdSlot",links:{},config:data.parse("{\"x\":20,\"z\":0,\"enabled\":true}")? },
+		doc.Item { entity:two,kind:"CrowdSlot",links:{},config:data.parse("{\"x\":10,\"z\":0,\"enabled\":true}")? }
+	])?
+	_step(r,0)
+	assert ecs.same(p.agents.data[1].allocated,pools.in_world(one))
+	assert ecs.same(p.agents.data[0].allocated,pools.in_world(two))
+	assert p.agents.data[1].x==20&&p.agents.data[0].x==40
+	let expected = [142,102,4,54]
+	for i in 0..4 {
+		let schema = r.parts.all[i]
+		let save = ar.writer()
+		schema.write(save)
+		assert schema.version==1&&schema.kind==registry.COMPONENT&&len(save.data)==expected[i]
+	}
+	game.destroy(r.g,one)
+	_step(r,1)
+	assert p.agents.data[1].allocated.index<0&&p.agents.data[1].x==0
+	assert p.agents.data[0].x==20
+}
+
+test "process crowd rejects damaged route count cursor and radius" {
+	let f = _fixture()?
+	assert people.assign_route(f.p,f.a,[120,0],4294967295,0)
+	let schema = f.r.parts.all[2]
+	let save = ar.writer()
+	schema.write(save)
+	assert len(save.data)==51
+	for i in [12,32,49] {
+		let bad = copy(save.data)
+		bad[i] = 255
+		let input = ar.reader(bad)
+		schema.read(input)
+		assert !input.ok
+	}
+}

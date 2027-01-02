@@ -1,0 +1,93 @@
+// GameCore::setupTransmuteMap. Keep one set of properties in the world's
+// component pools. The registered schemas also own rollback and load checks.
+use game/command
+use game/ecs_transmute_host as host
+use game/match_run as run
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/system_access as access
+use game/transmute_map as rights
+use ecs_world as world
+use game_data as data
+use transmute as tx
+use transmute_document as document
+
+fn _allowed(m:run.Run,b:tx.Bodies,c:command.Command) -> bool {
+	if !rights.owns_both(m.g,c) { return false }
+	let p=c.args_[0]==tx.MASS ? b.mass.access : b.bounce.access
+	let i=world.row(p,pools.in_world(c.units[0]))
+	return i>=0&&rights.next_sequence(c,p.data[i].last)
+}
+
+fn _apply(m:run.Run,b:tx.Bodies,c:command.Command) {
+	let row=tx.BodyCommand {
+		kind:c.type_,player:c.player,flags:c.flags,tick:c.tick,units:map(c.units,e=>pools.in_world(e)),
+		target:pools.in_world(c.target_),param:c.param,args:c.args_
+	}
+	tx.apply(num.one(),b,row,host.TRANSMUTE,m.g.tick,_=>_allowed(m,b,c))
+}
+
+fn _bind(m:run.Run,b:tx.Bodies,budgeted:bool) {
+	for part in tx.parts(num.one(),b) { kept.part(m.parts,part,kept.COMPONENT) }
+	if budgeted { kept.part(m.parts,tx.budget_part(b),kept.COMPONENT) }
+	kept.validator(m.parts,"transmute",()=>tx.sound_bodies(num.one(),b) ? "" : "inconsistent property bounds, permissions or lease pair")
+	m.shared[host.TRANSMUTE]=c=>_apply(m,b,c)
+	let t=access.named("transmute.return")
+	t.stage=t.name
+	access.write(t,["transmute.body","transmute.mass.lease","transmute.restitution.lease"])
+	push(m.systems,run.System {name:t.name,access:t,always:true,run:g=>tx.advance_bodies(b,g.tick)})
+	if m.command_access==none {
+		let commands=access.named("commands")
+		commands.stage=commands.name
+		m.command_access=commands
+	}
+	let a=pairs.the(m.command_access)
+	access.read(a,["Owner","Unit","PlayerInfo","transmute.mass.rule","transmute.restitution.rule"])
+	access.read_world(a,["PlayerRoster"])
+	access.write(a,t.writes)
+	access.write(a,["transmute.mass.access","transmute.restitution.access","transmute.budget"])
+	a.ordered=true
+}
+
+fn _budget(c:tx.BodySettings) -> bool = c.credits!=0||c.cost!=0||c.longest!=0
+
+struct _Row { e:pools.Entity, c:tx.BodySettings }
+
+fn install(m:run.Run,map_:data.Node,placed:[pools.Entity]) -> ! {
+	// No missing-node allocations or per-tick work on maps without bodies.
+	let at=data.place(map_,"entities")
+	if at<0 { return }
+	let entities=map_.items[at].items
+	var rows:[_Row]?=none
+	for i in 0..len(entities) {
+		let j=data.place(entities[i],"components")
+		if j<0 { continue }
+		let components=entities[i].items[j]
+		let k=data.place(components,document.KEY)
+		if k<0 { continue }
+		let c=document.read_settings(components.items[k])
+		if i>=len(placed)||!pools.alive(m.g.living,placed[i])||c==none {
+			fail($"Invalid TransmuteBody or missing ECS entity at map index {i}")
+		}
+		if rows==none { rows=[] }
+		push(pairs.the(rows),_Row {e:placed[i],c:pairs.the(c)})
+	}
+	if let all_=rows {
+		let budgeted=any(all_,row=>_budget(row.c))
+		if has(m.shared,host.TRANSMUTE)||any(m.parts.all,s=>starts_with(s.id,"transmute.")&&(budgeted||s.id!="transmute.budget")) {
+			fail("TRANSMUTE command or schema already registered")
+		}
+		let b=tx.bodies(m.g.world)
+		for row in all_ {
+			let e=pools.in_world(row.e)
+			let c=row.c
+			if !tx.put_body(b,e,c,v=>unchecked(long(num.bits(num.from_float(v))))) {
+				fail("Cannot install TransmuteBody on occupied ECS endpoint")
+			}
+			if _budget(c) { world.put(b.budgets,e,tx.Budget {credits:u64(c.credits),cost:u64(c.cost),longest:c.longest}) }
+		}
+		_bind(m,b,budgeted)
+	}
+}

@@ -1,0 +1,136 @@
+use archive as ar
+use ecs
+use ecs_world as world
+use game/game
+use game/gather_society as knowledge
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use game/process_society as npc
+use game_data as data
+use processes
+use society
+
+const TOPIC:u64 = 0x8000000000000001
+
+// Gameplay data from checkPlanetLiveSociety in world_processes_gamecore_native_test.cpp.
+// The first record references a later person to exercise two-pass hydration.
+fn _map() -> data.Node! {
+	let person = "\"components\":{\"SocietyPerson\":{\"knowledgeHex\":\"0000000000000000\",\"credibility\":1000,\"acceptance\":250000,\"enabled\":true}}"
+	return data.parse("{\"entities\":["+
+		"{\"components\":{\"SocietyNpcTrigger\":{\"person\":\"c\",\"topicsHex\":\"8000000000000001\",\"actionId\":42,\"mode\":0,\"once\":true,\"enabled\":true}}},"+
+		"{\"id\":\"a\","+person+"},{\"id\":\"b\","+person+"},{\"id\":\"c\","+person+"},"+
+		"{\"components\":{\"SocietyContact\":{\"source\":\"a\",\"target\":\"b\",\"trust\":1000,\"enabled\":true}}},"+
+		"{\"components\":{\"SocietyContact\":{\"source\":\"b\",\"target\":\"c\",\"trust\":1000,\"enabled\":true}}},"+
+		"{\"components\":{\"SocietyContact\":{\"source\":\"a\",\"target\":\"c\",\"trust\":100,\"enabled\":true}}},"+
+		"{\"components\":{\"SocietyMessage\":{\"source\":\"a\",\"topicsHex\":\"8000000000000001\",\"enabled\":true}}}]}")?
+}
+
+struct Fixture { r:run.Run, s:npc.Runtime, placed:[pools.Entity] }
+
+fn _fill(r:run.Run, found:[Fixture]) -> ! {
+	let placed = map(range(0,8),i=>game.create(r.g))
+	let plan = doc.prepare(r.g.living,_map()?,data.new_object(),placed,(e,k)=>false)?
+	assert plan.flags["society"]
+	let s = npc.attach(r,plan.items)?
+	push(found,Fixture { r,s,placed })
+}
+
+fn _fixture() -> Fixture! {
+	let found:[Fixture] = []
+	let rows = join(array(12,"\"............\""),",")
+	let p = setup.begin_with(setup.Wish {
+		rules:"{\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed:61,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	},(r,s,rules,map_,placed)=>_fill(r,found))?
+	p.g.tick = 7
+	return found[0]
+}
+
+test "SOCIETY takes two hops and publishes one transition across save and rollback" {
+	let f = _fixture()?
+	let people = f.s.network.people
+	let triggers = f.s.triggers
+	let systems = f.r.systems
+	assert systems[len(systems)-2].name=="society.knowledge"&&systems[len(systems)-1].name=="society.npc_reactions"
+	assert triggers.data[0].changed==processes.NEVER&&people.data[0].tick==processes.NEVER
+	assert run.step(f.r)
+	assert people.data[0].knowledge==TOPIC&&people.data[1].knowledge==TOPIC&&people.data[2].knowledge==0
+	assert triggers.data[0].tick==7&&!triggers.data[0].active
+	let before = run.share_moment(f.r)
+	assert run.step(f.r)
+	let t = triggers.data[0]
+	assert t.active&&t.fired&&t.action==42&&t.changed==8&&t.turns==1&&people.data[2].knowledge==TOPIC
+	let activated = run.checksum(f.r)
+	let copy_ = _fixture()?
+	assert run.read(copy_.r,run.write(f.r))==""&&run.checksum(copy_.r)==activated
+	run.go_back(f.r,before)
+	assert !triggers.data[0].fired&&people.data[2].knowledge==0
+	assert run.step(f.r)&&run.checksum(f.r)==activated
+	assert run.step(f.r)&&run.step(copy_.r)&&run.checksum(f.r)==run.checksum(copy_.r)
+	assert triggers.data[0].tick==9&&!triggers.data[0].active&&triggers.data[0].fired&&triggers.data[0].turns==1
+}
+
+test "SOCIETY handles trust equality, repeating triggers, no topics and stale people" {
+	let f = _fixture()?
+	let n = f.s.network
+	let triggers = f.s.triggers
+	n.contacts.data[2].trust = 250
+	triggers.data[0].mode = society.ANY_TOPIC
+	triggers.data[0].once = false
+	triggers.data[0].topics = 3
+	assert run.step(f.r)&&triggers.data[0].turns==1&&triggers.data[0].active
+	assert npc.react(f.s,7)&&triggers.data[0].turns==1
+	assert run.step(f.r)&&triggers.data[0].turns==1
+	n.people.data[2].on=false
+	assert run.step(f.r)&&!triggers.data[0].active
+	n.people.data[2].on=true
+	assert run.step(f.r)&&triggers.data[0].turns==2&&triggers.data[0].changed==10
+	triggers.data[0].mode = society.NO_TOPIC
+	assert run.step(f.r)&&!triggers.data[0].active
+	triggers.data[0].topics = 2
+	assert run.step(f.r)&&triggers.data[0].active&&triggers.data[0].turns==3
+	let old = f.placed[3]
+	game.destroy(f.r.g,old)
+	let fresh = game.create(f.r.g)
+	assert fresh.index==old.index&&fresh.gen!=old.gen
+	world.put(n.people,pools.in_world(fresh),knowledge._person())
+	assert run.step(f.r)&&!triggers.data[0].active&&triggers.data[0].turns==3
+}
+
+test "SOCIETY installs only four schemas even on an empty opt-in and rejects malformed triggers" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	npc.install(r,[])?
+	assert join(kept.component_ids(r.parts),",")=="society.contact,society.message,society.npc_trigger,society.person"
+	assert len(r.systems)==2
+	if let _ = npc.attach(r,[]) { assert false } else why { assert why=="SOCIETY already installed" }
+	let f = _fixture()?
+	let tr = f.s.triggers
+	let a = ar.writer()
+	npc._trigger(a,tr.data[0])
+	assert a.ok&&len(a.data)==37&&a.data[8]==1&&a.data[15]==128&&a.data[16]==42&&a.data[20]==0
+	assert a.data[21]==1&&a.data[22]==1&&a.data[23]==0&&a.data[24]==0
+	a.data[20]=3
+	let invalid = ar.reader(a.data)
+	npc._trigger(invalid,npc._empty())
+	assert !invalid.ok
+	tr.data[0].mode = society.NO_TOPIC
+	tr.data[0].turns = processes.NEVER
+	assert knowledge.advance(f.s.network,7)
+	assert !npc.react(f.s,7)&&tr.data[0].tick==processes.NEVER&&!tr.data[0].fired
+}
+
+test "SOCIETY preserves all topic bits and empty links on a disabled NPC trigger" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let e = game.create(r.g)
+	let m = data.parse("{\"entities\":[{\"components\":{\"SocietyNpcTrigger\":{\"person\":\"\",\"topicsHex\":\"FffeFFFFffffFFFF\",\"actionId\":4294967295,\"mode\":1,\"once\":false,\"enabled\":false}}}]}")?
+	let plan = doc.prepare(r.g.living,m,data.new_object(),[e],(actor,key)=>false)?
+	let s = npc.attach(r,plan.items)?
+	assert npc.react(s,0)
+	let t = s.triggers.data[0]
+	assert !t.on&&!t.active&&!t.once&&t.tick==0&&t.action==4294967295&&t.topics==0xfffeffffffffffff
+	assert ecs.same(t.person,ecs.nobody())
+}

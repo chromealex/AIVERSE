@@ -7,7 +7,8 @@ fn string_pull_indices(count_: int, window: int, visible: fn(int, int) -> bool) 
 	let kept: [int] = []
 	var i = 0
 	while i+1<count_ {
-		var j = window>=count_-1-i ? count_-1 : i+window
+		// A zero look-ahead must still advance to the adjacent point.
+		var j = window>=count_-1-i ? count_-1 : i+max(1,window)
 		// min(count-1, i+window) without overflow
 		while j>i+1&&!visible(i, j) {
 			j -= 1

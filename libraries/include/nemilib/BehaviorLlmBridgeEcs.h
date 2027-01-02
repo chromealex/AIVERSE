@@ -67,11 +67,14 @@ inline std::optional<Command> makeAiLlmReplyCommand(std::uint16_t type,Entity ac
         static_cast<std::int64_t>(reply.fingerprint>>32),static_cast<std::int64_t>(reply.choice)};
     return cmd;
 }
-inline bool applyAiLlmReplyCommand(Simulation& sim,const Command& cmd,std::uint16_t type){
-    if(!type||type==kSetSeatController||cmd.type!=type||cmd.player!=0||cmd.tick!=sim.tick()||
-        (cmd.flags&~kCmdHasArgs)||cmd.units.size()!=1||cmd.target.valid()||cmd.point!=Vec3{}||
-        cmd.param<=0||cmd.args.size()!=3)return false;
+inline bool aiLlmReplyShape(const Command& cmd){
+    if(cmd.player!=0||(cmd.flags&~kCmdHasArgs)||cmd.units.size()!=1||!cmd.units.front().valid()||
+        cmd.target.valid()||cmd.point!=Vec3{}||cmd.param<=0||cmd.args.size()!=3)return false;
     for(auto v:cmd.args)if(v<0||v>UINT32_MAX)return false;
+    return true;
+}
+inline bool applyAiLlmReplyCommand(Simulation& sim,const Command& cmd,std::uint16_t type){
+    if(!type||type==kSetSeatController||cmd.type!=type||cmd.tick!=sim.tick()||!aiLlmReplyShape(cmd))return false;
     const auto actor=cmd.units.front();
     auto& w=sim.world();const World& read=w;
     const auto* c=read.tryGetConst<AiLlmBridgeComponent>(actor);

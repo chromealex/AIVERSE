@@ -1,0 +1,83 @@
+use game/num
+use game/pairs
+use game/process_frame as space
+use game/surface
+use game/vec
+
+fn _v(x,y,z: long) -> vec.V3 = vec.V3 { x:num.of(x),y:num.of(y),z:num.of(z) }
+
+fn _surface() -> surface.Surface {
+	let terra = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(terra)
+	moon.id = "moon"
+	moon.kind = surface.BodyKind.Moon
+	moon.radius = num.of(20)
+	let s = surface.Surface { bodies:[terra,moon],start_body:0,w:0,h:0,corners:[],tab:none }
+	surface.surface_build(s)
+	return s
+}
+
+test "process frame preserves plane vectors and ignores vertical separation" {
+	let a = pairs.the(space.frame(none,_v(4,100,2)))
+	let b = pairs.the(space.frame(none,_v(7,-100,6)))
+	assert a.body==-1&&a.cell==-1&&a.origin==_v(4,100,2)
+	let v = _v(3,4,-7)
+	assert space.local(a,v)==v&&space.simulation(a,v)==v
+	assert pairs.the(space.distance(none,a,b))==num.of(5)
+}
+
+// Same six face centers, edge and second body as the native gravity test
+// in tests/world_processes_gamecore_native_test.cpp.
+test "process frame matches all six faces and crosses only same-body seams" {
+	let s = _surface()
+	for face in 0..6 {
+		let p = surface.anchor(0)+surface.face_point(s,0,face,num.of(4),num.of(4),true)
+		let f = pairs.the(space.frame(s,p))
+		assert f.body==0&&f.cell==surface.cell_at(s,p)&&f.origin==p
+		let down = space.local(f,surface.anchor(0)-p)
+		assert down.y<num.of(-1)&&down.x==num.zero()&&down.z==num.zero()
+		let v = _v(2,-3,4)
+		assert vec.length(space.local(f,space.simulation(f,v))-v)<num.ratio(1,100)
+	}
+	let c = surface.grid_cell(s,0,0,7,3)
+	let a = pairs.the(space.frame(s,surface.cell_center(s,c)))
+	let neighbor = surface.neighbor(s,a.cell,0)
+	let seam = pairs.the(space.frame(s,surface.cell_center(s,neighbor)))
+	let moon = pairs.the(space.frame(s,surface.cell_center(s,surface.grid_cell(s,1,0,7,3))))
+	assert a.cell==c&&seam.cell==neighbor&&space.same_body(a,seam)
+	let east = [vec.new_v3()]
+	let south = [vec.new_v3()]
+	surface.frame(s,a.origin,east,south)
+	assert space.simulation(a,_v(1,0,0))==east[0]&&space.simulation(a,_v(0,0,1))==south[0]
+	let v = _v(11,-12,13)
+	assert space.local(a,v).y==vec.dot(v,surface.up(s,a.origin))
+	let distance = pairs.the(space.distance(s,a,seam))
+	assert distance>num.zero()&&distance==surface.ground_dist(s,a.origin,seam.origin)
+	assert moon.body==1&&!space.same_body(a,moon)&&space.distance(s,a,moon)==none
+	let flat = pairs.the(space.frame(none,a.origin))
+	assert space.distance(none,a,a)==none&&space.distance(s,flat,flat)==none
+}
+
+test "process frame rejects unbuilt surfaces empty bodies and unclamped positions" {
+	let s = _surface()
+	let o = surface.anchor(0)
+	assert space.frame(s,o)==none&&space.frame(s,_v(5,2,4))==none
+	assert space.frame(s,surface.anchor(2)+_v(1,0,0))==none
+	assert space.frame(s,o+_v(0,2049,0))==none&&space.frame(s,o+_v(0,0,-2049))==none
+	assert space.frame(s,o+_v(0,2048,0))!=none&&space.frame(s,o+_v(0,0,-2048))!=none
+	let p = o+_v(64,0,0)
+	let too_many = surface.clone_surface(s)
+	while len(too_many.bodies)<=surface.MAX_BODIES { push(too_many.bodies,surface.clone_body_def(s.bodies[0])) }
+	assert space.frame(too_many,p)==none
+	s.bodies[1].face_size = 0
+	assert space.frame(s,surface.anchor(1)+_v(0,20,0))==none
+	s.tab = none
+	assert space.frame(s,p)==none
+	s.w = 0
+	s.bodies = []
+	assert space.frame(s,p)==none
+}

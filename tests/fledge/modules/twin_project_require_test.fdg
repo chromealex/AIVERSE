@@ -1,0 +1,43 @@
+use game/lua_tokens as lex
+use game/twin_syntax as syntax
+
+fn _parse(src:str) -> syntax.Node! {
+	let lines:[int]=[]
+	let tokens=lex.located(src+" end",true,lines)?
+	let parsed=syntax.project_body(tokens,lines,0,"")?
+	assert tokens[parsed.next]==""
+	return parsed.body
+}
+
+test "project literal imports in callbacks preserve path, position and indexed call" {
+	let body=_parse(@"
+		require 'lib.grid'
+		require('scripts/lib/grid.lua')
+		require('lib.grid').key(3,5)
+		local f=require 'lib.grid' ['key']
+		return require('lib.grid').unkey(f(3,5)),require 'lib.util'.count_units(1)")?
+	let a=body.args
+	assert len(a)==5
+	assert a[0].op=="project_require"&&a[0].text=="lib.grid"&&a[0].line==2&&len(a[0].args)==0
+	assert a[1].op=="project_require"&&a[1].text=="scripts/lib/grid.lua"
+	assert a[2].op=="apply"&&a[2].args[0].op=="index"&&a[2].args[0].args[0].op=="project_require"
+	let f=a[3].args[0]
+	assert f.op=="index"&&f.args[0].text=="lib.grid"&&f.args[1].text=="key"
+	assert a[4].args[0].args[0].args[1].text=="unkey"&&a[4].args[1].args[0].args[0].text=="lib.util"
+	let escaped=_parse("return require('lib\\x2egrid')")?
+	assert escaped.args[0].args[0].text=="lib.grid"
+}
+
+test "dynamic imports and shadows are rejected only for the project binding" {
+	assert !syntax.project_parameter("require")&&!syntax.project_name("require")
+	for src in ["require()","require(src)","require('lib.'..name)","require('lib',2)","require {}","require=1",
+		"local require","local a,require=1,2","local function require() end","local function f(require) end",
+		"local f=function(require) end","for require=1,3 do end","for _,require in ipairs({}) do end",
+		"return require","local alias=require","return require(123)","require('lib.grid'"] {
+		if let _=_parse(src) { fail(src) }
+	}
+	let fields=_parse("local t={require=1}; t.require=2; return t.require")?
+	assert fields.args[1].op=="edit"
+	let native=syntax.module_chunk("function tick(s) local require=2; s.v.x=require end","income")?
+	assert has(native.bodies,"tick")
+}

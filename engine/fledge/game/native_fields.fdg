@@ -1,0 +1,95 @@
+// The dynamic NativeState payload in engine/game/Native.cpp. Serial checksum
+// and archive operations are exempt from GPU-TWIN and SIMD.
+use game/archive as ar
+use game/digest
+use game/pairs
+
+fn hash(h: digest.Hasher, fields: {str: long}, arrays: {str: [long]}) {
+	digest.narrow(h, len(fields))
+	for key in pairs.in_order_of_keys(fields) {
+		digest.text(h, key)
+		digest.signed_wide(h, fields[key])
+	}
+	digest.narrow(h, len(arrays))
+	for key in pairs.in_order_of_keys(arrays) {
+		digest.text(h, key)
+		let items = arrays[key]
+		digest.narrow(h, len(items))
+		for item in items { digest.signed_wide(h, item) }
+	}
+}
+
+fn write(a: ar.Archive, fields: {str: long}, arrays: {str: [long]}) -> bool {
+	if !a.writing||!a.ok { a.ok = false; return false }
+	ar.count(a, len(fields), 12)
+	for key in pairs.in_order_of_keys(fields) {
+		ar.text(a, key)
+		ar.wide(a, fields[key], 8)
+	}
+	ar.count(a, len(arrays), 8)
+	for key in pairs.in_order_of_keys(arrays) {
+		ar.text(a, key)
+		let items = arrays[key]
+		ar.count(a, len(items), 8)
+		for item in items { ar.wide(a, item, 8) }
+	}
+	return a.ok
+}
+
+// Archive.h reads maps with emplace. Consume repeated keys but retain the
+// first value, even when entries were saved out of order.
+fn read(a: ar.Archive, fields: {str: long}, arrays: {str: [long]}) -> bool {
+	if a.writing||!a.ok { a.ok = false; return false }
+	let next_fields: {str: long} = {}
+	let next_arrays: {str: [long]} = {}
+	let scalars = ar.count(a, 0, 12)
+	for _ in 0..scalars {
+		let key = ar.text(a, "")
+		let value = ar.wide(a, 0, 8)
+		if !a.ok { return false }
+		if !has(next_fields, key) { next_fields[key] = value }
+	}
+	let vectors = ar.count(a, 0, 8)
+	for _ in 0..vectors {
+		let key = ar.text(a, "")
+		let n = ar.count(a, 0, 8)
+		if !a.ok||n>ar.left(a)/8 { a.ok = false; return false }
+		let items: [long] = array(n, long(0))
+		for i in 0..n { items[i] = ar.wide(a, 0, 8) }
+		if !has(next_arrays, key) { next_arrays[key] = items }
+	}
+	if !a.ok { return false }
+	pairs.clear_map(fields)
+	pairs.clear_map(arrays)
+	for key in keys(next_fields) { fields[key] = next_fields[key] }
+	for key in keys(next_arrays) { arrays[key] = next_arrays[key] }
+	return true
+}
+
+// NativeSystem::encoded. The codec returns a commit closure only for a
+// complete canonical projection. No candidate becomes live during parsing.
+struct Projection { fields:{str:long}, arrays:{str:[long]} }
+struct Codec {
+	project:fn()->Projection
+	stage:fn(Projection)->(fn())?
+	hash_encoded:(fn(digest.Hasher))?
+}
+
+fn empty() -> Projection = Projection {fields:{},arrays:{}}
+
+fn clone(x:Projection) -> Projection {
+	let out = empty()
+	pairs.become_map(out.fields,x.fields)
+	for key in keys(x.arrays) { out.arrays[key] = x.arrays[key][..] }
+	return out
+}
+
+fn same(a,b:Projection) -> bool {
+	if len(a.fields)!=len(b.fields)||len(a.arrays)!=len(b.arrays) { return false }
+	for k in keys(a.fields) { if !has(b.fields,k)||a.fields[k]!=b.fields[k] { return false } }
+	for k in keys(a.arrays) {
+		if !has(b.arrays,k)||len(a.arrays[k])!=len(b.arrays[k]) { return false }
+		for i in 0..len(a.arrays[k]) { if a.arrays[k][i]!=b.arrays[k][i] { return false } }
+	}
+	return true
+}

@@ -1,0 +1,117 @@
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/rule_api as rules
+use game/rule_scripts
+use game/tables
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""areas"":{""west"":[0,0,4,4]},""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2},{""type"":""hall"",""pos"":[9,9],""owner"":1}]}"
+const RULES = @"{""types"":{""pawn"":{""name"":""Pawn"",""health"":{""max"":40,""armor"":3},""move"":{""speed"":4},""cost"":{""gold"":8},""upgrades"":[""hall""],""tags"":[""guard""]},""hall"":{""hp"":90,""structure"":{""footprint"":[2,2]}}},""statuses"":{""slow"":{""duration"":2}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+fn _match() -> setup.Played! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	w.script=rule_scripts.scripts()
+	return setup.begin(w)?
+}
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin map and types under real Lua Income" {
+	let h=_hook(@"function tick(s)
+		local types=game.types()
+		if #types~=2 or game.type_info('absent')~=nil then error('types') end
+		for i,id in ipairs(types) do
+			if id~=twin.type_name(i-1) or game.type_info(id).id~=id then error('order') end
+		end
+		local t=game.type_info('pawn')
+		if t.name~='Pawn' or t.max_hp~=fx(40) or t.speed~=fx(4) or t.armor~=fx(3) then error('stats') end
+		if t.structure or not game.type_info('hall').structure or t.tags[1]~='guard' then error('flags') end
+		if t.cost.gold~=fx(8) or t.upgrades[1]~='hall' then error('cost') end
+		local w,h=game.map_size()
+		if w~=12 or h~=12 or select('#',game.map_size())~=2 then error('size') end
+		local a=game.area('west')
+		if a.x~=fx(0) or a.z~=fx(0) or a.w~=fx(4) or a.h~=fx(4) or game.area('missing')~=nil then error('area') end
+		if game.passable(w,1,'air') or not game.passable(1,1,'other') or game.passable(1,1,'naval') then error('layer') end
+		if game.level(1,1)~=0 or game.height(1,1)~=fx(0) or game.var('absent')~=fx(0) then error('height') end
+		local e=game.units()[1]
+		local d=game.data(e)
+		d.copied=1
+		if game.has_data(e,'copied') or game.data(e).copied~=nil then error('alias') end
+		if game.tick()%game.tick_rate()==0 then
+			for _,p in ipairs(game.players()) do
+				if game.player_alive(p) then game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+			end
+		end
+	end")?
+	let m=_match()?
+	h.fields={"resource":0,"amount":327680}
+	for i in 0..42 { m.g.tick=i; twin.tick(h,m.g) }
+	if h.errors!=0 { fail(h.last) }
+}
+
+test "twin map variables track writes and Lua result counts" {
+	let m=_match()?
+	let h=_hook(@"function tick(s)
+		if select('#',game.set_var('x',fx(3)))~=0 then error('set') end
+		local x=game.add_var('x',-1)
+		if x~=fx(2) or game.var('x')~=x then error('add') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	assert rules.variable(m.g,"x")==num.of(2)
+}
+
+test "twin map data copies sparse nested keys with no ECS side effects" {
+	let m=_match()?
+	let t=rule_scripts.data(m.g,m.placed[0])
+	let nested=tables.group(t,"nested")
+	tables.put_at(nested,-2,tables.Text("n"))
+	tables.put_at(nested,1,tables.Whole(6))
+	tables.put_at(nested,8,tables.Number(num.one()))
+	tables.set_flag(t,"off",false)
+	let before=run.checksum(m.run)
+	let h=_hook(@"function tick(s)
+		local e=game.units()[1]
+		local d=game.data(e)
+		local n=d.nested
+		if n[-2]~='n' or n[1]~=6 or n[8]~=fx(1) or d.off~=false or not game.has_data(e,'off') then error('values') end
+		n[1]=0
+		if game.data(e).nested[1]~=6 or game.data(nil)~=nil or game.has_data(nil,'off') then error('copy') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	assert run.checksum(m.run)==before
+}
+
+test "twin map rejects malformed names and coordinates" {
+	let m=_match()?
+	for expr in ["game.type_info(nil)","game.area(0)","game.passable(false,1)","game.level(1)","game.height()",
+		"game.var(true)","game.set_var('x',nil)","game.add_var(0,1)","game.has_data(nil,false)"] {
+		let h=_hook("function tick(s) "+expr+" end")?
+		twin.tick(h,m.g)
+		assert h.errors==1
+	}
+}
+
+test "twin map iterates a live data copy and stops at the first missing numeric key" {
+	let m=_match()?
+	let t=rule_scripts.data(m.g,m.placed[0])
+	tables.put_at(t,1,tables.Whole(1))
+	tables.put_at(t,2,tables.Whole(2))
+	tables.put_at(t,3,tables.Whole(3))
+	let h=_hook(@"function tick(s)
+		local d=game.data(game.units()[1])
+		for i,v in ipairs(d) do
+			s.v.last=v
+			if i==1 then d[2]=nil end
+		end
+		if d[3]~=3 then error('sparse') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	assert h.fields["last"]==1
+	assert tables.as_whole(tables.of(t,2),0)==2
+}

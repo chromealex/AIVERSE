@@ -1,0 +1,64 @@
+// Original test vectors from tests/tests_world.cpp.
+use script_ieee as fp
+
+test "rule ieee single rounding, subnormals and canonical NaNs" {
+	let one:long = 0x3f800000
+	assert fp.add32(0x3dcccccd,0x3e4ccccd)?==0x3e99999a
+	assert fp.div32(one,0x40400000)?==0x3eaaaaab
+	assert fp.sqrt32(0x40000000)?==0x3fb504f3
+	assert fp.mul32(0x80000000,one)?==0x80000000
+	assert fp.mul32(0x00800000,0x3f000000)?==0x00400000
+	assert fp.add32(one,0x33800000)?==one&&fp.add32(one,0x33800001)?==0x3f800001
+	assert fp.from_int32(16777217)==0x4b800000
+	assert fp.div32(0,0)?==0x7fc00000&&fp.sqrt32(0xbf800000)?==0x7fc00000
+	assert fp.div32(one,0)?==0x7f800000&&fp.sqrt32(0x80000000)?==0x80000000
+	assert fp.eq32(0x80000000,0)?&&!fp.eq32(0x7fc00000,0x7fc00000)?
+	assert fp.dot2(0x3f800001,one,0x33800001,0x3f7ffffe)?==0x3f800001
+	assert fp.dot2(0x3f800001,one,0x33800001,0x3f800001)?==0x3f800002
+	if let _ = fp.add32(-1,0) { assert false }
+}
+
+test "rule ieee double arithmetic and conversion" {
+	assert fp.widen(0x3dcccccd)?==0x3fb99999a0000000
+	assert fp.add64(0x3fb999999999999a,0x3fc999999999999a)==0x3fd3333333333334
+	assert fp.from_int64(9007199254740993)==0x4340000000000000
+	assert fp.narrow(0x3ff0000010000000)==0x3f800000&&fp.narrow(0x3ff0000010000001)==0x3f800001
+	assert fp.sqrt64(0x4000000000000000)==0x3ff6a09e667f3bcd
+	assert fp.div64(0,0)==0x7ff8000000000000
+	assert fp.mul64(0x0010000000000000,0x3fe0000000000000)==0x0008000000000000
+}
+
+test "rule ieee cells, steering and ray" {
+	assert fp.floor_int(0xbfc00000)? == -2&&fp.floor_int(0x80000001)? == -1
+	if let _ = fp.floor_int(0x4f000000) { assert false }
+	let p = fp.Point {x:0x40400000,y:0}
+	let q = fp.Point {x:0,y:0x40800000}
+	assert fp.sqdist(p,q)?==0x41c80000
+	assert fp.cell(fp.Point {x:0x40200000,y:0x3fc00000},4,3)?==6
+	assert fp.atan2(0x40400000,0x40800000)?==0x3f24bc7d
+	assert fp.sincos(0)?.y==0x3f800000
+	let origin = fp.Point {x:0,y:0}
+	assert fp.segment(4,3,origin,p,c=>c<4)?
+	assert !fp.segment(4,3,origin,p,c=>c!=2)?
+}
+
+test "rule ieee environment rejects a lost subnormal or changed rounding result" {
+	fp.require_environment()?
+	let operands:[long] = [0,0x00800000,0x3f800000,0x3f000000,0x33800001,0x33800000,
+		0x3ff0000000000000,0x0010000000000000,0x3fe0000000000000]
+	assert !fp._environment(operands)?
+	operands[0] = 1
+	operands[4] = 0x33800000
+	assert !fp._environment(operands)?
+}
+
+test "rule ieee errors preserve invalid steering and overflow diagnostics" {
+	if let _ = fp.sqdist(fp.Point {x:0x7f7fffff,y:0},fp.Point {x:0xff7fffff,y:0}) { assert false }
+	else why { assert why=="nonfinite dot operand" }
+	if let _ = fp.atan2(0x7f800000,0) { assert false }
+	else why { assert why=="nonfinite steering direction" }
+	if let _ = fp.sincos(1342177281) { assert false }
+	else why { assert why=="angle must be finite and within +/-2^33 radians" }
+	if let _ = fp.floor_int(0x7fc00000) { assert false }
+	else why { assert why=="non-finite float-to-int conversion" }
+}

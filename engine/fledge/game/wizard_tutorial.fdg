@@ -1,0 +1,379 @@
+// tools/wizard/kit/scripts/wizard/tutorial.lua. Keep every mutable value in
+// the script table shared with the panel, including retries across restores.
+use game_data as data
+use data_fields as fields
+use game/game
+use game/game_core as core
+use game/game_data as kinds
+use game/gameplay_actions as actions
+use game/command
+use game/components as c
+use game/num
+use game/pools
+use game/vec
+use game/rule_api as api
+use game/rule_scripts as rs
+use game/script_command_names as names
+use game/script_players as players
+use game/tables as t
+
+fn _word(x:data.Node,k:str)->str = data.text_in(x,k,"")
+fn _yes(x:data.Node,k:str)->bool = fields.flag_in(x,k,false)
+fn _count(x:data.Node,k:str,other:long)->long {
+	if let n=fields.whole_in(x,k,other){return n}else{return -1}
+}
+fn _list(n:data.Node)->bool = n.kind==data.LIST||n.kind==data.OBJECT&&len(n.names)==0
+fn _names(n:data.Node)->bool {
+	if n.kind==data.TEXT {return n.text!=""}
+	if !_list(n)||len(n.items)==0{return false}
+	for x in n.items {if x.kind!=data.TEXT||x.text=="" {return false}}
+	return true
+}
+fn _commands(n:data.Node)->bool {
+	if !_list(n){return false}
+	for x in n.items {if x.kind!=data.TEXT||names.code(x.text)<0{return false}}
+	return true
+}
+fn valid(cfg:data.Node)->bool {
+	for k in cfg.names {
+		if k=="skippable"||k=="win_at_end"||k=="dim" {
+			if data.member(cfg,k).kind!=data.TRUTH{return false}
+		}else if k!="player"&&k!="mode"&&k!="always"&&k!="steps"{return false}
+	}
+	let steps=data.member(cfg,"steps")
+	let p=_count(cfg,"player",1)
+	if cfg.kind!=data.OBJECT||steps.kind!=data.LIST||len(steps.items)==0||p<1||p>255{return false}
+	if data.has_name(cfg,"player")&&data.member(cfg,"player").kind!=data.NUMBER{return false}
+	if data.has_name(cfg,"mode")&&_word(cfg,"mode")!="hard"&&_word(cfg,"mode")!="soft"{return false}
+	if data.has_name(cfg,"always")&&!_commands(data.member(cfg,"always")){return false}
+	for s in steps.items {
+		let d=data.member(s,"done")
+		let count=_count(d,"count",1)
+		if d.kind!=data.OBJECT||count<1||count>2147483647{return false}
+		if data.has_name(d,"count")&&data.member(d,"count").kind!=data.NUMBER{return false}
+		for k in ["weaken","weaken_units"]{
+			if !data.has_name(s,k){continue}
+			let percent=_count(s,k,-1)
+			if percent<0||percent>100{return false}
+		}
+		for n in data.member(s,"give").items{if n.kind!=data.NUMBER||len(n.text)>12{return false}}
+		if !_yes(d,"next")&&_word(d,"event")==""&&!_names(data.member(d,"command")){return false}
+		if data.has_name(s,"allow")&&!_commands(data.member(s,"allow")){return false}
+		for k in ["focus","give","auto"] {if data.has_name(s,k)&&data.member(s,k).kind!=data.OBJECT{return false}}
+		if data.has_name(s,"auto")&&names.code(_word(data.member(s,"auto"),"type"))<0{return false}
+	}
+	return true
+}
+
+fn _player(cfg:data.Node)->int = int(_count(cfg,"player",1))
+fn _state(g:game.Game)->t.Table = t.group(rs.state(g),"wiz_tut")
+fn _active(g:game.Game)->bool = t.holds(rs.state(g),"wiz_tut")&&!t.flag(_state(g),"over")
+fn _step(cfg:data.Node,b:t.Table)->data.Node {
+	let i=t.whole(b,"i")
+	let steps=data.member(cfg,"steps").items
+	return i<1||i>len(steps)?data.nothing():steps[int(i)-1]
+}
+fn _matches(want:data.Node,key:str)->bool {
+	if want.kind==data.NOTHING{return true}
+	if want.kind==data.TEXT{return want.text==key}
+	for x in want.items {if x.text==key{return true}}
+	return false
+}
+fn _enemy(g:game.Game,p:int)->int {
+	for e in players.players(g){if e.slot!=p&&e.alive&&core.hostile(g,p,e.slot){return e.slot}}
+	return -1
+}
+fn _owner(g:game.Game,p:int,want:data.Node,slot:int)->bool {
+	if want.kind==data.NOTHING||want.text=="me"{return slot==p}
+	if want.text=="enemy"{return slot>0&&slot!=p&&core.hostile(g,p,slot)}
+	if want.text=="neutral"{return slot==0}
+	if want.kind==data.NUMBER {if let n=fields.whole(want,-1){return slot==n}else{return false}}
+	return want.text=="any"
+}
+fn _base(g:game.Game,p:int,first:bool)->pools.Entity {
+	let f=api.of_owner(p)
+	f.kind=api.Kind.Buildings
+	f.limit=1
+	let buildings=api.units(g,f)
+	if len(buildings)>0{return buildings[0]}
+	if first{
+		f.kind=api.Kind.Both
+		let all=api.units(g,f)
+		if len(all)>0{return all[0]}
+	}
+	return pools.nobody()
+}
+fn _point(g:game.Game,e:pools.Entity)->vec.V3 {
+	var v=vec.new_v3()
+	if api.alive(g,e){let pos=api.place(g,e)
+		v.x=pos.x
+		v.z=pos.z}
+	return v
+}
+fn _many(n:data.Node)->[data.Node] = _list(n)?n.items:[n]
+
+fn _nearest(g:game.Game,p:int,f:data.Node,center:vec.V3,focus:bool)->pools.Entity {
+	let want=data.member(f,"owner")
+	let q=api.any_unit()
+	q.owner=want.kind==data.NOTHING||want.text=="me"?p:want.text=="neutral"?0:want.text=="enemy"?_enemy(g,p):-1
+	let kind=_word(f,"kind")
+	q.kind=kind=="structure"?api.Kind.Buildings:kind=="unit"?api.Kind.Units:api.Kind.Both
+	q.radius=num.of(100000)
+	q.nearest_first=true
+	q.center=center
+	q.limit=focus?4:1
+	var best=pools.nobody()
+	var dist=num.zero()
+	for ty in _many(data.member(f,"type")){
+		if ty.kind==data.TEXT{
+			q.type_=kinds.find_type(core.rules(g),ty.text)
+			if q.type_<0{continue}
+		}
+		for e in api.units(g,q){
+			if focus&&(!_owner(g,p,want,api.owner(g,e))||_yes(f,"idle")&&!api.idle(g,e)){continue}
+			let pos=api.place(g,e)
+			let dx=pos.x-center.x
+			let dz=pos.z-center.z
+			let d=dx*dx+dz*dz
+			if best.index==pools.NONE||d<dist {best=e
+				dist=d}
+			break
+		}
+	}
+	return best
+}
+fn _refresh(g:game.Game,p:int,s:data.Node,b:t.Table){
+	var e=t.holds(b,"focus")?t.unit(b,"focus"):pools.nobody()
+	if !api.alive(g,e)||_yes(s,"refocus"){
+		let f=data.member(s,"focus")
+		e=pools.nobody()
+		if f.kind==data.OBJECT{
+			let center=_point(g,_base(g,p,true))
+			e=_nearest(g,p,f,center,true)
+			if e.index==pools.NONE&&_word(f,"kind")=="structure"&&_word(f,"owner")=="enemy"{
+				let fallback=data.new_object()
+				data.put(fallback,"owner",data.text_of("enemy"))
+				data.put(fallback,"kind",data.text_of("structure"))
+				e=_nearest(g,p,fallback,center,true)
+				if e.index==pools.NONE {data.put(fallback,"kind",data.text_of(""))
+					e=_nearest(g,p,fallback,center,true)}
+				t.set_flag(b,"no_target",true)
+			}
+		}
+	}
+	if e.index==pools.NONE {for k in ["focus","x","z"]{t.put(b,k,t.Nothing)}
+		return}
+	let pos=api.place(g,e)
+	t.set_unit(b,"focus",e)
+	t.set_number(b,"x",pos.x)
+	t.set_number(b,"z",pos.z)
+}
+fn _weaken(g:game.Game,enemy:int,kind:api.Kind,percent:long,cap:bool){
+	let f=api.of_owner(enemy)
+	f.kind=kind
+	for e in api.units(g,f){
+		let hp=pools.get(g.unit,e).hp
+		// Script.cpp fxIdiv floors the quotient before subtracting.
+		let amount=num.of(num.floored(num.part(num.times(cap?core.stat(g,e,kinds.Stat.MaxHp):hp,percent),100)))
+		api.set_hp(g,e,num.most(num.one(),cap?num.least(hp,amount):hp-amount))
+	}
+}
+fn _enter(g:game.Game,cfg:data.Node,i:long){
+	let b=_state(g)
+	let p=_player(cfg)
+	t.set_whole(b,"i",i)
+	t.set_whole(b,"n",0)
+	for k in ["focus","auto_at","auto_n","no_target"]{t.put(b,k,t.Nothing)}
+	let s=_step(cfg,b)
+	if s.kind==data.NOTHING{
+		t.set_flag(b,"over",true)
+		actions.set_var(g,"wiz_tutorial_done",num.one())
+		if fields.flag_in(cfg,"win_at_end",true){actions.declare_victory(g,p)}
+		return
+	}
+	t.set_whole(b,"need",_count(data.member(s,"done"),"count",1))
+	t.set_whole(b,"started",g.tick)
+	let give=data.member(s,"give")
+	for j in 0..len(give.names){
+		let id=kinds.find_resource(core.rules(g),give.names[j])
+		if id<0{rs.mistake(g,"unknown resource "+give.names[j])
+			continue}
+		if let n=fields.number(give.items[j],num.zero()){
+			let have=api.stock(g,p,id)
+			if have<n{core.add_resource(g,p,id,n-have)}
+		}else{rs.mistake(g,"invalid gift")}
+	}
+	if _yes(s,"free"){t.set_flag(b,"free",true)}
+	let enemy=_enemy(g,p)
+	if enemy>=0{
+		if data.has_name(s,"weaken"){_weaken(g,enemy,api.Kind.Buildings,_count(s,"weaken",0),false)}
+		if data.has_name(s,"weaken_units"){_weaken(g,enemy,api.Kind.Units,_count(s,"weaken_units",0),false)}
+	}
+	actions.set_var(g,"wiz_tutorial_step",num.of(i))
+	_refresh(g,p,s,b)
+	if enemy>=0&&t.flag(b,"no_target")&&data.has_name(s,"weaken_units"){_weaken(g,enemy,api.Kind.Units,15,true)}
+}
+fn _progress(g:game.Game,cfg:data.Node,n:long){
+	let b=_state(g)
+	t.add_whole(b,"n",n)
+	if t.whole(b,"n")>=t.whole(b,"need"){_enter(g,cfg,t.whole(b,"i")+1)}
+}
+fn _hear(g:game.Game,cfg:data.Node,e:rs.Event){
+	if !_active(g){return}
+	let b=_state(g)
+	let d=data.member(_step(cfg,b),"done")
+	let p=_player(cfg)
+	if _word(d,"event")!=e.name||!_owner(g,p,data.member(d,"owner"),e.owner){return}
+	let k=e.type_
+	let unit=k==c.EV_SPAWNED||k==c.EV_DIED||k==c.EV_TRAIN_STARTED||k==c.EV_TRAIN_DONE||k==c.EV_BUILD_PLACED||k==c.EV_BUILD_DONE||k==c.EV_UPGRADED||k==c.EV_READY_TO_PLACE||k==c.EV_INFECTED
+	if !_matches(data.member(d,"type"),unit?e.kind:"")&&!(_yes(d,"anyIfNone")&&t.flag(b,"no_target")){return}
+	if data.has_name(d,"resource")&&_word(d,"resource")!=e.resource{return}
+	if data.has_name(d,"from")&&!_owner(g,p,data.member(d,"from"),k==c.EV_CAPTURED?e.other_owner:-1){return}
+	_progress(g,cfg,1)
+}
+fn _order(g:game.Game,cfg:data.Node,o:rs.Order)->bool {
+	if o.player!=_player(cfg)||!_active(g){return false}
+	let b=_state(g)
+	if o.id=="wiz_tut_off"{for k in ["free","over","off"]{t.set_flag(b,k,true)}
+		return true}
+	if o.id=="wiz_tut_skip"{
+		if !fields.flag_in(cfg,"skippable",true){return false}
+		t.set_flag(b,"free",true)
+		t.set_flag(b,"skipped",true)
+		_enter(g,cfg,long(len(data.member(cfg,"steps").items))+1)
+		return true
+	}
+	if !_yes(data.member(_step(cfg,b),"done"),"next"){return false}
+	_progress(g,cfg,t.whole(b,"need"))
+	return true
+}
+fn _allowed(g:game.Game,cfg,s:data.Node,b:t.Table,key:str,param:long)->bool {
+	let always=data.member(cfg,"always")
+	if always.kind==data.NOTHING?(key=="stop"||key=="cancel"||key=="hold"):_matches(always,key){return true}
+	if t.holds(b,"auto_pass"){
+		let pass=t.group(b,"auto_pass")
+		if g.tick-t.whole(pass,"tick")<=2&&(key=="place"||key==t.text(pass,"type")){return true}
+	}
+	if !data.has_name(s,"allow")||!_matches(data.member(s,"allow"),key){return false}
+	if key!="train"&&key!="build"&&key!="place"&&key!="upgrade"{return true}
+	let types=core.rules(g).types
+	return param<0||param>=len(types)||_matches(data.member(s,"param"),types[int(param)].id)
+}
+fn _gate(g:game.Game,cfg:data.Node,cmd:command.Command,prev:(fn(game.Game,command.Command)->str?)?)->str? {
+	if _active(g){
+		let b=_state(g)
+		let p=_player(cfg)
+		if cmd.player==p{
+			let s=_step(cfg,b)
+			let key=names.name(cmd.type_)
+			let ok=_allowed(g,cfg,s,b,key,cmd.param)
+			if !ok&&_word(cfg,"mode")!="soft"{return ""}
+			let want=data.member(data.member(s,"done"),"command")
+			if ok&&want.kind!=data.NOTHING&&_matches(want,key){_progress(g,cfg,1)}
+		}else if !t.flag(b,"free")&&core.hostile(g,p,cmd.player){return ""}
+	}
+	if let f=prev{return f(g,cmd)}
+	return none
+}
+fn _param(g:game.Game,a:data.Node,key:str)->long! {
+	let n=data.member(a,"param")
+	if n.kind!=data.TEXT{return fields.whole(n,0)?}
+	let r=core.rules(g)
+	if key=="stance"||key=="formation"{
+		let labels=key=="stance"?["aggressive","defensive","hold","passive"]:["line","box","wedge","loose"]
+		for i in 0..len(labels){if labels[i]==n.text{return long(i)}}
+		if key=="formation"&&n.text=="none"{return -1}
+	}else{
+		let index=key=="research"?kinds.find_tech(r,n.text):key=="player_ability"?kinds.find_player_ability(r,n.text):kinds.find_type(r,n.text)
+		if index>=0{return long(index)}
+	}
+	fail("command: unknown '"+n.text+"'")
+}
+
+fn _play(g:game.Game,cfg,s:data.Node,b:t.Table){
+	if _yes(data.member(s,"done"),"next"){_progress(g,cfg,t.whole(b,"need"))
+		return}
+	let a=data.member(s,"auto")
+	if a.kind!=data.OBJECT{return}
+	let near=data.has_name(a,"near")
+	if t.holds(b,"auto_at")&&g.tick-t.whole(b,"auto_at")<(near?6:15)*g.tick_rate{return}
+	t.set_whole(b,"auto_at",g.tick)
+	t.add_whole(b,"auto_n",1)
+	let attempt=t.whole(b,"auto_n")
+	let p=_player(cfg)
+	let units:[pools.Entity]=[]
+	if data.has_name(a,"units"){
+		for ty in _many(data.member(a,"units")){
+			let f=api.of_owner(p)
+			f.type_=kinds.find_type(core.rules(g),ty.text)
+			if f.type_>=0{for e in api.units(g,f){push(units,e)}}
+		}
+	}else if t.holds(b,"focus"){push(units,t.unit(b,"focus"))}
+	if attempt>1&&!any(units,e=>api.idle(g,e)){return}
+	let bare=_yes(a,"bare")
+	if len(units)==0&&!bare{return}
+	let first=len(units)>0?units[0]:pools.nobody()
+	let aim=data.member(a,"target")
+	var target=pools.nobody()
+	var point=vec.new_v3()
+	var at=false
+	if aim.kind==data.OBJECT{
+		let center=_point(g,first)
+		target=_nearest(g,p,aim,center,false)
+		if target.index==pools.NONE&&data.has_name(aim,"kind"){
+			let fallback=data.new_object()
+			data.put(fallback,"owner",data.member(aim,"owner"))
+			target=_nearest(g,p,fallback,center,false)
+		}
+		at=target.index!=pools.NONE
+		point=_point(g,target)
+	}else if near{
+		let base=_base(g,p,false)
+		point=_point(g,base.index==pools.NONE?first:base)
+		let dx=[6,-6,6,-6,9,0,-9,0,8,-8]
+		let dz=[6,6,-6,-6,0,9,0,-9,8,-8]
+		let j=int(attempt%10)
+		point.x=point.x+num.of(long(dx[j]))
+		point.z=point.z+num.of(long(dz[j]))
+		at=true
+	}
+	let key=_word(a,"type")
+	let pass=t.table()
+	t.set_whole(pass,"tick",g.tick)
+	t.set_text(pass,"type",key)
+	t.put(b,"auto_pass",t.Group(pass))
+	if at||bare{
+		if let param=_param(g,a,key){
+			api.command_by(g,p,names.code(key),units,point,target,param)
+		}else{rs.mistake(g,"invalid tutorial parameter")}
+	}
+	if at&&_yes(a,"place"){api.command_by(g,p,c.CMD_PLACE,units,point,pools.nobody(),0)}
+}
+fn _tick(g:game.Game,cfg:data.Node){
+	if !_active(g){return}
+	let b=_state(g)
+	let s=_step(cfg,b)
+	_refresh(g,_player(cfg),s,b)
+	if api.variable(g,"wiz_tutorial_auto")>num.zero(){_play(g,cfg,s,b)}
+}
+fn _start(g:game.Game,cfg:data.Node){
+	let b=t.table()
+	t.put(rs.state(g),"wiz_tut",t.Group(b))
+	t.set_whole(b,"need",1)
+	_enter(g,cfg,1)
+}
+fn register(s:rs.Scripts,cfg:data.Node){
+	let seen:[str]=[]
+	for step in data.member(cfg,"steps").items{
+		let name=_word(data.member(step,"done"),"event")
+		if name!=""&&!any(seen,x=>x==name){
+			push(seen,name)
+			rs.on(s,name,(g,e)=>_hear(g,cfg,e))
+		}
+	}
+	rs.on_order(s,"wiz_tutorial_command",(g,o)=>_order(g,cfg,o))
+	let prev=s.may_order
+	rs.before_command(s,(g,cmd)=>_gate(g,cfg,cmd,prev))
+	rs.on(s,"start",(g,e)=>_start(g,cfg))
+	rs.every(s,num.one(),(g,e)=>_tick(g,cfg))
+}

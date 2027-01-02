@@ -1,47 +1,25 @@
+// Localize.cpp. Presentation only. Pass a display copy of the rules.
+// GPU-TWIN and SIMD exempt for string table lookups.
 use game/game_data
-use game/localization
-use game/outside
+use game_texts as texts
+use string_table
 
-fn localize2(name: [str], key: str, loc: localization.Localization) {
-	if len(name[0])>1&&int(name[0][0])=='@' {
-		name[0] = outside.localization_text(loc, name[0], localization.new_args())
-	} else {
-		name[0] = outside.localization_tr_or(loc, key, name[0], localization.new_args())
-	}
+fn _name(loc:texts.Texts,key,name:str) -> str {
+	let args = texts.no_values()
+	if len(name)>1&&name[0]=='@' { return texts.data_text(loc,name,args) }
+	return texts.say_or(loc,key,name,args)
 }
 
-fn localized_player_name(loc: localization.Localization, map_file: str, index: int, data_name: str) -> str {
-	let key = "map."+outside.source_strings_map_stem(map_file)+".player."+str(index+1)
-	if len(data_name)>1&&int(data_name[0])=='@' {
-		return outside.localization_text(loc, data_name, localization.new_args())
-	}
-	return outside.localization_tr_or(loc, key, data_name, localization.new_args())
+fn localized_player_name(loc:texts.Texts,map_file:str,index:int,data_name:str) -> str {
+	return _name(loc,"map."+string_table.map_stem(map_file)+".player."+str(index+1),data_name)
 }
 
-fn localize_rules(rules: game_data.Rules, loc: localization.Localization) {
-	for r in rules.resources {
-		let at_name = [r.name]
-		localize2(at_name, "resource."+r.id, loc)
-		r.name = at_name[0]
-	}
+fn localize_rules(rules:game_data.Rules,loc:texts.Texts) {
+	for r in rules.resources { r.name = _name(loc,"resource."+r.id,r.name) }
 	for t in rules.types {
-		let at_name = [t.name]
-		localize2(at_name, "type."+t.id, loc)
-		t.name = at_name[0]
-		for a in t.abilities {
-			let at_name2 = [a.name]
-			localize2(at_name2, "ability."+a.id, loc)
-			a.name = at_name2[0]
-		}
+		t.name = _name(loc,"type."+t.id,t.name)
+		for a in t.abilities { a.name = _name(loc,"ability."+a.id,a.name) }
 	}
-	for t in rules.techs {
-		let at_name = [t.name]
-		localize2(at_name, "tech."+t.id, loc)
-		t.name = at_name[0]
-	}
-	for f in rules.factions {
-		let at_name = [f.name]
-		localize2(at_name, "faction."+f.id, loc)
-		f.name = at_name[0]
-	}
+	for t in rules.techs { t.name = _name(loc,"tech."+t.id,t.name) }
+	for f in rules.factions { f.name = _name(loc,"faction."+f.id,f.name) }
 }

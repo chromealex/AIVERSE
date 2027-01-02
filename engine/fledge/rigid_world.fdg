@@ -1,0 +1,236 @@
+// A world of rigid bodies whose bodies are all there from the start (engine/physics/World.h): made from a file, saved whole, with contacts, joints and who
+// sleeps, and put back. For a host that has the say, not for steps that several computers take together. A save is trusted: never take one from the network.
+// GPU-TWIN: exempt: a world lives on the processor.
+use archive
+use body_rules as rules
+use body_scene_file as file
+use box3d/bodies
+use box3d/defs
+use box3d/hulls
+use box3d/recordings
+use box3d/replays
+use box3d/shapes
+use box3d/types
+use box3d/worlds
+use game_data as data
+use game_rows as doc
+use gpu
+use hashes
+use json_tree as jt
+use rigid_files
+use rigid_scene as scenes
+
+const _MAGIC: long = 0x50425641
+const _VERSION = 2 // 1 had the bytes of the library in C
+const _LARGEST = 67108864
+const _KIND = "box3d.fdg:5d6364d7:float"
+
+struct Thing {
+	id, shape: str
+	body: types.BodyId
+	form: types.ShapeId
+	size: vec3 // a box: all of it; a ball or a capsule: radius, half its height
+	color: vec3
+	free: bool
+}
+
+struct Tied {
+	of: scenes.SolidJoint
+	a, b: int // of `things`
+}
+
+struct Rigid {
+	world: types.World
+	tick: long
+	rate, steps: int
+	things: [Thing]
+	ties: [Tied]
+	made_of: str
+}
+
+// `fixed`: numbers of the file are read as those of a simulation with fixed point.
+fn open(scene: jt.Tree, fixed: bool) -> Rigid! {
+	let text = jt.write(scene)
+	let p = file.Paper { d: doc.read(data.bytes_of(text))?, strict: true, fixed }
+	let r = file.rules(p)?
+	let def = worlds.default_world_def()
+	def.worker_count = 1
+	def.gravity = rigid_files.vectors(r.gravity)[0]
+	let w = Rigid { world: worlds.create_world(def), tick: 0, rate: r.rate, steps: r.steps, things: [], ties: [], made_of: text }
+	for b in file.bodies(p, [], r.most, false)? { push(w.things, _thing(w.world, b)?) }
+	let held = file.held(p)?
+	let ends: [rigid_files.Ends] = []
+	let pairs: [int] = []
+	for i in 0..len(held)/2 {
+		let a = place_of(w, held[2*i])
+		let b = place_of(w, held[2*i+1])
+		if a<0||b<0||a==b { break }
+		push(ends, rigid_files.Ends { a: w.things[a].body, b: w.things[b].body })
+		push(pairs, a)
+		push(pairs, b)
+	}
+	let rows = file.joints(p, rigid_files.poses(w.world, ends))?
+	for i in 0..len(rows)/file.JOINT {
+		let j = rows[i*file.JOINT..(i+1)*file.JOINT]
+		let of = rigid_files.joint_of(j)
+		if !worlds.joint_is_valid(w.world, rigid_files.join_two(w.world, j, ends[i])) { fail("physics: invalid "+of.kind+" joint") }
+		push(w.ties, Tied { of, a: pairs[2*i], b: pairs[2*i+1] })
+	}
+	if 2*len(ends)!=len(held) { fail("physics: invalid joint bodies") }
+	return w
+}
+
+fn _vec(v: [f32]) -> vec3 = vec3(v[0], v[1], v[2])
+
+fn _thing(world: types.World, b: file.Body) -> Thing! {
+	let d = defs.default_body_def()
+	d.type = b.motion==file.STILL ? types.STATIC_BODY : b.motion==file.MOVED ? types.DYNAMIC_BODY : types.KINEMATIC_BODY
+	d.position = _vec(b.place)
+	d.linear_velocity = _vec(b.speed)
+	d.angular_velocity = _vec(b.spin)
+	d.linear_damping = b.slows
+	d.angular_damping = b.turns_slower
+	d.enable_sleep = b.sleeps
+	d.is_bullet = b.bullet
+	d.rotation = rigid_files.turn_of(b)
+	let id = bodies.create_body(world, d)
+	if !worlds.body_is_valid(world, id) { fail("physics: body creation failed") }
+	let s = defs.default_shape_def()
+	s.density = b.density
+	s.base_material.friction = b.friction
+	s.base_material.restitution = b.bounce
+	s.is_sensor = b.sensor
+	s.enable_sensor_events = true
+	s.enable_contact_events = true
+	s.filter.group_index = b.group
+	let half: f32 = b.shape==file.BALL ? 0.0 : b.half
+	let size = b.shape==file.BOX ? _vec(b.size) : vec3(b.radius, half, 0.0)
+	var form = types.new_shape_id()
+	if b.shape==file.BOX {
+		form = shapes.create_hull_shape(world, id, s, hulls.make_box_hull(size.x/2.0, size.y/2.0, size.z/2.0))
+	} else if b.shape==file.BALL {
+		form = shapes.create_sphere_shape(world, id, s, types.Sphere { center: vec3(0.0, 0.0, 0.0), radius: b.radius })
+	} else {
+		form = shapes.create_capsule_shape(world, id, s, types.Capsule { center1: vec3(0.0, -b.half, 0.0), center2: vec3(0.0, b.half, 0.0), radius: b.radius })
+	}
+	if !worlds.shape_is_valid(world, form) { fail("physics: shape creation failed") }
+	return Thing { id: b.id, shape: b.form, body: id, form, size, color: _vec(b.color), free: b.motion==file.MOVED }
+}
+
+// Where the body is in `things`, or -1.
+fn place_of(w: Rigid, id: str) -> int {
+	for i in 0..len(w.things) {
+		if w.things[i].id==id { return i }
+	}
+	return -1
+}
+
+fn step(w: Rigid) {
+	worlds.world_step(w.world, 1.0/f32(w.rate), w.steps)
+	w.tick++
+}
+
+fn hit(w: Rigid, id: str, impulse: vec3) -> bool {
+	let i = place_of(w, id)
+	if i<0||!w.things[i].free||!rules.within(impulse, 1000000.0) { return false }
+	bodies.body_apply_linear_impulse_to_center(w.world, w.things[i].body, impulse, true)
+	return true
+}
+
+// What the joint shows now; the scene file takes it back as `value`.
+fn joint_value(w: Rigid, i: int) -> f32 {
+	if i<0||i>=len(w.ties) { return 0.0 }
+	let t = w.ties[i]
+	return rigid_files.shown(w.world, t.of, w.things[t.a].body, w.things[t.b].body)
+}
+
+fn _wide(h: u64, v: long) -> u64 = hashes.fnv64_word(h, u64(v), 8)
+
+// As the C++ hashes a text: how long it is, then its bytes.
+fn _text(h: u64, s: str) -> u64 = hashes.fnv64_bytes(hashes.fnv64_word(h, u64(len(s)), 4), data.bytes_of(s))
+
+// Where all bodies are and how they move, to look for the first tick that differs. Not all of the state.
+fn trail(w: Rigid) -> u64 {
+	var h = _wide(hashes.FNV64, w.tick)
+	for t in w.things {
+		h = _text(h, t.id)
+		let at = bodies.body_get_transform(w.world, t.body)
+		let v = bodies.body_get_linear_velocity(w.world, t.body)
+		let s = bodies.body_get_angular_velocity(w.world, t.body)
+		for x in [at.p.x, at.p.y, at.p.z, at.q.v.x, at.q.v.y, at.q.v.z, at.q.s, v.x, v.y, v.z, s.x, s.y, s.z] { h = hashes.fnv64_word(h, u64(gpu.bits(x)), 4) }
+		h = hashes.fnv64_word(h, bodies.body_is_awake(w.world, t.body) ? 1 : 0, 4)
+	}
+	return h
+}
+
+struct _Saved {
+	tag, made_of: str
+	tick: long
+	bytes: [u8]
+}
+
+fn _go(a: archive.Archive, s: _Saved) -> bool {
+	let magic = archive.wide(a, _MAGIC, 4)
+	let version = archive.signed(a, _VERSION, 4)
+	s.tag = archive.text(a, s.tag)
+	s.made_of = archive.text(a, s.made_of)
+	s.tick = archive.wide(a, s.tick, 8)
+	let n = archive.count(a, len(s.bytes), 1)
+	if a.writing {
+		for b in s.bytes { push(a.data, b) }
+	} else if a.ok {
+		s.bytes = a.data[a.at..a.at+n]
+		a.at += n
+	}
+	return a.ok&&magic==_MAGIC&&version==_VERSION
+}
+
+fn _sum(s: _Saved) -> long {
+	let h = hashes.fnv64_word(_wide(_text(_text(hashes.FNV64, s.tag), s.made_of), s.tick), u64(len(s.bytes)), 4)
+	return unchecked(long(hashes.fnv64_bytes(h, s.bytes)))
+}
+
+fn save(w: Rigid) -> [u8] {
+	let r = recordings.create_recording()
+	worlds.world_start_recording(w.world, r)
+	worlds.world_stop_recording(w.world)
+	let s = _Saved { tag: _KIND, made_of: w.made_of, tick: w.tick, bytes: recordings.recording_get_data(r) }
+	let a = archive.writer()
+	_go(a, s)
+	archive.wide(a, _sum(s), 8)
+	return a.data
+}
+
+// After an error the world is as it was.
+fn restore(w: Rigid, bytes: [u8]) -> ! {
+	if len(bytes)>_LARGEST { fail("physics snapshot too large") }
+	let a = archive.reader(bytes)
+	let s = _Saved { tag: "", made_of: "", tick: 0, bytes: [] }
+	let known = _go(a, s)
+	let sum = archive.wide(a, 0, 8)
+	if !known||!a.ok||archive.left(a)>0||s.tag!=_KIND||s.made_of!=w.made_of { fail("incompatible physics snapshot") }
+	if sum!=_sum(s)||len(s.bytes)==0 { fail("corrupt physics snapshot") }
+	if let p = replays.create_player(s.bytes, 1) {
+		if replays.player_get_body_count(p)!=len(w.things) { fail("physics body manifest changed") }
+		let world = replays.player_get_world(p)
+		let ids: [types.BodyId] = []
+		let forms: [types.ShapeId] = []
+		for i in 0..len(w.things) {
+			let id = replays.player_get_body_id(p, i)
+			if !worlds.body_is_valid(world, id)||bodies.body_get_shape_count(world, id)!=1 { fail("invalid restored body or shape count") }
+			let form = [types.new_shape_id()]
+			bodies.body_get_shapes(world, id, form, 1)
+			if !worlds.shape_is_valid(world, form[0]) { fail("invalid restored body or shape count") }
+			push(ids, id)
+			push(forms, form[0])
+		}
+		w.world = world
+		w.tick = s.tick
+		for i in 0..len(ids) {
+			w.things[i].body = ids[i]
+			w.things[i].form = forms[i]
+		}
+	} else {
+		fail("Box3D rejected physics snapshot")
+	}
+}

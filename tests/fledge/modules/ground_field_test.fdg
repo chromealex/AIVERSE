@@ -1,0 +1,130 @@
+// The paired digests in tests/fledge/soft_ground.cpp were recorded before the solver moved.
+use archive
+use encoding
+use hashes
+use game/num
+use game/pairs
+use ground_world as world
+use soft_body as soft
+use soft_ground as ground
+
+fn _below(seed: [long], n: int) -> int {
+	var x = seed[0]
+	x = (x^x<<13)&0xffffffff
+	x = x^x>>17
+	x = (x^x<<5)&0xffffffff
+	seed[0] = x
+	return int(x%n)
+}
+
+fn _part(r: [long]) -> f32 = f32(_below(r, 1024))/1024.0
+fn _real(h: u64, x: f32) -> u64 = hashes.mix64(h, encoding.f32_bits(f64(x)))
+
+test "soft ground and body keep all fourteen C++ digests" {
+	let fields: [u64] = [0x59d63360996a5360, 0x5ccd32bd97768ab2, 0x8ce4524526864470, 0x95b801c30ce6122e, 0x8f5a124f548a377f, 0xa81cd0ed072cf0e9, 0xe616b7da87631c22]
+	let bodies: [u64] = [0x83a40a6dd9b81176, 0x3507041e884ac70e, 0xeab6c7c55fd6b9b1, 0xcc910875ee026f9a, 0x97f1c50792d5eb10, 0xa3a04fc7f74fff81, 0x3cc65a9befa4ba54]
+	let materials = ground.materials()
+	assert len(materials)==len(fields)
+	for k in 0..len(materials) {
+		let r: [long] = [long(k)*977+5]
+		let field = world.field(num.zero(), 61, 47, 0.06, materials[k].name, 0.6)?
+		let f = field.f
+		let config = soft.Config { x: 1.5, y: 0.8, z: 1.25, width: 0.5, height: 0.4, length: 0.75, nx: 3, ny: 4, nz: 5, sx: 0.5, sy: 0.0, sz: -0.25 }
+		let body = pairs.the(world.body(config, k%len(soft.materials())))
+		let b = body.b
+		var field_sum: u64 = 0
+		var body_sum: u64 = 0
+		for i in 0..160 {
+			if i%40==0 {
+				// The C++ fixture draws inside function arguments. Its recorded run evaluated
+				// heap right to left, unlike the sequenced initializer list for the tool.
+				let height = 2.0*_part(r)-0.75
+				let radius = 0.5+_part(r)
+				let z = _part(r)*2.8
+				let x = _part(r)*3.6
+				ground.heap(f, x, z, radius, height)
+			}
+			if i%50==49 { ground.fall(f, 0.05) }
+			let tool = ground.Tool {
+				shape: _below(r, 4), x: _part(r)*3.6, z: _part(r)*2.8, ax: _part(r)-0.5, az: _part(r)-0.5,
+				width: 0.05+_part(r)*0.4, length: 0.05+_part(r)*0.6, radius: 0.1+_part(r)*0.4, load: 100.0+9000.0*_part(r), lowest: 0.0
+			}
+			let t = ground.press(f, tool)
+			field_sum = _real(field_sum, t.height)
+			field_sum = _real(field_sum, t.sink)
+			field_sum = hashes.mix64(field_sum, u64(t.cells*2+int(t.carried)))
+			let c = soft.centre(b)
+			let p = soft.Press { shape: i/40%2, x: c.x, y: c.y+0.5-0.004*f32(i%40), z: c.z, a: 0.2, b: 0.15, c: 0.2 }
+			body_sum = _real(body_sum, world.step_body(body, f32(1.0)/60.0, f, [p]))
+			body_sum = _real(body_sum, world.weight_on_ground(body))
+			body_sum = hashes.mix64(body_sum, soft.checksum(b.points, b.speed, b.links))
+			field_sum = hashes.mix64(field_sum, u64(int(ground.step(f))))
+			field_sum = hashes.mix64(field_sum, ground.checksum(f))
+			field_sum = hashes.mix64(field_sum, u64(f.state[ground.VERSION]))
+		}
+		assert field_sum==fields[k]
+		assert body_sum==bodies[k]
+	}
+}
+
+test "direct ground creation checks size and material, tracks keep the same volume" {
+	let zero = num.zero()
+	if let _ = world.field(zero, 4097, 1, 0.1, "mud", 0.4) { assert false }
+	if let _ = world.field(zero, 1024, 1025, 0.1, "mud", 0.4) { assert false }
+	if let _ = world.field(zero, 1, 1, 0.009, "mud", 0.4) { assert false }
+	if let _ = world.field(zero, 1, 1, 1.0, "mud", 4.1) { assert false }
+	if let _ = world.field(zero, 1, 1, 1.0, "ice", 4.0) { assert false }
+	let m = world.default_field(zero)?
+	let f = m.f
+	assert f.nx==128&&f.nz==128&&f.cell==f32(0.05)&&m.material==world.material_of("snow")
+	assert !ground.inside(f, -1, 0)&&ground.at(f, 128, 0)==0&&ground.pressed(f, 0, -1)==0.0
+	let before = ground.volume(f)
+	assert before==long(ground.at(f, 0, 0))*128*128
+	let t = ground.press(f, ground.Tool { shape: 1, x: 0.525, z: 0.525, ax: 0.0, az: 1.0, width: 0.1, length: 0.28, radius: 0.3, load: 800.0, lowest: 0.0 })
+	assert t.sink>0.0&&ground.pressed(f, 10, 10)>0.0
+	assert ground.volume(f)+f.state[ground.PACKED]==before
+	assert ground.tile_version(f, 0, 0)==f.state[ground.VERSION]&&ground.tile_version(f, 1, 1)==1
+	let high = world.field(zero, 128, 65, 1.0, "soil", 4.0)?
+	assert ground.volume(high.f)>2147483647&&ground.tiles(high.f.nz)==3
+	let w = archive.writer()
+	world.io_field(w, m)
+	// Raw standalone archives from SoftGround.h and SoftBody.h, including every tile and link.
+	assert len(w.data)==131204&&hashes.fnv64_bytes(1469598103934665603, w.data)==0xdfb7c3305c98de4b
+	let r = archive.reader(w.data)
+	let loaded = world.io_field(r, high)
+	assert r.ok&&archive.left(r)==0&&loaded.material==m.material
+	assert ground.tile_version(loaded.f, 0, 0)==ground.tile_version(f, 0, 0)
+	assert ground.step(f)==ground.step(loaded.f)&&ground.checksum(f)==ground.checksum(loaded.f)
+	w.data[0] = 0
+	let bad = archive.reader(w.data)
+	world.io_field(bad, high)
+	assert !bad.ok
+}
+
+test "individual soft bodies measure the lattice and keep the next impulse across saves" {
+	let x = pairs.the(world.default_body())
+	let b = x.b
+	assert soft.point(b, soft.index(b.c, 6, 6, 6)).z==0.5
+	assert soft.extent(b).x==0.5&&soft.centre(b).y==0.25
+	assert world.body(b.c, len(soft.materials()))==none
+	assert world.step_body(x, 0.0, none, [])==0.0&&x.version==1
+	let dt = f32(1.0)/60.0
+	let initial = archive.writer()
+	world.io_body(initial, x)
+	assert len(initial.data)==24077&&hashes.fnv64_bytes(1469598103934665603, initial.data)==0x4ac084e22523caf2
+	world.step_body(x, dt, none, [soft.press()])
+	let w = archive.writer()
+	world.io_body(w, x)
+	assert len(w.data)==24077&&hashes.fnv64_bytes(1469598103934665603, w.data)==0x697a54b81cc5a329
+	let r = archive.reader(w.data)
+	let y = world.io_body(r, pairs.the(world.default_body()))
+	assert r.ok&&archive.left(r)==0&&y.version==x.version&&y.weight==x.weight
+	assert world.step_body(x, dt, none, [])==world.step_body(y, dt, none, [])
+	assert soft.checksum(b.points, b.speed, b.links)==soft.checksum(y.b.points, y.b.speed, y.b.links)
+	let truncated = archive.reader(w.data[0..len(w.data)-1])
+	world.io_body(truncated, y)
+	assert !truncated.ok
+	x.version = 0xffffffff
+	world.step_body(x, dt, none, [])
+	assert x.version==0
+}

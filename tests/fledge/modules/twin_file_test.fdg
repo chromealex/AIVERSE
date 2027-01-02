@@ -1,0 +1,111 @@
+use game/command
+use game/game
+use game/match_setup as setup
+use game/match_run as run
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use fs
+use process
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+fn _source(path:str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/"+path
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+test "twin file helpers receive state and command tables across hooks" {
+	let h = _hook(@"local function note(st,key,n)
+		st.v[key]=(st.v[key] or 0)+n
+	end
+	function command(s,c) log(s,c) end
+	function log(state,order)
+		note(state,'sum',order.param)
+		state.a.last=order.args
+		state.v.count=#order.args
+	end
+	function script_command(s,action,c)
+		note(s,action,c.args[1])
+		return s.v.sum==7
+	end")?
+	let c=command.new_command()
+	c.param=7
+	c.args_=[4,6]
+	let g=game.new_game()
+	twin.invoke(h,g,"command","",c)
+	assert twin.invoke(h,g,"script_command","buy",c)
+	assert h.errors==0&&h.fields["sum"]==7&&h.fields["buy"]==4&&h.fields["count"]==2
+	assert h.arrays["last"][1]==6
+}
+
+test "twin file helpers handle forward globals, recursion and local capture" {
+	let h = _hook(@"local function count(n)
+		if n==0 then return 0 end
+		return 1+count(n-1)
+	end
+	function tick(s)
+		local count=99
+		s.v.result=measure(3)
+	end
+	function measure(n) return twice(count(n)) end
+	local function twiceLocal(x) return x*2 end
+	function twice(x) return twiceLocal(x) end")?
+	let g=game.new_game()
+	for _ in 0..2 {
+		twin.tick(h,g)
+		assert h.errors==0&&h.fields["result"]==6&&len(h.closures)==0
+	}
+}
+
+test "twin file helpers preserve the real Pulse twins with an extracted update" {
+	for id in ["pulse","pulse_v2"] {
+		let original = _source("tests/livepatch/twins/"+id+".twin.lua")?
+		let source = join(split(original,"function tick(s)"),"local function update(s)")+"\nfunction tick(state) update(state) end"
+		let a = _hook(original)?
+		let b = _hook(source)?
+		let g=game.new_game()
+		for h in [a,b] { h.fields={"cfg.amount":98304,"cfg.period":7,"pulse":0} }
+		for i in 0..22 {
+			g.tick=i
+			twin.tick(a,g)
+			twin.tick(b,g)
+			assert b.errors==0&&b.fields["pulse"]==a.fields["pulse"]
+		}
+	}
+}
+
+test "twin file helpers preserve the real income source with extracted payout" {
+	let original=_source("tests/livepatch/twins/income.twin.lua")?
+	let source="local function grant(p,r,n) if game.player_alive(p) then game.give(p,r,n) end end\n"+
+		join(split(original,"if game.player_alive(p) then game.give(p, resource, amount) end"),"grant(p,resource,amount)")
+	assert source!=original&&contains(source,"grant(p,resource,amount)")
+	let a = _hook(original)?
+	let b = _hook(source)?
+	let w=setup._small(@"{""size"":[10,10],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1}]}")
+	w.rules=@"{""types"":{""pawn"":{""health"":{""max"":10}}},""resources"":{""gold"":{""kind"":""stock"",""start"":17}}}"
+	let first=setup.begin(w)?.run
+	let other=setup.begin(w)?.run
+	for h in [a,b] { h.fields={"resource":0,"amount":163840} }
+	for i in [0,1,19,20] {
+		first.g.tick=i
+		other.g.tick=i
+		twin.tick(a,first.g)
+		twin.tick(b,other.g)
+		assert a.errors==0&&b.errors==0&&run.checksum(first)==run.checksum(other)
+	}
+}
+
+test "twin file helpers exclude hidden state, later locals and retired hooks" {
+	for source in ["local function f() return 1 end","local function tick(s) end",
+		"function tick(s) f() end local function f() end",
+		"local function f() return hidden end function tick(s) local hidden=1 f() end",
+		"local function f() return id end function script_command(s,k,c) return f() end",
+		"local function f() end function tick(s) f=3 end",
+		"function f() end function f() end function tick(s) end",
+		"function damage() end function tick(s) end",
+		"game.tick() function tick(s) end","function tick(s) end local x=game.tick()"] {
+		if let _=_hook(source) { assert false } else _ {}
+	}
+	let h=_hook("local function f(st) st.v.x=1 end function command(s,c) f(c) end")?
+	twin.invoke(h,game.new_game(),"command","",command.new_command())
+	assert h.errors==1&&!has(h.fields,"x")
+}

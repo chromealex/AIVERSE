@@ -14,6 +14,10 @@ use real
 
 // ---- particles
 
+// GpuLiquaSolver and GpuNeighborGrid both require four storage buffers
+// and synchronous compute. One device query covers both requirements.
+fn particle_step_supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, 4, false)
+
 // Numbers of a particle in each buffer. State: place, speed, heat, material; pressure: that, ratio, slope of the walls, cohesion, sum; turn: speed,
 // viscosity, sum.
 const STATE = 8

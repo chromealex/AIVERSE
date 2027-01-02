@@ -1,0 +1,135 @@
+use digests
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/rule_scripts as script
+use game/tables as t
+use json_tree
+
+// Original script::serialize with Lua { steps=2, [true]={count=4,flag=false},
+// [false]="a\0b", [-3]=true, [1]="x" }. Same bytes in both native modes.
+const NATIVE = "7b050000000000000066730300000000000000610062747b0200000000000000730500000000000000636f756e74690400000000000000730400000000000000666c61676669fdffffffffffffff74690100000000000000730100000000000000787305000000000000007374657073690200000000000000"
+
+test "script blob mixed Lua keys and binary text match the native serializer" {
+	let root = t.table()
+	let inner = t.table()
+	t.set_whole(root,"steps",2)
+	t.set_flag(inner,"flag",false)
+	t.set_whole(inner,"count",4)
+	t.put_flag(root,true,t.Group(inner))
+	let text:[u8] = [97,0,98]
+	t.put_flag(root,false,t.Text(str(text)))
+	t.put_at(root,-3,t.Flag(true))
+	t.put_at(root,1,t.Text("x"))
+	let bytes = t.bytes(t.Group(root))
+	assert str(digests.hex(bytes,false))==NATIVE
+	let blob = str(bytes)
+	assert t.blob_has_key(blob,"steps")&&!t.blob_has_key(blob,"count")
+	assert t.blob_has_key(blob[0..len(blob)-9],"steps")
+	assert !t.blob_has_key(blob[0..len(blob)-10],"steps")
+	let suffix:[u8] = [0,97]
+	assert t.blob_has_key(blob,"steps"+str(suffix))
+	bytes[10] = '!'
+	assert !t.blob_has_key(str(bytes),"steps")
+	let copy = t.table_of(blob)
+	assert t.as_bytes(copy)==blob&&t.size(copy)==5
+	assert t.as_text(t.of_flag(copy,false),"")==str(text)
+	t.put_flag(copy,true,t.Nothing)
+	assert t.size(copy)==4&&t.as_text(t.of(copy,1),"")=="x"
+}
+
+test "script blob JSON holes retain one based indices and numeric tags" {
+	let v = t.of_json(json_tree.read(@"[3.0,null,1.5,false,{""x"":null}]")?)
+	let a = t.table_of(str(t.bytes(v)))
+	assert t.size(a)==4&&t.length(a)==1&&t.as_whole(t.of(a,1),0)==3
+	assert t.is_nothing(t.of(a,2))&&!t.as_flag(t.of(a,4))
+	assert t.as_number(t.of(a,3),num.zero())==num.ratio(3,2)
+	assert t.size(t.group_at(a,5))==0
+	if let _ = t.push_json(json_tree.read("[3e2]")?) { assert false }
+	else why { assert contains(why,"not a plain decimal") }
+}
+
+fn _match(s:script.Scripts) -> run.Run! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	w.rules = @"{""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	w.script = s
+	script.on(s,"start",(g,e)=>t.set_flag(s.state,"started",true))
+	return setup.begin(w)?.run
+}
+
+test "script blob cycle matches native lenient size and timer rejection path" {
+	let v = t.table()
+	t.put(v,"f",t.Group(v))
+	let bytes = t.as_bytes(v)
+	assert len(bytes)==617&&t.as_bytes(t.table_of(bytes))==bytes
+	let s = script.scripts()
+	let r = _match(s)?
+	script.after(r.g,num.one(),"later",t.Group(v))
+	assert len(s.timers)==0&&s.next_seq==0
+	assert s.said[len(s.said)-1].text=="after: argument can't be stored: "+join(array(33,"[\"f\"]"),"")+": a table nested deeper than 32 levels (cycle?)"
+	t.put(v,"f",t.Nothing)
+}
+
+test "script blob rollback and disk load preserve referenced groups and entity rows" {
+	let s = script.scripts()
+	let r = _match(s)?
+	let e = r.g.transform.owner[0]
+	let held = script.data(r.g,e)
+	let group = t.table()
+	t.put_flag(s.state,true,t.Group(group))
+	t.set_whole(group,"count",42)
+	t.set_flag(held,"flag",false)
+	let bytes = run.write(r)
+	let before = run.checksum(r)
+	let point = run.share_moment(r)
+	run.before_write(r)
+	t.set_whole(group,"count",51)
+	t.put(held,"flag",t.Nothing)
+	run.go_back(r,point)
+	assert run.checksum(r)==before&&t.whole(group,"count")==42&&script.has_data(r.g,e,"flag")
+	t.set_whole(group,"count",80)
+	t.put(held,"flag",t.Nothing)
+	assert run.read(r,bytes)==""&&run.checksum(r)==before
+	assert t.whole(group,"count")==42&&t.holds(held,"flag")
+	t.set_whole(group,"count",9)
+	assert run.checksum(r)!=before
+}
+
+// A nested value before an incomplete "x" entry. The key is enough for
+// script::blobHasKey to succeed, even when its value is missing.
+fn _preceding(levels:int, count:u64) -> [u8] {
+	let b:[u8] = ['{']
+	t._wide(b,2)
+	push(b,'f')
+	for i in 0..levels {
+		push(b,'{')
+		t._wide(b,i==0 ? count : u64(1))
+		push(b,'t')
+	}
+	push(b,'f')
+	t._put_text(b,"x")
+	return b
+}
+
+fn _expect(b:[u8], expected:bool) {
+	let k:[u8] = ['x']
+	assert t.blob_has_key_bytes(b,k)==expected
+	assert t.blob_has_key(str(b),"x")==expected
+}
+
+test "script blob borrowed arrays preserve native depth and malformed boundaries" {
+	for depth in 0..43 {
+		let b = _preceding(depth,1)
+		_expect(b,depth<40)
+		for cut in 0..len(b) { _expect(b[0..cut],false) }
+	}
+	_expect(_preceding(1,0x8000000000000001),true)
+	_expect(_preceding(1,0xffffffffffffffff),false)
+	let key:[u8] = []
+	let b:[u8] = ['{']
+	t._wide(b,0xffffffffffffffff)
+	t._put_text(b,"")
+	assert t.blob_has_key_bytes(b,key)&&t.blob_has_key(str(b),"")
+	b[9] = '!'
+	assert !t.blob_has_key_bytes(b,key)
+}

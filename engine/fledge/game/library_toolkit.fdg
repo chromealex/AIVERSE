@@ -1,0 +1,59 @@
+// ToolkitConsumer.cpp and StateDiff.h. Tool-only examples, never a match
+// installation. GPU-TWIN and SIMD exempt for first-difference ordering.
+use game/native_fields as saved
+use game/pairs
+use runtime_toolkit as kit
+use staged_value as hot
+
+struct Difference { field:str,expected,actual:long?,reason:str }
+
+fn _difference(field:str,expected,actual:long?) -> Difference {
+	return Difference {field,expected,actual,reason:"value"}
+}
+
+// std::map order matters even when absent values and empty arrays are mixed.
+fn first_difference(a,b:saved.Projection) -> Difference? {
+	let left = pairs.in_order_of_keys(a.fields)
+	let right = pairs.in_order_of_keys(b.fields)
+	for i in 0..max(len(left),len(right)) {
+		if i>=len(right)||i<len(left)&&left[i]<right[i] { return _difference("values/"+left[i],a.fields[left[i]],none) }
+		if i>=len(left)||right[i]<left[i] { return _difference("values/"+right[i],none,b.fields[right[i]]) }
+		let key = left[i]
+		if a.fields[key]!=b.fields[key] { return _difference("values/"+key,a.fields[key],b.fields[key]) }
+	}
+	let lhs = pairs.in_order_of_keys(a.arrays)
+	let rhs = pairs.in_order_of_keys(b.arrays)
+	for i in 0..max(len(lhs),len(rhs)) {
+		if i>=len(rhs)||i<len(lhs)&&lhs[i]<rhs[i] {
+			return Difference {field:"arrays/"+lhs[i],expected:none,actual:none,reason:"missing actual array"}
+		}
+		if i>=len(lhs)||rhs[i]<lhs[i] {
+			return Difference {field:"arrays/"+rhs[i],expected:none,actual:none,reason:"missing expected array"}
+		}
+		let key = lhs[i]
+		let x = a.arrays[key]
+		let y = b.arrays[key]
+		for k in 0..max(len(x),len(y)) {
+			if k>=len(y) { return _difference("arrays/"+key+"/"+str(k),x[k],none) }
+			if k>=len(x) { return _difference("arrays/"+key+"/"+str(k),none,y[k]) }
+			if x[k]!=y[k] { return _difference("arrays/"+key+"/"+str(k),x[k],y[k]) }
+		}
+	}
+	return none
+}
+
+fn example() -> bool {
+	let scratch = kit.scratch(4,0)
+	if !kit.append(scratch,1) { return false }
+	let pool = kit.slots(4,0)
+	if let h = kit.acquire(pool,2) {
+		if kit.lookup(pool,h)==none { return false }
+	} else { return false }
+	let settings = hot.staged(1)
+	if !hot.stage(settings,2,v=>v>0)||!hot.commit(settings,true,0) { return false }
+	let jobs = [kit.WorkItem {id:1,total:2,completed:0}]
+	let cursor = kit.Cursor {next:0}
+	if kit.run_budget(jobs,cursor,1,(id,index)=>true).operations!=1 { return false }
+	let x = saved.empty()
+	return first_difference(x,x)==none
+}

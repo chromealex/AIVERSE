@@ -1,0 +1,132 @@
+use battle
+use game/archive as ar
+use game/bw_ai_profile as profiles
+use game/bw_ai_script_run as run
+use game/bw_ai_scripts as cfg
+use game/bw_ai_state as bw
+use game/command
+use game/components
+use game/num
+use game/pools
+use game/vec
+use game_data as data
+
+fn _spot(owner:int) -> battle.BwSpot[num.Num] {
+	let z = num.zero()
+	return battle.BwSpot {defense:z,next_defense:z,production:z,screen_time:z,kind:7,owner,role:1,level:0,units:10,room:20,leaving:0,on_screen:0}
+}
+
+fn _battle() -> battle.Battle[num.Num] {
+	let z = num.zero()
+	return battle.Battle {
+		spots:[_spot(1),_spot(2)],plans:[],guns:[],sides:[],marches:[],
+		ways:battle.Ways[num.Num] {length:[],open:[],at:[],corners:[],cover:[],beside:[]},
+		allied:[0,0,0,0,0,0,0,0,0],slots:3,me:1,time:num.of(5),row_distance:z,release:z,rows:false
+	}
+}
+
+fn _submit(commands:[command.Command],events:[int],c:command.Command) -> long {
+	push(commands,c)
+	push(events,1)
+	return 999
+}
+
+fn _cast(events:[int],a:int) -> bool {
+	push(events,a)
+	return false
+}
+
+fn _host(events:[int],commands:[command.Command]) -> run.Host {
+	return run.Host {
+		points:[pools.Entity {index:9,gen:1},pools.Entity {index:10,gen:2}],
+		submit:c=>_submit(commands,events,c),
+		upgrade:(i,k)=>push(events,i+k),
+		cast:(a,p)=>_cast(events,a),
+		reset:()=>push(events,20),
+		send_percent:(i,j,p)=>push(events,p==num.ratio(1,4)&&i==0&&j==1 ? 30 : -1)
+	}
+}
+
+fn _act(tick:long,kind:int) -> cfg.Act {
+	let z = num.zero()
+	return cfg.Act {tick,kind,from:0,to:1,count:0,type_:5,ability:7,point:vec.V3{x:z,y:z,z}}
+}
+
+test "bw run opening skips previous orders, preserves same-tick order, then consumes OVER" {
+	let s = bw.create(1,99)
+	let b = _battle()
+	let events:[int] = []
+	let commands:[command.Command] = []
+	let h = _host(events,commands)
+	let d = cfg.Debut {complexity:2,slot:1,mode:2,any_mode:false,actions:[_act(0,0),_act(5,0),_act(5,1),_act(5,2)],states:[cfg.State {tick:5,point:0,type_:7}]}
+	let skip = cfg.Debut {complexity:0,slot:2,mode:0,any_mode:true,actions:[_act(0,0)],states:[]}
+	let ds = [skip,d]
+	run.init_debut(s,ds,2,1,5)
+	assert s.debut==-1&&!s.debut_playing
+	run.init_debut(s,ds,2,2,5)
+	assert s.debut==1&&s.debut_cursor==1
+	assert run.debut(s,b,h,ds,5)&&s.debut_cursor==4&&s.debut_playing
+	assert len(events)==3&&events[0]==1&&events[1]==5&&events[2]==7
+	let c = commands[0]
+	assert c.type_==components.CMD_SEND&&c.player==1&&c.units[0]==h.points[0]&&c.target_==h.points[1]&&c.param==-1
+	assert s.pending[0].units==0&&s.pending[0].until==999&&!s.pending[0].upgrade
+	assert run.debut(s,b,h,ds,6)&&!s.debut_playing
+	assert !run.debut(s,b,h,ds,7)
+	run.init_debut(s,ds,2,2,5)
+	b.spots[0] = _spot(2)
+	assert !run.debut(s,b,h,ds,5)&&!s.debut_playing&&len(events)==3
+}
+
+test "bw run groups, capture, shared timer and value survive an archive" {
+	let t = cfg.triggers(data.parse(@"[{""name"":""start"",""elements"":[{""actions"":[
+		{""type"":""setTimer"",""name"":""x"",""seconds"":2},{""type"":""setValue"",""name"":""x"",""value"":7},
+		{""type"":""groupSetState"",""groups"":[""next""]},{""type"":""botAttack"",""sources"":[0],""targets"":[1],""count"":4,""useAllUnits"":true},
+		{""type"":""botIgnore"",""points"":[1]},{""type"":""botSet"",""defense"":false,""upgrade"":false}]}]},
+		{""name"":""next"",""enabled"":false,""elements"":[
+		{""conditions"":[{""type"":""value"",""name"":""x"",""value"":7}],""actions"":[{""type"":""botDisable""}]},
+		{""conditions"":[{""type"":""timer"",""name"":""x""},{""type"":""pointCaptured"",""point"":1}],""actions"":[
+		{""type"":""botMoveUnits"",""from"":0,""to"":1,""percent"":25},{""type"":""botMoveUnits"",""from"":1,""to"":0},
+		{""type"":""botReset""},{""type"":""botAttack"",""sources"":[]}]}]}]")?,"test")?
+	let s = bw.create(1,99)
+	let b = _battle()
+	let events:[int] = []
+	let h = _host(events,[])
+	run.triggers(s,b,h,t,num.one())
+	assert s.disabled&&s.has_ignore&&s.ignore[0]==1&&s.obj_count==4&&s.attack_testing&&s.use_all_units_for_attack
+	assert s.has_obj_sources&&s.obj_sources[0]==0&&s.obj_targets[0]==1&&s.enable_attack&&s.enable_relocation&&!s.enable_defense&&!s.enable_upgrade
+	assert s.trig_values["x"]==num.of(7)&&s.trig_timers["x"].left==num.of(2)&&s.prev_owners[1]==254
+	let w = ar.writer()
+	assert bw.through(w,s,1)
+	let loaded = bw.create(1,0)
+	assert bw.through(ar.reader(w.data),loaded,1)
+	b.spots[1] = _spot(0)
+	run.triggers(loaded,b,h,t,num.one())
+	assert len(events)==0&&loaded.prev_owners[1]==2&&loaded.trig_timers["x"].left==num.one()
+	run.triggers(loaded,b,h,t,num.one())
+	assert len(events)==2&&events[0]==30&&events[1]==20&&loaded.trig_timers["x"].phase==2
+	assert !loaded.has_obj_sources&&loaded.has_obj_targets&&loaded.obj_count==4&&!loaded.use_all_units_for_attack
+	run.triggers(loaded,b,h,t,num.one())
+	assert len(events)==2
+}
+
+test "bw run mode, surrender and map 11001 development" {
+	let b = _battle()
+	assert run.mode(b,true,2)==0&&run.mode(b,false,2)==2
+	push(b.plans,battle.BwPlan {upgrading:0,dominates:1,hill:0,next_level:0,to_house:0,to_tower:0,to_smithy:0,upgrade_cost:0,house_cost:0,tower_cost:0,smithy_cost:0,smithies:0})
+	assert run.mode(b,true,0)==1
+	let d = profiles.Defeat {time_to_check:num.zero(),chance:100,checks:[profiles.Check {kind:3,cmp:3,delta:5}]}
+	assert run.gives_up(b,d)
+	b.time = num.of(4)
+	assert !run.gives_up(b,d)
+	let p = profiles.builtin("normal")
+	p.test_attack_target = 0
+	p.player_side_points = [1]
+	let s = bw.create(1,99)
+	run.test_attack(s,b,p,[2])
+	assert s.custom_state==0&&s.custom_flags[0]==0
+	push(b.marches,battle.BwMarch {nearest:num.zero(),farthest:num.zero(),length:num.one(),id:1,owner:2,from:1,to:0,outside:1,inside:0,fake:0,spare:0})
+	run.test_attack(s,b,p,[2])
+	assert s.custom_state==1&&s.custom_flags[0]==0
+	run.test_attack(s,b,p,[])
+	assert s.custom_state==2&&s.custom_flags[0]==1
+}

@@ -16,6 +16,7 @@ use map_info
 use match_bytes as bytes
 use match_house as house
 use match_server
+use lockstep_mode
 use net_conn
 use net_end
 use net_tickets
@@ -24,12 +25,6 @@ use time
 use voice_relay
 
 extern fn _copy(to, from: ptr, n: long) = "memcpy"
-
-if feature("float") {
-	const _FLOAT = true
-} else {
-	const _FLOAT = false
-}
 
 const VOICE_RELAYED = 81 // message: a packet of voices for one whose connection has no datagrams
 const _SET_SEAT = 0x7fff // commands that no machine may have as its own
@@ -329,7 +324,7 @@ fn replay_file(t: Told, module, rules, map_path, build: str) -> [u8] {
 		bytes.word(b, x.tick)
 		bytes.wide(b, x.sum)
 	}
-	bytes.byte(b, _FLOAT ? 1 : 0)
+	bytes.byte(b, lockstep_mode.SUPPORTED ? 0 : 1)
 	bytes.words(b, build)
 	return b.d[..b.n]
 }
@@ -374,7 +369,7 @@ fn new_server(s: Settings) -> Server {
 	if let m = s.machines { kind = m.kind }
 	let b = bytes.bag()
 	bytes.words(b, s.name)
-	let flags = [s.logs, !_FLOAT, s.hosted_only, s.voice, s.judge!=none, s.machines!=none, s.replays!=""]
+	let flags = [s.logs, lockstep_mode.SUPPORTED, s.hosted_only, s.voice, s.judge!=none, s.machines!=none, s.replays!=""]
 	var bits = 0
 	for i in 0..len(flags) { if flags[i] { bits = bits|1<<i } }
 	bytes.word(b, bits)

@@ -1,0 +1,90 @@
+use game/headless_cli as cli
+use game/actor_content
+use match_bytes as bytes
+
+fn _write(files: {str: [u8]}, path: str, data: [u8]) -> bool {
+	files[path] = data
+	return true
+}
+
+fn _run(files: {str: [u8]}, args: [str]) -> cli.Reply {
+	return cli.run(args, "demo", "fixture", path => has(files, path) ? files[path] : fail("missing"), (path, data) => _write(files, path, data))
+}
+
+fn _demo() -> {str:[u8]} {
+	let rows = join(array(12, "\"............\""), ",")
+	let files = {
+		"demo/game.json": bytes.letters("{\"maps\":[{\"file\":\"map.json\"}]}"),
+		"demo/rules.json": bytes.letters("{\"victory\":{\"mode\":\"score\",\"seconds\":100000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":{\"footprint\":[2,2]},\"health\":{\"max\":500}}}}"),
+		"demo/map.json": bytes.letters("{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}")
+	}
+	return files
+}
+
+test "headless records a game and resumes to the same checksum" {
+	let files = _demo()
+	let setup = _run(files, ["--max-seconds", "0", "--record", "unused"])
+	assert setup.code==0&&setup.out==""&&!has(files, "unused")
+	let first = _run(files, ["--seed", "7", "--max-seconds", "3", "--quiet", "--record", "a.rpl", "--save-at", "2", "--save", "a.sav", "--tick-times", "ticks", "--checksum-log", "sums"])
+	assert first.error==""
+	assert first.code==0&&starts_with(first.out, "Saved a.sav: t=2s, ")&&ends_with(first.out, "Replay saved: a.rpl")
+	let log = split(str(files["sums"]), "\n")
+	assert len(log)==6&&log[0]=="# tickRate 20"&&log[3]==log[4]
+	assert len(split(str(files["ticks"]), "\n"))==61
+	let check = _run(files, ["--replay", "a.rpl"])
+	assert check.out=="Replay OK: 60 ticks, 0 commands, 3 checkpoints"&&check.code==0
+	let report = _run(files, ["--replay", "a.rpl", "--desync-report", "a.bin", "--at", "20", "--detail", "2", "--with-state"])
+	assert report.code==0&&starts_with(report.out, "Desync report: tick 20,")
+	let diff = _run(files, ["--desync-diff", "a.bin", "a.bin"])
+	assert diff.code==0&&ends_with(diff.out, "no difference")
+	let next = _run(files, ["--seed", "7", "--max-seconds", "3", "--load", "a.sav", "--checksum-log", "after"])
+	assert next.code==0&&starts_with(next.out, "Loaded a.sav: t=2s\n")
+	assert contains(next.out, "  t=   3s | ")&&contains(next.out, " u=  0 s= 1")
+	assert split(str(files["after"]), "\n")[1]==log[3]
+	let proof = _run(files, ["--seed", "7", "--max-seconds", "3", "--verify-restore-at", "1", "--verify-restore-ticks", "10", "--cow-snapshots", "--dump", "--profile"])
+	assert proof.code==0&&contains(proof.out, "Restore OK (fresh serialized): 10 per-tick checks, from tick 20")
+	assert contains(proof.out, "  Player 1: hall=1")&&contains(proof.out, "Profile (60 ticks, systems ")
+	assert ends_with(proof.out, "Checksum: "+split(log[3], " ")[1])
+	assert _run(files, ["--verify-restore-at", "1", "--verify-restore-ticks", "0"]).code==2
+	files["demo/map.json"] = bytes.letters("{}")
+	assert _run(files, ["--replay", "a.rpl"]).error=="replay: data files changed"
+	assert _run(files, ["--replay", "absent"]).code==2
+}
+
+test "headless option errors use native exit status and streams before reading the game" {
+	let files:{str:[u8]} = {}
+	for args in [["--bad"],["--unknown","data"],["--quiet","--invalid"]] {
+		let r = _run(files,args)
+		assert r.code==2&&starts_with(r.out,"usage: nemi_headless --project DIR")&&ends_with(r.out,"--desync-diff A B")&&r.error==""
+	}
+	for args in [["--project"],["--seed"],["--planet-hpa"],["--desync-diff"],["--desync-diff","one"]] {
+		let r = _run(files,args)
+		assert r.code==2&&r.out==""&&r.error==""
+	}
+	let conflict = _run(files,["--verify-restore-at","0","--replay","r"])
+	assert conflict.code==2&&conflict.out==""&&conflict.error=="restore verification requires a normal match"
+}
+
+fn _log_write(log:[str], path:str, allow:bool) -> bool {
+	push(log,"write "+path)
+	return allow
+}
+
+test "headless console emits progress before save and keeps it on failure" {
+	let files = _demo()
+	let read:fn(str)->[u8]! = path => has(files,path) ? files[path] : fail("missing")
+	for allow in [true,false] {
+		let log:[str] = []
+		let reply=cli.run_console(["--seed","7","--max-seconds","3","--save-at","2","--save","a.sav","--record","a.rpl"],"demo","fixture",read,(path,data)=>_log_write(log,path,allow),false,"","",actor_content.memory(read),none,none,line=>push(log,line))
+		assert starts_with(log[0],"Match: demo/map.json")
+		assert log[1]=="write a.sav"
+		if allow {
+			assert log[2]=="write a.sav.ai"&&starts_with(log[3],"Saved a.sav:")
+			assert starts_with(log[len(log)-2],"Checksum: ")&&log[len(log)-1]=="write a.rpl"
+			assert reply.code==0&&reply.out=="Replay saved: a.rpl"
+		} else {
+			assert len(log)==2&&reply.code==2&&reply.out==""
+			assert contains(reply.error,"cannot write a.sav")
+		}
+	}
+}

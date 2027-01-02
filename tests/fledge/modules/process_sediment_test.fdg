@@ -1,0 +1,151 @@
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/nereid_sphere_water as sea
+use game/num
+use game/outside
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_bank as bank
+use game/process_sediment as mud
+use game/surface
+use game/vec
+use processes
+
+struct Fixture {
+	r:run.Run
+	s:surface.Surface
+	soils:pools.Pool[bank.Soil]
+	rows:pools.Pool[mud.Transport]
+	source,dest:pools.Entity
+}
+
+// checkPlanetSedimentTransport in tests/world_processes_gamecore_native_test.cpp.
+fn _fill(r:run.Run, found:[Fixture]) -> ! {
+	let g = r.g
+	let s = pairs.the(pairs.the(g.state).grid.surf)
+	let cell = surface.grid_cell(s,0,0,7,3)
+	let target = surface.neighbor(s,cell,0)
+	let face = [0]
+	assert surface.cell_face(s,target,[0],face,[0],[0])&&face[0]!=0
+	let up = surface.cell_dir(s,cell)
+	let next = surface.cell_dir(s,target)
+	let tangent = outside.fixed_math_fx_normalize(next-up*vec.dot(next,up))
+	var ocean = sea.new_water_sphere_component()
+	ocean.center = surface.anchor(0)
+	ocean.surface_radius = num.of(70)
+	ocean.floor_radius = num.of(50)
+	ocean.axis = outside.fixed_math_fx_cross(up,tangent)
+	ocean.current_speed = num.of(10)
+	let water = game.create(g)
+	pools.put(g.water_sphere_component,water,ocean)
+	let soils = bank.install(r)
+	let rows = mud.install(r)
+	let source = game.create(g)
+	let dest = game.create(g)
+	let soil = bank.fresh()
+	soil.body_id = "terra"
+	soil.water = water
+	soil.cell = cell
+	soil.suspended = 1000000000000
+	soil.tick = 7
+	pools.put(soils,source,soil)
+	let other = bank.copy_soil(soil)
+	other.cell = target
+	other.suspended = 0
+	pools.put(soils,dest,other)
+	// Reverse insertion order to exercise the canonical traversal.
+	pools.put(rows,dest,mud.fresh())
+	pools.put(rows,source,mud.fresh())
+	push(found,Fixture { r,s,soils,rows,source,dest })
+}
+
+fn _fixture() -> Fixture! {
+	let found:[Fixture] = []
+	let map_ = "{\"world\":{\"start\":\"terra\",\"bodies\":[{\"id\":\"terra\",\"kind\":\"planet\",\"radius\":64,\"faceSize\":8},"+
+		"{\"id\":\"moon\",\"kind\":\"moon\",\"radius\":64,\"faceSize\":8}]},"+
+		"\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"entities\":[]}"
+	setup.begin_with(setup._small(map_),(r,s,rules,m,placed)=>_fill(r,found))?
+	return found[0]
+}
+
+fn _move(f:Fixture) -> mud.Receipt? = mud.move_current(f.r.g,0,f.soils,f.rows,7,100,num.zero(),mud.USUAL,e=>false)
+
+test "sediment crosses the face seam exactly once and rollback restores suspended mass" {
+	let f = _fixture()?
+	let before = run.share_moment(f.r)
+	run.before_write(f.r)
+	let receipt = pairs.the(_move(f))
+	assert len(receipt.transfers)==1&&receipt.transfers[0].target==f.dest&&receipt.transfers[0].source==f.source
+	assert receipt.before==1000000000000&&receipt.before==receipt.after&&receipt.moved==mud.USUAL
+	assert pools.get(f.soils,f.dest).suspended==receipt.moved&&_move(f)==none
+	let copy_ = _fixture()?
+	assert run.read(copy_.r,run.write(f.r))==""&&run.checksum(copy_.r)==run.checksum(f.r)
+	assert pools.get(copy_.rows,copy_.source).tick==7&&_move(copy_)==none
+	run.go_back(f.r,before)
+	assert pools.get(f.soils,f.dest).suspended==0&&pools.get(f.rows,f.source).tick==processes.NEVER
+	pools.get(f.soils,f.dest).suspended = bank.CAPACITY
+	let full = pairs.the(_move(f))
+	assert full.moved==0&&full.before==full.after&&len(full.transfers)==0
+}
+
+test "sediment rejects stale revisions, duplicate cells and mismatched erosion phases atomically" {
+	let f = _fixture()?
+	assert mud.move_current(f.r.g,1,f.soils,f.rows,7,100,num.zero(),mud.USUAL,e=>false)==none
+	assert mud.move(f.r.g,f.s,f.soils,f.rows,7,100,num.zero(),mud.USUAL,e=>e==f.dest)==none
+	let dst = pools.get(f.soils,f.dest)
+	dst.tick = 6
+	assert _move(f)==none
+	dst.tick = 7
+	dst.cell = pools.get(f.soils,f.source).cell
+	assert _move(f)==none
+	assert pools.get(f.soils,f.source).suspended==1000000000000
+	assert pools.get(f.rows,f.source).tick==processes.NEVER&&pools.get(f.rows,f.dest).tick==processes.NEVER
+}
+
+test "sediment keeps fractional carry and validates all eight bytes of the version one record" {
+	let f = _fixture()?
+	pools.get(f.soils,f.source).suspended = 1
+	let receipt = pairs.the(_move(f))
+	let t = pools.get(f.rows,f.source)
+	assert receipt.moved==0&&t.carry>0&&t.carry<1000000&&t.tick==7
+	let value = kept.component_value(f.r.parts,"nereid.planet_bank_transport",f.source)
+	assert len(value.bytes)==8&&value.bytes[4]==7&&value.bytes[7]==0
+	let a = ar.writer()
+	mud.io(a,mud.fresh())
+	assert len(a.data)==8&&a.data[0]==0&&a.data[4]==255&&a.data[7]==255
+	a.data[3]=1
+	let invalid = ar.reader(a.data)
+	mud.io(invalid,mud.fresh())
+	assert !invalid.ok
+	game.destroy(f.r.g,f.source)
+	assert !pools.has(f.rows,f.source)
+}
+
+fn _stream(f:Fixture, e:pools.Entity, cell,to:int, amount:u64) -> mud.Sample {
+	let soil = bank.copy_soil(pools.get(f.soils,f.source))
+	soil.cell = cell
+	soil.suspended = amount
+	let up = surface.cell_dir(f.s,cell)
+	let next = surface.cell_dir(f.s,to)
+	let flow = outside.fixed_math_fx_normalize(next-up*vec.dot(next,up))*num.of(25)
+	return mud.Sample { entity:e,body:0,soil,transport:mud.fresh(),wet:true,flow,incoming:0,outgoing:0 }
+}
+
+test "sediment reserves available room in cell order without reusing outgoing volume or forwarding arrivals" {
+	let f = _fixture()?
+	let mid = surface.grid_cell(f.s,0,0,3,3)
+	let a = surface.neighbor(f.s,mid,0)
+	let b = surface.neighbor(f.s,mid,1)
+	let c = surface.neighbor(f.s,mid,2)
+	let left = _stream(f,f.source,min(a,b),mid,100000)
+	let right = _stream(f,f.dest,max(a,b),mid,100000)
+	let center = _stream(f,game.create(f.r.g),mid,c,bank.CAPACITY-5)
+	let tail = _stream(f,game.create(f.r.g),c,mid,0)
+	let result = pairs.the(mud._plan(f.s,[right,tail,center,left],100,10))
+	assert result.before==result.after&&result.moved==15
+	assert left.outgoing==5&&right.outgoing==0&&center.incoming==5
+	assert center.outgoing==10&&tail.incoming==10&&tail.outgoing==0&&tail.soil.suspended==10
+}

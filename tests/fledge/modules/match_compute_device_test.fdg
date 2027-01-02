@@ -1,0 +1,45 @@
+use compute_choice
+use compute_profile
+use game/avoidance
+use game/game
+use game/game_core
+use game/gfx
+use gpu
+use pretended_gpu as mock
+
+fn _device() -> gfx.Device {
+	let door = mock.device()
+	mock.set(door,mock.BACKEND,gpu.METAL)
+	mock.set(door,mock.CAN,1)
+	return gfx.Device {g:gpu.Gpu {door},timer:compute_profile.new_timer(),orca:mock.kernel(1)}
+}
+
+test "match compute restores synchronous availability independently of the resident device" {
+	let g = game.new_game()
+	let p = compute_choice.new_policy()
+	let c = compute_choice.Context {policy:p,profiler:none}
+	let orca = avoidance.orca_twin()
+	let fluid = game_core.liqua_twin()
+	let d = _device()
+	avoidance.set_compute(g,c,d)
+	assert p.rows[orca].available&&p.rows[fluid].available
+	avoidance.set_async_compute(g,_device())
+	avoidance.set_compute(g,c,none)
+	assert p.rows[orca].available&&!p.rows[fluid].available
+	avoidance.set_async_compute(g,none)
+	assert !p.rows[orca].available&&!p.rows[fluid].available
+}
+
+test "match compute reevaluates the same device after capability loss" {
+	let g = game.new_game()
+	let d = _device()
+	let p = compute_choice.new_policy()
+	let c = compute_choice.Context {policy:p,profiler:none}
+	for available in [true,false,true] {
+		mock.set(d.g.door,mock.CAN,available ? 1 : 0)
+		avoidance.set_compute(g,c,d)
+		assert p.rows[game_core.liqua_twin()].available==available
+		assert p.rows[avoidance.orca_twin()].available==available
+	}
+	avoidance.set_compute(g,compute_choice.Context {policy:none,profiler:none},none)
+}

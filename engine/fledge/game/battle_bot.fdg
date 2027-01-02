@@ -1,0 +1,43 @@
+// The virtual controls of a unit battle client (apps/battle/UnitBattle.cpp).
+// The network host owns one clock and random stream per seat, outside rollback.
+use game/chance
+use game/command
+use game/components
+use game/direct_control
+use game/game_core
+use game/match_run
+use game/pools
+use hero_input
+
+struct BattleThumbs {
+	rng: chance.Random
+	next_input, next_ability: u64
+}
+
+fn thumbs(seed: u64) -> BattleThumbs = BattleThumbs {
+	rng: chance.make_random(seed, 0xda3e39cb94b95bdb), next_input: 0, next_ability: 0
+}
+
+// Append to the client's outgoing queue. The network decides when the match sees these commands.
+fn bot(r: match_run.Run, slot: int, t: BattleThumbs, now: u64, steer_ms, ability_ms: u32, out: [command.Command]) {
+	let g = r.g
+	if direct_control.direct_control_rules(g)==none { return }
+	if now>=t.next_input {
+		t.next_input = unchecked(now+u64(steer_ms))
+		let c = command.new_command()
+		if direct_control.direct_control_bot_command(g, slot, c) { push(out, c) }
+	}
+	if ability_ms==0||now<t.next_ability { return }
+	// The deadline advances even while the seat has no hero or no buttons.
+	t.next_ability = unchecked(now+u64(ability_ms/2)+u64(chance.below(t.rng, ability_ms)))
+	let hero = direct_control.direct_control_hero_of(g, slot)
+	if hero==pools.nobody() { return }
+	let unit = pools.get(g.unit, hero)
+	let count = len(game_core.rules(g).types[unit.type_].abilities)
+	if count==0 { return }
+	let tap = command.new_command()
+	tap.player = slot
+	tap.type_ = components.CMD_DIRECT_CONTROL_ABILITY
+	tap.param = hero_input.button_said(int(chance.below(t.rng, min(count, 8))), 0, -1, 0, false)
+	push(out, tap)
+}

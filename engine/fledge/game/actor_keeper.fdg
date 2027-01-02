@@ -6,14 +6,17 @@
 // match is worth nothing any more, and the program begins again with `open`.
 use game/actor_durable as durable
 use game/actor_host as host
+use game/actor_regions
 use game/actor_run
 use game/actor_save
 use game/chance
 use game/command
 use game/match_run as run
 use game/pairs
+use game/pools
 use game/simulation
 use region_ledger as ledger
+use region_mutations as mutations
 use world_restart as restart
 use world_session as sessions
 use world_state as worlds
@@ -173,8 +176,13 @@ fn open(k: Keeper, dir: str, world: [u8]) -> bool {
 fn _take(k: Keeper) -> bool {
 	let s = k.s.state
 	if let r = restart.read(s.restart) {
-		if durable.put_into(k.h, s, r.tick) {
+		let standalone = k.r.module!=none&&pairs.the(k.h.regions).layout!=none
+		if standalone ? durable.restore_standalone(k.h,s,r.tick) : durable.put_into(k.h,s,r.tick) {
 			_goes_on(k, r)
+			if standalone {
+				k.r.g.side_roster.by_slot = [pools.nobody()]
+				pairs.append(k.r.g.side_roster.by_slot,pairs.the(k.r.g.player_roster).by_slot)
+			}
 			return true
 		}
 	}
@@ -183,11 +191,16 @@ fn _take(k: Keeper) -> bool {
 }
 
 // The same while the program does something else; sessions.progress(k.s) says how far it is, sessions.cancel(k.s) stops it.
-fn begin_open(k: Keeper, dir: str, world: [u8]) -> bool {
-	if !_may_begin(k) { return false }
+fn begin_open(k: Keeper, dir: str, world: [u8]) -> bool =
+	begin_status(k, dir, world)==sessions.SessionStep.Wait
+
+// A standby must distinguish a live owner from a failed journal.
+fn begin_status(k: Keeper, dir: str, world: [u8]) -> sessions.SessionStep {
+	if !_may_begin(k) { return sessions.SessionStep.Bad }
 	k.begun = true
-	k.failed = sessions.begin_open(k.s, dir, world)!=sessions.SessionStep.Wait
-	return !k.failed
+	let status = sessions.begin_open(k.s, dir, world)
+	k.failed = status!=sessions.SessionStep.Wait
+	return status
 }
 
 // Ok: the match goes on where it was; Wait: not yet.
@@ -229,18 +242,24 @@ fn step(k: Keeper) -> KeptStep {
 	if k.writes||k.rests { return _written(k) }
 	let sequence = k.s.state.sequence
 	if let before = durable.state_of(k.h, _going_on(k), sequence) { if !_unchanged(k, before) { return _fail(k) } } else { return _fail(k) }
+	let owner = actor_regions.journal(pairs.the(k.h.regions))
+	let capture = mutations.capture(owner,ledger.MOST_CHANGES)
+	if !capture.ok { return _fail(k) }
 	let ran = run.step(k.r)
+	mutations.stop(owner)
+	if !capture.ok||capture.initial!=ledger.last(k.s.state.book) { return _fail(k) }
 	if let now = durable.state_of(k.h, _going_on(k), ran ? sequence+1 : sequence) {
-		if !ran { return _unchanged(k, now) ? KeptStep.WaitingForContent : _fail(k) }
-		return _save(k, now)
+		if !ran { return len(capture.records)==0&&_unchanged(k, now) ? KeptStep.WaitingForContent : _fail(k) }
+		return _save(k, now, capture)
 	}
 	return _fail(k)
 }
 
-fn _save(k: Keeper, now: worlds.WorldState) -> KeptStep {
+fn _save(k: Keeper, now: worlds.WorldState, capture: mutations.Capture) -> KeptStep {
 	let old = k.s.state
 	let first = ledger.last(old.book)
-	if let moved = ledger.changes(now.book, first) {
+	let moved = capture.records
+	if ledger.last(now.book)>=first&&ledger.last(now.book)-first==u64(len(moved)) {
 		let frame = worlds.step_bytes(k.s.rules, first, moved, worlds.part_changes(old, now), worlds.shared_changes(old, now), now.restart)
 		if len(frame)==0||!actor_save.sound_world(k.h, k.r.g.tick) { return _fail(k) }
 		if k.in_time {

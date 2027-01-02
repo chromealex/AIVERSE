@@ -1,0 +1,44 @@
+use game/game_data as kinds
+use game/helpers
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_api as api
+
+test "unit vitals validate generation and type before accessing stats" {
+	let p = setup.begin(setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[3,3]}]}"))?
+	let g = p.run.g
+	let e = p.placed[0]
+	let row = pools.row(g.unit,e)
+	let stale = pools.Entity {index:e.index,gen:e.gen+1}
+	assert !api.set_hp(g,stale,num.zero())&&!api.set_energy(g,stale,num.one())
+	assert api.set_hp(g,e,num.of(99))&&g.unit.data[row].hp==num.of(40)
+	assert api.set_energy(g,e,num.of(88))&&g.unit.data[row].energy==num.of(88)
+	api.type_of(g,e).max_energy = num.of(5)
+	assert api.set_energy(g,e,num.of(9))&&g.unit.data[row].energy==num.of(5)
+	assert api.set_energy(g,e,num.of(-2))&&g.unit.data[row].energy==num.zero()
+	pools.drop(g.transform,e)
+	assert api.set_hp(g,e,num.of(-1))&&g.unit.data[row].hp==num.zero()
+	assert api.set_energy(g,e,num.of(3))&&g.unit.data[row].energy==num.of(3)
+	g.unit.data[row].type_ = 65535
+	assert !api.set_hp(g,e,num.one())&&!api.set_energy(g,e,num.one())
+	assert g.unit.data[row].hp==num.zero()&&g.unit.data[row].energy==num.of(3)
+}
+
+test "unit vitals ground helpers and target rules" {
+	let a = api.at(num.zero(),num.zero())
+	var b = api.at(num.of(3),num.of(4))
+	b.y = num.of(12)
+	assert helpers.dist2_d(a,b)==num.of(5)
+	assert helpers.flat(b).y==num.zero()&&b.y==num.of(12)
+	assert helpers.in_range_ellipse(a,b,num.of(6),num.one())
+	assert !helpers.in_range_ellipse(a,b,num.of(6),helpers.half())
+	assert !helpers.in_range_ellipse(a,b,num.zero(),num.one())
+	assert num.times(helpers.half(),21)==num.ratio(21,2)
+	let w = kinds.new_weapon_def()
+	w.target_tags = 2
+	w.ignore_tags = 4
+	assert kinds.weapon_target_matches(w,1,2)
+	assert !kinds.weapon_target_matches(w,1,6)&&!kinds.weapon_target_matches(w,2,2)
+}

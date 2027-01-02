@@ -1,0 +1,288 @@
+// Startup fixture of VehiclesSportsConsumer.cpp. The same consumers of rule rows,
+// controller, bot and match inputs as a project perform both simulation steps.
+use game/actor_rules
+use game/actor_vehicles
+use game/archive as ar
+use game/chance
+use game/digest
+use game/vehicle_damage as harm
+use game/native_fields as saved
+use game/num
+use game/pairs
+use game/persistence
+use game/race_bot as bot
+use game/race_course as course
+use game/vec
+use game/vehicle_controllers as cars
+use game/vehicle_files as files
+use game/vehicle_persistence
+use game/vehicle_seats as seats
+use game/vehicles
+use game/library_settings as settings
+use rule_rows as rows
+use sports
+use sports_team as team
+use stored_bytes
+
+const CAR = @"{""vehicles"":[{""id"":1,""kind"":""wheeled"",""zones"":[{""id"":1,""centerMilli"":[0,500,-1500],""halfMilli"":[900,500,700],""health"":1000,""critical"":true,""penalties"":[{""stat"":""engine"",""atZeroMilli"":400}]}],""seats"":[{""id"":1,""role"":""driver"",""entryMilli"":[-1200,0,0],""exitsMilli"":[[-2000,0,0]]}]}],""tracks"":[{""id"":1,""laps"":1,""checkpoints"":[{""centerMilli"":[0,0,20000],""normalMilli"":[0,0,1000],""radiusMilli"":6000},{""centerMilli"":[0,0,-20000],""normalMilli"":[0,0,-1000],""radiusMilli"":6000}],""grid"":[{""positionMilli"":[0,0,-15000]}],""line"":[[0,0,-20000],[10000,0,0],[0,0,20000],[-10000,0,0]]}]}"
+const BALL = @"{""field"":{""halfLengthMilli"":20000,""halfWidthMilli"":12000},""formations"":[{""id"":1,""slots"":[{""id"":1,""role"":""forward"",""baseMilli"":[-200,0],""attackMilli"":[500,0]}]}]}"
+
+fn _m(n:long)->num.Num = num.ratio(n,1000)
+
+fn _need[T](v:T?) -> T! {
+	if let x=v { return x }
+	fail("invalid vehicle or sports state")
+}
+
+fn _record(kind:int)->ar.Archive {
+	let a=ar.writer()
+	ar.half(a,1)
+	ar.small(a,kind,2)
+	return a
+}
+
+fn _keep(x:saved.Projection,h:digest.Hasher,key:str,a:ar.Archive)->! {
+	if !a.ok { fail(key) }
+	if a.data[4]<=92 { digest.written(h,a.data[6..]) }
+	x.arrays[key]=_need(stored_bytes.stored(a.data))?
+}
+
+fn _numbers(a:ar.Archive,values:[num.Num]) {
+	for n in values { ar.number(a,n) }
+}
+
+fn _curve(a:ar.Archive,points:[cars.VehicleCurvePoint]) {
+	ar.half(a,len(points))
+	for p in points { ar.number(a,p.x); ar.number(a,p.y) }
+}
+
+// VehiclePersistence.h hashes even the inactive controller defaults.
+fn _definition(k:files.Kind)->long {
+	let a=ar.writer()
+	ar.wide(a,k.id,8)
+	ar.small(a,cars.ordinal_vehicle_kind(k.def.kind),1)
+	let w=k.def.wheeled
+	_numbers(a,[w.mass,w.gravity,w.cg_height])
+	_curve(a,w.torque)
+	_numbers(a,[w.idle_rpm,w.redline_rpm,w.shift_up_rpm,w.shift_down_rpm])
+	ar.half(a,len(w.gears))
+	_numbers(a,w.gears)
+	_numbers(a,[w.reverse_gear,w.final_drive,w.efficiency])
+	ar.half(a,w.shift_ticks)
+	ar.flag(a,w.automatic)
+	_numbers(a,[w.brake_force,w.handbrake_force,w.handbrake_grip,w.max_steer,w.steer_rate,w.steer_falloff_speed,w.friction])
+	_curve(a,w.longitudinal_grip)
+	_curve(a,w.lateral_grip)
+	_numbers(a,[w.drag,w.rolling,w.drift_enter,w.drift_exit,w.drift_min_speed])
+	ar.half(a,len(w.wheels))
+	for b in w.wheels {
+		ar.point(a,b.offset)
+		ar.number(a,b.radius)
+		for flag in [b.driven,b.steered,b.braked,b.handbrake] { ar.flag(a,flag) }
+	}
+	let t=k.def.tracked
+	_numbers(a,[t.mass,t.gravity,t.max_speed,t.reverse_speed,t.acceleration,t.braking,t.track_width,t.lateral_grip,t.drag,t.pivot_speed])
+	let v=k.def.hover
+	_numbers(a,[v.mass,v.gravity,v.height,v.stiffness,v.damping,v.thrust,v.reverse_thrust,v.drag,v.lateral_damping,v.turn_rate,v.yaw_response])
+	let f=k.def.flight
+	_numbers(a,[f.mass,f.gravity,f.thrust,f.drag,f.stall_speed,f.recover_speed,f.pitch_rate,f.roll_rate,f.yaw_rate,f.max_pitch,
+		f.max_roll,f.bank_turn_rate,f.level_rate,f.stall_authority,f.stall_pitch_drop,f.sink_recovery,f.ground_friction])
+	ar.half(a,len(k.zones))
+	for z in k.zones {
+		ar.wide(a,z.id,8)
+		ar.point(a,z.center)
+		ar.point(a,z.half)
+		ar.wide(a,z.health,8)
+		ar.number(a,z.armor)
+		ar.flag(a,z.critical)
+		ar.half(a,len(z.penalties))
+		for p in z.penalties {
+			ar.small(a,p.stat,1)
+			ar.number(a,p.at_zero)
+		}
+	}
+	ar.half(a,len(k.seats.seats))
+	for s in k.seats.seats {
+		ar.wide(a,s.id,8)
+		ar.small(a,seats.ordinal_vehicle_seat_role(s.role),1)
+		ar.point(a,s.entry)
+		ar.number(a,s.enter_radius)
+		ar.half(a,len(s.exits))
+		for p in s.exits { ar.point(a,p) }
+	}
+	_numbers(a,[k.seats.max_enter_speed,k.seats.max_exit_speed])
+	let h=digest.new_hasher()
+	digest.written(h,a.data)
+	return digest.value_of(h)&0x7fffffffffffffff
+}
+
+fn _drive(x:saved.Projection,h:digest.Hasher,v:{str:long},dt:num.Num)->! {
+	let defs=files.read_kinds(CAR)?
+	if len(defs.all)!=1||!has(defs.tracks,long(1)) { fail("expected one car and track") }
+	let k=defs.all[0]
+	let track=defs.tracks[1]
+	let c=track.course
+	c.laps=v["raceLaps"]
+	let z=num.zero()
+	let line=_need(bot.make_race_line(track.line))?
+	let d=vehicles.new_vehicle_drive()
+	let body=cars.make_vehicle_state(k.def,c.grid[0].position,c.grid[0].yaw)
+	d.controller=body
+	let limit=seats.clone_vehicle_seats_def(k.seats)
+	limit.max_enter_speed=_m(v["maxEnterSpeedMilli"])
+	limit.max_exit_speed=_m(v["maxExitSpeedMilli"])
+	let enter=seats.VehicleSeatRequest {id:1,actor:7,action:seats.VehicleSeatAction.Enter,seat:0,preferred:seats.VehicleSeatRole.Driver,
+		actor_position:body.position+limit.seats[0].entry,team:1}
+	let events=actor_vehicles.step_seats(limit,d,[enter],0,array(3,z),who=>true,array(3,z))
+	if len(events)==0||actor_vehicles._driver(limit,d.seats)!=7 { fail("driver could not enter") }
+	let cfg=bot.usual()
+	bot.configure(cfg,v)
+	let b=bot.new_race_bot_state()
+	let view=bot.RaceBotView {position:body.position,velocity:body.velocity,yaw:body.yaw,place:1,racers:1,opponents:[]}
+	let drive=_need(bot.step_race_bot(cfg,line,b,0,view))?
+	let state=harm.make(k.zones)
+	let perf=harm.performance(k.zones,state)
+	_need(cars.step_vehicle(k.def,body,0,dt,drive.input,cars.new_vehicle_contacts(),perf))?
+	let hit=harm.Input {id:1,zone:0,local_point:vec.V3 {x:z,y:z,z:num.of(-2)},amount:100}
+	_need(harm.step(k.zones,state,0,[hit]))?
+	if !has(state.zones,long(1))||state.zones[1].health!=900 { fail("missed damage zone") }
+	let race=_need(course.make_race(c,[pairs.Pair {a:long(1),b:long(1)}]))?
+	let rules=course.RaceConfig {wrong_way_ticks:v["wrongWayTicks"],wrong_way_speed:_m(v["wrongWaySpeedMilli"]),
+		respawn_wrong_way_ticks:v["respawnWrongWayTicks"],stuck_speed:_m(v["stuckSpeedMilli"]),stuck_ticks:v["stuckTicks"]}
+	let sample=course.RaceSample {racer:1,position:body.position,velocity:body.velocity}
+	let result=_need(course.step_race(c,rules,race,0,[sample],[]))?
+	if len(result.standings)!=1 { fail("missing racer") }
+	x.fields["mechanics.vehicle.definition"]=_definition(k)
+	let car=_record(88)
+	persistence._io_body(car,body)
+	_keep(x,h,"mechanics.vehicle",car)?
+	let damage=_record(89)
+	ar.half(damage,len(k.zones))
+	for zone in k.zones {
+		let value=state.zones[zone.id]
+		ar.wide(damage,zone.id,8)
+		ar.wide(damage,value.health,8)
+		ar.flag(damage,value.destroyed)
+	}
+	ar.wide(damage,state.last_input,8)
+	ar.half(damage,state.last_tick)
+	ar.flag(damage,state.disabled)
+	ar.flag(damage,state.initialized)
+	_keep(x,h,"mechanics.vehicle.damage",damage)?
+	let seat=_record(90)
+	persistence.io_seats(seat,d.seats)
+	_keep(x,h,"mechanics.vehicle.seats",seat)?
+	let run=_record(91)
+	persistence.io_course(run,race)
+	_keep(x,h,"mechanics.race",run)?
+	let driver=_record(94)
+	vehicle_persistence.io2(driver,b)
+	_keep(x,h,"bots.race",driver)?
+}
+
+fn _sports_hash(g:sports.Rules[num.Num],t:team.Team[num.Num])->long {
+	let h=digest.new_hasher()
+	let field=ar.writer()
+	_numbers(field,g.field)
+	ar.small(field,g.boundary,1)
+	ar.half(field,len(g.spots)/2)
+	_numbers(field,g.spots)
+	digest.written(h,field.data)
+	let rules=ar.writer()
+	for n in g.c[..5] { ar.half(rules,n) }
+	ar.wide(rules,g.c[5],1)
+	for n in g.c[6..8] { ar.flag(rules,n!=0) }
+	_numbers(rules,g.r[..6])
+	for n in g.c[8..13] { ar.wide(rules,n,8) }
+	for n in g.c[13..] { ar.half(rules,n) }
+	_numbers(rules,g.r[6..])
+	digest.written(h,rules.data)
+	let form=ar.writer()
+	ar.wide(form,t.id,8)
+	ar.half(form,1)
+	ar.wide(form,t.slots[0],8)
+	ar.wide(form,t.slots[1],1)
+	_numbers(form,t.places)
+	digest.written(h,form.data)
+	return digest.value_of(h)&0x7fffffffffffffff
+}
+
+fn _match(m:sports.Match[num.Num])->ar.Archive {
+	let a=_record(92)
+	for n in m.s[..4] { ar.wide(a,n,8) }
+	_numbers(a,m.at[..4])
+	for n in m.s[4..8] { ar.wide(a,n,8) }
+	for n in m.s[8..10] { ar.half(a,n) }
+	for n in m.s[10..12] { ar.wide(a,n,1) }
+	ar.wide(a,m.s[12],8)
+	_numbers(a,m.at[4..])
+	for n in m.s[13..18] { ar.half(a,n) }
+	for n in m.s[18..20] { ar.flag(a,n!=0) }
+	ar.wide(a,m.s[20],8)
+	ar.half(a,m.many[0])
+	for i in 0..m.many[0] { ar.wide(a,m.stunned[i*2],8); ar.half(a,m.stunned[i*2+1]) }
+	return a
+}
+
+fn _kickoff(x:saved.Projection,h:digest.Hasher,p:{str:long},dt:num.Num)->! {
+	let r=actor_rules.row_of(BALL,18,"sports")?
+	if rows.taken(r)!=1 { fail("missing sports field") }
+	let z=num.zero()
+	let field:[num.Num]=[]
+	for i in 0..7 { push(field,files._milli(r,z)) }
+	let boundary=int(rows.taken(r))
+	if rows.taken(r)!=0||rows.taken(r)!=1 { fail("expected one formation without faceoff spots") }
+	let id=rows.taken(r)
+	if rows.taken(r)!=1 { fail("expected one forward") }
+	let slot=rows.taken(r)
+	let role=rows.taken(r)
+	let places:[num.Num]=[]
+	for i in 0..7 { push(places,files._milli(r,z)) }
+	let g=sports.Rules[num.Num] {field,boundary,spots:[],
+		c:[p["periods"],p["periodTicks"],p["overtimeTicks"],p["restartDelayTicks"],p["maxStoppageTicks"],p["clockMode"],
+			p["swapEnds"],p["goldenGoal"],p["tackleBaseMilli"],p["interceptMilli"],p["behindFoulMilli"],p["failFoulMilli"],
+			500,p["tackleCooldownTicks"],p["possessionLockTicks"],p["kickLockTicks"]],
+		r:[_m(p["pickupRadiusMilli"]),_m(p["controlSpeedMilli"]),_m(600),_m(p["frictionMilli"]),_m(700),_m(p["tackleRangeMilli"]),
+			_m(p["passSpeedMinMilli"]),_m(p["passSpeedMaxMilli"]),_m(p["shotSpeedMinMilli"]),_m(p["shotSpeedMaxMilli"]),_m(p["passErrorMilli"]),_m(p["shotErrorMilli"])]}
+	if !sports.sound_rules(g.c,g.r) { fail("sports: rules out of range") }
+	let m=sports.Match[num.Num] {s:[1,2,0,0,0,0,0,0,0,0,1,1,1,0,1,0,0,0,0,0,0],at:array(6,z),stunned:array(128,long(0)),many:[0],
+		players:[1,1,500,500,500,1,2,2,500,500,500,1],bodies:[num.of(-2),z,z,z,num.of(2),z,z,z],events:[]}
+	let t=team.Team[num.Num] {c:[p["botTackleMilli"],650,1000,p["botDecisionTicks"],p["botReactionTicks"]],
+		r:[_m(p["botShootRangeMilli"]),_m(900),_m(2500),_m(2000),_m(1500),_m(3000),_m(6000),_m(600),_m(2000)],
+		id,slots:[slot,role],places,mates:[1,role],s:[0,0,0,0,team.NEUTRAL,0]}
+	let dice=chance.make_random(7,0xda3e39cb94b95bdb).state
+	let orders=team.plan(t,[],g,m,1,0,dt,dice)
+	if !orders.sound||len(orders.what)!=team.ORDER||!sports.step(g,m,0,dt,[],[],dice)||
+		m.s[sports.PHASE]!=sports.DEAD||m.s[sports.RESTART]!=sports.KICKOFF { fail("invalid kickoff") }
+	x.fields["mechanics.sports.definitions"]=_sports_hash(g,t)
+	_keep(x,h,"mechanics.sports",_match(m))?
+	let coach=_record(95)
+	ar.half(coach,len(orders.held)/2)
+	for n in orders.held { ar.wide(coach,n,8) }
+	ar.wide(coach,t.s[0],8)
+	for n in t.s[1..4] { ar.half(coach,n) }
+	ar.wide(coach,t.s[4],1)
+	ar.flag(coach,t.s[5]!=0)
+	_keep(x,h,"bots.sports",coach)?
+}
+
+fn initialize(x:saved.Projection,document:str)->! {
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let v = settings.section(parsed,"vehicles")
+	let p = settings.section(parsed,"sports")
+	if v["respawnWrongWayTicks"]!=0&&v["respawnWrongWayTicks"]<v["wrongWayTicks"]||v["stuckTicks"]!=0&&v["stuckSpeedMilli"]==0 {
+		fail("vehicles: invalid race settings")
+	}
+	if p["clockMode"]==2&&p["maxStoppageTicks"]==0||p["possessionLockTicks"]>p["periodTicks"] { fail("sports: invalid clock settings") }
+	let next=saved.empty()
+	let h=digest.new_hasher()
+	let dt=num.ratio(1,60)
+	_drive(next,h,v,dt)?
+	_kickoff(next,h,p,dt)?
+	for key in keys(next.fields) { x.fields[key]=next.fields[key] }
+	for key in keys(next.arrays) { x.arrays[key]=next.arrays[key] }
+	x.fields["mechanics.vehicles_sports.hash"]=digest.value_of(h)&0x7fffffffffffffff
+}

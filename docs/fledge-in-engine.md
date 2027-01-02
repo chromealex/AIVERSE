@@ -139,6 +139,8 @@ them, so nobody waits for a merge of them. On the shared branch they can be olde
 
 ### Bringing a part to the shared branch
 
+Target `6.0.0` with `GENERATED=1 tools/fledge/land.sh 6.0.0`. The unported reference for progress is frozen at `dc60b7a993` so landing the port does not reset the counter. Earlier revisions still use their shared history with that reference.
+
 A part goes there as soon as it is ready; nobody builds the whole engine for it.
 
 1. The part gives the same as the old code: compare the two in a small program of the module, its C++ side and the old header.
@@ -177,6 +179,8 @@ interface of games). Box3D is the exception: it is written anew in Fledge, in a 
 still replaces its library, as the table above says.
 
 ## Files
+
+Keep Fledge sources and the text recordings in `tests/fledge/modules` on LF in every checkout. Raw strings include line endings, and the readers of the C++ recordings split on LF. Check with `python3 tests/fledge/source_lines.py` before generating C. [Build check](agent-handoffs/fledge-core-source-lines.md).
 
 - `engine/fledge/nemi_fdg.fdg` is the root of the library. Every `@export` in it and in `exports` is a C function. Other modules sit
   next to it. `fledge.toml` and `fledge.lock` pin the packages.
@@ -333,6 +337,8 @@ code once, for `[T: real.Real]`, and export a function for each of the two; the 
 most 64 bytes.
 
 ## Platforms
+
+For the [Apple language check](agent-handoffs/fledge-core-system-languages.md), keep CoreFoundation and the generated types in separate translation units. The platform supplies raw tags and `game_texts.tags` normalizes them.
 
 GCC and Clang compile the generated C on every platform, with the compiler of the engine; for WebAssembly it gets
 `-D__wasi__`, the form of the Fledge runtime without processes and signals, and `-mno-simd128 -fno-lto`,

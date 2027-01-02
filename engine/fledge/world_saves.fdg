@@ -15,16 +15,20 @@ const MOST_ENTITIES = 1000000
 
 // A pool: how many, then each entity with its component, in the order of the rows. What was in the pool goes when it reads.
 fn pool[C](a: archive.Archive, w: ecs_world.World, p: ecs_world.Pool[C], blank: C, go: fn(ecs.Entity, C) -> C) {
-	let n = archive.count(a, len(p.data), 8)
+	if a.writing&&len(p.owner)>MOST_ENTITIES { a.ok = false; return }
+	let n = archive.count(a, len(p.owner), 8)
 	if a.writing {
 		for r in 0..n {
 			archive.entity(a, p.owner[r])
-			go(p.owner[r], p.data[r])
+			let value = ecs_world.data_at(p, r)
+			// A serializer may mutate its argument. Protect referenced page
+			// values as PersistentEcsRegistry does with its local item copy.
+			if let clone = p.copier { go(p.owner[r], clone(value)) } else { go(p.owner[r], value) }
 		}
 		return
 	}
-	if n>MOST_ENTITIES { a.ok = false }
-	while len(p.owner)>0 { ecs_world.drop_at(p, p.owner[len(p.owner)-1].index) }
+	if !a.ok||n>MOST_ENTITIES { a.ok = false; return }
+	ecs_world.clear_pool(p)
 	for _ in 0..n {
 		if !a.ok { return }
 		let e = archive.entity(a, ecs.nobody())
@@ -49,4 +53,7 @@ fn once(a: archive.Archive, there: bool, go: fn()) -> bool {
 fn held[T: real.Real](a: archive.Archive, zero: T, bits: long) -> long = real.bits(archive.number(a, real.held(zero, bits)))
 
 // The pool as the functions take it that work on columns.
-fn column[T](p: ecs_world.Pool[T]) -> ecs.Column[T] = ecs.Column { slot: p.slot, owner: p.owner, data: p.data }
+fn column[T](p: ecs_world.Pool[T]) -> ecs.Column[T] {
+	ecs_world.unpack(p)
+	return ecs.Column { slot: p.slot, owner: p.owner, data: p.data }
+}

@@ -35,7 +35,14 @@ value struct _Point {
 	x, y, z: int
 }
 
-fn sphere[T: real.Real](side: int, like: T) -> CubeSphere[T] = CubeSphere { side, edges: map(range(0, side+1), k => _warp(real.whole(like, k), side)) }
+fn sphere[T: real.Real](side: int, like: T) -> CubeSphere[T] {
+	let n = max(1,side)
+	return CubeSphere { side:n, edges:map(range(0,n+1), k => _warp(real.whole(like,k),n)) }
+}
+
+fn valid_cell[T](s: CubeSphere[T], face,x,y: int) -> bool = face>=0&&face<6&&x>=0&&x<s.side&&y>=0&&y<s.side
+fn edge[T](s: CubeSphere[T], k: int) -> T = s.edges[max(0,min(s.side,k))]
+fn canonical_corner[T](s: CubeSphere[T], face,i,j: int) -> int = same_corners(s,face,i,j)[0]
 
 fn cells[T](s: CubeSphere[T]) -> int = 6*s.side*s.side
 fn corners[T](s: CubeSphere[T]) -> int = 6*(s.side+1)*(s.side+1)
@@ -48,7 +55,7 @@ fn cell_of[T](s: CubeSphere[T], c: int) -> CubeCell {
 }
 
 fn _axis(face, which: int) -> _Point {
-	let i = face*9+which*3
+	let i = (face<0||face>5 ? 0 : face)*9+which*3
 	return _Point { x: _AXES[i], y: _AXES[i+1], z: _AXES[i+2] }
 }
 fn _dot(a, b: _Point) -> int = a.x*b.x+a.y*b.y+a.z*b.z
@@ -70,7 +77,9 @@ fn long_of[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
 
 fn unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
 	let l = long_of(v)
-	return l==real.whole(l, 0) ? v : space.over(v, l)
+	if l!=real.whole(l,0) { return space.over(v,l) }
+	let z = real.whole(l,0)
+	return space.Three { x:z, y:z, z:z }
 }
 
 fn _with[T: real.Real](n, u, v: int, x, y: T) -> T = n!=0 ? real.whole(x, n) : (u!=0 ? (u>0 ? x : real.minus(x)) : (v>0 ? y : real.minus(y)))
@@ -244,7 +253,7 @@ fn _folded(n: int, at: _Lattice, along: bool) -> _Lattice {
 
 // All numbers of a corner, the smallest first.
 fn same_corners[T](s: CubeSphere[T], face, i, j: int) -> [int] {
-	if i>0&&j>0&&i<s.side&&j<s.side { return [corner_id(s, face, i, j)] }
+	if face>=0&&face<6&&i>0&&j>0&&i<s.side&&j<s.side { return [corner_id(s, face, i, j)] }
 	let n = s.side
 	let p = _sum(_axis(face, 0), n, _axis(face, 1), 2*i-n, _axis(face, 2), 2*j-n)
 	let out: [int] = []
@@ -286,4 +295,64 @@ test "a face of one cell has four neighbours" {
 		sort(around)
 		for k in 0..4 { assert around[k]>=0&&around[k]!=c&&(k==0||around[k]!=around[k-1]) }
 	}
+}
+
+// Append in the order used by Surface's eight movement directions.
+let _DX: [int] = [1,-1,0,0,1,-1,1,-1]
+let _DY: [int] = [0,0,1,-1,1,1,-1,-1]
+fn append_neighbours[T](s: CubeSphere[T], cell: int, out: [int]) {
+	for k in 0..8 {
+		let other = next_to(s,cell,_DX[k],_DY[k])
+		if other>=0 { push(out,other) }
+	}
+}
+
+fn tangent_toward[T: real.Real](d,to: space.Three[T]) -> space.Three[T] =
+	unit(space.gap(to,space.scaled(d,space.dot(d,to))))
+
+struct Rotation[T] { direction: space.Three[T], reached: bool }
+
+fn rotate_toward[T: real.Real](d,to: space.Three[T], limit: T) -> Rotation[T] {
+	if !(limit<arc(d,to)) { return Rotation {direction:unit(to),reached:true} }
+	let residual = space.gap(to,space.scaled(d,space.dot(d,to)))
+	var tangent = unit(residual)
+	let zero = real.whole(limit,0)
+	// At an antipode roundoff alone can give a direction in float mode.
+	if space.dot(tangent,tangent)==zero||real.float(space.dot(residual,residual))<=real.float(space.dot(to,to))*1e-20 {
+		let one = real.whole(limit,1)
+		let x = (d.x<zero ? real.minus(d.x) : d.x)<real.ratio(limit,9,10)
+		let axis = space.Three {x:x ? one : zero,y:x ? zero : one,z:zero}
+		tangent = unit(space.cross(d,axis))
+	}
+	let v = space.plus(space.scaled(d,real.cosine(limit)),space.scaled(tangent,real.sine(limit)))
+	return Rotation {direction:unit(v),reached:false}
+}
+
+// Bucket window from CubeSphere.cpp. Past a cube corner, try y first.
+// Compact in place so repeated spatial queries can reuse the output.
+fn cells_around[T](s: CubeSphere[T], c,k,base: int, out: [int]) {
+	while len(out)>0 { pop(out) }
+	if k>=s.side {
+		for i in 0..cells(s) { push(out,base+i) }
+		return
+	}
+	for dy in -k..k+1 {
+		for dx in -k..k+1 {
+			var o = beside(s,c,dx,dy)
+			if o<0 {
+				let mid = beside(s,c,0,dy)
+				if mid>=0 { o = beside(s,mid,dx,0) }
+			}
+			if o>=0 { push(out,base+o) }
+		}
+	}
+	sort(out)
+	var used = 0
+	for i in 0..len(out) {
+		if used==0||out[i]!=out[used-1] {
+			out[used] = out[i]
+			used++
+		}
+	}
+	while len(out)>used { pop(out) }
 }

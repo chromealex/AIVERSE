@@ -1,0 +1,83 @@
+// BwAI.cpp::ai6 and BwAIWorld.cpp::updateMapState / think.
+// The game's ranks module owns scoring and order selection.
+use ranks
+use game/bw_ai_commands as actions
+use game/bw_ai_config as config
+use game/bw_ai_environment as env
+use game/bw_ai_profile as profiles
+use game/bw_ai_script_run as scripts
+use game/bw_ai_skills as skills
+use game/bw_ai_state as bw
+use game/bw_ai_world as world
+use game/game
+use game/game_core as core
+use game/match_start
+use game/num
+
+fn update_map(s:bw.State,w:world.World,c:config.Config) {
+	let n = len(w.points)
+	if len(s.reserved)!=n { s.reserved = array(n,0) }
+	s.ms_units = array(n*w.b.slots,0)
+	let z = num.zero()
+	let times = array(n,ranks.BwTimes {first_attack:z,first_defense:z,last_attack:z,last_defense:z})
+	let rows = ranks.look(w.b,s.reserved,num.of(200)/c.px_per_cell,s.ms_units,times)
+	s.ms = map(rows,x=>bw.PS {
+		total:x.coming,attackers:x.attackers,defenders:x.defenders,first_enemy:x.enemy,
+		available:x.available,attack_on_way:x.attack_coming,defense_on_way:x.defense_coming,attack:x.attack,defense:x.defense
+	})
+	s.ms_times = map(times,x=>bw.PSTimes {
+		min_time_attack:x.first_attack,min_time_defense:x.first_defense,last_time_attack:x.last_attack,last_time_defense:x.last_defense
+	})
+	s.own_points = 0
+	for p in w.b.spots { if p.owner==s.player { s.own_points += 1 } }
+}
+
+fn _flag(v:bool) -> int = v ? 1 : 0
+
+fn _mind(g:game.Game,s:bw.State,c:config.Config,p:profiles.Profile,mode,players:int) -> ranks.BwMind[num.Num] {
+	var frost = p.freeze_wave_interval
+	if !(num.zero()<frost)&&p.freeze_wave_ability>=0 { frost = core.rules(g).player_abilities[p.freeze_wave_ability].auto_every }
+	return ranks.BwMind {
+		safety:p.attack_distance_safety,reserve:p.reserve_units_for_counter_attack_factor,
+		scan:p.counter_attack_scan_radius_factor,defend_time:p.can_defend_point_min_time_factor,
+		tower_factor:p.tower_rank_factor,smithy_factor:p.smithy_rank_factor,distance_factor:p.attack_distance_factor,
+		upgrade_after:p.upgrade_timeout,develop:p.player_develop_timeout,frost_every:frost,frost_rest:p.refresh_time_after_freeze_wave,
+		near:num.of(200)/c.px_per_cell,far:num.of(2400)/c.px_per_cell,hill_goal:mode==ranks.HILL ? env.koth_max(g,c) : num.zero(),
+		min_group:profiles.min_group(p),attacks:p.attack_limit_per_update,defenses:p.defense_limit_per_update,
+		one_upgrade:_flag(p.limit_one_upgrade),structured:_flag(p.structured_attacks),converts:_flag(p.allow_convert),
+		frost_attacks:_flag(p.avoid_freeze_wave_for_attacks),frost_defenses:_flag(p.avoid_freeze_wave_for_defenses),
+		custom:p.custom=="map11001" ? ranks.MAP_11001 : p.custom=="map17005" ? ranks.MAP_17005 : 0,
+		mode,state:s.custom_state,target:p.test_attack_target,attacking:_flag(s.attack_strategy),own_points:s.own_points,players
+	}
+}
+
+fn think(g:game.Game,s:bw.State,w:world.World,c:config.Config,p:profiles.Profile,mode:int) -> [ranks.BwOrder[num.Num]] {
+	let after:[num.Num] = []
+	let factor:[num.Num] = []
+	for i in 0..len(w.points) {
+		push(after,profiles.attack_timeout(p,i))
+		push(factor,profiles.rank_factor(p,i,w.b.time))
+	}
+	let slots = map(match_start.players(g),player=>player.slot)
+	let hill = map(slots,slot=>mode==ranks.HILL ? env.koth_score(g,w,c,slot) : num.zero())
+	return ranks.think(ranks.Think {
+		b:w.b,m:_mind(g,s,c,p,mode,len(slots)),states:skills.states(s),coming:s.ms_units,
+		attack_after:after,factor,slots,hill,side:p.player_side_points
+	})
+}
+
+fn ai6(g:game.Game,s:bw.State,w:world.World,c:config.Config,p:profiles.Profile,h:actions.Host) {
+	let mode = scripts.mode(w.b,c.mode_auto,c.mode)
+	if p.custom=="map11001" { scripts.test_attack(s,w.b,p,c.bot_slots) }
+	s.attack_strategy = !s.attack_strategy
+	for o in think(g,s,w,c,p,mode) {
+		if o.kind==ranks.SEND { actions.send_units(h,o.from,o.to,o.units) }
+		else if o.kind==ranks.UPGRADE { actions.upgrade(h,o.from,o.to) }
+		else if o.kind==ranks.STATE { s.custom_state = o.to&255 }
+		else if o.kind==ranks.WAIT {
+			let batch = unchecked(int((w.tick<<8)|long(o.to&255)))
+			push(s.deferred,bw.Deferred {batch,from:w.points[o.from],to:w.points[o.to],units:o.units,left:o.wait,dead:false})
+			if o.from<len(s.reserved) { s.reserved[o.from] += o.units }
+		}
+	}
+}

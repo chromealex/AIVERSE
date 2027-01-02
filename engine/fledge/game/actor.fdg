@@ -95,6 +95,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	actor_vehicles.begin_race(h, all, b)?
 	actor_bots.begin(h)?
 	actor_regions.begin(h, all)?
+	if h.regions!=none&&h.land!=none { actor_land.bind_identity(h,rules_text,map_text)? }
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
 	h.content = _content(rules_text, map_text, h.land!=none)?
@@ -320,8 +321,11 @@ fn _play(h: host.Host) {
 	if h.rules.mechanics.enabled { actor_play.rounds(h) }
 	actor_standing.tick(h)
 	if h.state[1]!=0 { return }
-	push(h.past, host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) })
-	while len(h.past)>h.rules.rewind+1 { remove(h.past, 0) }
+	// Keep the newest rewind ticks before appending. A full history
+	// never needs a spare slot or a shift of the newly captured frame.
+	let frame = host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) }
+	while len(h.past)>h.rules.rewind { remove(h.past, 0) }
+	push(h.past, frame)
 	actor_play.people(h)
 	if let race = h.rides.race {
 		actor_vehicles.tick_race(h, race)

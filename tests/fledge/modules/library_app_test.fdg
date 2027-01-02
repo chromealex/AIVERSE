@@ -1,0 +1,96 @@
+use app_screens as ui
+use encoding
+use game/library_app as sample
+
+// Captured separately from stdout and stderr of AppConsumer.cpp.
+test "library app produces the native document and command" {
+	let out:[str] = []
+	let err:[str] = []
+	sample.run(s=>push(out,s),s=>push(err,s))?
+	assert join(err,"")=="Command request: build farm\n"
+	assert join(out,"")=="<rml><head><title>Native screens</title><style>body { background-color: #151c28; color: #eeeeee; font-size: 16dp; } .screen { padding: 12dp; } .row { display: block; margin-bottom: 12dp; } button { background-color: #64b5ff; }</style></head><body><div class=\"screen\"><h1>Construction</h1><div class=\"row\"><span>Farm</span><span>100</span><button id=\"farm\">Farm</button></div><div class=\"row\"><span>Tower</span><span>300</span><button id=\"tower\" disabled=\"disabled\">Tower</button><span class=\"reason\">Insufficient resources</span></div></div></body></rml>\n"
+}
+
+test "library app bindings coalesce typed values and deliver a detached queue" {
+	let m = ui.model()
+	assert !ui.set_value(m,"",ui.Value.Text("unknown"))&&ui.lookup(m,"missing")==none
+	assert ui.set_value(m,"units",ui.Value.Whole(4))
+	assert ui.set_value(m,"gold",ui.Value.Whole(10))&&!ui.set_value(m,"gold",ui.Value.Whole(10))
+	assert ui.set_value(m,"gold",ui.Value.Text("10"))
+	let first = ui.drain(m)
+	assert len(first)==2&&first[0].key=="gold"&&first[1].key=="units"&&len(ui.drain(m))==0
+	assert ui.set_value(m,"gold",ui.Value.Flag(false))&&ui.display(first[0].value)=="10"
+	ui.invalidate(m)
+	let second = ui.drain(m)
+	assert len(second)==2&&ui.display(second[0].value)=="false"&&ui.display(second[1].value)=="4"
+	let actions = ui.actions()
+	let action = ui.Action {id:"",payload:"farm"}
+	assert !ui.enqueue(actions,action)
+	action.id = "build"
+	for _ in 0..128 { assert ui.enqueue(actions,action) }
+	action.payload = "tower"
+	assert !ui.enqueue(actions,action)
+	let taken = ui.take(actions)
+	assert len(taken)==128&&taken[127].payload=="farm"&&ui.enqueue(actions,action)
+	assert ui.take(actions)[0].payload=="tower"
+}
+
+test "library app rejects duplicate rows and honors modal order and disabled reasons" {
+	let screen = sample.build()
+	let stack:[ui.Screen] = []
+	assert ui.open(stack,screen)&&!ui.blocks(stack)
+	screen.rows[0].enabled = false
+	assert ui.click(stack,"build","farm")!=none&&ui.click(stack,"build","tower")==none
+	assert ui.open(stack,ui.Screen {id:"pause",title:"pause.title",kind:ui.Kind.Pause,modal:true,rows:[]})
+	assert ui.blocks(stack)&&ui.open(stack,sample.build())&&len(stack)==2&&ui.click(stack,"build","farm")==none
+	assert ui.close(stack,"pause")&&!ui.close(stack,"pause")&&ui.click(stack,"build","farm")!=none
+	assert ui.escape("<a>&\"'")=="&lt;a&gt;&amp;&quot;&#39;"
+	screen.rows[0].value = "<new>"
+	screen.rows[0].id = "a\""
+	let text = ui.markup(screen,key=>"<"+key+">")
+	assert contains(text,"&lt;build.title&gt;")&&contains(text,"&lt;new&gt;")&&contains(text,"a&quot;")
+	push(screen.rows,screen.rows[0])
+	assert !ui.open(stack,screen)&&ui.markup(screen,k=>k)==""&&ui.click(stack,"build","farm")!=none
+}
+
+test "library app validates theme tokens and lays out narrow and wide safe areas" {
+	let c = ui.usual()
+	let inset = ui.Insets {left:0,top:40,right:0,bottom:30}
+	if let phone = ui.layout(390,844,inset,c) { assert phone.height==774&&phone.y==40&&phone.columns==1 } else { assert false }
+	if let desktop = ui.layout(1920,1080,inset,c) { assert desktop.columns==4 } else { assert false }
+	assert ui.layout(100,70,inset,c)==none
+	assert (ui.scale(10.0,c)??0.0)==2.0&&(ui.scale(0.1,c)??0.0)==0.75
+	assert ui.scale(f32(encoding.f32_from_bits(0x7f800000)),c)==none
+	assert ui.scale(f32(encoding.f32_from_bits(0x7fc00000)),c)==none
+	c.gap = 2147483647
+	if let large = ui.layout(2147483647,100,inset,c) { assert large.columns==1 } else { assert false }
+	c.low = 3.0
+	assert ui.scale(2.0,c)==none
+	let t = ui.theme()
+	assert ui.color_token("#Aa120f")&&!ui.color_token("#abxy00")
+	t.accent = "red;}"
+	assert ui.styles(t)==none
+	t.accent = "#000000"
+	t.size = 97
+	assert ui.styles(t)==none
+}
+
+// Lifecycle.h::send, indexed by the C++ phase and event ordinals.
+test "library app matches all native lifecycle transitions and rejects cancelled loads" {
+	let phases = [ui.Phase.Boot,ui.Phase.Menu,ui.Phase.Loading,ui.Phase.Playing,ui.Phase.Paused,ui.Phase.Results,ui.Phase.Error,ui.Phase.Stopped]
+	let events = [ui.Event.Ready,ui.Event.Start,ui.Event.Loaded,ui.Event.Pause,ui.Event.Resume,ui.Event.Finish,ui.Event.Back,ui.Event.Fail,ui.Event.Retry,ui.Event.Quit]
+	let expected = ["1000000607","1211111617","2232221627","3334353637","4444351647","5555551657","6666661607","7777777777"]
+	for i in 0..len(phases) {
+		for j in 0..len(events) {
+			let s = ui.Lifecycle {phase:phases[i],generation:0}
+			let next = expected[i][j]-'0'
+			assert ui.send(s,events[j])==(i!=next)
+			assert s.phase==phases[next]&&s.generation==(i==next ? 0 : 1)
+		}
+	}
+	let life = ui.boot()
+	assert ui.send(life,ui.Event.Ready)&&ui.send(life,ui.Event.Start)
+	let stale = life.generation
+	assert ui.send(life,ui.Event.Back)&&ui.send(life,ui.Event.Start)
+	assert !ui.loaded(life,stale)&&ui.loaded(life,life.generation)
+}

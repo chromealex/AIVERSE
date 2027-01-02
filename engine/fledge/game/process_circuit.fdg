@@ -1,0 +1,220 @@
+// WorldProcessesSuite.h, CircuitEcs.h and CircuitDevices.h. Map setup,
+// the three ordered phases and v1 archives. Only the logical state lives
+// here. Physical actuation belongs to the project host.
+// GPU-TWIN and SIMD exempt for map registration, staging and archive IO.
+use archive as ar
+use circuit
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use processes
+use support_graph as graph
+use switches
+use world_saves as saves
+
+struct Runtime {
+	nodes: world.Pool[circuit.CircuitNode]
+	wires: world.Pool[circuit.CircuitWire]
+	gates: world.Pool[circuit.CircuitGate]
+	inputs: world.Pool[switches.CircuitSwitch]
+	devices: world.Pool[switches.CircuitDevice]
+	memory: circuit.Memory
+	counts: [int]
+}
+
+fn _node(a: ar.Archive,x: circuit.CircuitNode) -> circuit.CircuitNode {
+	let supply = ar.wide(a,x.supply,8)
+	let demand = ar.wide(a,x.demand,8)
+	let drive = ar.flag(a,x.drive)
+	let powered = ar.flag(a,x.powered)
+	let signal = ar.flag(a,x.signal)
+	let on = ar.flag(a,x.on)
+	let tick = ar.wide(a,x.tick,4)
+	if !a.writing&&(!processes.within(supply,circuit.UNITS)||!processes.within(demand,circuit.UNITS)) {a.ok=false}
+	return circuit.CircuitNode {supply,demand,drive,powered,signal,on,tick}
+}
+
+fn _wire(a: ar.Archive,x: circuit.CircuitWire) -> circuit.CircuitWire {
+	let source = ar.entity(a,x.source)
+	let target = ar.entity(a,x.target)
+	let both_ways = ar.flag(a,x.both_ways)
+	return circuit.CircuitWire {source,target,both_ways,on:ar.flag(a,x.on)}
+}
+
+fn _gate(a: ar.Archive,x: circuit.CircuitGate) -> circuit.CircuitGate {
+	let first = ar.entity(a,x.a)
+	let b = ar.entity(a,x.b)
+	let output = ar.entity(a,x.output)
+	let op = ar.wide(a,x.op,1)
+	if !a.writing&&op>=circuit.OPS {a.ok=false}
+	return circuit.CircuitGate {a:first,b,output,op,on:ar.flag(a,x.on)}
+}
+
+fn _switch(a: ar.Archive,x: switches.CircuitSwitch) -> switches.CircuitSwitch {
+	let node = ar.entity(a,x.node)
+	let closed = ar.flag(a,x.closed)
+	return switches.CircuitSwitch {node,closed,on:ar.flag(a,x.on)}
+}
+
+fn _device(a: ar.Archive,x: switches.CircuitDevice) -> switches.CircuitDevice {
+	let node = ar.entity(a,x.node)
+	let kind = ar.wide(a,x.kind,1)
+	let needs_signal = ar.flag(a,x.needs_signal)
+	let on = ar.flag(a,x.on)
+	let active = ar.flag(a,x.active)
+	let sound = ar.flag(a,x.sound)
+	let tick = ar.wide(a,x.tick,4)
+	let changed = ar.wide(a,x.changed,4)
+	let turns = ar.wide(a,x.turns,4)
+	if !a.writing&&kind>=switches.KINDS {a.ok=false}
+	return switches.CircuitDevice {node,kind,needs_signal,on,active,sound,tick,changed,turns}
+}
+
+fn _fresh_node(supply,demand: long,drive,on: bool) -> circuit.CircuitNode =
+	circuit.CircuitNode {supply,demand,drive,powered:false,signal:false,on,tick:processes.NEVER}
+
+fn _fresh_device(node: ecs.Entity,kind: long,needs_signal,on: bool) -> switches.CircuitDevice =
+	switches.CircuitDevice {node,kind,needs_signal,on,active:false,sound:false,tick:processes.NEVER,changed:processes.NEVER,turns:0}
+
+fn _save(m: run.Run,r: Runtime) {
+	let e = ecs.nobody()
+	parts.save_pool(m.g,m.parts,"circuit.switch",r.inputs,switches.CircuitSwitch {node:e,closed:false,on:true},_switch)
+	parts.save_pool(m.g,m.parts,"circuit.device",r.devices,_fresh_device(e,0,true,true),_device)
+	parts.save_pool(m.g,m.parts,"circuit.node",r.nodes,_fresh_node(0,0,false,true),_node)
+	parts.save_pool(m.g,m.parts,"circuit.wire",r.wires,circuit.CircuitWire {source:e,target:e,both_ways:true,on:true},_wire)
+	parts.save_pool(m.g,m.parts,"circuit.gate",r.gates,circuit.CircuitGate {a:e,b:e,output:e,op:0,on:true},_gate)
+}
+
+fn set_switch(r: Runtime,who: pools.Entity,closed: bool) -> bool {
+	let i = world.row(r.inputs,pools.in_world(who))
+	if i<0||!r.inputs.data[i].on||!world.has(r.nodes,r.inputs.data[i].node) {return false}
+	world.changes(r.inputs,i)
+	r.inputs.data[i].closed = closed
+	return true
+}
+
+fn synchronize(r: Runtime) -> bool {
+	let n = len(r.inputs.data)
+	if n>8192 {return false}
+	if n==0||len(r.nodes.data)==0 {return true}
+	let touched = array(n,0)
+	let count = switches.drive(r.inputs.data,saves.column(r.nodes),touched)
+	if count<0 {return false}
+	for i in 0..count { world.changes(r.nodes,touched[i]) }
+	return true
+}
+
+fn _net(n,ways: int) -> graph.Net = graph.Net {
+	gives:array(n,long(0)),takes:array(n,long(0)),works:array(n,0),
+	first:array(n+1,0),to:array(ways,0),powered:array(n,0)
+}
+fn _memory(n: int) -> circuit.Memory = circuit.Memory {
+	ids:array(n,long(-1)),parts:graph.Kept { edges:[],labels:array(n,0),count:[0,0] },
+	last:_net(0,0),last_labels:array(n,0),known:[0]
+}
+
+// Processes.cpp stages the node column. A duplicate gate refuses all
+// outputs. The derived net can still be reused if the solver examined it.
+fn advance(r: Runtime,tick: long) -> bool {
+	let n = len(r.nodes.owner)
+	let wires = len(r.wires.owner)
+	if n>4096||wires>16384||len(r.gates.owner)>8192 {return false}
+	let memory = len(r.memory.ids)==n ? r.memory : _memory(n)
+	let ways = 2*wires
+	while len(memory.parts.edges)<ways {push(memory.parts.edges,0)}
+	let net = _net(n,ways)
+	let staged = ecs.Column {slot:r.nodes.slot,owner:r.nodes.owner,data:copy(r.nodes.data)}
+	let counts = [0,0,0,0]
+	let changed = circuit.advance(staged,saves.column(r.wires),saves.column(r.gates),memory,net,tick,[0,0,0],counts)
+	if counts[graph.LOOKED]!=0 {
+		memory.last = net
+		r.memory = memory
+		r.counts = counts
+	}
+	if changed==processes.CHANGED {
+		for i in 0..n {
+			world.changes(r.nodes,i)
+			r.nodes.data[i] = staged.data[i]
+		}
+	}
+	return changed!=processes.REFUSED
+}
+
+fn update(r: Runtime,tick: long) -> bool {
+	if len(r.devices.data)>8192 {return false}
+	let nodes = saves.column(r.nodes)
+	let ready = switches.ready(r.devices.data,nodes,tick)
+	if ready!=processes.CHANGED {return ready!=processes.REFUSED}
+	for i in 0..len(r.devices.data) {world.changes(r.devices,i)}
+	switches.update(r.devices.data,nodes,tick)
+	return true
+}
+
+fn _input(r: Runtime) { synchronize(r) }
+fn _logic(r: Runtime,tick: long) { advance(r,tick) }
+fn _output(r: Runtime,tick: long) { update(r,tick) }
+
+fn _link(r: Runtime,x: doc.Item,key: str,optional: bool) -> ecs.Entity! {
+	if !has(x.links,key) {
+		if optional||!doc.flag(x.config,"enabled") {return ecs.nobody()}
+		fail("missing CIRCUIT link "+key)
+	}
+	let e = pools.in_world(x.links[key])
+	if !world.has(r.nodes,e) {fail("CIRCUIT link requires a node")}
+	return e
+}
+
+fn bind(m: run.Run,items: [doc.Item]) -> Runtime! {
+	for id in ["circuit.node","circuit.wire","circuit.gate","circuit.switch","circuit.device"] {
+		if kept._find(m.parts,id)>=0 {fail("CIRCUIT already installed")}
+	}
+	let w = m.g.world
+	let r = Runtime {nodes:world.member(w),wires:world.member(w),gates:world.member(w),
+		inputs:world.member(w),devices:world.member(w),memory:_memory(0),counts:[0,0,0,0]}
+	for x in items {
+		if x.kind!="CircuitNode" {continue}
+		let e = pools.in_world(x.entity)
+		if !world.alive(w.entities,e)||world.has(r.nodes,e) {fail("invalid CircuitNode owner")}
+		let c = x.config
+		world.put(r.nodes,e,_fresh_node(doc.integer(c,"supply"),doc.integer(c,"demand"),doc.flag(c,"drive"),doc.flag(c,"enabled")))
+	}
+	for x in items {
+		if !contains(["CircuitWire","CircuitGate","CircuitSwitch","CircuitDevice"],x.kind) {continue}
+		let e = pools.in_world(x.entity)
+		if !world.alive(w.entities,e) {fail("invalid CIRCUIT owner")}
+		let c = x.config
+		let on = doc.flag(c,"enabled")
+		if x.kind=="CircuitWire" {
+			if world.has(r.wires,e) {fail("duplicate CircuitWire")}
+			let source = _link(r,x,"from",false)?
+			let target = _link(r,x,"to",false)?
+			world.put(r.wires,e,circuit.CircuitWire {source,target,both_ways:doc.flag(c,"bidirectional"),on})
+		} else if x.kind=="CircuitGate" {
+			if world.has(r.gates,e) {fail("duplicate CircuitGate")}
+			let a = _link(r,x,"inputA",false)?
+			let op = doc.integer(c,"op")
+			let b = _link(r,x,"inputB",op==circuit.NOT)?
+			let output = _link(r,x,"output",false)?
+			world.put(r.gates,e,circuit.CircuitGate {a,b,output,op,on})
+		} else if x.kind=="CircuitSwitch" {
+			if world.has(r.inputs,e) {fail("duplicate CircuitSwitch")}
+			let node = _link(r,x,"node",false)?
+			world.put(r.inputs,e,switches.CircuitSwitch {node,closed:doc.flag(c,"closed"),on})
+		} else {
+			if world.has(r.devices,e) {fail("duplicate CircuitDevice")}
+			let node = _link(r,x,"node",false)?
+			world.put(r.devices,e,_fresh_device(node,doc.integer(c,"kind"),doc.flag(c,"requireSignal"),on))
+		}
+	}
+	_save(m,r)
+	run.add(m,"circuit.switch_inputs",false,g=>_input(r))
+	run.add(m,"circuit.power_logic",false,g=>_logic(r,g.tick))
+	run.add(m,"circuit.device_outputs",false,g=>_output(r,g.tick))
+	return r
+}
+
+fn install(r: run.Run,items: [doc.Item]) -> ! { bind(r,items)? }

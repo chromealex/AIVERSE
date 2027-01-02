@@ -1,0 +1,196 @@
+use app_match as rewards
+use meta_data as base
+use meta_economy as purse
+use json
+use app_scenario as play
+use app_session as net
+
+fn _sample() -> play.Scenario = play.Scenario {
+	steps:[play.Step {tick:0,action:"build",payload:"farm"},play.Step {tick:2,action:"train",payload:"worker"}],
+	checks:[play.Check {tick:2,metric:"units",minimum:1,maximum:2}]
+}
+
+struct Counter { total:long }
+
+fn _emit(c:Counter,action:str) -> bool {
+	c.total += long(len(action))
+	return true
+}
+fn _read(k:str) -> long? = long(len(k))-3
+
+fn exercise(s:net.Session,n:int) -> long {
+	let doc = _sample()
+	let c = Counter {total:0}
+	let emit:fn(u64,str,str)->bool = (tick,action,payload)=>_emit(c,action)
+	let r = play.runner()
+	for j in 0..n {
+		let i = u64(j)
+		if i%71==0 {
+			net.disconnected(s,i)
+			if net.retry(s,i+1000) { c.total += 1 }
+			if net.connected(s,s.epoch,"sha") { c.total += 1 }
+		}
+		if net.accept(s,s.epoch-i%3,i/5) { c.total += 1 }
+		play.reset(r)
+		if play.advance(r,doc,0,emit,_read) { c.total += 1 }
+		if play.advance(r,doc,1,emit,_read) { c.total += 1 }
+		if play.advance(r,doc,2,emit,_read) { c.total += 1 }
+		if play.complete(r,doc) { c.total += 1 }
+	}
+	return c.total
+}
+
+test "app session native scenario and reconnect trace" {
+	let s = net.idle()
+	assert net.connect(s,"sha")&&net.connected(s,s.epoch,"sha")&&net.start(s)
+	// Captured with the header-only native session and runner.
+	assert exercise(s,100000)==1422818
+	assert s.last_sequence==19999&&s.epoch==2819&&s.phase==net.Playing
+}
+
+test "app session reconnect keeps sequence and rejects stale tickets" {
+	let s = net.idle()
+	net.disconnected(s,0)
+	assert !net.start(s)&&!net.connect(s,"")&&net.connect(s,"sha")
+	let epoch = s.epoch
+	assert !net.connect(s,"new")&&!net.connected(s,epoch-1,"sha")&&net.connected(s,epoch,"sha")
+	assert !net.accept(s,epoch,0)&&net.start(s)&&net.accept(s,epoch,0)&&!net.accept(s,epoch,0)
+	net.disconnected(s,10)
+	assert !net.retry(s,100)&&net.retry(s,1010)
+	assert !net.connected(s,epoch,"sha")&&net.connected(s,s.epoch,"sha")&&s.phase==net.Playing
+	assert !net.accept(s,s.epoch,0)&&net.accept(s,s.epoch,1)
+	net.disconnected(s,2000)
+	for i in 0..3 { assert net.retry(s,u64(3000+1000*i)) }
+	assert !net.retry(s,6000)&&s.phase==net.Closed
+	assert net.connect(s,"new")&&!net.connected(s,s.epoch,"old")&&s.phase==net.Closed
+	assert net.connect(s,"x")
+	net.disconnected(s,net.LAST-1)
+	assert !net.retry(s,net.LAST-1)&&net.retry(s,net.LAST)
+	assert net.connected(s,s.epoch,"x")&&s.phase==net.Lobby&&net.start(s)&&net.accept(s,s.epoch,0)
+	net.disconnected(s,0)
+	net.disconnected(s,1)
+	assert net.connected(s,s.epoch,"x")&&s.phase==net.Playing
+	net.close(s)
+	assert !net.accept(s,s.epoch,1)&&net.connect(s,"y")
+	s.config.max_retries = 0
+	net.disconnected(s,1)
+	assert !net.retry(s,1001)&&s.phase==net.Closed
+}
+
+fn _action(log:[str],tick:u64,action,payload:str) -> bool {
+	push(log,$"{tick}:{action}:{payload}")
+	return true
+}
+fn _metric(log:[str],key:str) -> long? {
+	push(log,key)
+	return long(len(log))
+}
+
+test "app session scenario enforces exact order, revalidation and sticky failure" {
+	let d = _sample()
+	let r = play.runner()
+	let log:[str] = []
+	let emit:fn(u64,str,str)->bool = (t,a,p)=>_action(log,t,a,p)
+	let read:fn(str)->long? = key=>_metric(log,key)
+	assert !play.advance(r,d,1,emit,read)&&r.error=="missed or rejected action"&&r.step==0
+	assert !play.advance(r,d,0,emit,read)&&len(log)==0
+	play.reset(r)
+	assert play.advance(r,d,0,emit,read)&&!play.advance(r,d,2,emit,k=>none)
+	assert r.error=="assertion failed: units"&&!play.complete(r,d)
+	play.reset(r)
+	while len(log)>0 { pop(log) }
+	d.steps[0].tick = 2
+	d.checks[0].maximum = 3
+	assert play.advance(r,d,2,emit,read)&&play.complete(r,d)&&join(log,",")=="2:build:farm,2:train:worker,units"
+	assert !play.advance(r,d,2,emit,read)&&r.error=="invalid scenario or tick order"
+	play.reset(r)
+	assert !play.advance(r,d,2,(t,a,p)=>false,read)&&r.step==0
+	play.reset(r)
+	d.steps[0].tick = 3
+	assert !play.valid(d)
+	d.steps[0].tick = 0
+	d.steps[0].action = ""
+	assert !play.valid(d)
+	d.steps = []
+	assert play.advance(r,d,0,emit,read)
+	d.checks[0].minimum = 4
+	assert !play.advance(r,d,1,emit,read)&&r.error=="invalid scenario or tick order"
+	play.reset(r)
+	d.checks[0].minimum = 0
+	assert !play.advance(r,d,3,emit,read)&&len(log)==4
+	play.reset(r)
+	assert !play.advance(r,d,2,emit,read)&&r.check==0
+}
+
+fn _commit(log:[long],old:long,next:json.Value) -> bool {
+	push(log,old)
+	assert base.whole(next,"revision")==old+1
+	return len(log)!=2
+}
+fn _answer(e:rewards.Economy,r:rewards.Receipt) -> base.Answer! {
+	if let a = rewards.grant(e,r) { return a }
+	fail("unexpected invalid receipt")
+}
+
+test "app session receipts use economy replay, limits and durable revision" {
+	let defs = base.read(@"{""assets"":{""gold"":{""cap"":1000}}}")?
+	let log:[long] = []
+	let p = purse.new_profile("p1")
+	if let e = rewards.open(defs,p,(old,next)=>_commit(log,old,next)) {
+		let r = rewards.Receipt {match_id:"m1",player:"p1",currency:"gold",amount:100}
+		assert _answer(e,r)?.code==base.Ok&&_answer(e,r)?.code==base.Duplicate
+		r.amount = 101
+		assert _answer(e,r)?.code==base.Conflict
+		r.player = "p2"
+		assert rewards.grant(e,r)==none
+		r.player = "p1"
+		r.amount = -1
+		assert rewards.grant(e,r)==none
+		r.match_id = "m2"
+		r.amount = 901
+		assert _answer(e,r)?.code==base.Limit&&len(log)==1
+		r.amount = 900
+		let refusal = _answer(e,r)?
+		assert refusal.code==base.Conflict&&refusal.detail=="storage CAS"
+		assert base.whole(e.profile["balances"],"gold")==100&&base.whole(p,"revision")==0
+		assert _answer(e,r)?.code==base.Ok&&base.whole(e.profile["balances"],"gold")==1000
+		assert len(log)==3&&log[0]==0&&log[1]==1&&log[2]==1
+		r.player = "я"
+		r.match_id = ":x"
+		assert rewards.reward_key(r)=="match:2:я2::x"
+	} else why { fail(base.why_of(why)) }
+}
+
+test "app session consecutive metrics, invalid ranges and order" {
+	let doc = _sample()
+	push(doc.checks,play.Check {tick:2,metric:"next",minimum:3,maximum:3})
+	let r = play.runner()
+	assert !play.advance(r,doc,2,(t,a,p)=>true,_read)
+	play.reset(r)
+	assert play.advance(r,doc,0,(t,a,p)=>true,_read)
+	assert !play.advance(r,doc,2,(t,a,p)=>true,_read)&&r.check==1&&r.error=="assertion failed: next"
+	doc.checks[1].tick = 1
+	assert !play.valid(doc)
+	doc.checks[1].tick = 2
+	doc.checks[1].metric = ""
+	assert !play.valid(doc)
+	doc.checks[1].metric = "next"
+	doc.checks[1].minimum = -1
+	play.reset(r)
+	assert play.advance(r,doc,0,(t,a,p)=>true,_read)
+	assert play.advance(r,doc,2,(t,a,p)=>true,_read)&&play.complete(r,doc)
+}
+
+test "app session receipt envelope and generic economy result" {
+	let r = rewards.Receipt {match_id:"",player:"p",currency:"g",amount:0}
+	let apply:fn(str,{str:long},{str:long})->str = (op,cost,reward)=>op+$"/{len(cost)}/{reward["g"]}"
+	assert rewards.grant_match("p",r,apply)==none
+	r.match_id = "m"
+	r.player = ""
+	assert rewards.grant_match("",r,apply)==none
+	r.player = "p"
+	r.currency = ""
+	assert rewards.grant_match("p",r,apply)==none
+	r.currency = "g"
+	assert (rewards.grant_match("p",r,apply)??"")=="match:1:p1:m/0/0"
+}

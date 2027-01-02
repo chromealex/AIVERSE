@@ -1,0 +1,27 @@
+use game/library_spawn as spawn
+use game/native_fields as saved
+use game/num
+use hashes
+
+fn sum(a:[long]) -> u64 {
+	let bytes:[u8] = []
+	for b in a { push(bytes,int(b)) }
+	return hashes.fnv64_bytes(hashes.FNV64,bytes)
+}
+
+test "library spawn matches C++ story, motion and first grounded step" {
+	for tuned in [false,true] {
+		let x = saved.empty()
+		spawn.initialize(x,tuned ? @"{""schemaVersion"":1,""locomotion"":{""groundSpeedMilli"":7500}}" : "{\"schemaVersion\":1}")?
+		assert x.fields["mechanics.locomotion.config"]==(tuned ? (num.FLOAT ? 86994046212018816 : 5669884335429722295) : (num.FLOAT ? 4412594177803264658 : 9081448796468792098))
+		assert sum(x.arrays["mechanics.motion"])==0x65088c183614b974
+		assert sum(x.arrays["mechanics.locomotion"])==0x7388cc72c79bb9a0
+		assert sum(x.arrays["mechanics.story"])==0x95fa0d132759d8a1
+	}
+}
+
+test "library spawn reads timer switch and strength overrides together" {
+	let x = saved.empty()
+	spawn.initialize(x,@"{""schemaVersion"":1,""locomotion"":{""dashTicks"":12,""glideEnabled"":true,""climbStamina"":400}}")?
+	assert x.fields["mechanics.locomotion.config"]==(num.FLOAT ? 8226026914224940420 : 1755903152253127475)
+}

@@ -1205,9 +1205,7 @@ fn step_senses(c: SensesConfig, defs: SenseDefinitions, state: SensesState, tick
 	sense_row_add2(row, defs)
 	sense_row_add3(row, raw.observers, raw.targets, raw.noises, raw.candidates)
 	sense_row_add4(row, state, tick)
-	let n = array(len(row.w), num.zero())
-	for i in 0..len(n) { n[i] = num.of_bits(unchecked(u64(row.w[i]))) }
-	let told = engine_senses.step(engine_senses.Row { w: row.w, n: n }, (o, t) => los(raw.observers[o], raw.targets[t]), (o, x) => occlusion(raw.observers[o], raw.noises[x]))
+	let told = engine_senses.step(_view(row), (o, t) => los(raw.observers[o], raw.targets[t]), (o, x) => occlusion(raw.observers[o], raw.noises[x]))
 	if len(told)==0 { return none }
 	let t = Told { told: told, w: row.w, at: 0 }
 	let r = new_senses_report()
@@ -1354,3 +1352,143 @@ fn _rest(t: Told, s: SensesState) {
 }
 // deep
 // drop: next tick place known observers markers rest search sense_row_place _step
+
+// Senses.h queries use the same positions, configuration and number
+// representation as the authoritative step above.
+fn _view(row: SenseRow) -> engine_senses.Row[num.Num] {
+	let n = array(len(row.w), num.zero())
+	for i in 0..len(n) { n[i] = num.of_bits(unchecked(u64(row.w[i]))) }
+	return engine_senses.Row { w: row.w, n }
+}
+
+fn new_config() -> SensesConfig = SensesConfig {
+	sight: new_sight_config(), hearing: new_hearing_config(), trail: new_trail_config(),
+	suspicion: new_suspicion_config(), alert: new_alert_config(), search: new_search_config(), hiding: new_hiding_config()
+}
+
+fn config_error(c: SensesConfig) -> str {
+	let row = make_sense_row([])
+	sense_row_add(row,c)
+	return engine_senses.wrong(_view(row))
+}
+
+fn valid_definitions(d: SenseDefinitions) -> bool {
+	let row = make_sense_row([])
+	sense_row_add2(row,d)
+	return engine_senses.sound_rules(_view(row))
+}
+
+fn valid_state(s: SensesState) -> bool {
+	let row = make_sense_row([])
+	sense_row_add4(row,s,0)
+	return engine_senses.sound_state(_view(row))
+}
+
+// A standalone component has no enclosing last tick. As in senseStateWith,
+// accept all uint32 timestamps, but still enforce their relative order.
+fn _envelope() -> SensesState {
+	let state = new_senses_state()
+	state.initialized = true
+	state.last_tick = 0xffffffff
+	return state
+}
+
+fn valid_observer(o: ObserverState) -> bool {
+	let state = _envelope()
+	state.observers[1] = o
+	return valid_state(state)
+}
+
+fn valid_record(r: AwarenessRecord) -> bool {
+	let o = new_observer_state()
+	o.targets[0] = r
+	return valid_observer(o)
+}
+
+fn valid_search(q: SearchState) -> bool = valid_observer(ObserverState { targets: {}, search: q })
+
+fn valid_disguise(d: DisguiseState) -> bool {
+	let state = _envelope()
+	state.disguises[1] = d
+	return valid_state(state)
+}
+
+fn valid_hiding(h: HidingState) -> bool {
+	let state = _envelope()
+	state.hiding[1] = h
+	return valid_state(state)
+}
+
+fn awareness(c: SuspicionConfig, meter: long) -> Awareness =
+	awareness_of(engine_senses.level(meter,c.suspicious_at,c.searching_at,c.alert_at))
+
+fn eye_of(o: SenseAgent) -> vec.V3 = o.position + vec.V3 { x: num.zero(), y: o.eye_height, z: num.zero() }
+
+enum SightZone { None, Near, Focus, Peripheral }
+
+struct SightSample { zone: SightZone, distance: num.Num, base_milli, strength: long }
+
+fn sample_sight(c: SightConfig, o: SenseAgent, t: SenseTarget) -> SightSample {
+	let row = make_sense_row([])
+	let all = new_config()
+	all.sight = c
+	sense_row_add(row,all)
+	sense_row_add3(row,[o],[t],[],[])
+	let seen = engine_senses.seen(_view(row),int(row.w[WATCHERS]),int(row.w[TARGETS]))
+	var zone = SightZone.None
+	if seen.zone==engine_senses.NEAR { zone = SightZone.Near }
+	if seen.zone==engine_senses.AHEAD { zone = SightZone.Focus }
+	if seen.zone==engine_senses.ASIDE { zone = SightZone.Peripheral }
+	return SightSample { zone, distance: seen.far, base_milli: seen.base, strength: seen.strength }
+}
+
+fn noise_strength(n: NoiseEvent, ear: vec.V3) -> long =
+	engine_senses.loud([n.position.x,n.position.y,n.position.z,n.radius],0,3,n.loudness_milli,ear.x,ear.y,ear.z)
+
+fn trail_strength(c: TrailConfig, m: TrailMarker, tick: long) -> long =
+	engine_senses.faded(c.lifetime,m.placed_at,m.strength_milli,tick)
+
+fn disguise_scale(d: SenseDefinitions, s: SensesState, target_, team, zone: long) -> long {
+	if !has(s.disguises,target_)||s.disguises[target_].blown { return SENSES_FULL }
+	let row = make_sense_row([])
+	sense_row_add2(row,d)
+	return engine_senses.disguised(row.w,s.disguises[target_].disguise,team,zone)
+}
+
+fn plan_search(c: SearchConfig, last: vec.V3, sorted: [SearchCandidate]) -> [SearchPoint] {
+	let row = make_sense_row([])
+	let all = new_config()
+	all.search = c
+	sense_row_add(row,all)
+	whole3(row,GOALS,sorted)
+	let goals = map(range(0,len(sorted)),i=>int(row.w[GOALS])+engine_senses.GOAL*i)
+	let at = len(row.w)
+	pairs.append(row.w,[_bits(last.x),_bits(last.y),_bits(last.z)])
+	let points = engine_senses.plan(_view(row),at,goals,c.max_points)
+	return map(points,p=>SearchPoint { candidate: p.goal, spot: p.spot, position: _spot(row.w,p.place) })
+}
+
+fn search_goal(s: SensesState, observer: long) -> SearchPoint? {
+	if !has(s.observers,observer) { return none }
+	let q = s.observers[observer].search
+	if !q.active||q.next<0||q.next>=len(q.points) { return none }
+	return clone_search_point(q.points[int(q.next)])
+}
+
+fn hidden(s: SensesState, target_: long) -> bool = has(s.hiding,target_)
+
+// An absent guard is frozen by step_senses. Only explicit removal drops
+// incoming alerts, memories, searches, markers and witnesses of hiding.
+fn remove_agent(s: SensesState, id: long) {
+	pairs.forget(s.observers,id)
+	for key in keys(s.observers) {
+		let o = s.observers[key]
+		pairs.forget(o.targets,id)
+		if o.search.active&&o.search.target_==id { become_search_state(o.search,new_search_state()) }
+	}
+	pairs.drop_where(s.alerts,a=>a.to==id||a.from==id||a.target_==id)
+	pairs.drop_where(s.markers,m=>m.owner==id)
+	pairs.forget(s.disguises,id)
+	pairs.forget(s.hiding,id)
+	for key in keys(s.hiding) { pairs.drop_where(s.hiding[key].revealed_to,x=>x==id) }
+}

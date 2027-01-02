@@ -1,0 +1,190 @@
+// ScriptApi.cpp readFilter and the game.units through game.has_status bindings.
+// SIMD and GPU-TWIN exempt for serial Lua argument checks and table copies.
+// rule_api owns the ECS selection, distances, stable ordering and limits.
+use game/components
+use game/direct_control
+use game/driving
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/num
+use game/pools
+use game/rule_api as rules
+use game/triggers
+use game/twin_tick as vm
+
+fn _name(v:vm.Value,what:str) -> str! {
+	if v.kind!=vm.STRING { fail(what+": string expected") }
+	return split(v.text,"\0")[0]
+}
+
+fn _key(v:vm.Value) -> str {
+	if v.kind==vm.STRING { return split(v.text,"\0")[0] }
+	if v.kind==vm.INTEGER { return str(v.n) }
+	return "?"
+}
+
+fn _filter(h:vm.Hook,g:game.Game,table:vm.Value) -> rules.Filter! {
+	let f = rules.any_unit()
+	if table.kind==vm.NIL { return f }
+	let fields = vm._fields(h,table)?
+	if has(fields,"owner") {
+		let slot = vm._arg_int(fields["owner"])?
+		if slot< -1||slot>255 { fail("filter.owner outside -1..255") }
+		f.owner = int(slot)
+	}
+	if has(fields,"type") {
+		let name = _name(fields["type"],"type")?
+		f.type_ = defs.find_type(core.rules(g),name)
+		if f.type_<0 { fail("unknown type '"+name+"'") }
+	}
+	if has(fields,"tag") {
+		let tag = _key(fields["tag"])
+		f.tags = defs.tag_mask(core.rules(g),tag)
+		if f.tags==0 { fail("unknown tag '"+tag+"'") }
+	}
+	if has(fields,"kind") {
+		let kind = _key(fields["kind"])
+		if kind=="unit" { f.kind = rules.Kind.Units }
+		else if kind=="structure" { f.kind = rules.Kind.Buildings }
+		else { fail("filter.kind: \"unit\" or \"structure\"") }
+	}
+	if has(fields,"area") {
+		let area = _key(fields["area"])
+		f.area = triggers.find_area(core.trigger_set(g),area)
+		if f.area<0 { fail("unknown area '"+area+"'") }
+	}
+	if has(fields,"radius") {
+		f.radius = vm._amount(fields["radius"])?
+		f.center = rules.at(vm._amount(get(fields,"x",vm._nil()))?,vm._amount(get(fields,"z",vm._nil()))?)
+	}
+	if has(fields,"limit") { f.limit = unchecked(int(vm._arg_int(fields["limit"])?)) }
+	if has(fields,"has") {
+		let key = fields["has"]
+		if key.kind!=vm.STRING&&key.kind!=vm.INTEGER { fail("filter.has: data key (string) expected") }
+		f.has = _key(key)
+	}
+	if has(fields,"sort") {
+		let order = _key(fields["sort"])
+		if order!="id"&&order!="dist" { fail("filter.sort: \"id\" or \"dist\"") }
+		f.nearest_first = order=="dist"
+		if f.nearest_first&&f.radius==none {
+			f.center = rules.at(vm._amount(get(fields,"x",vm._nil()))?,vm._amount(get(fields,"z",vm._nil()))?)
+		}
+	}
+	return f
+}
+
+fn _handle(e:pools.Entity) -> vm.Value = vm._number(unchecked(long(pools.packed(e))))
+
+// Only for freshly constructed dense result lists.
+fn append(h:vm.Hook,list,value:vm.Value) {
+	let values = h.records[int(list.n)].sequence
+	values[long(len(values))+1] = value
+}
+
+fn type_tags(h:vm.Hook,r:defs.Rules,t:defs.UnitType) -> vm.Value! {
+	let tags = vm._record(h,{})
+	for i in 0..min(64,len(r.tag_names)) {
+		if (t.tags&(u64(1)<<i))!=0 {
+			vm._spend(h)?
+			append(h,tags,vm._text(r.tag_names[i]))
+		}
+	}
+	return tags
+}
+
+// The returned record is a snapshot, including the two nested lists.
+fn _unit(h:vm.Hook,g:game.Game,e:pools.Entity) -> vm.Value! {
+	let r = core.rules(g)
+	let u = pools.get(g.unit,e)
+	let t = r.types[u.type_]
+	let pos = rules.place(g,e)
+	vm._slots(h,17)?
+	let fields = {"id":_handle(e),"type":vm._text(t.id),"name":vm._text(t.name),
+		"owner":vm._number(rules.owner(g,e)),"x":vm._fx(pos.x),"y":vm._fx(pos.y),"z":vm._fx(pos.z),
+		"hp":vm._fx(u.hp),"max_hp":vm._fx(core.stat(g,e,defs.Stat.MaxHp)),"energy":vm._fx(u.energy),
+		"structure":vm._bool(t.structure),"under_construction":vm._bool((u.flags&components.UNIT_UNDER_CONSTRUCTION)!=0),
+		"alive":vm._bool(u.hp>num.zero())}
+	if let hero = pools.find(g.hero,e) { fields["level"] = vm._number(hero.level) }
+	if let fort = pools.find(g.garrison,e) { fields["garrison"] = vm._number(fort.count_) }
+	let statuses = vm._record(h,{})
+	if let st = pools.find(g.statuses,e) {
+		for item in st.list {
+			if item.def<len(r.statuses) {
+				vm._spend(h)?
+				append(h,statuses,vm._text(r.statuses[item.def].id))
+			}
+		}
+	}
+	fields["tags"] = type_tags(h,r,t)?
+	fields["statuses"] = statuses
+	return vm._record(h,fields)
+}
+
+// DrivingApi.cpp checks the player even without a driving configuration.
+// Vehicle queries tolerate missing components, stale entities and non-integers.
+fn driving_query(g:game.Game,name:str,args:[vm.Value]) -> vm.Value! {
+	let first=vm._at(args,0)
+	if name=="driving.car_of" {
+		let slot=vm._lookup_index("player",first)?
+		if slot>0&&slot<256&&driving.driving_data(g)!=none&&direct_control.direct_control_rules(g)!=none {
+			let hero=direct_control.direct_control_hero_of(g,int(slot))
+			if hero!=pools.nobody() {
+				let car=driving.driving_vehicle_of(g,hero)
+				if car!=pools.nobody() { return _handle(car) }
+			}
+		}
+		return vm._nil()
+	}
+	let e=first.kind==vm.INTEGER ? pools.unpacked(unchecked(u64(first.n))) : pools.nobody()
+	let valid=driving.driving_data(g)!=none&&rules.lives(g,e)
+	if name=="driving.speed" { return vm._fx(valid ? driving.driving_speed(g,e) : num.zero()) }
+	if name=="driving.is_vehicle" { return vm._bool(valid&&driving.driving_car(g,e)!=none) }
+	if valid {
+		if let car=driving.driving_car(g,e) {
+			if car.driver!=pools.nobody() { return _handle(car.driver) }
+		}
+	}
+	return vm._nil()
+}
+
+fn query(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let first = vm._at(args,0)
+	if name=="game.units"||name=="game.count" {
+		let rows = rules.units(g,_filter(h,g,first)?)
+		if name=="game.count" { return [vm._number(len(rows))] }
+		vm._slots(h,len(rows))?
+		let list = map(rows,e=>unchecked(long(pools.packed(e))))
+		return [vm._list(list,h.budget,false)]
+	}
+	if name=="game.nearest" {
+		let pos = rules.at(vm._amount(first)?,vm._amount(vm._at(args,1))?)
+		let e = rules.nearest(g,pos,_filter(h,g,vm._at(args,2))?)
+		return [e==pools.nobody() ? vm._nil() : _handle(e)]
+	}
+	let e = first.kind==vm.INTEGER ? pools.unpacked(unchecked(u64(first.n))) : pools.nobody()
+	if name=="game.alive" { return [vm._bool(rules.alive(g,e))] }
+	if name=="game.stat" {
+		let id = _name(vm._at(args,1),"stat")?
+		let stat = defs.parse_stat(id)
+		if !stat.known { fail("unknown stat '"+id+"'") }
+		return [rules.lives(g,e) ? vm._fx(core.stat(g,e,stat.value)) : vm._nil()]
+	}
+	if name=="game.has_status" {
+		let id = _name(vm._at(args,1),"status")?
+		let index = defs.find_status(core.rules(g),id)
+		if index<0 { fail("unknown status '"+id+"'") }
+		return [vm._bool(rules.has_status(g,e,index))]
+	}
+	if !rules.lives(g,e) { return [vm._nil()] }
+	if name=="game.owner" { return [vm._number(rules.owner(g,e))] }
+	if name=="game.type_of" { return [vm._text(rules.type_id(g,e))] }
+	if name=="game.pos" {
+		let pos = rules.place(g,e)
+		return [vm._fx(pos.x),vm._fx(pos.z)]
+	}
+	if name=="game.hp" { return [vm._fx(pools.get(g.unit,e).hp),vm._fx(core.stat(g,e,defs.Stat.MaxHp))] }
+	if name=="game.unit" { return [_unit(h,g,e)?] }
+	fail("unsupported unit query "+name)
+}

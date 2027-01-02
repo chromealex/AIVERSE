@@ -614,8 +614,18 @@ fn lane_length(g: game.Game, from: pools.Entity, to: pools.Entity) -> num.Num {
 	return l
 }
 
+// A lane network can exist without authored route restrictions. In that
+// case maySend only checks the endpoints, even for flying units.
+fn _unrestricted(g: game.Game) -> bool {
+	if let cfg = g.routes_config {
+		if let rd = cfg.data { return len(rd.defs)==0 }
+	}
+	return true
+}
+
+fn all_sends_open(g: game.Game) -> bool = len(g.send_gate.owner)==0&&_unrestricted(g)
+
 fn may_send(g: game.Game, from: pools.Entity, to: pools.Entity) -> bool {
-	let rd = routes_data2(g)
 	let g_ = pools.row(g.send_gate, from)
 	if g_>=0&&g.send_gate.data[g_].refuse_outgoing!=0 {
 		return false
@@ -624,11 +634,7 @@ fn may_send(g: game.Game, from: pools.Entity, to: pools.Entity) -> bool {
 	if g2>=0&&g.send_gate.data[g2].refuse_incoming!=0 {
 		return false
 	}
-	if flying_send(g, from) {
-		return true
-	}
-	// flying sends ignore ground routes and locks
-	if len(rd.defs)==0 {
+	if _unrestricted(g)||flying_send(g, from) {
 		return true
 	}
 	return len(matching_lanes(g, from, to, false))>0

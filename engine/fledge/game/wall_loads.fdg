@@ -282,13 +282,15 @@ fn too_much(w: Walls, places: [Reach]) -> str {
 const _AT_ONCE = 4 // pieces that one call begins and publishes
 
 // Asks for the pieces of all these places; those of `ahead` are not waited for, and only asked for if there is room. True: a tick may begin.
-fn bring(w: Walls, places, ahead: [Reach]) -> bool {
+fn bring(w: Walls, places, ahead: [Reach]) -> bool = bring_limited(w, places, ahead, _AT_ONCE, _AT_ONCE)
+
+fn bring_limited(w: Walls, places, ahead: [Reach], requests, publications: int) -> bool {
 	let both = places[..]
 	pairs.append(both, ahead)
 	let need = _touched(w, places)
 	let asked = len(ahead)>0&&too_much(w, both)=="" ? _touched(w, both) : need
 	let names = map(asked, i => _place(w.pieces[i]))
-	loads.renew(w.loads, [], names, _AT_ONCE, _AT_ONCE, 9223372036854775807, (at, m) => _publish(w, at, m), at => _retire(w, at))
+	loads.renew(w.loads, [], names, requests, publications, 9223372036854775807, (at, m) => _publish(w, at, m), at => _retire(w, at))
 	if len(ahead)==0 { return loads.is_whole(w.loads) }
 	return w.loads.wrong==""&&all(need, i => w.pieces[i].out)
 }

@@ -1,10 +1,11 @@
-// What units see on flat maps (engine/fledge/fog_sight.fdg behind engine/game/Vision.cpp): cliffs, hills, undug rock, walls and smoke that change while units
+// What units see on flat maps (engine/fledge/fog_sight.fdg via game/vision.fdg): cliffs, hills, undug rock, walls and smoke that change while units
 // move. The digests are those of the C++ before. Prints times with an argument.
 #include "engine/core/Hash.h"
 #include "engine/core/Random.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/GameState.h"
 #include "engine/game/VisionLos.h"
+#include "engine/game/fledge/MatchSession.h"
 #include "engine/sim/Simulation.h"
 #include <algorithm>
 #include <chrono>
@@ -14,7 +15,6 @@
 #include <vector>
 
 using namespace nemi;
-namespace nemi::game { void sysVision(Simulation& sim); }
 namespace {
 std::string rulesOf(int kind, int ellipse) {
     const std::string fog = "\"fogOfWar\": {\"lineOfSight\": " + std::string(kind == 1 ? "true" : "false") + ", \"rockHeight\": 2, \"ellipse\": " + std::to_string(ellipse) + "},";
@@ -73,7 +73,7 @@ uint64_t play(int kind, uint64_t seed) {
     Hasher all;
     for (int t = 0; t < 40; ++t) {
         if (t % 3 != 1) change(*sim, r, t % 5 ? 2 : 0);
-        game::sysVision(*sim);
+        game::runMatchSystem(*sim, game::MatchSystem::Vision);
         for (size_t p = 1; p < game::sideCount<game::SideVision>(sim->world()); ++p) {
             for (const uint8_t v : game::sideOf<game::SideVision>(sim->world(), p).cells) all.u32(v);
             for (const int32_t c : game::sideOf<game::SideVisibleCells>(sim->world(), p).cells) all.i32(c);
@@ -92,6 +92,7 @@ uint64_t play(int kind, uint64_t seed) {
         }
     return all.value();
 }
+// Measure the whole match handoff and vision pass at tick zero. Only step() advances the clock.
 void times() {
     for (int kind = 0; kind < 3; ++kind)
         for (int what = 0; what < 3; ++what) {
@@ -101,7 +102,7 @@ void times() {
             for (int t = 0; t < 40; ++t) {
                 if (what) change(*sim, r, what == 2 ? 3 : 0);
                 const auto from = std::chrono::steady_clock::now();
-                game::sysVision(*sim);
+                game::runMatchSystem(*sim, game::MatchSystem::Vision);
                 if (t) sum += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count();
             }
             std::printf("%s, %-12s %8.1f us\n", kind == 0 ? "cliffs" : kind == 1 ? "sight " : "hills ", what == 0 ? "nothing" : what == 1 ? "units" : "ground too", sum / 39);

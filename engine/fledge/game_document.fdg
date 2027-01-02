@@ -1,0 +1,238 @@
+// The editable Json API on game_data.Node. Mutate only owned trees and
+// pass data.twin(value) when keeping an independent copy of a subtree.
+use game_data as data
+use data_fields as fields
+use places
+use json_tree as digits
+use real
+use encoding
+use math
+use number_prefix as prefix
+
+fn size(x:data.Node) -> int = x.kind>=data.LIST ? len(x.items) : 0
+fn at(x:data.Node,i:int) -> data.Node =
+	x.kind==data.LIST&&i>=0&&i<len(x.items) ? x.items[i] : data.nothing()
+
+fn find(x:data.Node,key:str) -> data.Node? {
+	let i = data.place(x,key)
+	return i<0 ? none : x.items[i]
+}
+
+fn _as(x:data.Node,kind:int) {
+	if x.kind==kind { return }
+	x.kind = kind
+	x.text = ""
+	x.names = []
+	x.items = []
+}
+
+fn set_member(x:data.Node,key:str,value:data.Node) -> data.Node {
+	_as(x,data.OBJECT)
+	data.put(x,key,value)
+	return value
+}
+
+fn ensure(x:data.Node,key:str) -> data.Node {
+	if let item = find(x,key) { return item }
+	return set_member(x,key,data.new_object())
+}
+
+fn erase(x:data.Node,key:str) -> bool {
+	let i = data.place(x,key)
+	if i<0 { return false }
+	remove(x.names,i)
+	remove(x.items,i)
+	return true
+}
+
+fn append(x,value:data.Node) -> data.Node {
+	_as(x,data.LIST)
+	push(x.items,value)
+	return value
+}
+
+fn erase_at(x:data.Node,i:int) {
+	if x.kind==data.LIST&&i>=0&&i<len(x.items) { remove(x.items,i) }
+}
+
+fn flag(b:bool) -> data.Node = data._plain(data.TRUTH,b ? "true" : "false")
+fn literal(s:str) -> data.Node = data._plain(data.NUMBER,s)
+fn integer(n:long) -> data.Node = literal(str(n))
+// numberText may contain unparsed input. Like strtod, return zero for
+// no conversion, and reserve the supplied default for non-numbers.
+fn as_double(x:data.Node,other:f64) -> f64 {
+	if x.kind!=data.NUMBER { return other }
+	let s = x.text
+	var i = 0
+	while i<len(s)&&prefix.is_space(s[i]) { i++ }
+	let down = i<len(s)&&s[i]=='-'
+	let first = down||i<len(s)&&s[i]=='+' ? i+1 : i
+	if first<len(s) {
+		let c = s[first]
+		if c=='0'&&first+1<len(s)&&(s[first+1]=='x'||s[first+1]=='X') {
+			let v = _hex_double(s,first+2)
+			return down ? -v : v
+		}
+		if c=='n'||c=='N'||c=='i'||c=='I' {
+			if let v = prefix.special(s[i..min(len(s),first+3)]) { return v }
+			return 0.0
+		}
+	}
+	return prefix.decimal(s,i).value
+}
+
+// Keep 15 significant nibbles (57 to 60 bits when truncated) and a
+// sticky bit. Round once, including at the boundary of subnormal values.
+fn _hex_double(s:str,at:int) -> f64 {
+	var bits = u64(0)
+	var power = long(0)
+	var dot = false
+	var sticky = false
+	var i = at
+	while i<len(s) {
+		if s[i]=='.'&&!dot { dot = true; i += 1; continue }
+		let d = data._hex(s[i])
+		if d<0 { break }
+		if bits<(u64(1)<<56) {
+			bits = (bits<<4)+u64(d)
+		} else {
+			sticky = sticky||d!=0
+			power += 4
+		}
+		if dot { power -= 4 }
+		i++
+	}
+	if bits==0 { return 0.0 }
+	if i<len(s)&&(s[i]=='p'||s[i]=='P') {
+		i++
+		let down = i<len(s)&&s[i]=='-'
+		if down||i<len(s)&&s[i]=='+' { i++ }
+		var e = long(0)
+		while i<len(s)&&s[i]>='0'&&s[i]<='9' {
+			if e<10000000000 { e = e*10+(s[i]-'0') }
+			i++
+		}
+		power += down ? -e : e
+	}
+	var width = 1
+	while (bits>>width)!=0 { width++ }
+	let top = power+width-1
+	if top>1023 { return math.INF }
+	if top< -1075 { return 0.0 }
+	let shift = top< -1022 ? int(-1074-power) : width-53
+	if shift>0 {
+		let half = u64(1)<<(shift-1)
+		let tail = bits&((half<<1)-u64(1))
+		bits = bits>>shift
+		if tail>half||tail==half&&(sticky||bits%2==1) { bits += u64(1) }
+	} else {
+		bits = bits<<(-shift)
+	}
+	if top>=-1022 { bits += u64(top+1022)<<52 }
+	return encoding.f64_from_bits(bits)
+}
+
+// Tool-facing numbers use fixed decimal notation and a 64-byte buffer.
+// Nine places cover all current game writers. Larger integral doubles
+// use the shared decimal limbs to preserve their exact base-ten digits.
+fn decimal(n:f64,precision:int) -> data.Node {
+	let count = precision<0 ? 6 : precision
+	if abs(n)>=9007199254740992.0||n!=n {
+		let text = digits.places(n,0)
+		return literal(text[0..min(len(text),63)])
+	}
+	if count<=9 { return literal(places.text(n,count)) }
+	return literal(_precise(n,count))
+}
+
+fn number[T:real.Real](v:T) -> data.Node = decimal(real.float(v),5)
+
+// For unusual printf precision the fractional binary expansion terminates
+// after at most 1074 bits. Divide backwards by two, retaining a guard digit
+// and sticky bit. Only the first 63 output characters can reach Json.
+fn _precise(n:f64,count:int) -> str {
+	let size = abs(n)
+	var whole = long(size)
+	var fraction = size-floor(size)
+	let bits:[int] = []
+	while fraction>0.0 {
+		fraction *= 2.0
+		let b = int(fraction)
+		push(bits,b)
+		fraction -= f64(b)
+	}
+	let keep = min(64,count)
+	let tail = array(keep+1,0)
+	var sticky = false
+	while len(bits)>0 {
+		var carry = pop(bits)
+		for i in 0..len(tail) {
+			let x = 10*carry+tail[i]
+			tail[i] = x/2
+			carry = x%2
+		}
+		if carry>0 { sticky = true }
+	}
+	let guard = pop(tail)
+	if count<=64&&(guard>5||guard==5&&(sticky||tail[keep-1]%2==1)) {
+		var i = keep
+		while i>0&&tail[i-1]==9 { i -= 1; tail[i] = 0 }
+		if i==0 { whole++ } else { tail[i-1]++ }
+	}
+	let head = (n<0.0 ? "-" : "")+str(whole)
+	var end = min(keep,62-len(head))
+	while end>0&&tail[end-1]==0 { end-- }
+	if end==0 { return head=="-0" ? "0" : head }
+	return head+"."+join(map(tail[..end],i=>str(i)),"")
+}
+
+// Tool readers opt in explicitly, keeping logging off the simulation path.
+// Store references to the original objects, including repeated and absent keys.
+struct Lookup { object:data.Node, key:str }
+struct Default { object:data.Node, key, fallback:str }
+struct AccessLog { keys:[Lookup], iterated:[data.Node], defaults:[Default] }
+fn log() -> AccessLog = AccessLog {keys:[],iterated:[],defaults:[]}
+
+fn _key(l:AccessLog,x:data.Node,key:str) {
+	if x.kind==data.OBJECT { push(l.keys,Lookup {object:x,key}) }
+}
+
+fn has_key(l:AccessLog,x:data.Node,key:str) -> bool {
+	_key(l,x,key)
+	return data.has_name(x,key)
+}
+
+fn lookup(l:AccessLog,x:data.Node,key:str) -> data.Node {
+	_key(l,x,key)
+	return data.member(x,key)
+}
+
+fn members(l:AccessLog,x:data.Node) -> [str] {
+	if x.kind==data.OBJECT { push(l.iterated,x) }
+	return x.names
+}
+
+fn _default(l:AccessLog,x:data.Node,key,fallback:str) {
+	if x.kind==data.OBJECT { push(l.defaults,Default {object:x,key,fallback}) }
+	_key(l,x,key)
+}
+
+fn get_fx[T:real.Real](l:AccessLog,x:data.Node,key:str,other:T) -> T! {
+	_default(l,x,key,"n"+str(real.steps(other)))
+	return fields.number_in(x,key,other)?
+}
+
+fn get_int(l:AccessLog,x:data.Node,key:str,other:long) -> long! {
+	_default(l,x,key,"i"+str(other))
+	return fields.whole_in(x,key,other)?
+}
+
+fn get_str(l:AccessLog,x:data.Node,key,other:str) -> str {
+	_default(l,x,key,"s"+other)
+	return data.text_in(x,key,other)
+}
+
+fn get_bool(l:AccessLog,x:data.Node,key:str,other:bool) -> bool {
+	_default(l,x,key,other ? "b1" : "b0")
+	return fields.flag_in(x,key,other)
+}

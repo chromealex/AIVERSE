@@ -1,0 +1,56 @@
+// The CLI host supplies a private copy of a template and a sanitized spec.
+// Reuse the editor's rule composition, plan, authoring and document writers.
+use fs
+use game_data as data
+use wizard_work as work
+use wizard_kit as kit
+use wizard_plan
+use wizard_meta
+use wizard_tutorial
+
+fn generate(dir,assets:str,options:data.Node) -> ! {
+	let spec = work.answers(options)?
+	let manifest = data.parse(work._read(fs.join(dir,"game.json"))?)?
+	let first = data.text_in(manifest,"rules","rules.json")
+	let rules = work._composed(fs.join(dir,first))?
+	for path in rules.files {
+		if !starts_with(path,data.clean(dir)+"/") { fail("non-local rule fragment") }
+	}
+	let maps = kit.items(manifest,"maps")
+	if len(maps)==0 { fail("missing base map") }
+	let file = data.text_in(maps[0],"file","")
+	let base = data.parse(work._read(fs.join(dir,file))?)?
+	let template = data.text_in(manifest,"template",data.text_in(manifest,"id","game"))
+	let plan = kit.pair("template",data.text_of(template))
+	let state = kit.doc("{'standaloneFledge':true,'done':[],'warnings':[],'texts':{},'levels':[],'tutorialMap':0}",[])?
+	data.put(state,"spec",spec)
+	data.put(state,"dir",data.text_of(dir))
+	data.put(state,"kit",data.text_of(assets))
+	data.put(state,"template",data.text_of(template))
+	data.put(state,"manifest",manifest)
+	data.put(state,"mapFile",data.text_of(file))
+	data.put(state,"baseMap",base)
+	data.put(state,"rules",rules.doc)
+	data.put(state,"origin",kit.doc("{'files':'$0','pieces':'$1'}",[
+		kit.list(rules.files),data.text_of(data.origin_of(rules))])?)
+	data.put(state,"plan",plan)
+	wizard_plan.plan(kit.open(state))
+	let w = work._Work {was:state,now:data.new_object(),got:[],writes:true}
+	work._project_manifest(w,manifest)?
+	let _ = work._economy(w)?
+	let _ = work._copy_kit(w)?
+	work._part(w,work._names)?
+	work._part(w,wizard_tutorial.tutorial)?
+	work._part(w,wizard_tutorial.hints)?
+	work._part(w,wizard_meta.levels)?
+	work._part(w,wizard_meta.meta)?
+	work._part(w,work._texts)?
+	work._part(w,work._speak)?
+	work._part(w,work._told)?
+}
+
+fn main() {
+	let a=args()
+	generate(a[0],a[1],data.parse(work._read(a[2])?)?)?
+	print("ok")
+}

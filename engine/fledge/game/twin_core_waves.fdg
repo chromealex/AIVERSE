@@ -1,0 +1,103 @@
+// ScriptStd.cpp wave and entity bindings. VM tables own their snapshots.
+// Serial Lua dispatch is exempt from SIMD and GPU-TWIN.
+use game/components
+use game/game
+use game/pools
+use game/script_triggers
+use game/script_waves as rules
+use game/twin_actions as units
+use game/twin_core as arg
+use game/twin_tick as vm
+use game/twin_units as handles
+use game/vec
+
+fn _waves(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let rows=rules.waves(g)
+	vm._slots(h,11*len(rows))?
+	let out=vm._record(h,{})
+	let values=h.records[int(out.n)].sequence
+	for i in 0..len(rows) {
+		let row=rows[i]
+		vm._slots(h,3*len(row.spawn_))?
+		let spawn_=vm._record(h,{})
+		let children=h.records[int(spawn_.n)].sequence
+		for j in 0..len(row.spawn_) {
+			let pair=row.spawn_[j]
+			children[long(j)+1]=vm._record(h,{"type":vm._number(pair.a),"count":vm._number(pair.b)})
+		}
+		values[long(i)+1]=vm._record(h,{"player":vm._number(row.player),"tick":vm._number(row.tick),
+			"every":vm._number(row.every),"repeats":vm._number(row.repeats),"growth":vm._fx(row.growth),
+			"spread":vm._fx(row.spread),"x":vm._fx(row.at.x),"y":vm._fx(row.at.y),"z":vm._fx(row.at.z),"spawn":spawn_})
+	}
+	return out
+}
+
+fn _sources(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let rows=rules.lane_wave_sources(g)
+	vm._slots(h,5*len(rows))?
+	let out=vm._record(h,{})
+	let values=h.records[int(out.n)].sequence
+	for i in 0..len(rows) {
+		let row=rows[i]
+		values[long(i)+1]=vm._record(h,{"from":handles._handle(row.from),"type":vm._number(row.type_),
+			"count":vm._number(row.count_),"owner":vm._number(row.owner)})
+	}
+	return out
+}
+
+fn _spawned(e:pools.Entity?) -> [vm.Value] {
+	if let unit=e { return [handles._handle(unit)] }
+	return [vm._nil()]
+}
+
+// Type indices are size_t in the original API. Never wrap a large Lua
+// integer into an existing type when adapting it to the typed owner.
+fn _index(x:long) -> int = x<0||x>2147483647 ? -1 : int(x)
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	if name=="core.waves" { return [_waves(h,g)?] }
+	if name=="core.lane_wave_sources" { return [_sources(h,g)?] }
+	if name=="core.wave_clock_ticks" { return [vm._number(rules.wave_clock(g))] }
+	if name=="core.wave_flow" { return [vm._bool(rules.wave_flow(g))] }
+	if name=="core.rng_unit" { return [vm._fx(rules.rng_unit(g))] }
+	let first=vm._at(args,0)
+	let a=arg._int(first)
+	if name=="core.rng_below" { return [vm._number(rules.rng_below(g,a))] }
+	if name=="core.next_wave_tick" { return [vm._number(rules.next_wave_tick(g,first.kind==vm.NIL ? none : a))] }
+	if name=="core.wave_has_route" { return [vm._bool(rules.has_route(g,a))] }
+	if name=="core.wave_objective" { return arg._coords(rules.wave_objective(g,int(a&255),arg._point(args,1))) }
+	let second=vm._at(args,1)
+	let b=arg._int(second)
+	if name=="core.wave_done" {
+		let write:int?=second.kind==vm.NIL ? none : unchecked(int(b))
+		if let done=rules.wave_done(g,a,write) { return [vm._number(done)] }
+		return []
+	}
+	if name=="core.emit" {
+		let pos=vm._at(args,5).kind==vm.NIL ? vec.new_v3() : arg._point(args,5)
+		rules.emit(g,int(a&65535),int(b&255),units._entity(vm._at(args,2)),units._entity(vm._at(args,3)),arg._int(vm._at(args,4)),pos)
+		return []
+	}
+	if name=="core.spawn" { return _spawned(rules.spawn(g,_index(a),int(b&255),arg._point(args,2))) }
+	if name=="core.spawn_on_cell" {
+		let radius=unchecked(int(arg._int(vm._at(args,5))))
+		return _spawned(rules.spawn_on_cell(g,_index(a),int(b&255),arg._point(args,2),radius))
+	}
+	let e=units._entity(first)
+	if name=="core.wave_route" { rules.route(g,e,b); return [] }
+	if name=="core.free_spot" { return arg._coords(rules.free_spot(g,e,_index(b))) }
+	if name=="core.pos" { return arg._coords(rules.pos(g,e)) }
+	if name=="core.owner" {
+		if let owner=rules.owner(g,e) { return [vm._number(owner)] }
+		return [vm._nil()]
+	}
+	if name=="core.is_unit" { return [vm._bool(script_triggers.is_unit(g,e))] }
+	if name=="core.has_orders" { return [vm._bool(rules.has_orders(g,e))] }
+	if name=="core.order" {
+		let kind=int(b&255)
+		if kind>components.ordinal_order_type(components.OrderType.Reclaim) { return [vm._bool(false)] }
+		return [vm._bool(rules.order(g,e,components.order_type_of(kind),arg._fx(vm._at(args,2)),arg._fx(vm._at(args,3)),
+			unchecked(int(arg._int(vm._at(args,4)))),units._entity(vm._at(args,5)),vm._truth(vm._at(args,6)),vm._truth(vm._at(args,7))))]
+	}
+	fail("unknown wave primitive")
+}

@@ -253,7 +253,7 @@ fn _part(w: _Work, decide: fn(kit.Game) -> !) -> data.Node! {
 fn _open(w: _Work) -> kit.Game {
 	let base = _get(w, "baseMap")
 	let seen = data.new_object() // maps are large: only what the wizard reads
-	for name in ["size", "players", "entities", "scripts", "viewScripts"] {
+	for name in ["size", "players", "entities", "scripts", "viewScripts", "wizardData"] {
 		if data.has_name(base, name) { data.put(seen, name, data.member(base, name)) }
 	}
 	let given = ops.with_all(data.new_object(), w.was)
@@ -356,21 +356,11 @@ fn _slug(title: str) -> str {
 
 fn _or(s, otherwise: str) -> str = s=="" ? otherwise : s
 
-fn _create(w: _Work) -> data.Node! {
+// The editor and the standalone wizard both start from a copied template.
+fn _project_manifest(w: _Work, original: data.Node) -> ! {
 	let title = _spec(w, "title")
-	if len(w.got)==0 { return _asked("create", _pairs(["template", "title", "parent"], [_get(w, "template"), _text(title), _text(_spec(w, "location"))])) }
-	_set(w, "dir", data.member(w.got[0], "dir"))
-	_set(w, "file", data.member(w.got[0], "file"))
-	var manifest = _json(_path(w, "game.json"))
-	let composed = _composed(_path(w, data.text_in(manifest, "rules", "rules.json")))?
-	_set(w, "rules", composed.doc)
-	_set(w, "origin", _pairs(["files", "pieces"], [ops.words(composed.files), _text(data.origin_of(composed))]))
-	let maps = kit.items(manifest, "maps")
-	if len(maps)>0 {
-		_set(w, "mapFile", _text(data.text_in(maps[0], "file", "")))
-		let base = _json(_path(w, _word(w, "mapFile")))
-		if base.kind==data.OBJECT { _set(w, "baseMap", base) }
-	}
+	var manifest = original
+	if kit.is_true(w.was, "standaloneFledge") { data.put(manifest, "name", _text(title)) }
 	data.put(manifest, "id", _text($"com.{_slug(_or(_spec(w, "studio"), "mystudio"))}.{_slug(_or(title, "game"))}"))
 	data.put(manifest, "version", _text(_or(_spec(w, "version"), "0.1.0")))
 	data.put(manifest, "build", data.number_of(1))
@@ -381,7 +371,26 @@ fn _create(w: _Work) -> data.Node! {
 	manifest = data.without(manifest, "template")
 	data.put(manifest, "template", _get(w, "template"))
 	_set(w, "manifest", manifest)
+	// The editor receives the destination on its second call, when w.writes is false.
 	_write(_path(w, "game.json"), _saved(manifest))?
+}
+
+fn _create(w: _Work) -> data.Node! {
+	let title = _spec(w, "title")
+	if len(w.got)==0 { return _asked("create", _pairs(["template", "title", "parent"], [_get(w, "template"), _text(title), _text(_spec(w, "location"))])) }
+	_set(w, "dir", data.member(w.got[0], "dir"))
+	_set(w, "file", data.member(w.got[0], "file"))
+	let manifest = _json(_path(w, "game.json"))
+	let composed = _composed(_path(w, data.text_in(manifest, "rules", "rules.json")))?
+	_set(w, "rules", composed.doc)
+	_set(w, "origin", _pairs(["files", "pieces"], [ops.words(composed.files), _text(data.origin_of(composed))]))
+	let maps = kit.items(manifest, "maps")
+	if len(maps)>0 {
+		_set(w, "mapFile", _text(data.text_in(maps[0], "file", "")))
+		let base = _json(_path(w, _word(w, "mapFile")))
+		if base.kind==data.OBJECT { _set(w, "baseMap", base) }
+	}
+	_project_manifest(w, manifest)?
 	_did(w, "проект: "+_word(w, "dir"))
 	return data.nothing()
 }
@@ -485,6 +494,7 @@ fn _copy_kit(w: _Work) -> data.Node! {
 	for path in fs.walk(from)? {
 		let name = path[len(fs.join(from, "x"))-1..]
 		if name=="README.md"||starts_with(name, "lang/") { continue } // languages are merged
+		if kit.is_true(w.was, "standaloneFledge")&&ends_with(name, ".lua") { continue }
 		let to = _path(w, name)
 		let _ = fs.make_dir(fs.dir(to))
 		fs.copy(path, to)?

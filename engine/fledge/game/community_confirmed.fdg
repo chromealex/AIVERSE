@@ -1,0 +1,78 @@
+// CommunityServerExtension.cpp CommunityInput. This reference game observes
+// confirmed batches only. The relay owns command ordering and sequence numbers.
+// GPU-TWIN and SIMD exempt for serial relay input.
+use game/ai_llm_host as host
+use game/archive
+use game/command
+use game/community_host as local
+use game/community_session as session
+use game/gather_lab
+use game/match_run as run
+use game/pairs
+use game/replay
+use match_host as relay
+
+struct Input {
+	lab:gather_lab.Lab
+	pump:host.Pump
+	pending:command.Command?
+	checks:{long:u64}
+	interval:long
+}
+
+fn input(s:session.Session,p:host.Pump,interval:long) -> Input! {
+	if len(s.played.placed)!=7 { fail("Unexpected Gather Lab cast") }
+	let lab = session.live(s)?
+	if !host.reset(p,1) { fail("Community LLM is not enabled in the exact match rules") }
+	s.played.run.record = false
+	return Input {lab,pump:p,pending:none,checks:{},interval}
+}
+
+fn _queue(i:Input,c:command.Command) -> bool {
+	let l = i.lab.c.l
+	if i.pending!=none||c.player!=0||c.seq!=0||c.type_!=gather_lab.REPLY||
+		c.tick!=l.m.g.tick+1||len(c.units)!=1||c.units[0]!=l.agents[0].actor { return false }
+	i.pending = c
+	return true
+}
+fn take(i:Input,tick:long) -> [u8]? {
+	let c = i.pending?
+	if c.tick>tick { return none }
+	i.pending = none
+	if c.tick<tick { return none }
+	let a = archive.writer()
+	replay.command_io(a,c)
+	return a.ok ? a.data : none
+}
+fn _remember(i:Input,tick:long,sum:u64) {
+	i.checks[tick] = sum
+	if len(i.checks)>256 { remove(i.checks,pairs.in_order_of_keys(i.checks)[0]) }
+}
+fn checksum(i:Input,tick:long) -> u64? = has(i.checks,tick) ? i.checks[tick] : none
+
+fn observe(i:Input,tick:long,bytes:[u8],count:long) -> bool {
+	let m = i.lab.c.l.m
+	if m.g.tick!=tick||tick>=6000||count<0||count>256||m.session { return false }
+	let reader = archive.reader(bytes)
+	let batch:[command.Command] = []
+	for _ in 0..int(count) {
+		let cmd = command.new_command()
+		replay.command_io(reader,cmd)
+		if !reader.ok||cmd.tick!=tick||cmd.seq==0 { return false }
+		push(batch,cmd)
+	}
+	if archive.left(reader)!=0 { return false }
+	for cmd in batch { run.inject(m,cmd) }
+	if !run.step(m)||m.g.tick!=tick+1 { return false }
+	if i.interval>0&&m.g.tick%i.interval==0 { _remember(i,m.g.tick,unchecked(u64(run.checksum(m)))) }
+	let speaker = i.lab.c.l.agents[0].actor
+	let worker = i.lab.c.worker
+	if run.result(m)!=0||!worker(speaker) { return false }
+	host.pump(i.pump,pairs.the(i.lab.bridge),[speaker],gather_lab.REPLY,m.g.tick+1,true,false,
+		(a,q)=>session.authorize(i.lab,a,q),local.describe,c=>_queue(i,c))
+	return true
+}
+
+fn machine(i:Input) -> relay.Machine = relay.Machine {
+	slots:[2],take:t=>take(i,t),hear:(t,b,n)=>observe(i,t,b,n),sum:t=>checksum(i,t)
+}

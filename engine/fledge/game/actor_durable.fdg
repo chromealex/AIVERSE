@@ -405,6 +405,36 @@ fn put_into(h: host.Host, s: worlds.WorldState, tick: long) -> bool {
 	return good
 }
 
+// NativeRestartState stages the durable actor entities in a fresh world
+// before PlayerInfo is restored. Keep the existing allocator object since
+// the registered ECS pools share it. This is only for a standalone host.
+fn restore_standalone(h: host.Host, s: worlds.WorldState, tick: long) -> bool {
+	if !can_last(h)||!fits_together(s) { return false }
+	let old = pairs.the(h.regions)
+	let before = actor_save.parts_of(h)
+	let w = h.g.living
+	if len(w.later)!=0 { return false }
+	let gens = w.gens
+	let alive = w.alive
+	let free = w.free
+	w.gens = []
+	w.alive = []
+	w.free = []
+	if !_put(h,s,[])||!actor_save.sound_world(h,tick) {
+		w.gens = gens
+		w.alive = alive
+		w.free = free
+		actor_save.put_parts(h,before)
+		h.regions = old
+		return false
+	}
+	let r = pairs.the(h.regions)
+	r.layout = actor_regions.Layout {stable:map(r.ties,t=>t.who),dormant:[]}
+	pools.empty(h.g.player_info)
+	h.g.player_roster = none
+	return true
+}
+
 fn _handles(s: actor_save.MatchParts) -> [pools.Entity] {
 	let out: [pools.Entity] = []
 	for list in [s.who, s.shot_of, s.thing_of, s.cars.owner] { pairs.append(out, list) }

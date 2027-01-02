@@ -1,6 +1,6 @@
 // Values that a script of the rules keeps in the state of a match: whole numbers, numbers with a fraction, texts, flags and tables of them.
-// A table has whole numbers and texts for keys. The bytes are those of saves and checksums since the first scripts of 4.0: keys in order,
-// numbers before texts. A view script reads the same bytes (engine/fledge/scripts/state.fdg).
+// A table has flags, whole numbers and texts for keys. The bytes are those of saves and checksums since the first scripts of 4.0: keys in order,
+// false, true, numbers, then texts. A view script reads the same bytes (engine/fledge/scripts/state.fdg).
 use game/num
 use game/pairs
 use game/pools
@@ -9,23 +9,60 @@ use real
 
 enum Value { Nothing, Flag(bool), Whole(long), Number(num.Num), Text(str), Group(Table) }
 
+enum FlagKey { Off, On }
+
+// Tables share the successful depth check of their last scanned tree.
+// Scalar writes and removals cannot increase the depth. Adding a group
+// anywhere invalidates that check. Sharing across roots is conservative:
+// the next owner invalidates the former one before claiming a branch.
+struct DepthCheck { valid:bool }
+
 struct Table {
+	// Local to one project root and absent from the archive format.
+	project_row:int
+	may_nest:bool
+	checked:DepthCheck?
+	by_flag: {FlagKey: Value}
 	by_number: {long: Value}
 	by_name: {str: Value}
 }
 
-fn table() -> Table = Table { by_number: {}, by_name: {} }
+fn table() -> Table = Table { project_row:-1, may_nest:false, checked:none, by_flag: {}, by_number: {}, by_name: {} }
 
 // `m.k` is Nothing where there is none.
 fn at(t: Table, k: str) -> Value = get(t.by_name, k, Nothing)
 fn of(t: Table, k: long) -> Value = get(t.by_number, k, Nothing)
+fn of_flag(t: Table, k: bool) -> Value = get(t.by_flag, k ? FlagKey.On : FlagKey.Off, Nothing)
+fn _nested(t:Table) {
+	t.may_nest = true
+	if let check = t.checked { check.valid = false }
+}
+fn put_flag(t: Table, k: bool, v: Value) {
+	let id = k ? FlagKey.On : FlagKey.Off
+	match v {
+		Nothing => { pairs.forget(t.by_flag,id); return }
+		Group(_) => _nested(t)
+		_ => {}
+	}
+	t.by_flag[id] = v
+}
 fn holds(t: Table, k: str) -> bool = has(t.by_name, k)
 
 fn put(t: Table, k: str, v: Value) {
-	if is_nothing(v) { pairs.forget(t.by_name, k) } else { t.by_name[k] = v }
+	match v {
+		Nothing => { pairs.forget(t.by_name,k); return }
+		Group(_) => _nested(t)
+		_ => {}
+	}
+	t.by_name[k] = v
 }
 fn put_at(t: Table, k: long, v: Value) {
-	if is_nothing(v) { pairs.forget(t.by_number, k) } else { t.by_number[k] = v }
+	match v {
+		Nothing => { pairs.forget(t.by_number,k); return }
+		Group(_) => _nested(t)
+		_ => {}
+	}
+	t.by_number[k] = v
 }
 
 fn is_nothing(v: Value) -> bool = match v {
@@ -85,7 +122,7 @@ fn add_number(t: Table, k: str, x: num.Num) { put(t, k, Number(number(t, k)+x)) 
 // The keys that are numbers, in order: of a list 1, 2, .. and of a table of units their handles.
 fn numbers(t: Table) -> [long] = pairs.in_order_of_keys(t.by_number)
 fn names(t: Table) -> [str] = pairs.in_order_of_keys(t.by_name)
-fn size(t: Table) -> int = len(t.by_number)+len(t.by_name)
+fn size(t: Table) -> int = len(t.by_flag)+len(t.by_number)+len(t.by_name)
 // Values of a list, which begins with 1.
 fn add(t: Table, v: Value) { put_at(t, long(length(t))+1, v) }
 fn length(t: Table) -> int {
@@ -102,21 +139,53 @@ fn point(x, z: num.Num) -> Value {
 }
 
 // What the rules say in JSON; a list begins with 1.
-fn of_json(j: json_tree.Tree) -> Value {
+fn of_json(j: json_tree.Tree) -> Value = match push_json(j) {
+	ok(v) => v
+	err(_) => Nothing
+}
+fn push_json(j: json_tree.Tree) -> Value! {
 	if j.kind==json_tree.FLAG { return Flag(j.text!="") }
 	if j.kind==json_tree.TEXT { return Text(j.text) }
 	if j.kind==json_tree.NUMBER {
 		let digits: [u8] = []
 		for b in j.text { push(digits, b) }
-		if let x = real.read(num.zero(), digits, 0, len(digits)) { return num.is_whole(x) ? Whole(num.floored(x)) : Number(x) }
-		return Nothing
+		if !contains(j.text,"e")&&!contains(j.text,"E") {
+			if let x = real.read(num.zero(),digits,0,len(digits)) { return num.is_whole(x) ? Whole(num.floored(x)) : Number(x) }
+		}
+		fail("number '"+j.text+"' is not a plain decimal (exponents are not allowed in game data)")
 	}
 	if j.kind!=json_tree.LIST&&j.kind!=json_tree.OBJECT { return Nothing }
 	let t = table()
 	for i in 0..len(j.items) {
-		if j.kind==json_tree.LIST { put_at(t, i+1, of_json(j.items[i])) } else { put(t, j.names[i], of_json(j.items[i])) }
+		if j.kind==json_tree.LIST { put_at(t, i+1, push_json(j.items[i])?) } else { put(t, j.names[i], push_json(j.items[i])?) }
 	}
 	return Group(t)
+}
+
+// Existing handlers can retain a table or one of its children. Refresh
+// surviving groups at the same path and discard keys added after capture.
+fn restore(t,from:Table) {
+	t.project_row = from.project_row
+	t.may_nest = from.may_nest
+	if let check = t.checked { check.valid = false }
+	_restore_keys(t.by_flag,from.by_flag)
+	_restore_keys(t.by_number,from.by_number)
+	_restore_keys(t.by_name,from.by_name)
+}
+
+fn _restore_keys[K:key](dest,src:{K:Value}) {
+	for k in keys(dest) { if !has(src,k) { remove(dest,k) } }
+	for k in keys(src) {
+		match src[k] {
+			Group(fresh) => {
+				match get(dest,k,Nothing) {
+					Group(old) => restore(old,fresh)
+					_ => dest[k] = src[k]
+				}
+			}
+			_ => dest[k] = src[k]
+		}
+	}
 }
 
 // --- bytes
@@ -134,9 +203,11 @@ fn _put_whole(out: [u8], n: long) {
 	_wide(out, unchecked(u64(n)))
 }
 
-fn write(out: [u8], v: Value) {
+// Script.cpp serializes sorted keys and omits only the failing child
+// for state tables. A timer instead rejects the first bad argument.
+fn _write(out:[u8],v:Value,depth:int) -> str {
 	match v {
-		Nothing => {}
+		Nothing => return "nil"
 		Flag(on) => push(out, on ? 't' : 'f')
 		Whole(n) => _put_whole(out, n)
 		Number(x) => {
@@ -145,18 +216,86 @@ fn write(out: [u8], v: Value) {
 		}
 		Text(s) => _put_text(out, s)
 		Group(t) => {
-			push(out, '{')
-			_wide(out, u64(size(t)))
+			if depth>32 { return "a table nested deeper than 32 levels (cycle?)" }
+			push(out,'{')
+			let at = len(out)
+			var n = size(t)
+			_wide(out,u64(n))
+			var why = ""
+			if len(t.by_flag)>0 {
+				for k in [FlagKey.Off,FlagKey.On] {
+					if !has(t.by_flag,k) { continue }
+					let mark = len(out)
+					push(out,k==FlagKey.On ? 't' : 'f')
+					let error = _child(out,t.by_flag[k],depth,mark)
+					if len(out)==mark { n-- }
+					if why==""&&error!="" { why = (k==FlagKey.On ? "[true]" : "[false]")+error }
+				}
+			}
 			for k in numbers(t) {
-				_put_whole(out, k)
-				write(out, t.by_number[k])
+				let mark = len(out)
+				_put_whole(out,k)
+				let error = _child(out,t.by_number[k],depth,mark)
+				if len(out)==mark { n-- }
+				if why==""&&error!="" { why = "["+str(k)+"]"+error }
 			}
 			for k in names(t) {
-				_put_text(out, k)
-				write(out, t.by_name[k])
+				let mark = len(out)
+				_put_text(out,k)
+				let error = _child(out,t.by_name[k],depth,mark)
+				if len(out)==mark { n-- }
+				if why==""&&error!="" { why = "[\""+k+"\"]"+error }
 			}
+			if n!=size(t) { for i in 0..8 { out[at+i] = int(u64(n)>>8*i&255) } }
+			return why
 		}
 	}
+	return ""
+}
+fn _child(out:[u8],v:Value,depth,mark:int) -> str {
+	let at = len(out)
+	let why = _write(out,v,depth+1)
+	if at==len(out) {
+		while len(out)>mark { pop(out) }
+		return ": "+why
+	}
+	return why
+}
+fn write(out:[u8],v:Value) { _write(out,v,0) }
+// A flush normally needs no byte buffer. Only run the ordered writer
+// to recover the exact first path if there is an invalid branch.
+fn _bad_child[K:key](m:{K:Value},depth:int,check:DepthCheck) -> bool {
+	for k in keys(m) {
+		match m[k] {
+			Group(t) => { if _bad_table(t,depth+1,check) { return true } }
+			Nothing => return true
+			_ => {}
+		}
+	}
+	return false
+}
+fn _bad_table(t:Table,depth:int,check:DepthCheck) -> bool {
+	if depth>32 { return true }
+	if let old = t.checked { old.valid = false }
+	t.checked = check
+	if !t.may_nest { return false }
+	return _bad_child(t.by_name,depth,check)||_bad_child(t.by_number,depth,check)||_bad_child(t.by_flag,depth,check)
+}
+
+fn omission(t:Table) -> str {
+	if !t.may_nest { return "" }
+	if let known = t.checked { if known.valid { return "" } }
+	let check = DepthCheck {valid:false}
+	if _bad_table(t,0,check) { return _write([],Group(t),0) }
+	check.valid = true
+	return ""
+}
+
+fn strict_bytes(v:Value) -> str! {
+	let out:[u8] = []
+	let why = _write(out,v,0)
+	if why!="" { fail(why) }
+	return str(out)
 }
 
 fn bytes(v: Value) -> [u8] {
@@ -201,12 +340,90 @@ fn _read(r: _Reader, depth: int) -> Value! {
 		let k = _read(r, depth+1)?
 		let v = _read(r, depth+1)?
 		match k {
+			Flag(k) => put_flag(t,k,v)
 			Whole(i) => put_at(t, i, v)
 			Text(s) => put(t, s, v)
-			_ => fail("a key of the state of the scripts is no number and no text")
+			_ => fail("unsupported script table key")
 		}
 	}
 	return Group(t)
+}
+
+// Scan both Fledge strings and borrowed C arrays without materializing keys,
+// allocating a reader or decoding the value of a matching key.
+fn _text_byte(s:str,i:int) -> int = s[i]
+fn _array_byte(s:[u8],i:int) -> int = s[i]
+fn _wide_at[T](s:T,pos:int,at:fn(T,int)->int) -> u64 {
+	var n:u64 = 0
+	for i in 0..8 { n = n | u64(at(s,pos+i)) << 8*i }
+	return n
+}
+
+// Zero is the failure sentinel. Root keys and values start at depth 1.
+fn _skip[T](s:T,end,pos,depth:int,at:fn(T,int)->int) -> int {
+	if depth>40||pos>=end { return 0 }
+	let tag = at(s,pos)
+	if tag=='f'||tag=='t' { return pos+1 }
+	if end-pos<9 { return 0 }
+	if tag=='i'||tag=='x' { return pos+9 }
+	if tag!='s'&&tag!='{' { return 0 }
+	let n = _wide_at(s,pos+1,at)
+	var next = pos+9
+	if tag=='s' {
+		if n>u64(end-next) { return 0 }
+		return next+int(n)
+	}
+	// The native nested loop used unsigned 2*n, including wraparound
+	// for malformed counts. Every remaining pair needs at least two tags.
+	let nested = n&0x7fffffffffffffff
+	if nested>u64((end-next)/2) { return 0 }
+	for _ in 0..int(nested)*2 {
+		next = _skip(s,end,next,depth+1,at)
+		if next==0 { return 0 }
+	}
+	return next
+}
+
+fn _probe[T](s,key:T,end,size:int,at:fn(T,int)->int) -> bool {
+	if end<9||at(s,0)!='{' { return false }
+	let count = _wide_at(s,1,at)
+	var pos = 9
+	for _ in 0..int(min(count,u64(end))) {
+		if pos>=end { return false }
+		if at(s,pos)=='s' {
+			if end-pos<9 { return false }
+			let n = _wide_at(s,pos+1,at)
+			pos += 9
+			if n>u64(end-pos) { return false }
+			if n==u64(size) {
+				var i = 0
+				while i<size&&at(s,pos+i)==at(key,i) { i++ }
+				if i==size { return true }
+			}
+			pos += int(n)
+		} else {
+			pos = _skip(s,end,pos,1,at)
+			if pos==0 { return false }
+		}
+		pos = _skip(s,end,pos,1,at)
+		if pos==0 { return false }
+	}
+	return false
+}
+
+// The native caller already measured the zero-terminated key.
+fn blob_has_key_bytes(blob,key:[u8]) -> bool = _probe(blob,key,len(blob),len(key),_array_byte)
+
+// The public C++ lookup accepts a zero-terminated key. The stored
+// strings themselves are length-prefixed and may contain zero bytes.
+fn lookup_name(key:str) -> str {
+	for i in 0..len(key) { if key[i]==0 { return key[0..i] } }
+	return key
+}
+fn blob_has_key(blob,key:str) -> bool {
+	var size = 0
+	while size<len(key)&&key[size]!=0 { size++ }
+	return _probe(blob,key,len(blob),size,_text_byte)
 }
 
 fn read(from: str) -> Value! = _read(_Reader { from, at: 0 }, 0)?

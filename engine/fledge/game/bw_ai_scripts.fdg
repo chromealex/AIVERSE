@@ -1,0 +1,333 @@
+// games/bunker-wars/native/bw-ai/BwAIData.cpp and BwAIScript.cpp.
+// Serial configuration parsing and row indexing, outside the tick.
+use game/bw_ai_json as j
+use game/game_data as rules
+use game/num
+use game/vec
+use game_data as data
+
+struct Act {
+	tick: long
+	kind, from, to, count, type_, ability: int
+	point: vec.V3
+}
+struct State { tick, point, type_: int }
+struct Debut { complexity, slot, mode: int, any_mode: bool, actions: [Act], states: [State] }
+
+struct Cond {
+	kind: int
+	name: str
+	cmp: int
+	value: num.Num
+	point, from, to, min_count, who: int
+	progress: num.Num
+}
+struct Action {
+	kind: int
+	name: str
+	value: num.Num
+	a, b: [int]
+	count, from, to: int
+	flag, flag2: bool
+	mask: int
+}
+struct Element { all: bool, conds: [Cond], actions: [Action] }
+struct Group { name: str, enabled: bool, elements: [Element] }
+
+// Row layout of games/bunker-wars/fledge/script.fdg.
+struct ElementRow { group, all, when, deeds: int }
+struct WhenRow { value, progress: num.Num, kind, name, compare, point, from, to, least, outside, who, spare: int }
+struct DeedRow { value: num.Num, kind, name: int }
+struct SwitchRow { deed, group, on: int }
+struct Index { element, index: int }
+struct Triggers {
+	groups: [Group]
+	element_rows: [ElementRow]
+	when_rows: [WhenRow]
+	deed_rows: [DeedRow]
+	switch_rows: [SwitchRow]
+	names: [str]
+	deed_of: [Index]
+}
+
+fn empty() -> Triggers = Triggers {groups:[],element_rows:[],when_rows:[],deed_rows:[],switch_rows:[],names:[],deed_of:[]}
+
+fn _text(v:data.Node,key:str) -> str = data.text_in(v,key,"")
+fn _int(v:data.Node,key:str,other:int) -> int! = j.integer(data.member(v,key),other)?
+fn _items(v:data.Node) -> [data.Node] = v.kind==data.LIST ? v.items : []
+// Json::size also counts object members, but operator[](size_t) returns null for an object.
+fn _index(v:data.Node,i:int) -> data.Node = v.kind==data.LIST ? v.items[i] : data.nothing()
+
+fn _type(r:rules.Rules,w,id:str) -> int! {
+	let t = rules.find_type(r,id)
+	if t<0 { fail(w+": unknown type '"+id+"'") }
+	return t
+}
+
+fn _act(v:data.Node,w:str,r:rules.Rules) -> Act! {
+	j.allow(v,w,["tick","send","upgrade","to","skill","at"])?
+	let z = num.zero()
+	let a = Act {tick:long(_int(v,"tick",0)?)&4294967295,kind:0,from:-1,to:-1,count:0,type_:0,ability:-1,point:vec.V3{x:z,y:z,z}}
+	if data.has_name(v,"send") {
+		let s = data.member(v,"send")
+		if s.kind!=data.LIST||len(s.items)!=3 { fail(w+".send: expected [from point, to point, units]") }
+		a.from = j.point(w+".send",s.items[0])?
+		a.to = j.point(w+".send",s.items[1])?
+		a.count = j.integer(s.items[2],0)?
+	} else if data.has_name(v,"upgrade") {
+		a.kind = 1
+		a.from = j.point(w+".upgrade",data.member(v,"upgrade"))?
+		a.type_ = _type(r,w+".to",_text(v,"to"))?&65535
+	} else if data.has_name(v,"skill") {
+		a.kind = 2
+		let name = _text(v,"skill")
+		a.ability = rules.find_player_ability(r,name)
+		if a.ability<0 { fail(w+".skill: unknown player ability '"+name+"'") }
+		let at = _items(data.member(v,"at"))
+		if len(at)==2 { a.point = vec.V3{x:j.fx(at[0],z)?,y:z,z:j.fx(at[1],z)?} }
+	} else { fail(w+": expected send, upgrade or skill") }
+	return a
+}
+
+fn debuts(node:data.Node,where:str,complexities:{str:int},r:rules.Rules) -> [Debut]! {
+	if node.kind!=data.LIST { fail(where+": expected a list") }
+	let out: [Debut] = []
+	for i in 0..len(node.items) {
+		let d = node.items[i]
+		let w = $"{where}[{i}]"
+		j.allow(d,w,["difficulty","slot","mode","actions","states"])?
+		let db = Debut {complexity:0,slot:0,mode:0,any_mode:true,actions:[],states:[]}
+		let level = data.member(d,"difficulty")
+		if level.kind==data.NUMBER { db.complexity = j.integer(level,0)? }
+		else if data.has_name(d,"difficulty") {
+			let name = j.text(level)
+			if !has(complexities,name) { fail(w+".difficulty: unknown profile '"+name+"'") }
+			db.complexity = complexities[name]
+		}
+		db.slot = _int(d,"slot",0)?
+		if data.has_name(d,"mode") {
+			let mode = _text(d,"mode")
+			db.mode = j.mode(w+".mode",mode)?
+			db.any_mode = mode=="auto"
+		}
+		let a = data.member(d,"actions")
+		let actions: [Act] = []
+		for k in 0..len(a.items) { push(actions,_act(_index(a,k),$"{w}.actions[{k}]",r)?) }
+		let order = range(0,len(actions))
+		sort_by(order,(x,y)=>actions[x].tick!=actions[y].tick ? actions[x].tick<actions[y].tick : x<y)
+		db.actions = map(order,k=>actions[k])
+		let states = data.member(d,"states")
+		for k in 0..len(states.items) {
+			let s = _index(states,k)
+			let sw = $"{w}.states[{k}]"
+			j.allow(s,sw,["tick","point","type"])?
+			let tick = _int(s,"tick",0)?
+			let point = j.point(sw+".point",data.member(s,"point"))?
+			let type_ = _type(r,sw+".type",_text(s,"type"))?
+			push(db.states,State {tick,point,type_})
+		}
+		push(out,db)
+	}
+	return out
+}
+
+fn who_of(w,s:str) -> int! {
+	if s==""||s=="any" { return 0 }
+	if s=="me" { return 1 }
+	if s=="allies" { return 2 }
+	if s=="enemies" { return 3 }
+	fail(w+": unknown players filter '"+s+"' (any, me, allies, enemies)")
+}
+
+fn _cond(v:data.Node,where:str) -> Cond! {
+	let t = _text(v,"type")
+	let w = where+".conditions("+t+")"
+	let c = Cond {kind:0,name:"",cmp:3,value:num.zero(),point:-1,from:-1,to:-1,min_count:-1,who:0,progress:num.of(-1)}
+	if t=="instant" { j.allow(v,w,["type"])? }
+	else if t=="timer" {
+		j.allow(v,w,["type","name"])?
+		c.kind = 1
+		c.name = _text(v,"name")
+	} else if t=="value"||t=="time" {
+		if t=="value" {
+			j.allow(v,w,["type","name","cmp","value"])?
+			c.kind = 2
+			c.name = _text(v,"name")
+		} else {
+			j.allow(v,w,["type","cmp","value"])?
+			c.kind = 5
+		}
+		c.cmp = j.cmp(w,data.text_in(v,"cmp",">="))?
+		c.value = j.fx(data.member(v,"value"),num.zero())?
+	} else if t=="pointCaptured" {
+		j.allow(v,w,["type","point"])?
+		c.kind = 3
+		c.point = j.point(w+".point",data.member(v,"point"))?
+	} else if t=="unitsMove" {
+		j.allow(v,w,["type","who","from","to","minCount","minSpawned","progress"])?
+		c.kind = 4
+		c.who = who_of(w+".who",_text(v,"who"))?
+		c.from = _int(v,"from",-1)?
+		c.to = _int(v,"to",-1)?
+		c.min_count = _int(v,"minCount",-1)?
+		c.point = _int(v,"minSpawned",-1)?
+		c.progress = j.fx(data.member(v,"progress"),num.of(-1))?
+	} else { fail(w+": unknown condition (instant, timer, value, pointCaptured, unitsMove, time); skill / morale conditions: use rules triggers") }
+	return c
+}
+
+fn _flag(v:data.Node,key:str,other:bool) -> bool = j.flag(data.member(v,key),other)
+
+fn _deed(v:data.Node,where:str) -> Action! {
+	let t = _text(v,"type")
+	let w = where+".actions("+t+")"
+	let a = Action {kind:0,name:"",value:num.zero(),a:[],b:[],count:-1,from:-1,to:-1,flag:false,flag2:false,mask:0}
+	if t=="setTimer"||t=="setValue" {
+		let key = t=="setTimer" ? "seconds" : "value"
+		j.allow(v,w,["type","name",key])?
+		a.kind = t=="setTimer" ? 0 : 1
+		a.name = _text(v,"name")
+		a.value = j.fx(data.member(v,key),num.zero())?
+	} else if t=="botAttack" {
+		j.allow(v,w,["type","sources","targets","count","useAllUnits","testing"])?
+		a.kind = 2
+		if data.has_name(v,"sources") {
+			a.a = j.points(w+".sources",data.member(v,"sources"))?
+			a.mask = a.mask|1
+		}
+		if data.has_name(v,"targets") {
+			a.b = j.points(w+".targets",data.member(v,"targets"))?
+			a.mask = a.mask|2
+		}
+		if data.has_name(v,"count") {
+			a.count = _int(v,"count",0)?
+			a.mask = a.mask|4
+		}
+		a.flag = _flag(v,"useAllUnits",false)
+		a.flag2 = _flag(v,"testing",true)
+	} else if t=="botIgnore" {
+		j.allow(v,w,["type","points"])?
+		a.kind = 3
+		a.a = j.points(w+".points",data.member(v,"points"))?
+	} else if t=="botDisable" {
+		j.allow(v,w,["type","disabled"])?
+		a.kind = 4
+		a.flag = _flag(v,"disabled",true)
+	} else if t=="botReset" {
+		j.allow(v,w,["type"])?
+		a.kind = 5
+	} else if t=="botMoveUnits" {
+		j.allow(v,w,["type","from","to","percent"])?
+		a.kind = 6
+		a.from = j.point(w+".from",data.member(v,"from"))?
+		a.to = j.point(w+".to",data.member(v,"to"))?
+		a.value = j.fx(data.member(v,"percent"),num.of(100))?
+	} else if t=="groupSetState" {
+		j.allow(v,w,["type","groups","enabled"])?
+		a.kind = 7
+		a.flag = _flag(v,"enabled",true)
+		for n in _items(data.member(v,"groups")) { a.name += j.text(n)+"\n" }
+	} else if t=="botSet" {
+		j.allow(v,w,["type","attack","relocation","defense","upgrade"])?
+		a.kind = 8
+		let fields = ["attack","relocation","defense","upgrade"]
+		for k in 0..4 {
+			if data.has_name(v,fields[k]) {
+				a.mask = a.mask|(1<<k)
+				if _flag(v,fields[k],false) { push(a.a,k) }
+			}
+		}
+	} else { fail(w+": unknown action (setTimer, setValue, botAttack, botIgnore, botDisable, botReset, botMoveUnits, groupSetState, botSet); morale / energy / production / time scale changes: use rules triggers") }
+	return a
+}
+
+fn _name(t:Triggers,ids:{str:int},name:str) -> int {
+	if !has(ids,name) {
+		ids[name] = len(t.names)
+		push(t.names,name)
+	}
+	return ids[name]
+}
+
+fn _switches(t:Triggers,a:Action) {
+	var start = 0
+	for i in 0..len(a.name) {
+		if a.name[i]!=10 { continue }
+		let name = a.name[start..i]
+		for k in 0..len(t.groups) {
+			if t.groups[k].name==name {
+				push(t.switch_rows,SwitchRow {deed:len(t.deed_rows),group:k,on:a.flag ? 1 : 0})
+			}
+		}
+		start = i+1
+	}
+}
+
+// Names are interned in encounter order across conditions and actions.
+// The terminal row delimits the final slices even for an empty list.
+fn flatten(t:Triggers) {
+	t.element_rows = []
+	t.when_rows = []
+	t.deed_rows = []
+	t.switch_rows = []
+	t.names = []
+	t.deed_of = []
+	let ids: {str:int} = {}
+	for gi in 0..len(t.groups) {
+		for e in t.groups[gi].elements {
+			let element = len(t.element_rows)
+			push(t.element_rows,ElementRow {group:gi,all:e.all ? 1 : 0,when:len(t.when_rows),deeds:len(t.deed_rows)})
+			for c in e.conds {
+				let name = c.kind==1||c.kind==2 ? _name(t,ids,c.name) : 0
+				push(t.when_rows,WhenRow {
+					value:c.value,progress:c.progress,kind:c.kind,name,compare:c.cmp,point:c.point,from:c.from,to:c.to,
+					least:c.min_count,outside:c.point,who:c.who,spare:0
+				})
+			}
+			for i in 0..len(e.actions) {
+				let a = e.actions[i]
+				if a.kind==7 { _switches(t,a) }
+				push(t.deed_of,Index {element,index:i})
+				let name = a.kind==0||a.kind==1 ? _name(t,ids,a.name) : 0
+				push(t.deed_rows,DeedRow {value:a.value,kind:a.kind,name})
+			}
+		}
+	}
+	push(t.element_rows,ElementRow {group:0,all:0,when:len(t.when_rows),deeds:len(t.deed_rows)})
+}
+
+fn action(t:Triggers,deed:int) -> Action {
+	let p = t.deed_of[deed]
+	var index = p.element
+	for g in t.groups {
+		if index<len(g.elements) { return g.elements[index].actions[p.index] }
+		index -= len(g.elements)
+	}
+	return t.groups[0].elements[0].actions[0]
+}
+
+fn triggers(node:data.Node,where:str) -> Triggers! {
+	if node.kind!=data.LIST { fail(where+": expected a list of trigger groups") }
+	let t = empty()
+	for gi in 0..len(node.items) {
+		let g = node.items[gi]
+		let w = $"{where}[{gi}]"
+		j.allow(g,w,["name","enabled","elements"])?
+		let group = Group {name:_text(g,"name"),enabled:_flag(g,"enabled",true),elements:[]}
+		let elements = data.member(g,"elements")
+		for i in 0..len(elements.items) {
+			let e = _index(elements,i)
+			let ew = $"{w}.elements[{i}]"
+			j.allow(e,ew,["when","conditions","actions"])?
+			let when = data.text_in(e,"when","all")
+			if when!="all"&&when!="any" { fail(ew+".when: expected all or any") }
+			let el = Element {all:when=="all",conds:[],actions:[]}
+			for v in _items(data.member(e,"conditions")) { push(el.conds,_cond(v,ew)?) }
+			for v in _items(data.member(e,"actions")) { push(el.actions,_deed(v,ew)?) }
+			push(group.elements,el)
+		}
+		push(t.groups,group)
+	}
+	flatten(t)
+	return t
+}

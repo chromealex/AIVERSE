@@ -1,0 +1,89 @@
+use game/lua_tokens as lex
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _value(source:str) -> str! {
+	let tokens = lex.scan(source,true)?
+	assert len(tokens)==2&&tokens[1]==""
+	return tokens[0][1..len(tokens[0])-1]
+}
+
+test "lua tokens byte escapes and whitespace" {
+	assert _value(@"'\a\b\f\n\r\t\v'")?==chr(7)+chr(8)+chr(12)+"\n\r\t"+chr(11)
+	assert _value(@"'a\0b\x41\065\2559'")?=="a\0bAA"+chr(255)+"9"
+	assert _value("'a\\z \t\n\r  b\\\r\nc'")?=="ab\nc"
+	assert _value("'\\'\\\"\\\\'")?=="'\"\\"
+}
+
+test "lua tokens unicode matches luaO_utf8esc including extended code points" {
+	assert _value(@"'\u{0}\u{7F}\u{80}\u{20ac}\u{1F600}'")?=="\0"+chr(127)+chr(194)+chr(128)+"€😀"
+	assert _value(@"'\u{7fffffff}'")?==chr(253)+join(array(5,chr(191)),"")
+}
+
+test "lua tokens bracket levels skip comments and normalize literal newlines" {
+	assert _value("[==[\r\none\r\ntwo\n\rthree\rfour]=]x]==]")?=="one\ntwo\nthree\nfour]=]x"
+	assert _value("--[=[error('bad') ]] \n]=] [=[--hi]=] -- tail")?=="--hi"
+	assert _value("--[=not a bracket\r'x'")?=="x"
+	assert _value("[[\n\n]]")?=="\n"
+}
+
+test "lua tokens hook executes decoded keys with escaped quotes" {
+	let source = @"--[==[ end ]=] function bogus() end ]==]
+	function tick(s)
+		local k='g\x6Fld'
+		if k==[=[gold]=] then s.v['a\'b']=7 end
+		s.v[ [==[count]==] ]=s.v['a\039b']+1
+	end"
+	let h = twin.prepare_all(syntax.hooks(source)?,{})?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["a'b"]==7&&h.fields["count"]==8
+}
+
+test "lua tokens reject malformed escapes and unclosed delimiters" {
+	for s in [@"'\u{}'",@"'\u{80000000}'",@"'\u{12'",@"'\u12'",@"'\xAB\x2'",@"'\q'",@"'\256'","'a\nb'","--[=[ ]]", "[==[]]", "'trailing\\"] {
+		if let _ = lex.scan(s,true) { assert false } else why { assert starts_with(why,"twin:") }
+	}
+}
+
+test "lua tokens extended hooks retain byte and grammar limits" {
+	for extended in [false,true] {
+		let n = extended ? 4096 : 1024
+		let src = join(array(n,"1 "),"")
+		assert len(lex.scan(src+"-- comment",extended)?)==n+1
+		if let _ = lex.scan(src+"2",extended) { assert false } else why { assert why=="twin: too many tokens" }
+	}
+	if let _ = lex.scan(join(array(16385," "),""),true) { assert false } else why { assert contains(why,"16384") }
+}
+
+test "lua tokens execute long flat hooks" {
+	let src = "function tick(s) local n=0 "+join(array(300,"n=n+1 "),"")+"s.v.result=n end"
+	let h = twin.prepare_all(syntax.hooks(src)?,{})?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["result"]==300
+}
+
+test "lua tokens simulation float diagnostics preserve source bytes" {
+	let prefix = "--[=[0.0001\n[[5e1]]\n]=]\nlocal s='1.0\\\n.4'\nlocal t=[==[1.2\n]==]\n"
+	for lit in [".125","2.","0x1.Ap-3","0X7P+15","1.2e-6","3e5","3E+4","1..2","1.2end"] {
+		let message = "rules.lua:8: float literal "+lit+" - use fx(\""+lit+"\") or an integer"
+		assert lex.float_error("rules.lua",prefix+"return "+lit+" + .7")==message
+	}
+	for text in ["0xDEADBEEF","var123e4 .. 9","...","-- 3.14\n42","--[==[3.14","fx(\"3.75\")","[=[ .5 ]=]","--"] {
+		assert lex.float_error("valid",prefix+text)==""
+	}
+}
+
+test "lua tokens float check runs independently of hook limits" {
+	let text = join(array(4096,"-- 0.1\n"),"")+"return 2e+9"
+	assert lex.float_error("large.lua",text)=="large.lua:4097: float literal 2e+9 - use fx(\"2e+9\") or an integer"
+}
+
+test "lua tokens literal scanner preserves the original unnamed diagnostic" {
+	let prefix = "--[==[\n]=]9.8\n]==]\r\nlocal x = '\\\n.3'\nlocal y = 0xFE .. var1e4\0"
+	let error = "6: float literal 0X2.P-7 - use fx(\"0X2.P-7\") or an integer"
+	assert lex.float_literal(prefix)==""
+	assert lex.float_literal(prefix+"0X2.P-7 + 4.5")=="line "+error
+	assert lex.float_error("",prefix+"0X2.P-7")==":"+error
+	assert lex.float_literal("[==[.1]=]==]1e-3")=="line 1: float literal 1e-3 - use fx(\"1e-3\") or an integer"
+}

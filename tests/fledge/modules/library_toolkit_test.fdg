@@ -1,0 +1,115 @@
+use game/library_toolkit as toolkit
+use game/native_fields as saved
+use game/recurring_work as recurring
+use game/digest
+use game/pairs
+use runtime_toolkit as kit
+use staged_value as hot
+
+test "toolkit native consumer and bounded storage" {
+	assert toolkit.example()
+	let s = kit.scratch(2,0)
+	assert kit.append(s,1)&&kit.append(s,2)&&!kit.append(s,3)
+	assert s.size==2&&kit.values(s)[1]==2
+	kit.clear(s)
+	assert s.size==0&&s.items[0]==0&&s.items[1]==0&&kit.append(s,5)
+	assert !kit.append(kit.scratch(0,0),1)
+	let p = kit.slots(2,"")
+	let first = pairs.the(kit.acquire(p,"first"))
+	let second = pairs.the(kit.acquire(p,"second"))
+	assert first.index==0&&second.index==1&&kit.acquire(p,"extra")==none
+	assert kit.release(p,first)&&kit.release(p,second)
+	let h = pairs.the(kit.acquire(p,"next"))
+	assert h.index==0&&h.generation==2&&!kit.release(p,first)&&!kit.replace(p,first,"stale")
+	assert kit.lookup(p,first)==none&&kit.replace(p,h,"alive")&&pairs.the(kit.lookup(p,h))=="alive"
+	assert !kit.valid(p,kit.Handle {index:2,generation:2})&&!kit.valid(p,kit.Handle {index:0,generation:0})
+	assert kit.release(p,h)
+	p.generations[0] = 0xfffffffffffffffe
+	let final = pairs.the(kit.acquire(p,"last"))
+	assert final.generation==0xffffffffffffffff&&kit.release(p,final)
+	assert pairs.the(kit.acquire(p,"after")).index==1&&kit.acquire(p,"no wrap")==none
+}
+
+test "toolkit settings commit at a safe point and discard failed proposals" {
+	let s = hot.staged(1)
+	assert hot.stage(s,5,n=>n<10)&&!hot.commit(s,false,0)&&hot.current(s)==1
+	assert hot.commit(s,true,0)&&hot.current(s)==5&&s.revision==1
+	assert hot.stage(s,6,n=>n<10)&&!hot.commit(s,true,0)
+	assert !hot.stage(s,99,n=>n<10)&&!hot.commit(s,true,1)&&hot.current(s)==5
+}
+
+test "toolkit first difference orders missing fields before arrays and preserves absence" {
+	let x = saved.empty()
+	let y = saved.empty()
+	x.fields["z"] = 9
+	y.fields["a"] = 4
+	x.arrays["q"] = [2]
+	y.arrays["q"] = [2,8]
+	let d = pairs.the(toolkit.first_difference(x,y))
+	assert d.field=="values/a"&&d.expected==none&&pairs.the(d.actual)==4&&d.reason=="value"
+	pairs.clear_map(x.fields)
+	pairs.clear_map(y.fields)
+	let item = pairs.the(toolkit.first_difference(x,y))
+	assert item.field=="arrays/q/1"&&item.expected==none&&pairs.the(item.actual)==8
+	let other = pairs.the(toolkit.first_difference(y,x))
+	assert other.actual==none&&pairs.the(other.expected)==8
+	pairs.clear_map(x.arrays)
+	assert pairs.the(toolkit.first_difference(x,y)).reason=="missing expected array"
+	assert pairs.the(toolkit.first_difference(y,x)).reason=="missing actual array"
+	x.arrays["q"] = [2,9]
+	assert pairs.the(toolkit.first_difference(x,y)).field=="arrays/q/1"
+	x.fields["z"] = 0
+	y.fields["z"] = -1
+	assert pairs.the(toolkit.first_difference(x,y)).field=="values/z"
+	assert toolkit.first_difference(x,saved.clone(x))==none
+}
+
+fn _trace(h:digest.Hasher,deny:int,id,done:u64) -> bool {
+	digest.wide(h,long(id))
+	digest.wide(h,long(done))
+	return id!=u64(deny)
+}
+
+fn _job(id,n:int) -> kit.WorkItem = kit.WorkItem {id:u64(id),total:u64(n),completed:0}
+
+test "toolkit work budget matches 31104 native decisions including blocked resumes" {
+	let h = digest.new_hasher()
+	for layout in 0..216 {
+		for i in 0..4 {
+			for budget in 0..9 {
+				for deny in 0..4 {
+					let jobs = [_job(1,layout/36),_job(2,layout/6%6),_job(3,layout%6)]
+					let cursor = kit.Cursor {next:i}
+					let result = kit.run_budget(jobs,cursor,u64(budget),(id,done)=>_trace(h,deny,id,done))
+					for j in jobs { digest.wide(h,long(j.completed)) }
+					digest.wide(h,cursor.next)
+					digest.wide(h,long(result.operations))
+					digest.wide(h,result.valid ? 1 : 0)
+					digest.wide(h,result.blocked ? 1 : 0)
+				}
+			}
+		}
+	}
+	assert digest.value_of(h)==1404827834834412645
+}
+
+test "toolkit cursor persists and recurring visits survive uint32 wrap" {
+	let jobs = [_job(1,3),_job(2,2)]
+	let cursor = kit.Cursor {next:0}
+	assert kit.run_budget(jobs,cursor,3,(id,n)=>true).operations==3
+	assert cursor.next==1&&jobs[0].completed==2&&jobs[1].completed==1
+	assert kit.run_budget(jobs,cursor,1,(id,n)=>false).blocked&&cursor.next==1
+	assert kit.run_budget(jobs,cursor,10,(id,n)=>true).operations==2
+	jobs[1].id = 1
+	assert !kit.run_budget(jobs,cursor,0,(id,n)=>true).valid
+	jobs[1].id = 2
+	jobs[1].completed = 3
+	assert !kit.run_budget(jobs,cursor,1,(id,n)=>true).valid
+	assert kit.run_budget([],cursor,1,(id,n)=>false).valid
+	let plan = recurring.plan_recurring_work(200000,120,1000)
+	assert plan.valid&&plan.visits_per_tick==1000&&plan.max_revisit_ticks==200&&!plan.meets_period
+	let at:[long] = [4294967294]
+	for i in 0..12 { assert pairs.the(recurring.next_recurring_index(12,at))==(4294967294+i)%12 }
+	let before = at[0]
+	assert recurring.next_recurring_index(0,at)==none&&at[0]==before
+}

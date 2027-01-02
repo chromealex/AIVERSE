@@ -24,10 +24,12 @@ fn _once(s: rows.Sheet, seen: {long: bool}, id: long, path: str) {
 	seen[id] = true
 }
 
+fn stat_names() -> [str] = ["incomingDamage", "outgoingDamage", "moveSpeed", "fireInterval", "fireCount", "attackRange", "maxHealth", "splashRadius", "pickupRadius", "pickupXp", "critChance", "critDamage", "summonCharges", "summonCooldown", "healthRegen"]
+
 // The number of a stat that is told by its name or its number.
 fn stat(s: rows.Sheet, v: doc.At, path: str) {
 	if kit.is_text(s.r, v) {
-		let n = rows.which(s, v, ["incomingDamage", "outgoingDamage", "moveSpeed", "fireInterval", "fireCount", "attackRange", "maxHealth", "splashRadius", "pickupRadius", "pickupXp", "critChance", "critDamage", "summonCharges", "summonCooldown", "healthRegen"])
+		let n = rows.which(s, v, stat_names())
 		if n<0 { rows.say(s, path+": unknown stat '"+rows.text(s, v)+"'") }
 		rows.put(s, long(n+1))
 	} else { rows.num_at(s, v, path, "", 1, rules.HIGHEST) }

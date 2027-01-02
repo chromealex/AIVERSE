@@ -1,0 +1,56 @@
+use game/headless_cli as cli
+use game/headless_rules as attached
+use game/num
+use game/script
+use game_data as data
+use match_bytes as bytes
+
+const MAP=@"{""size"":[12,12],""players"":[{},{}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1},{""type"":""scout"",""pos"":[9,9],""owner"":2}]}"
+const RULES=@"{""types"":{""scout"":{""health"":{""max"":40}}},""scripts"":[""scripts/game.lua"",""scripts/std/waves.lua"",""scripts/std/commands.lua"",""scripts/std/victory.lua""]}"
+const USER=@"on('start',function()
+  game.log('start')
+  game.command(1,{type='auto_build',param=41})
+  game.command(1,{type='sell',units={game.units{player=1}[1]}})
+end)"
+const WAVES=@"local cycle=4294967303
+std.period.waves=cycle
+function std.waves(t,z) game.log('waves',t,z) end"
+const COMMANDS=@"function std.sell(t,p,e) game.log('sell',t,p,e) end
+function std.auto_build(t,p,a) game.log('build',t,p,a) end"
+const VICTORY=@"function std.victory(t) game.log('victory',t) end
+std.period.victory=8"
+
+test "standard Lua overrides preserve ScriptEngine periods, order and command arguments" {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/game.lua":bytes.letters(USER),
+		"p/scripts/std/waves.lua":bytes.letters(WAVES),"p/scripts/std/victory.lua":bytes.letters(VICTORY),
+		"p/scripts/std/commands.lua":bytes.letters(COMMANDS)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	let expected=["0] waves 0 nil","0] victory 0","0] start","0] build 0 1 41","0] sell 0 1 2",
+		"7] waves 7 nil","8] victory 8","14] waves 14 nil","16] victory 16"]
+	let lines=split(reply.out,"[script t=")
+	if len(lines)!=len(expected)+1 { fail(reply.out[..min(len(reply.out),500)]) }
+	for i in 0..len(expected) {
+		if !starts_with(lines[i+1],expected[i]+"\n") { fail(lines[i+1]) }
+	}
+	if !contains(reply.out,num.FLOAT ? "51a8850a01096e49" : "37bc5b9245893cf5") { fail(reply.out) }
+}
+
+fn _commands(source:str) -> attached.Factory! {
+	let name="scripts/std/commands.lua"
+	let files=data.new_object()
+	data.put(files,name,data.text_of(source))
+	return attached.factory([name],none,files,"headless")?
+}
+
+test "partial standard commands override disables missing sell and does not create user state" {
+	let s=attached.make(_commands("function std.auto_build(t,p,a) end std.period.auto_build=-1")?)
+	assert !script.of_rules(s).user
+	assert s.errors==1&&s.said[0].text=="standard library: std.sell is missing"
+	assert s.own[script.ordinal_std_fn(script.StdFn.AutoBuild)].period==0
+	assert s.own[script.ordinal_std_fn(script.StdFn.Sell)].period==0
+	for suffix in ["function std.waves(t) end","std.period.sell=game.tick()","std.period.triggers=2"] {
+		if let _=_commands(COMMANDS+" "+suffix) { fail(suffix) }
+	}
+}

@@ -1,0 +1,79 @@
+use game/command
+use game/game
+use game/match_setup as setup
+use game/native
+use game/num
+use game/pools
+use game/twin_hook
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use game/vec
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+fn _command() -> command.Command {
+	let c = command.new_command()
+	c.tick = 123
+	c.player = 2
+	c.flags = 5
+	c.seq = 17
+	c.type_ = 35001
+	c.param = -5
+	c.target_ = pools.Entity {index:8,gen:2147483648}
+	c.point = vec.V3 {x:num.from_steps(-9),y:num.of(22),z:num.ratio(1,2)}
+	c.units = [pools.nobody(),c.target_]
+	c.args_ = [-8,5,21]
+	return c
+}
+
+test "command twin exposes packed entities, point, arguments and all scalar fields" {
+	let h = _hook("function command(state,cmd) state.a.head={cmd.tick,cmd.player,cmd.flags,cmd.seq,cmd.type,cmd.param,cmd.target} state.a.xyz={fx.rawof(cmd.x),fx.rawof(cmd.y),fx.rawof(cmd.z)} state.a.list={#cmd.units,#cmd.args,cmd.units[2],cmd.args[3]} state.a.args=cmd.args state.a.units=cmd.units state.v.absent=cmd.args[0] end")?
+	let c = _command()
+	twin.invoke(h,game.new_game(),"command","",c)
+	assert h.errors==0&&h.cmd==none
+	let head = h.arrays["head"]
+	assert head[0]==123&&head[1]==2&&head[2]==5&&head[3]==17&&head[4]==35001&&head[5]== -5
+	assert head[6]==unchecked(long(pools.packed(c.target_)))&&head[6]<0
+	let xyz = h.arrays["xyz"]
+	assert xyz[0]== -9&&xyz[1]==22*65536&&xyz[2]==32768
+	let items = h.arrays["list"]
+	assert items[0]==2&&items[1]==3&&items[2]==head[6]&&items[3]==21
+	assert h.arrays["units"][0]==4294967295&&!has(h.fields,"absent")
+	c.args_[0] = 100
+	assert h.arrays["args"][0]== -8
+}
+
+test "command twin script and filter have opposite nil and failure policies" {
+	let g = game.new_game()
+	let c = _command()
+	for body in ["return","return nil","error('fail')","return false","return 0","return true"] {
+		let h = _hook("function script_command(s,key,c) if key == 'ping' then s.v.p=c.player "+body+" end end function filter_command(s,c) "+body+" end")?
+		let yes = body=="return true"||body=="return 0"
+		assert twin.invoke(h,g,"script_command","ping",c)==yes
+		assert h.fields["p"]==2&&len(h.locals)==0
+		assert twin.invoke(h,g,"filter_command","",c)==(body!="return false")
+		assert h.errors==(body=="error('fail')" ? 2 : 0)
+		if h.errors>0 { assert h.last=="filter_command: fail" }
+	}
+}
+
+test "command twin validates the full module before installing command filters" {
+	let m = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[]}"))?
+	let me = m.g.core.native
+	let fields:{str:long} = {}
+	me.legacy_ticks["permit"] = true
+	push(me.entries,native.Entry {id:"permit",fields,version:1,command:35001,config:"{}",valid:(a,b)=>true})
+	let source = "function command(s,c) s.v.sent=c.seq end function filter_command(s,c) s.v.player=c.player return c.player ~= 2 end"
+	if let _ = twin_hook.install(m.run,"permit",source,fields) { assert false } else why { assert starts_with(why,"lua:permit: filter_command:") }
+	assert !has(me.commands,"permit")&&!has(me.legacy,"permit")
+	me.hooks = native.NATIVE_HOOK_COMMAND
+	me.declared["permit"] = native.NATIVE_HOOK_COMMAND
+	let h = twin_hook.install(m.run,"permit",source,fields)?
+	let c = _command()
+	native.command(me,c)
+	c.type_ = 1
+	assert !native.filter_command(me,c)&&fields["player"]==2
+	c.player = 1
+	assert native.filter_command(me,c)&&fields["player"]==1
+	assert fields["sent"]==17&&h.errors==0
+}

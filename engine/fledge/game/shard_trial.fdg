@@ -1,0 +1,379 @@
+// ShardTrial.cpp. GPU-TWIN and SIMD exempt for this serial, deterministic
+// reference and crash-injection test of server ordering and ownership.
+use ecs
+use ecs_world as world
+use game/archive as ar
+use game/num
+use game/vec
+use game/world_shard as w
+use hashes
+use game/chance
+use game/pairs
+use shard_journal as store
+use world_regions as regions
+
+const COIN=1
+const CALL=2
+
+struct CrowdOptions { people,reach,cell_size:int, seed:u64,gather:bool,balance_every:int }
+fn crowd() -> CrowdOptions = CrowdOptions {people:200,reach:2,cell_size:16,seed:1,gather:false,balance_every:0}
+
+value struct Walker { at,speed,goal:vec.V3,stage,leaving:long }
+value struct Purse { coins,given,got:long }
+struct Crowd { ecs:world.World,walkers:world.Pool[Walker],purses:world.Pool[Purse] }
+
+fn _world() -> Crowd {
+	let e=world.world()
+	return Crowd {ecs:e,walkers:world.member(e),purses:world.member(e)}
+}
+
+fn _walker(a:ar.Archive,v:Walker) -> Walker {
+	let at=ar.point(a,v.at)
+	let speed=ar.point(a,v.speed)
+	let goal=ar.point(a,v.goal)
+	let stage=ar.half(a,v.stage)
+	let leaving=ar.half(a,v.leaving)
+	return Walker {at,speed,goal,stage,leaving}
+}
+
+fn _purse(a:ar.Archive,p:Purse) -> Purse {
+	let coins=ar.half(a,p.coins)
+	let given=ar.half(a,p.given)
+	let got=ar.half(a,p.got)
+	return Purse {coins,given,got}
+}
+
+fn _write[T](p:world.Pool[T],e:ecs.Entity,save:fn(ar.Archive,T)->T) -> [u8]? {
+	let row=world.row(p,e)
+	if row<0 { return none }
+	let a=ar.writer()
+	let _=save(a,p.data[row])
+	return a.data
+}
+
+fn _read[T](p:world.Pool[T],e:ecs.Entity,b:[u8],empty:T,load:fn(ar.Archive,T)->T) -> bool {
+	let a=ar.reader(b)
+	let v=load(a,empty)
+	if !a.ok||ar.left(a)!=0 { return false }
+	world.put(p,e,v)
+	return true
+}
+
+fn _draw(id,salt:u64) -> u64 = hashes.split_mix(hashes.mix64(hashes.split_mix(id),salt))
+
+fn _place(r:u64,o:CrowdOptions,gather:bool) -> vec.V3 {
+	if gather {
+		let mid=num.of(o.reach*o.cell_size/2)-num.of(4)
+		return vec.V3 {x:num.of(long(r%9))+mid,y:num.zero(),z:num.of(long((r>>8)%9))+mid}
+	}
+	let side=long(o.reach)*o.cell_size*2-2
+	return vec.V3 {x:num.ratio(long(r%1000)*side,1000)-num.of(side/2),y:num.zero(),
+		z:num.ratio(long((r>>20)%1000)*side,1000)-num.of(side/2)}
+}
+
+fn _populate(o:CrowdOptions,c:Crowd,create:fn(u64)->ecs.Entity) {
+	for i in 0..o.people {
+		let id=u64(i+1)
+		let e=create(id)
+		let at=_place(_draw(id,o.seed),o,false)
+		let goal=_place(_draw(id,unchecked(o.seed+1)),o,o.gather)
+		world.put(c.walkers,e,Walker {at,speed:vec.new_v3(),goal,stage:0,leaving:0})
+		world.put(c.purses,e,Purse {coins:10,given:0,got:0})
+	}
+}
+
+fn _coins(n:long) -> [u8] {
+	let a=ar.writer()
+	ar.half(a,n)
+	return a.data
+}
+
+fn _value(effect:w.Effect) -> long = ar.half(ar.reader(effect.value),0)
+
+fn _apply(t:w.Tick[Crowd],id:u64,e:ecs.Entity,effect:w.Effect) {
+	if effect.kind==COIN {
+		let p=t.world.purses
+		let at=world.row(p,e)
+		let n=_value(effect)
+		p.data[at].coins=(p.data[at].coins+n)&0xffffffff
+		p.data[at].got=(p.data[at].got+n)&0xffffffff
+	}
+	if effect.kind==CALL {
+		let v=t.world.walkers
+		let at=world.row(v,e)
+		v.data[at].goal=ar.point(ar.reader(effect.value),v.data[at].goal)
+	}
+}
+
+fn _at(c:Crowd,e:ecs.Entity) -> Walker = c.walkers.data[world.row(c.walkers,e)]
+
+fn _step(o:CrowdOptions,t:w.Tick[Crowd]) {
+	let walkers=t.world.walkers
+	let purses=t.world.purses
+	// Both views use ascending entity IDs. Skip ghosts once instead of
+	// performing a new binary search for every owned entity.
+	var cursor=0
+	let dt=num.ratio(1,20)
+	let near_limit=num.ratio(1,100)
+	let force=num.ratio(3,2)
+	let soft=num.ratio(1,4)
+	let smooth=num.ratio(1,5)
+	for id in t.ids {
+		let e=t.owned[id]
+		while cursor<len(t.list)&&t.list[cursor].id<id { cursor++ }
+		if cursor==len(t.list)||t.list[cursor].id!=id { t.fault="missing visible walker"; return }
+		var person=_at(t.seen,t.list[cursor].entity)
+		let position=world.row(walkers,e)
+		person.goal=walkers.data[position].goal
+		let row=world.row(purses,e)
+		var purse=purses.data[row]
+		var way=person.goal-person.at
+		let far=vec.length(way)
+		if far<num.one() {
+			person.stage=(person.stage+1)&0xffffffff
+			person.goal=_place(_draw(id,unchecked(o.seed+2+u64(person.stage))),o,o.gather)
+			way=vec.new_v3()
+		} else { way=way*(num.of(3)/far) }
+		let luck=_draw(id,unchecked(t.tick*4+1000))
+		// Looking up a recipient only matters on a gift or the last step
+		// before retirement. The draw is stateless and the seen pool frozen.
+		let recipient=person.leaving>=3||luck%40==0
+		var friendly=-1
+		let count=w.nearby(t,person.at,num.of(2))
+		for k in 0..count {
+			let n=t.list[t.found[k]]
+			if n.id==id { continue }
+			let off=person.at-n.at
+			let d2=vec.square(off)
+			if d2>near_limit { way=way+off*(force/(d2+soft)) }
+			else { way.x=way.x+(id<n.id ? num.one() : -num.one()) }
+			if recipient&&friendly<0&&_at(t.seen,n.entity).leaving==0 { friendly=t.found[k] }
+		}
+		person.speed=person.speed+(way-person.speed)*smooth
+		person.at=person.at+person.speed*dt
+		if friendly>=0 {
+			if purse.coins!=0&&luck%40==0 {
+				purse.coins-=1
+				purse.given=(purse.given+1)&0xffffffff
+				w.emit(t,id,t.list[friendly].id,COIN,_coins(1))
+			}
+		}
+		if luck%6000==77 {
+			let child=w.spawn(t,id)
+			var young=person
+			young.at.x=young.at.x+num.one()
+			young.stage=0
+			young.leaving=0
+			let half=purse.coins/2
+			purse.coins-=half
+			world.put(walkers,child,young)
+			world.put(purses,child,Purse {coins:half,given:0,got:0})
+		}
+		if person.leaving>0||luck%6000==99 { person.leaving=(person.leaving+1)&0xffffffff }
+		purses.data[row]=purse
+		walkers.data[position]=person
+		if person.leaving>3 {
+			if friendly>=0 {
+				w.emit(t,id,t.list[friendly].id,COIN,_coins(purse.coins))
+				w.retire(t,id)
+			}
+		}
+	}
+}
+
+fn rules(o:CrowdOptions) -> w.Rules[Crowd] {
+	let empty=Walker {at:vec.new_v3(),speed:vec.new_v3(),goal:vec.new_v3(),stage:0,leaving:0}
+	let zero=Purse {coins:0,given:0,got:0}
+	let walker=w.Component[Crowd] {id:"walker",version:1,visible:true,
+		write:(c,e)=>_write(c.walkers,e,_walker),read:(c,e,b)=>_read(c.walkers,e,b,empty,_walker)}
+	let purse=w.Component[Crowd] {id:"purse",version:1,visible:false,
+		write:(c,e)=>_write(c.purses,e,_purse),read:(c,e,b)=>_read(c.purses,e,b,zero,_purse)}
+	return w.Rules[Crowd] {name:"crowd",version:1,cell_size:o.cell_size,halo:num.of(3),snapshot_every:32,
+		checksum_every:1,balance_every:o.balance_every,components:[walker,purse],world:_world,ecs:c=>c.ecs,
+		position:(c,e)=>_at(c,e).at,populate:(c,create)=>_populate(o,c,create),apply:_apply,step:t=>_step(o,t)}
+}
+
+struct Network { loss,repeat,delay:long }
+fn clear() -> Network = Network {loss:0,repeat:0,delay:0}
+struct Node[T] { journal:store.Journal, shard:w.Shard[T]? }
+struct Flying { at,order:u64,packet:w.Packet }
+struct Cluster[T] {
+	rules:w.Rules[T]
+	cells:[regions.ShardRegion]
+	network:Network
+	part_bytes:int
+	random:chance.Random
+	now,order:u64
+	nodes:[Node[T]]
+	air:[Flying]
+	trouble:str
+	revive_at_once:bool
+	stops:long
+}
+
+fn _random(seed:u64) -> chance.Random = chance.make_random(seed,0xda3e39cb94b95bdb)
+
+fn revive[T](c:Cluster[T],i:int) -> bool {
+	let n=c.nodes[i]
+	if n.shard!=none { return true }
+	if let s=w.open(c.rules,i,len(c.nodes),c.cells,n.journal,c.part_bytes) {
+		n.shard=s
+		return true
+	} else why { c.trouble=why; return false }
+}
+
+fn cluster[T](r:w.Rules[T],servers:int,cells:[regions.ShardRegion],network:Network,seed:u64,part_bytes:int) -> Cluster[T] {
+	let c:Cluster[T]=Cluster {rules:r,cells,network,part_bytes,random:_random(seed),now:0,order:0,
+		nodes:[],air:[],trouble:"",revive_at_once:false,stops:0}
+	for i in 0..servers { push(c.nodes,Node[T] {journal:store.memory(),shard:none}) }
+	for i in 0..servers { revive(c,i) }
+	return c
+}
+
+fn kill[T](c:Cluster[T],i:int) {
+	if c.nodes[i].shard!=none { c.stops=(c.stops+1)&0xffffffff }
+	c.nodes[i].shard=none
+}
+
+fn _earlier(a,b:Flying) -> bool = a.at<b.at||a.at==b.at&&a.order<b.order
+
+fn round[T](c:Cluster[T],goal:u64,ms:long) {
+	c.now=unchecked(c.now+u64(ms))
+	pairs.sort_with(c.air,_earlier)
+	var landed=0
+	while landed<len(c.air)&&c.air[landed].at<=c.now {
+		let p=c.air[landed].packet
+		if let s=c.nodes[p.to].shard { w.receive(s,p.bytes) }
+		landed++
+	}
+	if landed>0 { c.air=c.air[landed..] }
+	for i in 0..len(c.nodes) {
+		if c.nodes[i].shard==none&&(!c.revive_at_once||!revive(c,i)) { continue }
+		let s=pairs.the(c.nodes[i].shard)
+		w.update(s,c.now,goal)
+		while true {
+			if let p=w.poll(s) {
+				let copies=chance.below(c.random,100)<c.network.repeat ? 2 : 1
+				for k in 0..copies {
+					if chance.below(c.random,100)>=c.network.loss {
+						let delay=chance.below(c.random,(c.network.delay+1)&0xffffffff)
+						c.order++
+						push(c.air,Flying {at:unchecked(c.now+u64(delay)),order:c.order,packet:p})
+					}
+				}
+			} else { break }
+		}
+		if s.fault!="" { c.trouble=s.fault; kill(c,i) }
+	}
+}
+
+fn run[T](c:Cluster[T],goal,rounds:u64) -> bool {
+	var left=rounds
+	while left!=0 {
+		var done=true
+		for n in c.nodes {
+			if let s=n.shard { if s.tick<goal { done=false; break } }
+			else { done=false; break }
+		}
+		if done { return true }
+		round(c,goal,20)
+		left--
+	}
+	return false
+}
+
+fn whole[T](c:Cluster[T]) -> w.Audit! {
+	let a=w.Audit {tick:0,checksum:0,entities:0}
+	let owners:{u64:int}={}
+	for i in 0..len(c.nodes) {
+		if let s=c.nodes[i].shard {
+			let part=w.own(s)
+			if i!=0&&part.tick!=a.tick { fail("the servers are at different ticks") }
+			a.tick=part.tick
+			a.checksum=unchecked(a.checksum+part.checksum)
+			a.entities+=part.entities
+			for id in s.ids {
+				if has(owners,id) { fail("an entity has two owners") }
+				owners[id]=i
+			}
+		} else { fail("a server is down") }
+	}
+	return a
+}
+
+fn coins(c:Cluster[Crowd]) -> u64 {
+	var count=u64(0)
+	for n in c.nodes {
+		if let s=n.shard {
+			let p=s.world.purses
+			for id in s.ids { count+=u64(p.data[world.row(p,s.owned[id])].coins) }
+			for e in s.effects { if e.kind==COIN { count+=u64(_value(e)) } }
+		}
+	}
+	return count
+}
+
+struct Options { crowd:CrowdOptions, servers:int, ticks:u64, stops:long, network:Network }
+fn defaults() -> Options = Options {crowd:crowd(),servers:4,ticks:300,stops:3,network:Network {loss:5,repeat:5,delay:40}}
+struct Result { same:bool, why:str, ticks,checksum,entities,moved,copies,resent,regions_moved,bytes:u64, stops:long }
+
+fn split(servers,reach:int) -> [regions.ShardRegion] {
+	let cells=array(4*reach*reach,regions.ShardRegion {x:0,y:0,z:0,server:0})
+	regions.split(servers,reach,cells)
+	return cells
+}
+
+fn _same(a,b:w.Audit) -> bool = a.tick==b.tick&&a.checksum==b.checksum&&a.entities==b.entities
+
+fn _trial(o:Options,r:Result) -> ! {
+	if o.servers<1||o.servers>64 { fail("a world has 1 to 64 servers") }
+	let ruleset=rules(o.crowd)
+	let one=cluster(ruleset,1,split(1,o.crowd.reach),clear(),1,524288)
+	let many=cluster(ruleset,o.servers,split(o.servers,o.crowd.reach),o.network,o.crowd.seed,524288)
+	many.revive_at_once=true
+	let random=_random(unchecked(o.crowd.seed+7))
+	var left=o.stops
+	var t=u64(0)
+	while t<o.ticks {
+		if !run(one,t+1,1000000) { fail("one server: "+one.trouble) }
+		let history=pairs.the(one.nodes[0].shard).audits
+		if len(history)==0 { fail("one server: "+one.trouble) }
+		let expected=history[len(history)-1]
+		if left>0&&unchecked(t*u64((o.stops+1)&0xffffffff))/o.ticks>u64(o.stops-left) {
+			let j=many.nodes[int(chance.below(random,o.servers))].journal
+			let at=j.writes+1+u64(chance.below(random,6))
+			store.stop_at(j,at,chance.below(random,2)!=0)
+			left--
+		}
+		if !run(many,t+1,20000) { fail("the servers did not continue: "+many.trouble) }
+		for n in many.nodes {
+			let checks=pairs.the(n.shard).audits
+			if len(checks)==0||!_same(checks[len(checks)-1],expected) { fail($"tick {t} differs from one server") }
+		}
+		t++
+	}
+	let a=whole(one)?
+	let b=whole(many)?
+	if !_same(a,b) { fail("the worlds differ at the end") }
+	let total=coins(one)
+	if total!=u64(o.crowd.people)*10||coins(many)!=total { fail("coins were lost or made") }
+	r.same=true
+	r.ticks=b.tick
+	r.checksum=b.checksum
+	r.entities=b.entities
+	r.stops=many.stops
+	for n in many.nodes {
+		let s=pairs.the(n.shard).stats
+		r.moved+=s.arrived
+		r.copies+=s.copies
+		r.resent+=s.resent
+		r.bytes+=s.sent_bytes
+		r.regions_moved=max(r.regions_moved,s.regions_moved)
+	}
+}
+
+fn trial(o:Options) -> Result {
+	let r=Result {same:false,why:"",ticks:0,checksum:0,entities:0,moved:0,copies:0,resent:0,regions_moved:0,bytes:0,stops:0}
+	if let _=_trial(o,r) {} else why { r.why=why }
+	return r
+}

@@ -1,0 +1,110 @@
+// apps/headless/main.cpp ordinary match. The serial boundary between ticks
+// is observable by bots, restore checks and disk writes (no SIMD/GPU twin).
+use replay_checks as checks
+use restore_checks as proof
+use headless_options as cli
+use time
+
+// Simulation uses uint32_t for both operands and the resulting tick.
+fn limit(seconds,rate:long) -> long = long((u64(seconds)*u64(rate))&0xFFFFFFFF)
+
+fn checkpoint_due(tick,interval:long) -> bool = interval>0&&tick%interval==0
+
+fn report_due(tick,rate:long,quiet:bool) -> bool =
+	!quiet&&checkpoint_due(tick,limit(60,rate))
+
+fn save_due(tick,at,rate:long,save:bool) -> bool = save&&at>0&&tick==limit(at,rate)
+
+// Only the native host needs callbacks. Standalone uses the same predicates
+// with its own match_run state. A failed callback leaves code 2 and its host
+// keeps the original exception. A failed proof has already emitted details.
+fn run(seconds,save_at,restore_at,restore_ticks:long,quiet,verify:bool,
+	tick,rate,interval:long,finished,save:bool,begin:fn()->bool,capture:fn()->bool,
+	step:fn()->checks.ReplayMark,sample:fn(bool)->bool,checkpoint:fn()->bool,
+	report:fn()->bool,write:fn()->bool,errors:fn()->bool,code:[long]) -> str {
+	code[0] = 2
+	if verify {
+		let problem = proof.interval(restore_at,restore_ticks,seconds,rate,tick)
+		if problem!="" { return problem }
+	}
+	if !begin() { return "" }
+	let end = limit(seconds,rate)
+	var current = tick
+	var over = finished
+	var saved = false
+	var verified = false
+	var samples = long(0)
+	while !over&&current<end {
+		if verify&&!saved&&current==restore_at*rate {
+			if !capture() { return "" }
+			saved = true
+		}
+		let next = step()
+		if next.value<0 { return "" }
+		// Native Simulation::step may stall on streaming. Keep the
+		// post-step callbacks even at an unchanged tick, including zero.
+		current = next.tick
+		over = next.value==0
+		if saved&&!verified {
+			samples++
+			let last = samples>=restore_ticks||over
+			if !sample(last) { code[0]=1; return "" }
+			verified = last
+		}
+		if checkpoint_due(current,interval)&&!checkpoint() { return "" }
+		if report_due(current,rate,quiet)&&!report() { return "" }
+		if save_due(current,save_at,rate,save)&&!write() { return "" }
+	}
+	if verify {
+		let result = proof.finish(verified,verified&&errors())
+		code[0] = result.code
+		return result.error
+	}
+	code[0] = 0
+	return ""
+}
+
+// A streamed collision tile may delay one simulation step. Give each
+// simulation its own deadline, including during the continuation check.
+fn actor_step(tick:long,advance:fn()->long) -> long! {
+	let start=time.monotonic()
+	var now=advance()
+	while now==tick&&now>=0 {
+		let why=cli.actor_stall(time.monotonic()-start)
+		if why!="" { fail(why) }
+		time.sleep(1)
+		now=advance()
+	}
+	if now<0 { fail("FPS step failed") }
+	return now
+}
+
+fn actor_verify(tick,ticks:long,advance:fn(bool)->long,sum:fn(bool)->u64) -> bool! {
+	let restored=sum(true)
+	if restored!=sum(false) { fail("FPS restore mismatch") }
+	let primary:fn()->long=()=>advance(false)
+	let other:fn()->long=()=>advance(true)
+	var a=tick
+	var b=tick
+	var i=long(0)
+	while i<ticks {
+		a=actor_step(a,primary)?
+		b=actor_step(b,other)?
+		let expected=sum(false)
+		if expected!=sum(true) { fail("FPS continuation mismatch") }
+		i+=1
+	}
+	return true
+}
+
+fn actor(tick,rate,seconds:long,verify:bool,restore_at:long,save:bool,save_at:long,
+	winner:fn()->int,advance:fn()->long,check:fn()->bool!,write:fn()->bool!) -> long! {
+	var current=tick
+	for boundary in cli.actor_plan(tick,rate,seconds,verify,restore_at,save,save_at) {
+		while current<boundary.tick&&winner()==0 { current=actor_step(current,advance)? }
+		if current!=boundary.tick { break }
+		if boundary.verify&&!check()? { fail("FPS restore mismatch") }
+		if boundary.save&&!write()? { fail("cannot write FPS save") }
+	}
+	return current
+}

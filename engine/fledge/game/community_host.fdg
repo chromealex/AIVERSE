@@ -1,0 +1,63 @@
+// CommunityLlmHost.cpp. The spool is polled only between completed steps.
+// GPU-TWIN and SIMD exempt for serial file IO and authority checks.
+use community_catalog
+use game/ai_llm_bridge as llm
+use game/ai_llm_host as host
+use game/community_replay as files
+use game/community_session as session
+use game/gather_lab
+use game/gather_llm_strategy as strategy
+use game/gather_story as story
+use game/match_run as run
+use game/pairs
+use game/replay
+
+fn describe(catalog: u64, option: bool, id: long) -> str? =
+	community_catalog.describe(catalog, strategy.CATALOG, story.DIALOGUE_CATALOG, option, id)
+
+fn ticks(text: str) -> long! {
+	let s = trim(text)
+	if len(s)==0||!ends_with(text,s) { fail("Invalid tick count") }
+	var n: long = 0
+	for i in 0..len(s) {
+		if i==0&&s[i]==43 { continue }
+		if s[i]<48||s[i]>57 { fail("Invalid tick count") }
+		n = n*10+long(s[i])-48
+		if n>100000 { fail("Invalid tick count") }
+	}
+	if n==0 { fail("Invalid tick count") }
+	return n
+}
+
+fn live(lab: gather_lab.Lab, pump: host.Pump, rules,map_file,path,build: str, limit: long,
+	log: fn(str), sleep: fn(long)) -> files.Reply {
+	let m = lab.c.l.m
+	let rep = files.begin(m,rules,map_file,build)
+	if let submitted = advance(lab,pump,rep,limit,log,sleep) {
+		return files.save(rep,m,path,submitted)
+	} else why { return files.Reply {code:2,out:"",error:why} }
+}
+
+fn advance(lab:gather_lab.Lab,pump:host.Pump,rep:replay.Replay,limit:long,log:fn(str),sleep:fn(long)) -> long! {
+	let m = lab.c.l.m
+	let bridge = pairs.the(lab.bridge)
+	let actor = lab.c.l.agents[0].actor
+	var submitted: long = 0
+	while m.g.tick<limit {
+		let before = m.g.tick
+		if !run.step(m)||m.g.tick==before { fail("Simulation did not advance") }
+		files.observe(rep,m)
+		let report = host.pump(pump,bridge,[actor],gather_lab.REPLY,m.g.tick+1,true,false,
+			(a,q)=>session.authorize(lab,a,q),describe,c=>session.submit(lab,c,limit))
+		submitted += report.submitted
+		if report.queued>0 { log($"LLM request queued at tick {m.g.tick}") }
+		if let b = llm.state(bridge,actor) {
+			if b.phase==llm.WAITING { sleep(50) }
+		}
+	}
+	return submitted
+}
+
+fn usage() -> files.Reply = files.Reply {
+	code:2,out:"",error:"Usage: nemi_community_llm_host --live RULES MAP FRESH_SPOOL REPLAY TICKS\n       nemi_community_llm_host --replay REPLAY"
+}

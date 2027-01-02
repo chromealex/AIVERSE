@@ -1,0 +1,172 @@
+// The same commands and archive snapshots as compare/old_sums/process_harvest.cpp.
+use dead_wood as wood
+use forest
+use game/archive as ar
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/pools
+use game/process_forest as trees
+use game_data as data
+use game/process_deadwood as timber
+use game/process_ecology as growth
+use game/process_forest_authority as authority
+use game/process_harvest as cut
+use hashes
+use nature_falls as nature
+use plant_soil as soil
+use time
+
+fn _tree() -> soil.PlantId = soil.PlantId {species:9,key:27}
+fn _other() -> soil.PlantId = soil.PlantId {species:1,key:88}
+fn _plant() -> nature.Rooted {
+	var p = authority.fresh()
+	p.id = _tree()
+	return p
+}
+
+fn _install(r:run.Run,owners:[cut.Owner]) -> ! {
+	let land = authority.install(r,"test",[_plant()])?
+	let lives = growth.install(r)?
+	let flat = timber.install_flat(r)?
+	let cuts = cut.install(r)?
+	let e = pairs.the(lives.state)
+	e.last = 8
+	var life = forest._new_life(_tree(),3)
+	life.shade=1
+	life.flood=1
+	life.drought=1
+	life.sown=1
+	life.sapling=true
+	push(e.plants,life)
+	let w = pairs.the(flat.value)
+	w.book[wood.ALL] = 53
+	push(w.logs,wood.DeadLog {id:_tree(),x:0,z:0,made:1,seen:4,left:50,first:53,rate:40,food:300,rots:33,feeds:22,fell:true})
+	push(w.micro,wood.WaterFood {body:7,x:1,z:-1,units:3})
+	push(owners,cut.Owner {r,land,lives,flat,cuts})
+}
+
+fn _fixture() -> cut.Owner! {
+	let out:[cut.Owner]=[]
+	setup.begin_with(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[]}"),
+		(r,s,rules,m,placed)=>_install(r,out))?
+	return out[0]
+}
+
+fn _sum(o:cut.Owner,n:int,key:u64) {
+	let a = ar.writer()
+	cut.io(a,pairs.the(o.cuts.state))
+	timber.flat_io(a,pairs.the(pairs.the(o.flat).value))
+	growth.io(a,pairs.the(pairs.the(o.lives).state))
+	assert a.ok&&len(a.data)==n&&hashes.fnv64_bytes(hashes.FNV64,a.data)==key
+}
+
+test "forest harvest matches native recruitment, export, replant, save and shared rollback" {
+	let o = _fixture()?
+	_sum(o,350,7401085051812452058)
+	let before = run.share_moment(o.r)
+	let tree = _tree()
+	let got = pairs.the(cut.harvest(o,tree,11))
+	assert got.changed&&got.removed_ecology&&got.recruited&&got.uprooted!=none&&got.exported==50&&got.revision==1
+	assert !pairs.the(cut.harvest(o,tree,12)).changed&&pairs.the(cut.harvest(o,_other(),13)).changed
+	assert cut.harvested(pairs.the(o.cuts.state),tree)
+	_sum(o,338,12184535373954012196)
+	let peer = _fixture()?
+	assert run.read(peer.r,run.write(o.r))==""
+	_sum(peer,338,12184535373954012196)
+	assert cut.restore(peer,tree,none)==none
+	var p = _plant()
+	p.fallen=true
+	assert cut.restore(peer,tree,p)==none
+	_sum(peer,338,12184535373954012196)
+	assert pairs.the(cut.restore(peer,tree,_plant()))
+	assert !pairs.the(cut.restore(peer,tree,_plant()))
+	assert pairs.the(cut.restore(peer,_other(),none))
+	assert pairs.the(peer.land.state).land.revision==4
+	_sum(peer,277,8542976152494772861)
+	run.go_back(o.r,before)
+	_sum(o,350,7401085051812452058)
+	assert pairs.the(o.land.state).land.revision==0&&len(pairs.the(o.land.state).land.plants)==1
+}
+
+test "forest harvest rejects late failures without any partial publication" {
+	let o = _fixture()?
+	let v = pairs.the(pairs.the(o.flat).value)
+	v.revision=timber.FULL
+	assert cut.harvest(o,_tree(),1)==none
+	v.revision=0
+	_sum(o,350,7401085051812452058)
+	v.book[wood.ALL]=54
+	assert cut.harvest(o,_tree(),1)==none
+	v.book[wood.ALL]=53
+	_sum(o,350,7401085051812452058)
+	assert pairs.the(cut.harvest(o,_tree(),1)).changed
+	v.logs[0].left=1
+	v.book[wood.CUT]=49
+	assert cut.restore(o,_tree(),_plant())==none
+	assert len(pairs.the(o.land.state).land.plants)==0&&cut.harvested(pairs.the(o.cuts.state),_tree())
+	assert len(pairs.the(pairs.the(o.lives).state).plants)==0
+	let s = pairs.the(o.cuts.state)
+	push(s.records,s.records[0])
+	let a = ar.writer()
+	cut.io(a,s)
+	let b = ar.reader(a.data)
+	cut.io(b,cut.fresh())
+	assert !b.ok
+	remove(s.records,1)
+	let single = ar.writer()
+	cut.io(single,s)
+	for i in [0,12,16,20] {
+		let broken = copy(single.data)
+		broken[i]=i<16 ? 255 : 0
+		let input = ar.reader(broken)
+		cut.io(input,cut.fresh())
+		assert !input.ok
+	}
+}
+
+test "forest harvest native timing sequence for scatter identities" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let o = cut.Owner {r,land:authority.install(r,"test",[])?,cuts:cut.install(r)?,lives:none,flat:none}
+	let id = _other()
+	let elapsed:[long]=[]
+	for k in 0..8 {
+		let start = time.monotonic()
+		for i in 1..1025 {
+			assert pairs.the(cut.harvest(o,id,u64(i))).changed
+			assert pairs.the(cut.restore(o,id,none))
+		}
+		let dt = time.monotonic()-start
+		if k>0 { push(elapsed,dt) }
+	}
+	sort(elapsed)
+	assert pairs.the(o.land.state).land.revision==16384
+	print($"1024 pairs {elapsed[3]} ns")
+}
+
+fn _planet(r:run.Run,m:data.Node,placed:[pools.Entity],out:[trees.Runtime]) -> ! {
+	let doc = data.parse(@"{""species"":[{""id"":1}],""plants"":[]}")?
+	let f = trees.install(r,doc,m,placed,none,none)?
+	assert f.cuts==none&&!trees.harvested(f,_other())
+	f.cuts = cut.install(r)?
+	push(out,f)
+}
+
+test "forest harvest planet filters resolve restored resources and leave the planet ledger separate" {
+	let w = setup._small(@"{""world"":{""start"":""terra"",""bodies"":[{""id"":""terra"",""kind"":""planet"",""radius"":64,""faceSize"":8}]},
+		""players"":[{""team"":1},{""team"":2}],""entities"":[]}")
+	let rules = data.parse(w.rules)?
+	data.put(rules,"terrain",data.parse(@"{""model"":""heightfield""}")?)
+	w.rules = data.write(rules)
+	let out:[trees.Runtime]=[]
+	let m = setup.begin_with(w,(r,s,defs,map_,placed)=>_planet(r,map_,placed,out))?
+	let f = out[0]
+	let o = cut.Owner {r:m.run,land:f.plants.authority,lives:f.growth,cuts:pairs.the(f.cuts),flat:f.dead}
+	assert cut.harvest(o,_other(),5)==none
+	o.flat=none
+	let before = run.share_moment(m.run)
+	assert pairs.the(cut.harvest(o,_other(),5)).changed&&trees.harvested(f,_other())
+	assert run.step(m.run)&&pairs.the(f.status).completed==1
+	run.go_back(m.run,before)
+	assert !trees.harvested(f,_other())&&pairs.the(f.status).completed==0
+}

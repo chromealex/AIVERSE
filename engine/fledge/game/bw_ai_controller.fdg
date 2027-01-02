@@ -1,0 +1,171 @@
+// BwAI.cpp controller lifetime and step order. Never capture the current game
+// in a persistent seat. A restore may run it in a different simulation.
+use game/ai_controllers as ai
+use game/archive
+use game/bw_ai_bots as bots
+use game/bw_ai_commands as actions
+use game/bw_ai_config as config
+use game/bw_ai_environment as env
+use game/bw_ai_profile as profiles
+use game/bw_ai_rank as rank
+use game/bw_ai_script_run as script_
+use game/bw_ai_scan as scan
+use game/bw_ai_skills as skills
+use game/bw_ai_state as bw
+use game/bw_ai_worker as worker
+use game/bw_ai_world as world
+use game/chance
+use game/dungeon
+use game/game
+use game/game_data as defs
+use game/game_core as core
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game_data as data
+
+struct Controller {
+	c:config.Config
+	s:bw.State
+	rt:world.Routes
+	x:bots.Scratch
+}
+
+fn _start(s:bw.State,c:config.Config,p:profiles.Profile,w:world.World) {
+	script_.init_debut(s,c.debuts,p.complexity,script_.mode(w.b,c.mode_auto,c.mode),w.tick)
+}
+
+fn _delay(s:bw.State) -> num.Num = num.one()+num.times(chance.unit(s.rng),2)
+
+fn _reset(g:game.Game,a:Controller,w:world.World,p:profiles.Profile) {
+	let s = a.s
+	s.obj_sources = []
+	s.obj_targets = []
+	s.ignore = []
+	s.has_obj_sources = false
+	s.has_obj_targets = false
+	s.has_ignore = false
+	s.obj_count = -1
+	s.attack_testing = false
+	_start(s,a.c,p,w)
+	skills.init_casters(g,s,a.c)
+	s.move_tasks = []
+	s.timeout = _delay(s)
+	for d in s.deferred {
+		let i = world.point_of(w,d.from)
+		if i>=0&&i<len(s.reserved) { s.reserved[i] -= d.units }
+	}
+	s.deferred = []
+	s.attack_strategy = false
+	s.action_clock = num.zero()
+	s.avg_action_time = num.zero()
+	s.last_avg_action_time = num.zero()
+	s.action_counts = array(len(s.action_counts),0)
+	s.custom_state = 0
+	s.custom_flags = []
+	s.tasks = []
+	a.x = bots.scratch()
+	s.b_error = num.zero()
+	s.b_ready = false
+	s.b_await = num.of(-1)
+	s.ashley_timer = num.zero()
+	s.active_targets = []
+}
+
+fn _init(g:game.Game,a:Controller,w:world.World,p:profiles.Profile) {
+	let s = a.s
+	s.init = true
+	s.timeout = _delay(s)
+	skills.init_casters(g,s,a.c)
+	_start(s,a.c,p,w)
+	s.trig_group_on = []
+	for group in a.c.triggers.groups { push(s.trig_group_on,group.enabled ? 1 : 0) }
+	rank.update_map(s,w,a.c)
+	if p.algorithm==2 {
+		s.b_attack = p.attack.delay
+		s.b_defense = p.defense.delay
+		s.b_upgrade = p.upgrade_period
+		s.b_scan = p.analyze_period
+		s.b_await = num.most(p.first_action_delay,num.zero())
+	}
+}
+
+fn _update(g:game.Game,a:Controller,t:ai.Turn) {
+	let s = a.s
+	if s.init&&g.tick<=s.last_tick { return }
+	let dt = s.init ? num.part(num.of(g.tick-s.last_tick),g.tick_rate) : g.dt
+	s.last_tick = g.tick
+	let c = a.c
+	let p = config.profile_for(c,s.player)
+	s.pending = filter(s.pending,q=>q.until>=g.tick)
+	let w = world.build(g,c,s,a.rt)
+	if !s.init { _init(g,a,w,p) }
+	let pi = outside.simulation_player(g,s.player)
+	if pi==none||!pairs.the(pi).alive||core.result(g)!=0||p.algorithm==0 { return }
+	let r = core.rules(g)
+	let h = actions.Host {state:s,b:w.b,points:w.points,submit:t.submit,
+		blocked:()=>!p.can_move_in_blizzard&&env.blizzard(g,c),
+		prepare:(i,j)=>skills.prepare_to_send(g,s,w,i,j),cost:k=>r.types[k].upgrade_garrison,
+		usable:k=>dungeon.can_use_player_ability(g,s.player,k)}
+	let sh = script_.Host {points:w.points,submit:t.submit,upgrade:(i,k)=>actions.upgrade(h,i,k),
+		cast:(k,pt)=>actions.cast(h,k,pt,pools.nobody()),reset:()=>_reset(g,a,w,p),
+		send_percent:(i,j,v)=>actions.send_percent(h,i,j,v)}
+	let played = script_.debut(s,w.b,sh,c.debuts,g.tick)
+	if !s.disabled&&!played {
+		if s.timeout<=num.zero() { s.timeout = worker.calc_timeout(s,p) }
+		s.timeout -= dt
+		if s.timeout<=num.zero() { rank.update_map(s,w,c) }
+		if p.use_skills {
+			let sk = skills.Host {cast:(k,pt,e)=>actions.cast(h,k,pt,e),send_percent:sh.send_percent}
+			skills.tick(g,s,c,w,a.rt,sk,dt)
+		}
+		if p.algorithm==3 {
+			worker.action_detector(g,s,c,t.executed,dt)
+			worker.ai6_worker(s,w,h,dt)
+			if s.timeout<=num.zero() { rank.ai6(g,s,w,c,p,h) }
+			worker.check_defeat(s,w,p,h,dt)
+		} else {
+			let bh = bots.Host {b:w.b,points:w.points,rules:r,send_units:(i,j,n)=>actions.send_units(h,i,j,n),
+				send_percent:sh.send_percent,upgrade:sh.upgrade}
+			if p.algorithm==1 { bots.ashley(s,bh,dt) }
+			if p.algorithm==2 { bots.bishop(s,bh,a.x,p,dt,t.executed,c.bot_slots) }
+		}
+	}
+	script_.triggers(s,w.b,sh,c.triggers,dt)
+}
+
+fn _through(a:Controller,io:archive.Archive) -> bool {
+	if !io.writing { a.rt = world.routes(); a.x = bots.scratch() }
+	return bw.through(io,a.s,a.s.player)
+}
+
+fn _copy(a:Controller) -> ai.Seat {
+	let w = archive.writer()
+	let s = bw.create(a.s.player,0)
+	if !_through(a,w)||!bw.through(archive.reader(w.data),s,s.player) { pairs.stop("BW seat copy failed") }
+	// Bishop replaces complete scans, but plans mutate the reservation array.
+	// An in-memory rollback must not schedule an extra scan or RNG draw.
+	let x = bots.Scratch {scans:a.x.scans,outlook:a.x.outlook,clusters:a.x.clusters,reserved:a.x.reserved[..]}
+	return _bind(Controller {c:a.c,s,rt:world.routes(),x})
+}
+
+fn _seat(c:config.Config,s:bw.State) -> ai.Seat {
+	return _bind(Controller {c,s,rt:world.routes(),x:bots.scratch()})
+}
+
+fn _bind(a:Controller) -> ai.Seat {
+	return ai.Seat {update:(g,t)=>_update(g,a,t),through:io=>_through(a,io),copy:()=>_copy(a),
+		continuation:(g,io)=>scan.through(g,a.s,a.x,io)}
+}
+
+fn _load(g:game.Game,rules,level:data.Node) -> ai.Factory! {
+	let c = config.load(rules,level,core.rules(g))?
+	return ai.Factory {create:(player,seed)=>_seat(c,bw.create(player,seed))}
+}
+
+fn _validate(r:defs.Rules,ai_:data.Node) -> ! {
+	config.load(ai_,data.nothing(),r)?
+}
+
+fn policy() -> ai.Policy = ai.Policy {kind:ai.AIControllerKind {name:"bw",point_stats:true},validate:_validate,load:_load}

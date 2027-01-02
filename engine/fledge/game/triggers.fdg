@@ -464,9 +464,9 @@ fn _message(g: game.Game, text: str) -> long {
 	return len(all)-1
 }
 
-fn _cast(g: game.Game, a: TrigAction, player: int, at: vec.V3, unit: pools.Entity) {
-	if !a.attack_move {
-		skills.cast_player_ability(g, player, a.index, at, unit)
+fn cast_player_ability(g: game.Game, player, index: int, at: vec.V3, unit: pools.Entity, free: bool) {
+	if !free {
+		skills.cast_player_ability(g, player, index, at, unit)
 		return
 	}
 	let ctx = game_state.new_effect_ctx()
@@ -474,8 +474,8 @@ fn _cast(g: game.Game, a: TrigAction, player: int, at: vec.V3, unit: pools.Entit
 	ctx.point = helpers.flat(at)
 	ctx.origin = ctx.point
 	ctx.target_ = pools.alive(g.living, unit) ? unit : pools.nobody()
-	events.emit(g, simulation.sim_event_with(components.EV_PLAYER_ABILITY, player, pools.nobody(), ctx.target_, a.index, ctx.point))
-	effects.apply_payload(g, skills.player_ability_for(g, player, a.index).payload, ctx)
+	events.emit(g, simulation.sim_event_with(components.EV_PLAYER_ABILITY, player, pools.nobody(), ctx.target_, index, ctx.point))
+	effects.apply_payload(g, skills.player_ability_for(g, player, index).payload, ctx)
 }
 
 fn _set_hp(g: game.Game, e: pools.Entity, hp: num.Num) {
@@ -492,6 +492,25 @@ fn _buff(g: game.Game, e: pools.Entity, stat: game_data.Stat, add, mul: num.Num,
 		x.until = until
 		x.source_type = source
 		push(b.list, x)
+	}
+}
+
+fn set_region_owner_by_name(g: game.Game, name: str, owner: int) {
+	for i in 0..len(g.map_region.owner) {
+		let r = pools.look_at(g.map_region, i)
+		if r.name==name { r.owner = owner }
+	}
+}
+
+fn reset_cooldowns(g: game.Game, player: int) {
+	if player<0||player>=sides.sides_of(g, g.side_abilities) { return }
+	for st in sides.of(g, g.side_abilities, player).list { st.ready_at = min(st.ready_at, g.tick) }
+}
+
+fn set_production(g: game.Game, e: pools.Entity, amount: num.Num) {
+	if let b = pools.look(g.buffs, e) {
+		pairs.drop_where(b.list, x => x.stat==game_data.Stat.ProductionSpeed&&x.source_type==PRODUCTION_TAG)
+		_buff(g, e, game_data.Stat.ProductionSpeed, num.zero(), amount, FOREVER, PRODUCTION_TAG)
 	}
 }
 
@@ -564,27 +583,16 @@ fn _action(g: game.Game, a: TrigAction, by: int, unit: pools.Entity, at: vec.V3,
 			if t>=0&&t<len(list) { list[t] = k==ADD_SCORE ? list[t]+a.amount : a.amount }
 		}
 	} else if k==SET_REGION_OWNER {
-		for i in 0..len(g.map_region.owner) {
-			let r = pools.look_at(g.map_region, i)
-			if r.name==a.name { r.owner = len(who)>0 ? who[0] : 0 }
-		}
+		set_region_owner_by_name(g, a.name, len(who)>0 ? who[0] : 0)
 	} else if k==ATTACK_MOVE||k==MOVE_UNITS {
 		for e in _targets(g, a, by, unit) { _order(g, e, k==ATTACK_MOVE ? components.OrderType.AttackMove : components.OrderType.Move, at.x, at.z, 8) }
-	} else if k==CAST_ABILITY { for p in who { _cast(g, a, p, at, unit) } }
+	} else if k==CAST_ABILITY { for p in who { cast_player_ability(g, p, a.index, at, unit, a.attack_move) } }
 	else if k==OBJECTIVE||k==DIALOG||k==CAMERA||k==END_MISSION { campaign.campaign_action(g, a, _bytes(who), unit, at) }
 	else if k==SET_RESOURCE { for p in who { _set_stock(g, p, a.index, a.amount) } }
 	else if k==RESET_COOLDOWNS {
-		for p in who {
-			if p>=sides.sides_of(g, g.side_abilities) { continue }
-			for st in sides.of(g, g.side_abilities, p).list { st.ready_at = min(st.ready_at, g.tick) }
-		}
+		for p in who { reset_cooldowns(g, p) }
 	} else if k==SET_PRODUCTION {
-		for e in _targets(g, a, by, unit) {
-			if let b = pools.look(g.buffs, e) {
-				pairs.drop_where(b.list, x => x.stat==game_data.Stat.ProductionSpeed&&x.source_type==PRODUCTION_TAG)
-				_buff(g, e, game_data.Stat.ProductionSpeed, num.zero(), a.amount, FOREVER, PRODUCTION_TAG)
-			}
-		}
+		for e in _targets(g, a, by, unit) { set_production(g, e, a.amount) }
 	} else if k==TIME_SCALE { _set_var(g, "timeScale", a.amount) }
 	else { outside.script_engine_call_action(g, pairs.the(g.core.script), a.name, a.args_, by, unit, at, id) }
 }
@@ -655,22 +663,41 @@ fn _hears(g: game.Game, d: TriggerDef, kind: TrigEvent, ev: simulation.SimEvent)
 
 fn _by(owner: int) -> int = owner==game_data.HOSTILE_NEUTRAL ? 0 : owner
 
-fn _ways_in(g: game.Game, i: int) {
+struct Crossing { unit:pools.Entity, owner:int? }
+
+// Capture owners before actions run. A leave record can contain a stale
+// handle. The scheduler checks liveness when it dispatches that record.
+fn area_update(g: game.Game, i: int) -> [Crossing] {
 	let d = game_core.trigger_set(g).defs[i]
 	let me = game_state.trigger_state(g).handlers[i]
 	let now = _units(g, d.filter_, d.area, false, x => _about(g, d.player, x, x))
 	pairs.sort_with(now, (a, b) => pools.packed(a)<pools.packed(b))
 	let before = me.inside
 	me.inside = map(now, e => pools.packed(e))
+	let changes:[Crossing] = []
 	if d.event==TrigEvent.EnterArea {
-		let new_ = filter(now, e => !pairs.in_order(before, pools.packed(e)))
-		let owners = map(new_, e => g.owner.data[pools.row(g.owner, e)].player)
-		for k in 0..len(new_) { _fire(g, i, _by(owners[k]), new_[k], pools.get(g.transform, new_[k]).pos) }
-		return
+		for e in now {
+			if !pairs.in_order(before,pools.packed(e)) {
+				push(changes,Crossing {unit:e,owner:pools.get(g.owner,e).player})
+			}
+		}
+	} else {
+		for key in before {
+			if !pairs.in_order(me.inside,key) { push(changes,Crossing {unit:pools.unpacked(key),owner:none}) }
+		}
 	}
-	for key in filter(before, x => !pairs.in_order(me.inside, x)) {
-		let e = pools.unpacked(key)
-		if pools.alive(g.living, e) { _fire(g, i, _by(g.owner.data[pools.row(g.owner, e)].player), e, pools.get(g.transform, e).pos) }
+	return changes
+}
+
+fn _ways_in(g: game.Game, i: int) {
+	for change in area_update(g,i) {
+		let e = change.unit
+		if !pools.alive(g.living,e)||!pools.has(g.transform,e) { continue }
+		if let owner = change.owner {
+			_fire(g,i,_by(owner),e,pools.get(g.transform,e).pos)
+		} else if pools.has(g.owner,e) {
+			_fire(g,i,_by(pools.get(g.owner,e).player),e,pools.get(g.transform,e).pos)
+		}
 	}
 }
 
@@ -684,18 +711,28 @@ fn _set_edge(g: game.Game, i, slot: int, now: bool) {
 }
 
 // The triggers of a step: the last system, it sees every event of the step.
-fn sys_triggers(g: game.Game) {
+fn init_handlers(g: game.Game) {
 	let defs = game_core.trigger_set(g).defs
 	let me = game_state.trigger_state(g)
 	if len(me.handlers)!=len(defs) {
 		me.handlers = map(defs, d => TriggerRuntime { enabled: d.enabled ? 1 : 0, fired: array(PLAYERS, false), edge: array(PLAYERS, false), inside: [] })
 	}
+}
+
+fn sys_triggers(g: game.Game) { run_at(g,g.tick) }
+
+// A project may invoke std.triggers(tick) directly. Only the time and edge
+// schedules use this argument. Conditions and durations use the world clock.
+fn run_at(g: game.Game, tick: long) {
+	init_handlers(g)
+	let defs = game_core.trigger_set(g).defs
+	let me = game_state.trigger_state(g)
 	let started = me.started
 	for i in 0..len(defs) {
 		let d = defs[i]
 		if d.event==TrigEvent.Start&&!started { _fire_all(g, i) }
-		if d.event==TrigEvent.Time&&g.tick==_ticks(g, d.seconds) { _fire_all(g, i) }
-		if d.event==TrigEvent.Every&&g.tick>0&&g.tick%max(1, _ticks(g, d.seconds))==0 { _fire_all(g, i) }
+		if d.event==TrigEvent.Time&&tick==_ticks(g, d.seconds) { _fire_all(g, i) }
+		if d.event==TrigEvent.Every&&tick>0&&tick%max(1, _ticks(g, d.seconds))==0 { _fire_all(g, i) }
 	}
 	me.started = true
 	for ev in g.events[..] {
@@ -705,7 +742,7 @@ fn sys_triggers(g: game.Game) {
 			}
 		}
 	}
-	if g.tick%5!=0 { return }
+	if tick%5!=0 { return }
 	for i in 0..len(defs) {
 		let d = defs[i]
 		if d.event==TrigEvent.EnterArea||d.event==TrigEvent.LeaveArea { _ways_in(g, i) }

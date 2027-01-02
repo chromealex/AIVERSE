@@ -24,12 +24,11 @@ fn small(game: data.Node, target, config: str) -> bool! {
 
 const _ABIS = "arm64-v8a, armeabi-v7a, x86_64, x86"
 
-// The list abiFilters of Gradle. Release has only arm64-v8a: every phone since 2017 runs it, and x86_64, which is for emulators, would
-// double the code in the APK.
+// Gradle defaults cover 64-bit and 32-bit phones and emulators in every build configuration.
 fn abi_filters(game: data.Node, config: str) -> str! {
 	let at = "packaging.targets.android.abis: "
 	let abis = data.member(_target(game, "android"), "abis")
-	if abis.kind==data.NOTHING { return config=="Debug" ? "'arm64-v8a', 'x86_64'" : "'arm64-v8a'" }
+	if abis.kind==data.NOTHING { return "'arm64-v8a', 'armeabi-v7a', 'x86_64'" }
 	if abis.kind!=data.LIST||len(abis.items)==0 { fail(at+"expected a non-empty array of ABI names") }
 	let known = split(_ABIS, ", ")
 	let out: [str] = []
@@ -215,7 +214,10 @@ fn _game(text: str) -> data.Node = data.parse(text)??data.new_object()
 test "size, ABIs and options of the web" {
 	let off = _game("{\"packaging\":{\"optimizeSize\":false,\"targets\":{\"android\":{\"optimizeSize\":true,\"abis\":[\"x86_64\",\"arm64-v8a\",\"x86_64\"]},\"web\":{\"exceptions\":\"wasm\"}}}}")
 	assert (small(off, "android", "Release")??false)&&!(small(off, "linux", "Release")??true)&&!(small(off, "android", "Debug")??true)
-	assert (abi_filters(off, "Release")??"")=="'x86_64', 'arm64-v8a'"
+	for config in ["Debug", "Release"] {
+		assert (abi_filters(data.new_object(), config)??"")=="'arm64-v8a', 'armeabi-v7a', 'x86_64'"
+		assert (abi_filters(off, config)??"")=="'x86_64', 'arm64-v8a'"
+	}
 	assert (web_exceptions(off)??"")=="wasm"&&(shader_warmup(off, "")??"")=="all"&&(shader_warmup(off, "All")??"")==""
 	let g = with_web_graphics(_game("{\"graphics\":\"vulkan\"}"), "webgpu")
 	assert data.write(g)=="{\"windows\":\"vulkan\",\"linux\":\"vulkan\",\"android\":\"vulkan\",\"web\":\"webgpu\"}"

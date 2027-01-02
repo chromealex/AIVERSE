@@ -113,11 +113,20 @@ def left(rev):
         print("         " + ", ".join(f"{n} {x}" for x, n in sorted(found, reverse=True)))
 
 
+# Last release tip before the port joined 6.0.0. A moving remote would
+# compare every published revision with itself.
+UNPORTED = "dc60b7a993bb333af4788739247ddb0ecffa360f"
+
+
+def baseline(rev):
+    return subprocess.check_output(["git", "merge-base", rev, UNPORTED], text=True).strip()
+
+
 def main():
     if sys.argv[1:2] == ["--left"]:
         return left(sys.argv[2] if len(sys.argv) > 2 else "HEAD")
     rev = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
-    base = subprocess.check_output(["git", "merge-base", rev, "origin/6.0.0"], text=True).strip()
+    base = baseline(rev)
     (old, old_shaders, _), (new, new_shaders, ready) = count(base), count(rev, ready_names(rev))
 
     def row(name, before, after):

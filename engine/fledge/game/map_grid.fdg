@@ -1,4 +1,5 @@
 use game/clones
+use time
 use game/composite_planner
 use game/construction_grid
 use game/cube_sphere
@@ -12,6 +13,8 @@ use game/map_cells
 use game/map_grid_sphere
 use game/map_hpa
 use game/map_ways
+use map_steps
+use map_ways as engine_ways
 use game/nav_mesh
 use game/num
 use game/outside
@@ -20,15 +23,14 @@ use game/path_request_queue
 use game/pools
 use game/search_frontier
 use game/surface
-use game/texts
 use game/vec
-use game/worker_pool
 
 const CELL_GROUND = 1
 const CELL_WATER = 2
 const CELL_ROAD = 32
 const CELL_ROCK = 16
 const PATH_GRID = 0
+const PATH_NAV_MESH = 1
 const PATH_HYBRID = 2
 const MAZE = 1
 const OPEN = 0
@@ -148,6 +150,7 @@ struct RoadGraph {
 }
 
 struct PathSearch {
+	peak_overlap: int // diagnostic, only measured with --feature path_workers
 	clear: int
 	end_a: int
 	end_b: int
@@ -258,9 +261,10 @@ struct MapPathTelemetry {
 	last_hpa_layer: int
 }
 
-struct MapPathKey {
-	from: [long]
-	to: [long]
+@c value struct PathPoint { x,y,z: long }
+
+@c value struct MapPathKey {
+	from,to: PathPoint
 	max_nodes: int
 	layer: int
 	clearance: int
@@ -329,6 +333,7 @@ fn new_step_mask_cache() -> StepMaskCache {
 
 fn new_path_search() -> PathSearch {
 	return PathSearch {
+		peak_overlap: 0,
 		clear: 0,
 		end_a: -1,
 		end_b: -1,
@@ -710,6 +715,10 @@ fn finish_path(me: MapGrid, s: PathSearch, j: MapPathJob, cells: [int], found: b
 	let window = big_map(me) ? 48 : len(cells)
 	// bounded look-ahead keeps long paths O(n)
 	let pts = outside.map_ways_map_pull(land(me, s.steps, s.open, -1), walker(me, s), cells, window)
+	_emit_path(me,j,pts,found)
+}
+
+fn _emit_path(me: MapGrid, j: MapPathJob, pts: [int], found: bool) {
 	let out = j.out
 	for k in 0..len(pts) {
 		let last = k+1==len(pts)
@@ -923,8 +932,8 @@ fn hybrid_path(me: MapGrid, s: PathSearch, from: vec.V3, to: vec.V3, sx: int, sy
 	let k = map_ways.MAP_TILE
 	let cw = (me.w+k-1)/k
 	let ch = (me.h+k-1)/k
-	let was_dirty = g_.dirty[..]
 	let any_dirty = g_.any_dirty
+	let was_dirty = any_dirty ? g_.dirty[..] : g_.dirty
 	map_hpa.refresh_tiles(me, t)
 	var h: HybridLayer? = none
 	for l in me.hybrid {
@@ -957,34 +966,40 @@ fn hybrid_path(me: MapGrid, s: PathSearch, from: vec.V3, to: vec.V3, sx: int, sy
 	q.max_visits = k*k
 	// a leg stays in (or next to) one cluster
 	// legs are cached: they must not depend on this query's own end cells
-	let regions: [u32] = array(cw*ch, 0)
-	for c in 0..cw*ch {
-		regions[c] = nav_mesh.coarse_at(m, c%cw*k, c/cw*k) ? MAZE : OPEN
-	}
-	let ts: [composite_planner.CompositeTransition] = []
-	for c in 0..cw*ch {
-		for side in [1, me.w] {
-			// the steps to the right, then those down
-			for i in 0..map_ways.count_(g_, c) {
-				for n in 0..4 {
+	let data = nav_mesh._prepare(m)
+	if any_dirty||data.crossings==none {
+		let regions: [u32] = array(cw*ch, 0)
+		for c in 0..cw*ch {
+			regions[c] = nav_mesh.coarse_at(m, c%cw*k, c/cw*k) ? MAZE : OPEN
+		}
+		let ts: [composite_planner.CompositeTransition] = []
+		for c in 0..cw*ch {
+			for side in [1, me.w] {
+				// the steps to the right, then those down
+				for i in 0..map_ways.count_(g_, c) {
 					let a = map_ways.cell(g_, c, i)
 					let b = a+side
-					if map_ways.beyond(g_, c, i, n)==b {
-						push(ts, composite_planner.CompositeTransition { region_a: _cluster_of(me, a), region_b: _cluster_of(me, b), a: vec.ground(cell_center(me, a%me.w, a/me.w)), b: vec.ground(cell_center(me, b%me.w, b/me.w)), cost: 0 })
+					for n in 0..4 {
+						if map_ways.beyond(g_, c, i, n)==b {
+							push(ts, composite_planner.CompositeTransition { region_a: _cluster_of(me, a), region_b: _cluster_of(me, b), a: vec.ground(cell_center(me, a%me.w, a/me.w)), b: vec.ground(cell_center(me, b%me.w, b/me.w)), cost: 0 })
+						}
 					}
 				}
 			}
 		}
+		data.crossings = composite_planner.crossings(regions,ts)
 	}
-	let planner = composite_planner.new_composite_planner()
-	composite_planner.use_cache(planner, pairs.the(h).legs)
-	composite_planner.composite_planner_build(planner, regions, p1 => _step_hybrid_path(me, p1), (p1, p2, p3, p4, p5) => _solve(s, me, k, m, q, p1, p2, p3, p4, p5), ts, [])
+	let graph = pairs.the(data.crossings)
+	let planner = composite_planner.for_crossings(graph, pairs.the(h).legs, p1 => _step_hybrid_path(me, p1),
+		(p1, p2, p3, p4, p5) => _solve(s, me, k, m, q, p1, p2, p3, p4, p5))
 	let cq = composite_planner.new_composite_query()
 	cq.leg_budget = 4*k*k
 	cq.max_visits = 1<<20
 	cq.line_of_sight = (a, b) => sees(me, s, index(me, cell_x(me, a.x), cell_y(me, a.y)), index(me, cell_x(me, b.x), cell_y(me, b.y)))
 	let a3 = cell_x(me, from.x)==sx&&cell_y(me, from.z)==sy ? from : cell_center(me, sx, sy)
-	let path2 = composite_planner.find_path(planner, vec.ground(a3), vec.ground(to), cq)
+	let start = vec.ground(a3)
+	let route = composite_planner.prepare_crossings(planner,graph,start,vec.ground(to),cq)
+	let path2 = composite_planner.find_prepared(planner,start,cq,route)
 	if !path2.reached {
 		me.hybrid_no_route = path2.abstract_unreachable
 		return false
@@ -1025,6 +1040,8 @@ fn map_grid_nav_path(me: MapGrid, from: vec.V3, to: vec.V3, sx: int, sy: int, la
 }
 
 fn steps_for(me: MapGrid, layer: int) -> Steps {
+	// Flatten once while masks may still change, before parallel readers.
+	if let surf = me.surf { if let table = surf.tab { outside.flat_of(table) } }
 	let n = me.w*me.h
 	let key = StepMaskKey { epoch: me.path_epoch, w: me.w, h: me.h, hf: me.hf, air_solid: me.air_solid, valid: true, topo: me.surf!=none ? (pairs.the(me.surf).tab!=none ? 1 : 0) : 0 }
 	if !clones.same_step_mask_key(key, me.step_mask_key) {
@@ -1035,6 +1052,9 @@ fn steps_for(me: MapGrid, layer: int) -> Steps {
 	var c: StepMaskCache? = none
 	for e in me.step_masks {
 		if e.layer==layer&&e.slope_limit==limit {
+			// A clean flat cache has no rectangle to refresh. Avoid building
+			// the terrain and walker descriptors for another line test.
+			if me.surf==none&&e.dx0>e.dx1 { return Steps {steps:e.mask,open:e.pass} }
 			c = e
 			break
 		}
@@ -1119,22 +1139,33 @@ fn step_ok(me: MapGrid, cx: int, cy: int, nx: int, ny: int, layer: int) -> bool 
 	return can_step(me, cx, cy, nx, cy, layer)&&can_step(me, cx, cy, cx, ny, layer)&&can_step(me, nx, cy, nx, ny, layer)&&can_step(me, cx, ny, nx, ny, layer)
 }
 
-fn _add(a: u64, b: u64) -> int {
-	return int(a+min(u64(9223372036854775807)-a, b))
+fn set_path_telemetry_enabled(me: MapGrid, enabled: bool) {
+	me.path_telemetry_enabled = enabled
+	if !enabled { me.path_telemetry = new_map_path_telemetry() }
 }
 
-fn record_path_work(me: MapGrid, work: MapPathWorkCounter, items: int, start: long) {
-	if !me.path_telemetry_enabled {
-		return
+fn dirty_flat_hpa_clusters(me: MapGrid) -> int {
+	var total = 0
+	if me.surf==none {
+		for graph in me.hpa {
+			for dirty in graph.doors.dirty { if dirty==1 { total++ } }
+		}
 	}
-	work.calls = u64(_add(work.calls, 1))
-	work.items = u64(_add(work.items, u64(items)))
-	work.last_ns = u64(max(0-start, 0))
-	work.total_ns = u64(_add(work.total_ns, work.last_ns))
+	return total
+}
+
+fn _add(a: u64, b: u64) -> u64 = a+min(u64(18446744073709551615)-a,b)
+
+fn record_path_work(me: MapGrid, work: MapPathWorkCounter, items: int, start: long) {
+	if !me.path_telemetry_enabled { return }
+	work.calls = _add(work.calls, 1)
+	work.items = _add(work.items, u64(items))
+	work.last_ns = u64(max(time.monotonic()-start, 0))
+	work.total_ns = _add(work.total_ns, work.last_ns)
 }
 
 fn path_work_start(me: MapGrid) -> long {
-	return me.path_telemetry_enabled ? 0 : 0
+	return me.path_telemetry_enabled ? time.monotonic() : 0
 }
 
 fn map_grid_land(me: MapGrid, layer: int, body: int) -> map_ways.MapLand {
@@ -1150,7 +1181,18 @@ fn flow_tile_count(me: MapGrid) -> int {
 	return me.surf!=none ? (me.sphere_tiles!=none ? map_ways.map_tiles_count(pairs.the(me.sphere_tiles)) : 0) : map_ways.map_tiles_count(map_hpa.map_grid_tiles(me))
 }
 
+// Use the same borrowed masks for search and string pulling. Spherical
+// jobs still supply their own body table and great-circle heuristic.
+fn _flat_plane(me: MapGrid, s: PathSearch) -> map_steps.Plane {
+	let n = me.w*me.h
+	let steps = len(s.steps)==n||len(s.steps)==0 ? s.steps : s.steps[0..n]
+	let open = len(s.open)==n||len(s.open)==0 ? s.open : s.open[0..n]
+	let body = map_steps.Body {size:s.clear,start:s.end_a,goal:s.end_b,room:me.clearance,taken:s.soft ? me.soft : []}
+	return map_steps.Plane {land:map_steps.land(me.w,steps,[]),body,open}
+}
+
 fn sees(me: MapGrid, s: PathSearch, from: int, to: int) -> bool {
+	if me.surf==none { return map_steps.sees(_flat_plane(me,s),from,to) }
 	return outside.map_ways_map_sees(land(me, s.steps, s.open, me.surf!=none ? surface.body_of_cell(pairs.the(me.surf), from) : -1), walker(me, s), from, to)
 }
 
@@ -1184,13 +1226,16 @@ fn land(me: MapGrid, steps: [u8], open: [u8], body: int) -> map_ways.MapLand {
 	let l = map_ways.new_map_land()
 	l.width = me.w
 	l.height = me.h
-	l.steps = steps[0..(len(steps)>0 ? n : 0)]
-	l.open = open[0..(len(open)>0 ? n : 0)]
+	// MapGrid::land borrows the masks. The solver only reads them and
+	// solve_paths refreshes all masks before starting its parallel loop.
+	l.steps = len(steps)==n||len(steps)==0 ? steps : steps[0..n]
+	l.open = len(open)==n||len(open)==0 ? open : open[0..n]
 	if me.surf==none {
 		return l
 	}
 	l.beside = pairs.the(pairs.the(me.surf).tab).nb
-	l.middles = outside.flat_of(pairs.the(pairs.the(me.surf).tab))
+	let table = pairs.the(pairs.the(me.surf).tab)
+	l.middles = len(table.flat)==3*len(table.dir) ? table.flat : outside.ways_of(table.dir)
 	if body>=0 {
 		l.row = pairs.the(me.surf).bodies[body].row_base
 		l.face = cube_sphere.face_size(surface.cube_of(pairs.the(me.surf), body))
@@ -1274,19 +1319,39 @@ fn plain_search(me: MapGrid, layer: int) -> PathSearch {
 	return me.search
 }
 
+// MapGrid.h FlowField::bytes on 64-bit release hosts. Count the fourteen
+// vector descriptors and padded scalar fields. Use logical payload lengths
+// because allocator spare capacity is not exposed by Fledge.
+const VECTOR_HEADER_BYTES = 3*8
+const FLOW_HEADER_BYTES = 40+14*VECTOR_HEADER_BYTES
+
 fn bytes(me: FlowField) -> int {
-	var b = 8+(len(me.value_)+len(me.seeds)+len(me.block_of)+len(me.block_stamp)+len(me.block_built))*4+len(me.dir)+(len(me.doors.base)+len(me.doors.cost))*4+len(me.doors.done)+(len(me.doors.open)+len(me.block_seed_hash))*8
+	var b = FLOW_HEADER_BYTES+(len(me.value_)+len(me.seeds)+len(me.block_of)+len(me.block_stamp)+len(me.block_built))*4+len(me.dir)+(len(me.doors.base)+len(me.doors.cost))*4+len(me.doors.done)+(len(me.doors.open)+len(me.block_seed_hash))*8
 	for v in me.block_val {
-		b += len(v)*4+8
+		b += len(v)*4+VECTOR_HEADER_BYTES
 	}
 	for d in me.block_dir {
-		b += len(d)+8
+		b += len(d)+VECTOR_HEADER_BYTES
 	}
 	return b
 }
 
 fn flat_hierarchy(me: MapGrid) -> bool {
 	return me.surf==none&&(big_map(me)||me.path_mode==PATH_HYBRID)
+}
+
+// MapGrid.h: cached meshes and composite routes depend on the path mode.
+fn set_path_mode(me: MapGrid, mode: int) {
+	if me.path_mode==mode { return }
+	me.path_mode = mode
+	me.nav = []
+	me.hybrid = []
+}
+
+fn prepare_nav_mesh(me: MapGrid, layer: int) {
+	if me.surf!=none||me.path_mode==PATH_GRID { return }
+	nav_for(me, layer)
+	if me.path_mode==PATH_HYBRID { map_hpa.refresh_tiles(me, map_hpa.tiles_for(me, layer)) }
 }
 
 fn nav_mesh_for(me: MapGrid, layer: int) -> nav_mesh.Mesh? {
@@ -1296,44 +1361,89 @@ fn nav_mesh_for(me: MapGrid, layer: int) -> nav_mesh.Mesh? {
 	return nav_for(me, layer)
 }
 
-fn _step_solve_paths(next: [int], jobs: [MapPathJob?], me: MapGrid, lanes_: [PathSearch?], lane: int) {
-	var i = 0
-	while true {
-		i = next[0]
-		next[0] += 1
-		let more = i<len(jobs)
-		if !more { break }
-		solve_path(me, pairs.the(jobs[i]), pairs.the(lanes_[lane]))
+// Each lane owns its search scratch and output. The shared grid and step
+// masks have been prepared on the caller before any lane starts.
+struct _Answer { out: [vec.V3], found: bool, hpa: int }
+
+struct _Lane { answers: [_Answer], search: PathSearch }
+
+fn _solve_lane(me: MapGrid, jobs: [MapPathJob?], lane, width: int, active:atomic?) -> _Lane {
+	let search = new_path_search()
+	let answers: [_Answer] = []
+	var i = lane
+	while i<len(jobs) {
+		let from = pairs.the(jobs[i])
+		let j = new_map_path_job()
+		j.sx = from.sx
+		j.sy = from.sy
+		j.gx = from.gx
+		j.gy = from.gy
+		j.end_a = from.end_a
+		j.end_b = from.end_b
+		j.to = from.to
+		j.layer = from.layer
+		j.max_nodes = from.max_nodes
+		j.goal_ok = from.goal_ok
+		j.aside = from.aside
+		j.stage = from.stage
+		j.route = from.route
+		j.route_hpa = from.route_hpa
+		j.path_clear = from.path_clear
+		j.path_soft = from.path_soft
+		j.steps = from.steps
+		j.open = from.open
+		if feature("path_workers") {
+			let now=atomic_add(pairs.the(active),1)
+			search.peak_overlap=max(search.peak_overlap,int(now))
+		}
+		solve_path(me, j, search)
+		if feature("path_workers") { atomic_add(pairs.the(active),-1) }
+		push(answers, _Answer { out: j.out, found: j.found, hpa: j.hpa })
+		i += width
 	}
+	// Parallel lanes cannot borrow mutable scratch from an earlier batch.
+	// Keep the actual last request but release the per-cell arrays and masks.
+	search.cells = map_ways.new_map_rows()
+	search.steps = []
+	search.open = []
+	return _Lane {answers,search}
 }
 
-fn solve_paths(me: MapGrid, jobs: [MapPathJob?], pool: worker_pool.WorkerPool?, lanes_: [PathSearch?]) {
-	if len(jobs)==0 {
-		return
-	}
+fn solve_paths(me: MapGrid, jobs: [MapPathJob?], width: int, lanes_: [PathSearch?]) {
+	if len(jobs)==0 { return }
+	let start = _start_path(me)
 	for j in jobs {
 		let t = steps_for(me, pairs.the(j).layer)
 		pairs.the(j).steps = t.steps
 		pairs.the(j).open = t.open
 	}
-	// the caches may have grown since the job was opened
-	// every lane keeps three words per cell: on huge maps fewer lanes run instead of filling the memory
-	let per_lane = max(me.w*me.h*12, 1)
-	let count_ = min(min(pool!=none ? outside.worker_pool_worker_pool_lanes(pairs.the(pool)) : 1, len(jobs)), max((128<<20)/per_lane, 1))
-	while len(lanes_)<count_ {
-		push(lanes_, new_path_search())
-	}
+	// Three words per cell, as in MapGrid.cpp. Two long searches can also overlap.
+	let per_lane = max(long(me.w)*me.h*12, 1)
+	let count_ = min(min(width, len(jobs)), max(int((128<<20)/per_lane), 1))
 	if count_<=1 {
-		for j in jobs {
-			solve_path(me, pairs.the(j), pairs.the(lanes_[0]))
+		if len(lanes_)==0 { push(lanes_, new_path_search()) }
+		if feature("path_workers") {
+			for lane in lanes_ { pairs.the(lane).peak_overlap=0 }
 		}
+		for j in jobs { solve_path(me, pairs.the(j), pairs.the(lanes_[0])) }
 	} else {
-		let next: [int] = [0]
-		outside.worker_pool_parallel_for(pairs.the(pool), count_, p1 => _step_solve_paths(next, jobs, me, lanes_, p1))
+		pairs.clear(lanes_)
+		let rows: [_Lane?] = array(count_, none)
+		var active:atomic?=none
+		if feature("path_workers") { active=atomic(0) }
+		parallel for lane in 0..count_ { rows[lane] = _solve_lane(me, jobs, lane, count_,active) }
+		if feature("path_workers") { assert atomic_get(pairs.the(active))==0 }
+		for row in rows { push(lanes_, pairs.the(row).search) }
+		for i in 0..len(jobs) {
+			let answer = pairs.the(rows[i%count_]).answers[i/count_]
+			let j = pairs.the(jobs[i])
+			j.out = answer.out
+			j.found = answer.found
+			j.hpa = answer.hpa
+		}
 	}
-	for j in jobs {
-		count_path(me, pairs.the(j))
-	}
+	for j in jobs { count_path(me, pairs.the(j)) }
+	_end_path(me, start)
 }
 
 fn count_path(me: MapGrid, j: MapPathJob) {
@@ -1348,7 +1458,7 @@ fn solve_path(me: MapGrid, j: MapPathJob, s: PathSearch) {
 		map_grid_sphere.solve_sphere(me, j, s)
 		return
 	}
-	let cells2: [int] = []
+	var cells2: [int] = []
 	var found = false
 	if j.stage==Stage.Route {
 		found = map_hpa.tile_path(me, s, j.end_a, j.end_b, j.layer, cells2)
@@ -1357,20 +1467,49 @@ fn solve_path(me: MapGrid, j: MapPathJob, s: PathSearch) {
 			pairs.clear(cells2)
 		}
 	}
+	let plane = _flat_plane(me,s)
 	if !found {
-		found = outside.map_ways_map_way(s.cells, land(me, s.steps, s.open, -1), walker(me, s), aim_at(me, -1, j.gx, j.gy), j.end_a, index(me, j.gx, j.gy), j.max_nodes, cells2)
+		let guess = engine_ways.Straight {width:me.w,x:j.gx,y:j.gy}
+		let result = outside.flat_search(s.cells,plane,guess,j.end_a,index(me,j.gx,j.gy),j.max_nodes)
+		if !j.goal_ok&&j.end_b>=0&&j.end_b<len(plane.open)&&plane.open[j.end_b]==0 {
+			engine_ways.finish_blocked(result,plane,guess)
+		} else {
+			engine_ways.finish_flat(result,plane.land,plane.body,guess)
+		}
+		found = result.state==engine_ways.FOUND
+		cells2 = engine_ways.cells(result)
 	}
-	finish_path(me, s, j, cells2, found)
+	_emit_path(me,j,map_steps.pull(plane,cells2,big_map(me) ? 48 : len(cells2)),found)
+}
+
+// MapGrid.cpp PathTimer. Only an observing host installs this diagnostic clock.
+fn _start_path(me: MapGrid) -> long {
+	if let clock = me.clock_ns { return clock() }
+	return 0
+}
+
+fn _end_path(me: MapGrid, start: long) {
+	if let clock = me.clock_ns { me.path_ns += clock()-start }
 }
 
 fn open_path(me: MapGrid, j: MapPathJob) -> bool {
-	return open_job(me, j)
+	let start = _start_path(me)
+	let done = open_job(me, j)
+	_end_path(me, start)
+	return done
 }
 
 fn step_path(me: MapGrid, j: MapPathJob, budget: int) -> bool {
 	if map_ways.done(j.q) {
 		return true
 	}
+	let start = _start_path(me)
+	let done = _continue_path(me, j, budget)
+	_end_path(me, start)
+	return done
+}
+
+fn _continue_path(me: MapGrid, j: MapPathJob, budget: int) -> bool {
 	let t = steps_for(me, j.layer)
 	j.steps = t.steps
 	j.open = t.open
@@ -1386,6 +1525,13 @@ fn step_path(me: MapGrid, j: MapPathJob, budget: int) -> bool {
 // mesh, composite, HPA*, planets) and starts that stage; stepPath continues it with a budget of settled cells, then
 // pulls the string.
 fn begin_path(me: MapGrid, j: MapPathJob, rows: map_ways.MapRows?) -> bool {
+	let start = _start_path(me)
+	let done = _begin_path(me, j, rows)
+	_end_path(me, start)
+	return done
+}
+
+fn _begin_path(me: MapGrid, j: MapPathJob, rows: map_ways.MapRows?) -> bool {
 	j.rows = rows!=none ? rows : j.own_rows
 	if open_job(me, j) {
 		return true
@@ -1627,12 +1773,13 @@ fn slope_units(rise: num.Num) -> int {
 }
 
 fn encode_corners(c: [i16]) -> str {
-	var out = texts.many(len(c)*2, 0)
+	let out:[u8] = array(len(c)*2,0)
 	for i in 0..len(c) {
-		out = texts.with_byte(out, 2*i, c[i]&0xff)
-		out = texts.with_byte(out, 2*i+1, c[i]>>8)
+		let value = int(c[i])&65535
+		out[2*i] = value&255
+		out[2*i+1] = value>>8
 	}
-	return out
+	return str(out)
 }
 
 fn cell_flags_from_char(c: int) -> int {
@@ -1696,18 +1843,33 @@ fn link_(me: GridNavSource, x0: int, z0: int, unused: long, x1: int, z1: int, un
 }
 
 fn find_path(me: MapGrid, from: vec.V3, to: vec.V3, layer: int, out: [vec.V3], max_nodes: int, clear: int, use_soft: bool) -> bool {
-	let j = new_map_path_job()
+	return find_with_job(me, none, from, to, layer, out, max_nodes, clear, use_soft)
+}
+
+// Serial callers may supply a private job between completed queries. Never
+// recycle a deferred job here. open_job fills the remaining inputs on demand.
+fn find_with_job(me: MapGrid, scratch: MapPathJob?, from: vec.V3, to: vec.V3, layer: int, out: [vec.V3], max_nodes: int, clear: int, use_soft: bool) -> bool {
+	let start = _start_path(me)
+	let j = scratch??new_map_path_job()
+	j.aside = false
+	j.hpa = -1
+	j.route = -1
+	j.route_hpa = false
+	j.stage = Stage.Cells
 	j.from = from
 	j.to = to
 	j.layer = layer
 	j.max_nodes = max_nodes
 	j.clear = clear
 	j.soft = use_soft
+	// Synchronous open_job clears this path even on early return.
+	// Deferred jobs keep their own results until the batch joins.
+	j.out = out
 	if !open_job(me, j) {
 		solve_path(me, j, me.search)
 		count_path(me, j)
 	}
-	pairs.become(out, j.out)
+	_end_path(me, start)
 	return j.found
 }
 
@@ -1777,3 +1939,52 @@ fn block(me: MapGrid, x0: int, y0: int, fw: int, fh: int, delta: int) {
 		}
 	}
 }
+
+// engine/nav/MapGrid.h. Queued work uses Q16 even on float builds.
+fn request_path(me: MapGrid,from,to: vec.V3,layer,priority: int,tick: u64,max_nodes,clearance: int,soft: bool) -> long {
+	let key = MapPathKey {
+		from:PathPoint {x:num.steps(from.x),y:num.steps(from.y),z:num.steps(from.z)},
+		to:PathPoint {x:num.steps(to.x),y:num.steps(to.y),z:num.steps(to.z)},
+		max_nodes,layer,clearance:clamp(clearance,0,255),soft:soft ? 1 : 0
+	}
+	return path_request_queue.submit_path(me.path_requests,key,priority,tick)
+}
+
+fn _endpoint(a: PathPoint) -> vec.V3 = vec.V3 {x:num.from_steps(a.x),y:num.from_steps(a.y),z:num.from_steps(a.z)}
+
+fn path_job_of(k: MapPathKey) -> MapPathJob {
+	let j = new_map_path_job()
+	j.from = _endpoint(k.from)
+	j.to = _endpoint(k.to)
+	j.layer = k.layer
+	j.max_nodes = k.max_nodes
+	j.clear = k.clearance
+	j.soft = k.soft!=0
+	return j
+}
+
+fn path_version(me: MapGrid) -> u64 = (u64(me.path_epoch&4294967295)<<32)|u64(me.flow_stamp&4294967295)
+
+fn serve_path_requests(me: MapGrid,tick: u64) -> [path_request_queue.Completion] {
+	let out:[path_request_queue.Completion] = []
+	serve_path_requests_into(me,tick,out)
+	return out
+}
+
+// The caller lends the previous batch and all of its paths for reuse.
+fn serve_path_requests_into(me: MapGrid,tick: u64,out: [path_request_queue.Completion]) {
+	let batch = path_request_queue.Batch {answers:out,used:0}
+	path_request_queue.tick_jobs(me,tick,path_version(me),batch)
+	while len(out)>batch.used { pop(out) }
+}
+
+fn prepare_hpa(me: MapGrid,layer: int) {
+	if big_map(me) { map_hpa.refresh_tiles(me,map_hpa.tiles_for(me,layer)) }
+}
+
+fn has_corners(me: MapGrid) -> bool = len(me.corner)>0
+fn step_allowed(me: MapGrid,cx,cy,nx,ny,layer: int) -> bool = step_ok(me,cx,cy,nx,ny,layer)
+fn flow(me: MapGrid,fi: int) -> FlowField = me.flows[fi]
+fn flow_count(me: MapGrid) -> int = len(me.flows)
+fn flow_drop_all(me: MapGrid) { pairs.clear(me.flows) }
+fn reset_hpa_sphere(me: MapGrid) { pairs.clear(me.hpa) }

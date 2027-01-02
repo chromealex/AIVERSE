@@ -1,0 +1,90 @@
+// Standalone AUTO accepts one tick with local helpers. Never invoke
+// project code. Verify that the actual module binder also accepts it.
+use fs
+use digests
+use game_data as data
+use game/lua_tokens
+use game/twin_syntax as syntax
+use game/twin_tick as tick
+
+// Lua 5.4 permits 200 active locals, including the state parameter.
+// Generic player iteration owns four iterator slots and two loop names.
+// A file frame is shared by the hooks. Check it once outside the body.
+// A nested function starts a fresh stack with its own parameters.
+fn _slots(n:syntax.Node, active:int) -> ! {
+	if n.op=="file" { return }
+	if contains(["function","lambda","anonymous"],n.op) {
+		let params = len(n.args)-1
+		_slots(n.args[params],params)?
+		return
+	}
+	var used = active
+	if n.op=="for" { used+=6 }
+	if n.op=="range" { used+=4 }
+	if n.op=="generic" {
+		let binding = n.args[1]
+		used+=5+len(binding.args)
+		if binding.text!="" { used++ }
+	}
+	if used>200 { fail("too many locals") }
+	for child in n.args {
+		_slots(child,used)?
+		if n.op=="block" {
+			if contains(["local","const","close","function","lambda"],child.op) { used++ }
+			if child.op=="declare" { used+=len(child.args[0].args) }
+			if used>200 { fail("too many locals") }
+		}
+	}
+}
+
+// A simultaneous declaration stores every RHS on its first slot.
+// Inspect surplus expressions too, even when Lua discards their values.
+fn _literals(d:syntax.Node, active:int) -> ! {
+	for init in d.args {
+		if init.op!="initializers" { fail("expected local values") }
+		// Even discarded RHS values occupy registers during evaluation.
+		if active+len(init.args)>254 { fail("too many initializer values") }
+		for v in init.args {
+			if contains(["nil","bool","int","string"],v.op) { continue }
+			if v.op=="neg"&&v.args[0].op=="int" { continue }
+			fail("unsupported module initializer")
+		}
+	}
+}
+
+// Validate the whole module before prepare_module evaluates any values.
+fn _check(source:str) -> ! {
+	if let body = syntax.parse(source) {
+		_slots(body,1)?
+		return
+	} else _ {}
+	let file = syntax.module_chunk(source,"income")?
+	if len(file.bodies)!=1||!has(file.bodies,"tick") { fail("expected only tick") }
+	var locals = 0
+	for d in file.declarations {
+		if d.op=="reserved" { continue }
+		locals++
+		if d.op=="constant" { _literals(d,locals-1)? }
+		else if contains(["function","lambda","reuse"],d.op) { _slots(d,0)? }
+		else { fail("unsupported module initializer") }
+	}
+	if locals==0||locals>200 { fail("expected 1 to 200 locals") }
+	for prior in file.previous {
+		if prior.name!="tick" { fail("unexpected hook") }
+		_slots(prior.body,1)?
+	}
+	_slots(file.bodies["tick"],1)?
+}
+
+fn main() {
+	let path = args()[0]
+	let size = fs.info(path)?.size
+	if size>16384 { fail("income twin too large") }
+	let source = fs.read(path,0,size)?
+	let problem = lua_tokens.float_error("income.twin.lua",source)
+	if problem!="" { fail(problem) }
+	_check(source)?
+	let h = tick.prepare_module(source,"income",{})?
+	if !tick.has_tick(h) { fail("expected tick") }
+	print(str(digests.hex(digests.sha256(data.bytes_of(source)),false)))
+}

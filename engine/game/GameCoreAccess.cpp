@@ -1,9 +1,4 @@
-// SystemAccess declarations of GameCore's tick systems (ECS-only E3.9). Generated from measured access
-// (NEMI_ECS_ACCESS_DISCOVERY over nemi_tests + CTest, tools/ecs/declare_access.py), then reviewed; the access
-// audit (Simulation::setAccessAudit) reports any write outside these sets. Every GameCore system emits events or
-// commands whose order matters (triggers, scripts and replays see them), so all are marked hasOrderedEffects().
-// A system that changes what it touches updates its entry here; rerun the discovery to regenerate. Reads of the
-// gameplay data components (E4.2) are added by hand where the measured runs had none of that data.
+// game/core_access.fdg owns GameCore's system declarations. Bind its type names to this process's ECS ids.
 #include "DeformationCollision.h"
 #include "engine/game/ObjectDeformation.h"
 #include "engine/game/MapZone.h"
@@ -32,440 +27,132 @@
 #include "engine/sim/CommonComponents.h"
 #include "engine/vehicles/VehicleRace.h"
 #include "engine/vehicles/Vehicles.h"
+#include "fledge/generated/nemi_game_fdg.h"
+#include <algorithm>
+#include <iterator>
 #include <map>
+#include <new>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace nemi::game {
+namespace {
+
+AccessId typeId(std::string_view name) {
+    // Sorted by native spelling. Resolve only referenced types, in declaration order.
+    struct Type { std::string_view name; AccessId (*id)(); };
+#define NEMI_ID(T) {#T, &accessId<T>}
+    static constexpr Type types[] = {
+        NEMI_ID(AbilityState), NEMI_ID(Advancer), NEMI_ID(Altitude), NEMI_ID(Ammo), NEMI_ID(Area),
+        NEMI_ID(ArsenalCrate), NEMI_ID(ArsenalRules), NEMI_ID(ArsenalStore), NEMI_ID(AutoTrainState), NEMI_ID(Belt),
+        NEMI_ID(Boarded), NEMI_ID(BridgeLaid), NEMI_ID(Buffs), NEMI_ID(CampaignFight), NEMI_ID(Capture),
+        NEMI_ID(CareerRules), NEMI_ID(Cargo), NEMI_ID(Carrier), NEMI_ID(Channel), NEMI_ID(CharacterUnit),
+        NEMI_ID(ClaimState), NEMI_ID(Combat), NEMI_ID(CommerceRules), NEMI_ID(CommerceStore), NEMI_ID(Construction),
+        NEMI_ID(CoreScratch), NEMI_ID(Crafter), NEMI_ID(CrossingWait), NEMI_ID(CustodyCar), NEMI_ID(DamageTaken),
+        NEMI_ID(DefeatGuard), NEMI_ID(DeformationContacts), NEMI_ID(DirectControlConfig),
+        NEMI_ID(DirectControlPilot), NEMI_ID(DirectControlStore), NEMI_ID(DrivingConfig), NEMI_ID(DrivingDecks),
+        NEMI_ID(DungeonRooms), NEMI_ID(Eater), NEMI_ID(EncAdd), NEMI_ID(EncBossState), NEMI_ID(EncMobState),
+        NEMI_ID(EncPreferred), NEMI_ID(EncounterCasts), NEMI_ID(EncounterConfig), NEMI_ID(EncounterStore),
+        NEMI_ID(EnvBlizzard), NEMI_ID(EnvState), NEMI_ID(EnvironmentConfig), NEMI_ID(Extractor),
+        NEMI_ID(FieldAttackRun), NEMI_ID(FieldOpsRules), NEMI_ID(FieldOpsStore), NEMI_ID(FieldSelfDestruct),
+        NEMI_ID(FieldStockpile), NEMI_ID(Footprint), NEMI_ID(Formation), NEMI_ID(GameState), NEMI_ID(Garrison),
+        NEMI_ID(GarrisonGrowthMod), NEMI_ID(GridBody), NEMI_ID(GridFieldStore), NEMI_ID(GridFieldsConfig),
+        NEMI_ID(GroupTag), NEMI_ID(GrowState), NEMI_ID(Guard), NEMI_ID(Hero), NEMI_ID(InCustody),
+        NEMI_ID(Inventory), NEMI_ID(ItemBag), NEMI_ID(LaneNetwork), NEMI_ID(LaneWalker), NEMI_ID(MapRegion),
+        NEMI_ID(MapWave), NEMI_ID(MapZone), NEMI_ID(MapZoneIndex), NEMI_ID(MatchOutcome), NEMI_ID(Merging),
+        NEMI_ID(Mobile), NEMI_ID(ModePointStats), NEMI_ID(ModesConfig), NEMI_ID(Morale), NEMI_ID(NativeStore),
+        NEMI_ID(Needs), NEMI_ID(NeutralSide), NEMI_ID(NeutralSideOf<DirectControlPilot>),
+        NEMI_ID(NeutralSideOf<SideAbilities>), NEMI_ID(NeutralSideOf<SideCareer>), NEMI_ID(NeutralSideOf<SideDeck>),
+        NEMI_ID(NeutralSideOf<SideFogMemory>), NEMI_ID(NeutralSideOf<SideFogSeen>),
+        NEMI_ID(NeutralSideOf<SideMatch>), NEMI_ID(NeutralSideOf<SidePossessed>),
+        NEMI_ID(NeutralSideOf<SideProgression>), NEMI_ID(NeutralSideOf<SidePrompt>),
+        NEMI_ID(NeutralSideOf<SideRoomCells>), NEMI_ID(NeutralSideOf<SideTerritory>),
+        NEMI_ID(NeutralSideOf<SideVisibleCells>), NEMI_ID(NeutralSideOf<SideVision>), NEMI_ID(ObjectDeformation),
+        NEMI_ID(Orders), NEMI_ID(Owner), NEMI_ID(PlayerEconomy), NEMI_ID(PlayerInfo), NEMI_ID(PlayerRoster),
+        NEMI_ID(PortalState), NEMI_ID(Possessed), NEMI_ID(Production), NEMI_ID(ProgUnit),
+        NEMI_ID(ProgressionConfig), NEMI_ID(ProgressionStore), NEMI_ID(Projectile), NEMI_ID(PromptStore),
+        NEMI_ID(Pulled), NEMI_ID(RaidPlayer), NEMI_ID(RaidRules), NEMI_ID(RaidStore), NEMI_ID(RaidUse),
+        NEMI_ID(RallyPath), NEMI_ID(ResourceStock), NEMI_ID(ResurfaceQueue), NEMI_ID(Retreating),
+        NEMI_ID(RoutesConfig), NEMI_ID(RulesConfig), NEMI_ID(ScriptAreaMembership), NEMI_ID(ScriptCommandsConfig),
+        NEMI_ID(ScriptCooldowns), NEMI_ID(ScriptData), NEMI_ID(ScriptStats), NEMI_ID(ScriptStore),
+        NEMI_ID(ScriptTimers), NEMI_ID(SendGate), NEMI_ID(SensorContacts), NEMI_ID(SensorRules),
+        NEMI_ID(ServiceCrew), NEMI_ID(ServiceHold), NEMI_ID(ServiceLedger), NEMI_ID(ServicePassenger),
+        NEMI_ID(SettlerRoads), NEMI_ID(Shield), NEMI_ID(SideAbilities), NEMI_ID(SideAllyRequests),
+        NEMI_ID(SideAutoBuilt), NEMI_ID(SideCareer), NEMI_ID(SideDeck), NEMI_ID(SideFogMemory),
+        NEMI_ID(SideFogSeen), NEMI_ID(SideHand), NEMI_ID(SideMatch), NEMI_ID(SidePossessed),
+        NEMI_ID(SideProgression), NEMI_ID(SidePrompt), NEMI_ID(SideRoomCells), NEMI_ID(SideRoster),
+        NEMI_ID(SideTerritory), NEMI_ID(SideVisibleCells), NEMI_ID(SideVision), NEMI_ID(SpeedModifier),
+        NEMI_ID(Squad), NEMI_ID(Stance), NEMI_ID(StandIn), NEMI_ID(Statuses), NEMI_ID(Summon), NEMI_ID(Suppression),
+        NEMI_ID(TeleportBack), NEMI_ID(Trader), NEMI_ID(TrafficCar), NEMI_ID(TrafficConfig), NEMI_ID(TrafficPerson),
+        NEMI_ID(TrafficStore), NEMI_ID(Transfer), NEMI_ID(Transform), NEMI_ID(Transit), NEMI_ID(Transport),
+        NEMI_ID(TrapState), NEMI_ID(TriggerState), NEMI_ID(TriggersConfig), NEMI_ID(TurnBudget), NEMI_ID(Turret),
+        NEMI_ID(Unit), NEMI_ID(UpgradeModifier), NEMI_ID(Veteran), NEMI_ID(VisionScratch), NEMI_ID(Weathering),
+        NEMI_ID(Workshop), NEMI_ID(vehicles::RaceState), NEMI_ID(vehicles::VehicleDrive),
+        NEMI_ID(vehicles::VehicleOccupant)
+    };
+#undef NEMI_ID
+    const auto it = std::lower_bound(std::begin(types), std::end(types), name,
+                                     [](const Type& type, std::string_view key) { return type.name < key; });
+    if (it == std::end(types) || it->name != name)
+        throw std::logic_error("Unknown GameCore access type: " + std::string(name));
+    return it->id();
+}
+
+SystemAccess decodeAccess(const std::string& name) {
+    // Keep temporary rows out of any active match arena. Only owned strings and ids leave this scope.
+    auto* memory = nemi_game_fdg_memory_new(0);
+    if (!memory) throw std::bad_alloc();
+    struct Restore {
+        fl_memory *previous, *memory;
+        ~Restore() {
+            nemi_game_fdg_memory_use(previous);
+            nemi_game_fdg_memory_free(memory);
+        }
+    } restore{nemi_game_fdg_memory_use(memory), memory};
+
+    const auto rows = nemi_game_fdg_core_access({name.data(), int64_t(name.size())});
+    if (const char* error = nemi_game_fdg_error()) throw std::runtime_error(error);
+    if (!rows.len) throw std::logic_error("GameCore system without an access declaration: " + name);
+    auto malformed = [&] { return std::logic_error("Invalid GameCore access declaration: " + name); };
+    if (!rows.ptr || rows.len < 6) throw malformed();
+    auto row = [&](int64_t i) -> std::string_view {
+        const auto text = rows.ptr[i];
+        if (!text.len) return {};
+        if (!text.ptr || text.len < 0) throw malformed();
+        return {text.ptr, size_t(text.len)};
+    };
+    auto flag = [&](int i) {
+        auto value = row(i);
+        if (value != "0" && value != "1") throw malformed();
+        return value == "1";
+    };
+    SystemAccess access;
+    if (name != "commands") access.name = name; // setCommandAccess supplies its own name.
+    access.structural = flag(0);
+    access.orderedSideEffects = flag(1);
+    access.stageName = row(2);
+    std::vector<AccessId>* groups[] = {&access.reads, &access.writes, &access.resourceReads, &access.resourceWrites};
+    size_t group = 0;
+    for (int64_t i = 3; i < rows.len; ++i) {
+        const auto type = row(i);
+        if (type.empty()) {
+            if (++group == std::size(groups)) throw malformed();
+        } else {
+            groups[group]->push_back(typeId(type));
+        }
+    }
+    if (group + 1 != std::size(groups)) throw malformed();
+    return access;
+}
+
+} // namespace
 
 SystemAccess coreSystemAccess(const std::string& name) {
-    using Make = SystemAccess (*)();
-    static const std::map<std::string, Make> table = {
-        {"gameplayClock", [] {
-            return SystemAccess::named("gameplayClock")
-                .readResource<ProgressionConfig>()
-                .writeResource<GameState, ProgressionStore>()
-                .hasOrderedEffects();
-        }},
-        {"economy", [] {
-            return SystemAccess::named("economy")
-                .readResource<RulesConfig>()
-                .write<Buffs, Capture, Hero, Inventory, Owner, PlayerEconomy, Production, SideRoomCells, SideTerritory, Statuses, Transform, Transport, Unit>()
-                .readResource<EncounterConfig, FieldOpsRules, NeutralSideOf<SideTerritory>, ProgressionConfig, SideRoster>()
-                .writeResource<FieldOpsStore, GameState, NeutralSide, NeutralSideOf<SideRoomCells>>()
-                .hasOrderedEffects();
-        }},
-        {"fields", [] {
-            return SystemAccess::named("fields")
-                .readResource<RulesConfig>()
-                .write<Transform, Unit>()
-                .writeResource<GameState>()
-                .hasOrderedEffects();
-        }},
-        {"production", [] {
-            return SystemAccess::named("production")
-                .readResource<RulesConfig>()
-                .read<Garrison>()
-                .write<AbilityState, Buffs, Cargo, Carrier, ClaimState, Combat, Footprint, Hero, Mobile, Needs, Orders, Owner, PlayerEconomy, PlayerInfo, Production, RallyPath, Shield, Squad, Statuses, Transform, Unit>()
-                .readResource<DirectControlConfig, DrivingConfig, EncounterConfig, FieldOpsRules, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, ScriptStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"construction", [] {
-            return SystemAccess::named("construction")
-                .readResource<RulesConfig>()
-                .write<Construction, Footprint, Inventory, Orders, Owner, PlayerEconomy, Transform, Unit>()
-                .readResource<SideRoster>()
-                .writeResource<GameState>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"settlers", [] {
-            return SystemAccess::named("settlers")
-                .readResource<RulesConfig>()
-                .read<Construction>()
-                .write<Buffs, Carrier, Footprint, Inventory, Mobile, Orders, Owner, PlayerEconomy, ResourceStock, Transform, Unit, Workshop>()
-                .readResource<EncounterConfig, ProgressionConfig, SideRoster>()
-                .writeResource<GameState>()
-                .hasOrderedEffects();
-        }},
-        {"lanes", [] {
-            return SystemAccess::named("lanes")
-                .read<LaneWalker>()
-                .write<Footprint, Garrison, Transform>()
-                .readResource<RoutesConfig>()
-                .writeResource<GameState>()
-                .hasOrderedEffects();
-        }},
-        {"garrison", [] {
-            return SystemAccess::named("garrison")
-                .readResource<RulesConfig>()
-                .read<GarrisonGrowthMod>()   // gameplay data (E4.2)
-                .write<Buffs, Footprint, Garrison, GroupTag, LaneWalker, Mobile, ModePointStats, Orders, Owner, PlayerEconomy, Statuses, Transform, Unit>()
-                .readResource<EncounterConfig, NeutralSideOf<SideMatch>, ProgressionConfig, RoutesConfig, SideRoster>()
-                .writeResource<GameState, NativeStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"waves", [] {
-            return SystemAccess::named("waves")
-                .write<Buffs, Combat, Footprint, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Statuses, Transform, Unit>()
-                .readResource<PlayerRoster, SideRoster>()
-                .writeResource<GameState, ScriptStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"neutrals", [] {
-            return SystemAccess::named("neutrals")
-                .readResource<RulesConfig>()
-                .write<Buffs, Combat, Guard, Mobile, Owner, Transform, Unit>()
-                .readResource<EncounterConfig, ProgressionConfig, SideRoster>()
-                .writeResource<GameState>()
-                .hasOrderedEffects();
-        }},
-        {"dungeon", [] {
-            return SystemAccess::named("dungeon")
-                .readResource<RulesConfig>()
-                .write<Advancer, AutoTrainState, Buffs, CampaignFight, ClaimState, Combat, Footprint, Mobile, Needs, Orders, Owner, PlayerEconomy, PlayerInfo, PortalState, Possessed, Production, SideAbilities, SidePossessed, SideRoomCells, SideTerritory, Statuses, Transform, Unit>()
-                .readResource<EncounterConfig, NeutralSideOf<SideAbilities>, NeutralSideOf<SidePossessed>, NeutralSideOf<SideRoomCells>, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, NeutralSideOf<SideTerritory>>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"orders", [] {
-            return SystemAccess::named("orders")
-                .readResource<RulesConfig>()
-                .read<DamageTaken, SendGate, SpeedModifier, UpgradeModifier>()   // gameplay data (E4.2)
-                .read<CharacterUnit, EnvBlizzard, SideFogMemory>()
-                .write<AbilityState, Ammo, Area, Boarded, Buffs, Cargo, Carrier, Channel, Combat, Construction, Extractor, Footprint, Garrison, Hero, Inventory, ItemBag, LaneWalker, Merging, Mobile, Morale, Needs, Orders, Owner, PlayerEconomy, PlayerInfo, Production, ProgUnit, Projectile, Pulled, ResourceStock, Shield, SideTerritory, SideVision, Statuses, Trader, Transform, Transport, Unit, Veteran, Workshop>()
-                .readResource<EncounterConfig, EnvironmentConfig, FieldOpsRules, GridFieldsConfig, NeutralSideOf<SideFogMemory>, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<CoreScratch, EnvState, GameState, NativeStore, NeutralSide, NeutralSideOf<SideTerritory>, ProgressionStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"mech", [] {
-            return SystemAccess::named("mech")
-                .readResource<RulesConfig>()
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .write<Altitude, Ammo, Belt, Boarded, BridgeLaid, Buffs, Combat, Crafter, Footprint, Formation, GrowState, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Retreating, SideVision, Stance, Statuses, Suppression, Transform, Transport, TurnBudget, Turret, Unit, Veteran>()
-                .readResource<EncounterConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"abilities", [] {
-            return SystemAccess::named("abilities")
-                .readResource<RulesConfig>()
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .read<FieldStockpile, Retreating>()
-                .write<AbilityState, Buffs, Combat, Hero, Orders, Owner, PlayerEconomy, PlayerInfo, Production, Statuses, Summon, Transform, Unit>()
-                .readResource<EncounterConfig, FieldOpsRules, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<FieldOpsStore, GameState>()
-                .hasOrderedEffects();
-        }},
-        {"effects", [] {
-            return SystemAccess::named("effects")
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .write<Area, Buffs, Channel, Footprint, Garrison, GroupTag, Hero, LaneWalker, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Production, ProgUnit, Pulled, SideAbilities, Statuses, Summon, Transfer, Transform, Unit>()
-                .readResource<EncounterConfig, NeutralSideOf<SideAbilities>, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, ProgressionStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"originals", [] {
-            return SystemAccess::named("originals")
-                .readResource<RulesConfig>()
-                .write<Buffs, Combat, Eater, Guard, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Shield, SideTerritory, Statuses, Transform, Unit>()
-                .readResource<EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, NeutralSideOf<SideTerritory>>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"fidelity", [] {
-            return SystemAccess::named("fidelity")
-                .readResource<RulesConfig>()
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .write<Buffs, Combat, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Statuses, TeleportBack, Transform, TrapState, Unit, Weathering>()
-                .readResource<EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"targeting", [] {
-            return SystemAccess::named("targeting")
-                .readResource<RulesConfig>()
-                .read<Possessed, Retreating>()
-                .write<Boarded, Buffs, CampaignFight, Combat, Guard, Hero, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Projectile, SideVision, Stance, Statuses, Suppression, Transform, Unit, Veteran>()
-                .readResource<EncounterConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SensorRules, SideRoster>()
-                .writeResource<GameState, SensorContacts>()
-                .hasOrderedEffects();
-        }},
-        {"fieldops", [] {
-            return SystemAccess::named("fieldops")
-                .read<Construction>()
-                .write<Buffs, Combat, FieldAttackRun, FieldSelfDestruct, FieldStockpile, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Projectile, Statuses, Transform, Unit>()
-                .readResource<EncounterConfig, FieldOpsRules, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<FieldOpsStore, GameState>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"weapon.cadence", [] {
-            return SystemAccess::named("weapon.cadence")
-                .readResource<RulesConfig>()
-                .write<Buffs, Combat, Hero, ItemBag, Morale, Owner, PlayerEconomy, ProgUnit, Statuses, Suppression, Transform, Unit, Veteran>()
-                .readResource<EncounterConfig, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, NeutralSide, ProgressionStore>()
-                .hasOrderedEffects();
-        }},
-        {"movement", [] {
-            return SystemAccess::named("movement")
-                .read<ObjectDeformation>().readResource<DeformationContacts>()
-                .readResource<RulesConfig>()
-                .read<CharacterUnit>()
-                .read<DamageTaken, SpeedModifier>()   // gameplay data (E4.2)
-                .read<EncBossState, LaneWalker, Retreating, ServiceHold, Transport>()
-                .write<AbilityState, ArsenalCrate, Buffs, CampaignFight, Combat, CrossingWait, CustodyCar, DirectControlPilot, Footprint, Formation, Hero, InCustody, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Possessed, ProgUnit, Projectile, ServiceCrew, ServicePassenger, SideVision, StandIn, Statuses, Suppression, TrafficCar, TrafficPerson, Transform, TurnBudget, Unit, Veteran, vehicles::VehicleDrive, vehicles::VehicleOccupant>()
-                .readResource<ArsenalRules, DirectControlConfig, DrivingConfig, EncounterConfig, EnvironmentConfig, FieldOpsRules, GridFieldsConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SideRoster, TrafficConfig>()
-                .writeResource<ArsenalStore, DirectControlStore, DrivingDecks, EncounterCasts, EncounterStore, GameState, GridFieldStore, NeutralSide, NeutralSideOf<DirectControlPilot>, ProgressionStore, ServiceLedger, TrafficStore, vehicles::RaceState>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"transit", [] {
-            return SystemAccess::named("transit")
-                .write<Owner, Transform, Transit, Unit>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"weapons", [] {
-            return SystemAccess::named("weapons")
-                .readResource<RulesConfig>()
-                .read<CharacterUnit>()
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .read<EncBossState, Possessed, Retreating>()
-                .write<Ammo, Buffs, CampaignFight, Combat, Eater, Footprint, Guard, Hero, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, ProgUnit, Projectile, Shield, Stance, Statuses, Suppression, Transform, TurnBudget, Turret, Unit, Veteran>()
-                .readResource<EncounterConfig, PlayerRoster, ProgressionConfig, SensorRules, SideRoster>()
-                .writeResource<EncounterCasts, EncounterStore, GameState, NeutralSide, ProgressionStore, ScriptStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"projectiles", [] {
-            return SystemAccess::named("projectiles")
-                .read<ObjectDeformation>().readResource<DeformationContacts>()
-                .readResource<RulesConfig>()
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .read<Retreating>()
-                .write<Buffs, Garrison, Mobile, Owner, PlayerEconomy, PlayerInfo, ProgUnit, Projectile, Statuses, Transform, Unit>()
-                .readResource<EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, NeutralSide, ProgressionStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"encounters", [] {
-            return SystemAccess::named("encounters")
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .write<Buffs, Combat, EncAdd, EncBossState, EncMobState, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Statuses, Transform, Unit>()
-                .readResource<DirectControlConfig, EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<EncPreferred, EncounterCasts, EncounterStore, GameState>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"commerce", [] {
-            return SystemAccess::named("commerce")
-                .write<DirectControlPilot, PlayerEconomy, Transform>()
-                .readResource<CommerceRules, DirectControlConfig, NeutralSideOf<DirectControlPilot>, SideRoster>()
-                .writeResource<CommerceStore, DirectControlStore>()
-                .hasOrderedEffects();
-        }},
-        {"raid", [] {
-            return SystemAccess::named("raid")
-                .write<ItemBag, Owner, PlayerInfo, RaidPlayer, RaidUse, Transform, Unit>()
-                .readResource<PlayerRoster, RaidRules, SideRoster>()
-                .writeResource<GameState, RaidStore, ScriptStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"progression", [] {
-            return SystemAccess::named("progression")
-                .write<Buffs, Combat, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, ProgUnit, SideProgression, Statuses, Transform, Unit>()
-                .readResource<DirectControlConfig, EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, NeutralSideOf<SideProgression>, ProgressionStore, ScriptStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"environmentDamage", [] {
-            return SystemAccess::named("environmentDamage")
-                .read<DamageTaken, Retreating>()
-                .write<Unit, Owner, Transform, Guard, Shield, Statuses, Hero, Buffs, ScriptStats,
-                       PlayerEconomy, ProgUnit, Veteran, Morale, ItemBag, Suppression>()
-                .readResource<EncounterConfig, SideRoster, ProgressionConfig>()
-                .writeResource<GameState, NeutralSide, ProgressionStore>()
-                .hasOrderedEffects();
-        }},
-        {"environment", [] {
-            return SystemAccess::named("environment")
-                .read<LaneWalker>()
-                .write<Buffs, EnvBlizzard, Garrison, Owner, Statuses, Transform, Unit>()
-                .readResource<EnvironmentConfig, GridFieldsConfig, RoutesConfig>()
-                .writeResource<EnvState, GameState>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"death", [] {
-            return SystemAccess::named("death")
-                .readResource<RulesConfig>()
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .read<TrafficCar>()
-                .write<Area, Boarded, BridgeLaid, Buffs, Combat, Footprint, Hero, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Projectile, ResourceStock, Statuses, Transform, Transport, Unit, Veteran>()
-                .readResource<ArsenalRules, EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster, TrafficConfig>()
-                .writeResource<CoreScratch, GameState, NativeStore, NeutralSide, TrafficStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"capture", [] {
-            return SystemAccess::named("capture")
-                .readResource<RulesConfig>()
-                .read<Mobile>()
-                .write<Capture, Owner, PlayerInfo, Production, Transform, Unit>()
-                .readResource<PlayerRoster>()
-                .writeResource<GameState>()
-                .hasOrderedEffects();
-        }},
-        {"creep", [] {
-            return SystemAccess::named("creep")
-                .readResource<RulesConfig>()
-                .write<Transform, Unit>()
-                .writeResource<GameState>()
-                .hasOrderedEffects();
-        }},
-        {"gridfields", [] {
-            return SystemAccess::named("gridfields")
-                .read<DamageTaken>()   // gameplay data (E4.2)
-                .write<Buffs, Owner, PlayerEconomy, Statuses, Transform, Unit>()
-                .readResource<EncounterConfig, GridFieldsConfig, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, GridFieldStore, NeutralSide>()
-                .hasOrderedEffects();
-        }},
-        {"vision", [] {
-            return SystemAccess::named("vision")
-                .read<Construction>()
-                .readResource<RulesConfig>()
-                .write<Area, Buffs, Footprint, Hero, ItemBag, Morale, Owner, PlayerEconomy, PlayerInfo, SideFogMemory, SideVisibleCells, SideVision, Statuses, Suppression, Transform, Unit, Veteran>()
-                .readResource<EncounterConfig, GridFieldsConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, GridFieldStore, NeutralSideOf<SideFogMemory>, NeutralSideOf<SideVisibleCells>, VisionScratch>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"environment3", [] {
-            return SystemAccess::named("environment3")
-                .write<Garrison, Owner, SideFogSeen, SideVisibleCells, SideVision, Transform>()
-                .readResource<EnvironmentConfig, NeutralSideOf<SideFogSeen>, NeutralSideOf<SideVisibleCells>, NeutralSideOf<SideVision>, SideRoster>()
-                .writeResource<EnvState, GameState>()
-                .hasOrderedEffects();
-        }},
-        {"modes", [] {
-            return SystemAccess::named("modes")
-                .readResource<RulesConfig>()
-                .readResource<ModesConfig>()
-                .read<DefeatGuard>()   // gameplay data (E4.2)
-                .read<Garrison>()
-                .write<Footprint, Owner, PlayerEconomy, PlayerInfo, SideMatch, Transform, Unit>()
-                .readResource<NeutralSideOf<SideMatch>, PlayerRoster, RoutesConfig, SideRoster>()
-                .writeResource<GameState, NeutralSide>()
-                .hasOrderedEffects();
-        }},
-        {"victory", [] {
-            return SystemAccess::named("victory")
-                .write<Owner, PlayerInfo, SideTerritory, Unit>()
-                .readResource<NeutralSideOf<SideTerritory>, PlayerRoster, RaidRules, SideRoster>()
-                .writeResource<GameState, RaidStore, ScriptStore>()
-                .hasOrderedEffects();
-        }},
-        {"triggers", [] {
-            return SystemAccess::named("triggers")
-                .write<Buffs, Owner, PlayerEconomy, PlayerInfo, SideAbilities, Transform, Unit>()
-                .readResource<NeutralSideOf<SideAbilities>, PlayerRoster, SideRoster>()
-                .writeResource<GameState, ScriptStore>()
-                .hasOrderedEffects();
-        }},
-        {"scripts.flush", [] {   // ScriptEngine::flush after the scripts system (ECS-only E4.3)
-            return SystemAccess::named("scripts.flush").write<ScriptData>().writeResource<ScriptStore>().hasOrderedEffects();
-        }},
-        {"scripts", [] {
-            return SystemAccess::named("scripts")
-                .write<ObjectDeformation>()
-                .read<DamageTaken, DefeatGuard, SendGate, SpeedModifier>()   // gameplay data (E4.2)
-                .read<ResourceStock, Retreating>()
-                .write<AbilityState, Buffs, Cargo, Combat, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Production, RaidPlayer, ScriptData, ScriptStats, SideCareer, SidePrompt, SideTerritory, Stance, Statuses, Transform, Unit>()
-                .readResource<CareerRules, CommerceRules, DirectControlConfig, DrivingConfig, EncounterConfig, FieldOpsRules, GridFieldsConfig, NeutralSideOf<SideCareer>, NeutralSideOf<SidePrompt>, PlayerRoster, ProgressionConfig, RaidRules, SideRoster>()
-                .writeResource<CommerceStore, GameState, GridFieldStore, NeutralSide, NeutralSideOf<SideTerritory>, ProgressionStore, PromptStore, RaidStore, ScriptStore>()
-                .changesStructure()
-                .hasOrderedEffects();
-        }},
-        {"matchstats", [] {
-            return SystemAccess::named("matchstats")
-                .readResource<RulesConfig, ModesConfig>()
-                .write<ModePointStats>()
-                .changesStructure()
-                .read<Garrison>()
-                .write<Owner, PlayerInfo, SideMatch, Unit>()
-                .readResource<NeutralSideOf<SideMatch>, PlayerRoster, SideRoster>()
-                .writeResource<GameState>()
-                .hasOrderedEffects();
-        }},
-        {"traffic", [] {
-            return SystemAccess::named("traffic")
-                .readResource<TrafficConfig>()
-                .writeResource<TrafficStore>()
-                .hasOrderedEffects();
-        }},
-        {"commands", [] {   // the command phase (Simulation::setCommandAccess): orders, abilities, builds, rules
-            // commands (scripts and native scriptCommand) and native command filters reach every GameCore operation
-            return nativeOpsAccess(NativeOps::All).include(coreSystemAccess("orders"))
-                // measured with NEMI_ECS_ACCESS_DISCOVERY over every shipped game (E4.2b)
-                .write<Owner, PlayerInfo, Transform, game::AbilityState, game::Altitude, game::Area, game::Belt, game::Boarded, game::BridgeLaid, game::Buffs, game::CampaignFight, game::Cargo, game::Combat, game::Construction, game::DirectControlPilot, game::FieldSelfDestruct, game::FieldStockpile, game::Footprint, game::Formation, game::Garrison, game::GroupTag, game::Hero, game::Inventory, game::ItemBag, game::LaneWalker, game::Merging, game::Mobile, game::Needs, game::Orders, game::PlayerEconomy, game::Possessed, game::Production, game::ProgUnit, game::Projectile, game::RaidPlayer, game::RallyPath, game::Retreating, game::SideAbilities, game::SideAllyRequests, game::SideAutoBuilt, game::SideCareer, game::SideDeck, game::SideHand, game::SidePossessed, game::SidePrompt, game::SideVision, game::Squad, game::Stance, game::Statuses, game::Summon, game::TeleportBack, game::Trader, game::Transfer, game::Transit, game::Transport, game::TrapState, game::Unit, game::Weathering, vehicles::VehicleDrive, vehicles::VehicleOccupant>()
-                .writeResource<NeutralSide, game::ArsenalStore, game::CommerceStore, game::DirectControlStore, game::DrivingDecks, game::FieldOpsStore, game::GameState, game::GridFieldStore, game::NativeStore, game::ProgressionStore, game::PromptStore, game::RaidStore, game::ScriptStore>()
-                .changesStructure();   // setCommandAccess names it
-        }},
-        {"outcome", [] {
-            return SystemAccess::named("outcome")
-                .readResource<RulesConfig>()
-                .write<Owner, PlayerInfo, Unit>()
-                .readResource<PlayerRoster, RaidRules>()
-                .writeResource<GameState, MatchOutcome>()
-                .hasOrderedEffects();
-        }},
-    };
-    const auto it = table.find(name);
-    if (it == table.end()) throw std::logic_error("GameCore system without an access declaration: " + name);
-    auto access = it->second();
-    // Any system invoking Lua may schedule game.after, including commands and hooks.
-    if (name != "scripts.flush" && access.mayWriteResource(accessId<ScriptStore>()))
-        access.write<ScriptTimers>().writeResource<ScriptTimers>()
-            .readResource<RulesConfig, TriggersConfig, ModesConfig, ScriptCommandsConfig, TrafficConfig, RoutesConfig, TrafficStore>()
-            .read<ScriptCooldowns, SideDeck, SideMatch, SideAbilities, Hero, Garrison, TrafficCar, TrafficPerson>()
-            .readResource<NeutralSideOf<SideMatch>, NeutralSideOf<SideAbilities>, NeutralSideOf<SideDeck>>();
-    // Lua hooks and abilities can start attacks, including while processing commands.
-    if (name == "abilities" || name == "commands" || (name != "scripts.flush" && access.mayWriteResource(accessId<ScriptStore>())))
-        access.readResource<EncounterConfig>().writeResource<EncounterCasts, EncounterStore>();
-    if (name == "commands") access.write<ScriptCooldowns>().include(promptCommandAccess());
-    if (name == "waves") access.write<MapWave>();
-    if (name == "commands" || name == "capture" || name == "originals" || name == "triggers")
-        access.write<MapRegion>();
-    else if (name == "economy" || name == "production" || name == "orders" || name == "scripts" || name == "victory")
-        access.read<MapRegion>();
-    // Trigger queries, target filters, scripted effects and map hazards resolve rectangles by entity.
-    if (access.mayWriteResource(accessId<ScriptStore>()) || name == "mech" || name == "abilities" ||
-        name == "effects" || name == "fidelity" || name == "targeting" || name == "weapons" || name == "projectiles")
-        access.read<MapZone>().readResource<MapZoneIndex>();
-    if (name == "scripts")
-        access.write<ScriptAreaMembership>().writeResource<ScriptAreaMembership>();
-    // ECS-only E5: settler roads and lanes left GameState for their own resources (conservative: same reach).
-    if (access.mayWriteResource(accessId<GameState>()))
-        access.writeResource<SettlerRoads, LaneNetwork, DungeonRooms, ResurfaceQueue, TriggerState>();
-    else if (std::find(access.resourceReads.begin(), access.resourceReads.end(), accessId<GameState>()) != access.resourceReads.end())
-        access.readResource<SettlerRoads, LaneNetwork, DungeonRooms, ResurfaceQueue, TriggerState>();
-    return access;
+    // Each caller can extend its copy independently. Failed lookups never populate the cache.
+    static thread_local std::map<std::string, SystemAccess> cache;
+    if (auto it = cache.find(name); it != cache.end()) return it->second;
+    return cache.emplace(name, decodeAccess(name)).first->second;
 }
 
 } // namespace nemi::game

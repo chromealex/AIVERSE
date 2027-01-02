@@ -1,0 +1,363 @@
+// What other systems do to the bodies of a scene (rigid_scene.fdg) before its tick: magnets (engine/physics/PolarisBox3D.h), wind and pull of PHYSIS
+// (PhysisBox3D.h), a hit shared with a partner (NexusImpulse.h), and the wrecks of SHATTER that the scene moves (engine/destruction/DestructionDebris.h).
+// GPU-TWIN: exempt: questions to a scene and blows in their order; pairs of many magnets have the kernel polaris.fdg.
+use archive
+use body_rules as rules
+use ecs
+use ecs_world
+use encoding
+use math
+use magnets
+use nature_air as skies
+use nature_parts as parts
+use real
+use rigid_boxes as boxes
+use rigid_rays as rays
+use rigid_scene as scenes
+use shatter_world as breaks
+use space
+use static_boxes
+use winds
+use box3d/bodies
+use box3d/types
+use box3d/worlds
+
+// A number of the simulation from a float: the nearest it can hold.
+fn number[T: real.Real](zero: T, v: f64) -> T = breaks.may_be_moved(zero) ? real.held(zero, unchecked(long(encoding.f64_bits(v)))) : real.from_steps(zero, long(math.round(v*65536.0)))
+
+fn _vec(x, y, z: f64) -> vec3 {
+	let a = f32(x)
+	let b = f32(y)
+	let c = f32(z)
+	return vec3(a, b, c)
+}
+
+// ---- boxes of a level
+
+fn _box(s: scenes.Solids, b: static_boxes.StaticBody, owner: long) -> long {
+	let w = scenes.wish(rules.STILL, rules.BOX)
+	w.place = vec3(b.px, b.py, b.pz)
+	w.size = vec3(b.sx, b.sy, b.sz)
+	w.turn = types.Quat { v: vec3(b.qx, b.qy, b.qz), s: b.qw }
+	w.user = owner
+	return scenes.create(s, w)
+}
+
+fn _gone(s: scenes.Solids, body: long) { scenes.destroy(s, body) }
+
+// For rigid_boxes.fdg.
+fn level_holder(s: scenes.Solids) -> boxes.BoxHolder = boxes.BoxHolder { count: () => scenes.count(s), most: () => s.most, create: (b, owner) => _box(s, b, owner), destroy: body => _gone(s, body) }
+
+// ---- magnets
+
+struct MagnetHold {
+	owner: ecs.Entity
+	body: long
+	turned: bool // its poles have changed places
+	fastest: f64 // m/s2 that magnets may give it, 0: only the limit of its magnet counts
+}
+
+struct MagnetPass { // of the world, not saved
+	last: long
+	done: bool
+}
+
+struct MagnetReport {
+	near, pairs, hits: int
+}
+
+struct _Pulled[T] {
+	body: long
+	at: vec3
+	free: bool
+	magnet: magnets.Magnet[T]
+}
+
+const _MOST_PAIRS = 65536
+
+fn _near(v: f32) -> bool = abs(v)<=100000.0
+
+// Once in a tick, before its step. None, and nothing is done, if `tick` is not the one of the scene or was had already, or if a hold is not sound.
+fn pull_magnets[T: real.Real](zero: T, w: ecs_world.World, of: ecs_world.Pool[magnets.Magnet[T]], s: scenes.Solids, pass: MagnetPass, tick: long, holds: [MagnetHold]) -> MagnetReport? {
+	if tick!=s.tick||pass.done&&tick<=pass.last||len(holds)>scenes.count(s) { return none }
+	let list: [_Pulled[T]] = []
+	let owners: {long: bool} = {}
+	for h in holds {
+		let r = ecs_world.alive(w.entities, h.owner) ? ecs_world.row(of, h.owner) : -1
+		let owner = unchecked(long(h.owner.gen)<<32)|long(h.owner.index)&0xffffffff
+		if r<0||!scenes.lives(s, h.body)||has(owners, owner) { return none }
+		owners[owner] = true
+		let had = of.data[r]
+		let m = magnets.Magnet { answer: had.answer, reach: had.reach, strongest: had.strongest, pole: had.pole }
+		if !magnets.sound(m) { return none }
+		let at = scenes.place(s, h.body)
+		if !_near(at.x)||!_near(at.y)||!_near(at.z)||!(h.fastest>=0.0&&h.fastest<=10000.0) { return none }
+		if h.turned { m.pole = -m.pole }
+		let free = scenes.is_free(s, h.body)
+		if free&&h.fastest>0.0&&len(holds)>1 {
+			// the same share for each possible partner; a pair takes the lower limit of the two, so that both feel the same
+			let own = real.float(m.strongest)
+			let most = rules.magnet_limit(f64(bodies.body_get_mass(s.world, scenes.native(s, h.body))), h.fastest, long(len(holds)-1), own)
+			if most<0.0 { return none }
+			if most==0.0 { m.answer = zero } else if most<own { m.strongest = number(zero, most) }
+		}
+		push(list, _Pulled { body: h.body, at, free, magnet: m })
+	}
+	sort_by(list, (a, b) => a.body<b.body)
+	let row: {long: int} = {}
+	for i in 0..len(list) {
+		if has(row, list[i].body) { return none }
+		row[list[i].body] = i
+	}
+	// Each must find the other, so that a body that no question sees is left alone.
+	let seen: {long: int} = {}
+	let many = len(list)
+	for i in 0..many {
+		let a = list[i]
+		if a.magnet.answer==zero { continue }
+		let ask = rays.all()
+		ask.skip = a.body
+		for body in rays.in_ball(s, a.at, f32(real.float(a.magnet.reach)), ask) {
+			if !has(row, body) { continue }
+			let j = row[body]
+			if !a.free&&!list[j].free { continue }
+			let key = long(min(i, j))*many+max(i, j)
+			seen[key] = (has(seen, key) ? seen[key] : 0)|(i<j ? 1 : 2)
+			if len(seen)>_MOST_PAIRS { return none }
+		}
+	}
+	let pairs: [long] = []
+	for k in keys(seen) {
+		if seen[k]==3 { push(pairs, k) }
+	}
+	sort(pairs)
+	let out = MagnetReport { near: len(pairs), pairs: 0, hits: 0 }
+	let blows: [vec3] = []
+	let whom: [long] = []
+	let dt = f64(scenes.seconds(s))
+	for k in pairs {
+		let a = list[int(k/many)]
+		let b = list[int(k%many)]
+		let gap = space.Three { x: number(zero, f64(b.at.x)-f64(a.at.x)), y: number(zero, f64(b.at.y)-f64(a.at.y)), z: number(zero, f64(b.at.z)-f64(a.at.z)) }
+		if let p = magnets.pair(a.magnet, b.magnet, gap) {
+			let f = magnets.force(p)
+			let j = _vec(real.float(f.x)*dt, real.float(f.y)*dt, real.float(f.z)*dt)
+			if j.x==0.0&&j.y==0.0&&j.z==0.0 { continue }
+			out.pairs++
+			if a.free {
+				push(whom, a.body)
+				push(blows, j)
+			}
+			if b.free {
+				push(whom, b.body)
+				push(blows, _vec(-f64(j.x), -f64(j.y), -f64(j.z)))
+			}
+		}
+	}
+	pass.last = tick
+	pass.done = true
+	for i in 0..len(whom) {
+		if scenes.hit(s, whom[i], blows[i]) { out.hits++ }
+	}
+	return out
+}
+
+// ---- weather
+
+struct Sail[T] { // how a body feels the wind
+	drag, area, air: T
+}
+
+fn sail[T: real.Real](zero: T) -> Sail[T] = Sail { drag: real.ratio(zero, 1, 2), area: real.whole(zero, 1), air: real.ratio(zero, 1225, 1000) }
+
+fn _fine(v: f32) -> bool = abs(v)<=1000000.0
+
+fn _fine3(v: vec3) -> bool = _fine(v.x)&&_fine(v.y)&&_fine(v.z)
+
+fn _steps[T: real.Real](zero: T, v: f32) -> T = real.from_steps(zero, long(math.round(f64(v)*65536.0)))
+
+fn _point[T: real.Real](zero: T, v: vec3) -> space.Three[T] = space.Three { x: _steps(zero, v.x), y: _steps(zero, v.y), z: _steps(zero, v.z) }
+
+// Once in a tick, before its step. The scene has a gravity of its own, so only what differs from it is added. `offset`: where the scene lies in the
+// world of PHYSIS. False if the body does not move freely, or is too far away.
+fn blow[T: real.Real](n: parts.Nature[T], s: scenes.Solids, body: long, how: Sail[T], offset: space.Three[T]) -> bool {
+	if !scenes.is_free(s, body) { return false }
+	let zero = n.zero
+	let id = scenes.native(s, body)
+	let mass = bodies.body_get_mass(s.world, id)
+	let falls = bodies.body_get_gravity_scale(s.world, id)
+	let place = scenes.place(s, body)
+	let speed = scenes.speed(s, body)
+	let own = worlds.world_get_gravity(s.world)
+	if !(mass>0.0)||!_fine(mass)||!_fine(falls)||!_fine3(place)||!_fine3(speed)||!_fine3(own) { return false }
+	let most = real.whole(zero, 1000000)
+	let at = space.plus(_point(zero, place), offset)
+	for v in [offset.x, offset.y, offset.z, at.x, at.y, at.z] {
+		if v<real.minus(most)||most<v { return false }
+	}
+	let v = _point(zero, speed)
+	let m = _steps(zero, mass)
+	let scale = _steps(zero, falls)
+	let load = array(9, zero)
+	var pull = space.Three { x: zero, y: zero, z: zero }
+	if zero<m {
+		let wind = skies.wind_at(n, at)
+		pull = skies.pull_at(n, skies.pulls(n), at)
+		winds.load(load, 0, [v.x, v.y, v.z, m, how.drag, how.area, how.air, scale], 0, wind, pull)
+	}
+	let f = rules.weather(winds.point(load, 0), pull, _point(zero, own), m, scale)
+	return scenes.pull(s, body, _vec(real.float(f.x), real.float(f.y), real.float(f.z)))
+}
+
+// ---- a hit shared with a partner
+
+struct HitLink {
+	peer: ecs.Entity
+	share: int // of 10000
+}
+
+struct HitCursor { // of the world: hits have numbers, and each counts once
+	last: u64
+}
+
+enum HitDone { Refused, Again, Alone, Shared }
+
+fn go_link(a: archive.Archive, l: HitLink) -> HitLink {
+	let version = archive.wide(a, 1, 1)
+	let next = HitLink { peer: archive.entity(a, l.peer), share: int(archive.wide(a, l.share, 2)) }
+	if !a.ok||version!=1||next.share>10000||next.share>0&&next.peer.index<0 {
+		a.ok = false
+		return l
+	}
+	return next
+}
+
+fn go_cursor(a: archive.Archive, c: HitCursor) {
+	let version = archive.wide(a, 1, 1)
+	let last = archive.unsigned(a, c.last)
+	if !a.ok||version!=1 {
+		a.ok = false
+		return
+	}
+	c.last = last
+}
+
+// `body_of` gives the body of an entity, 0 if it has none. What a partner gets it does not share again.
+fn share_hit(w: ecs_world.World, links: ecs_world.Pool[HitLink], s: scenes.Solids, cursor: HitCursor, target: ecs.Entity, impulse: vec3, number: u64, body_of: fn(ecs.Entity) -> long) -> HitDone {
+	if number==0 { return HitDone.Refused }
+	if number<=cursor.last { return HitDone.Again }
+	if !ecs_world.alive(w.entities, target)||!rules.within(impulse, scenes.HARDEST) { return HitDone.Refused }
+	let first = body_of(target)
+	if !scenes.is_free(s, first) { return HitDone.Refused }
+	let r = ecs_world.row(links, target)
+	var peer: long = 0
+	var share = 0
+	if r>=0&&links.data[r].share!=0 {
+		let l = links.data[r]
+		if l.share>10000||l.peer.index<0 { return HitDone.Refused }
+		share = l.share
+		if !ecs.same(l.peer, target)&&ecs_world.alive(w.entities, l.peer) { peer = body_of(l.peer) }
+	}
+	let shared = peer!=first&&scenes.is_free(s, peer)
+	var rest = impulse
+	if shared {
+		let part: vec3 = impulse*(f32(share)/10000.0)
+		if !scenes.hit(s, peer, part) { return HitDone.Refused }
+		rest = impulse-part
+	}
+	if (!shared||share<10000)&&!scenes.hit(s, first, rest) { return HitDone.Refused }
+	cursor.last = number
+	return shared ? HitDone.Shared : HitDone.Alone
+}
+
+// ---- wrecks
+
+struct Wreck {
+	id: long // of its entity; a list of them is in the order of these without a sign
+	middle, half: vec3 // metres
+	mass: f32 // as SHATTER counts it
+}
+
+struct WreckPose {
+	id: long
+	middle: vec3
+	turn: [f32] // x, y, z, w
+	rests: bool
+}
+
+struct WreckBodies {
+	ids, bodies: [long]
+	heavy: f32 // kg in a cubic metre of the box for each unit of mass
+	friction, bounce: f32
+}
+
+fn wrecks() -> WreckBodies = WreckBodies { ids: [], bodies: [], heavy: 1000.0, friction: 0.6, bounce: 0.1 }
+
+fn _below(a, b: long) -> bool = (a<b)!=((a<0)!=(b<0)) // without a sign
+
+// Bodies for those that are new; the bodies of those that are gone go.
+fn sync_wrecks(k: WreckBodies, s: scenes.Solids, live: [Wreck]) {
+	let want: {long: int} = {}
+	for i in 0..len(live) {
+		if !has(want, live[i].id) { want[live[i].id] = i }
+	}
+	let had: {long: long} = {}
+	for i in 0..len(k.ids) {
+		if has(want, k.ids[i]) { had[k.ids[i]] = k.bodies[i] } else { let _ = scenes.destroy(s, k.bodies[i]) }
+	}
+	let order = keys(want)
+	sort_by(order, (a, b) => _below(a, b))
+	k.ids = []
+	k.bodies = []
+	for id in order {
+		let body = has(had, id) ? had[id] : _wreck(k, s, live[want[id]])
+		if body==scenes.NO_BODY { continue }
+		push(k.ids, id)
+		push(k.bodies, body)
+	}
+}
+
+fn _wreck(k: WreckBodies, s: scenes.Solids, d: Wreck) -> long {
+	let w = scenes.wish(rules.FREE, rules.BOX)
+	w.size = d.half*2.0
+	w.place = d.middle
+	let volume: f32 = max(0.000001, w.size.x*w.size.y*w.size.z)
+	w.density = max(1.0, k.heavy*d.mass/max(1.0, volume))
+	w.friction = k.friction
+	w.bounce = k.bounce
+	return scenes.create(s, w)
+}
+
+fn wreck_poses(k: WreckBodies, s: scenes.Solids) -> [WreckPose] {
+	let out: [WreckPose] = []
+	for i in 0..len(k.ids) {
+		if !scenes.lives(s, k.bodies[i]) { continue }
+		let q = scenes.turn(s, k.bodies[i])
+		push(out, WreckPose { id: k.ids[i], middle: scenes.place(s, k.bodies[i]), turn: [q.v.x, q.v.y, q.v.z, q.s], rests: !scenes.awake(s, k.bodies[i]) })
+	}
+	return out
+}
+
+// Order in a tick: SHATTER, this, the step of the scene, `lead_wrecks`. Where numbers are fixed there is nothing to do, SHATTER moves all itself.
+fn take_wrecks[T: real.Real](k: WreckBodies, s: scenes.Solids, b: breaks.Breaks[T]) {
+	let live: [Wreck] = []
+	for e in breaks.outside(b) {
+		let d = b.bodies.data[ecs_world.row(b.bodies, e)]
+		let id = unchecked(long(e.gen)<<32)|long(e.index)&0xffffffff
+		push(live, Wreck {
+			id, middle: _vec(f64(d.place.x)/256.0, f64(d.place.y)/256.0, f64(d.place.z)/256.0),
+			half: _vec(f64(max(1, d.half.x))/256.0, f64(max(1, d.half.y))/256.0, f64(max(1, d.half.z))/256.0), mass: f32(d.mass)
+		})
+	}
+	sync_wrecks(k, s, live)
+}
+
+fn lead_wrecks[T: real.Real](k: WreckBodies, s: scenes.Solids, b: breaks.Breaks[T]) {
+	let zero = b.zero
+	if !breaks.may_be_moved(zero) { return }
+	for p in wreck_poses(k, s) {
+		let e = ecs.Entity { index: int(p.id&0xffffffff), gen: int(p.id>>32) }
+		let middle = space.Three { x: number(zero, f64(p.middle.x)), y: number(zero, f64(p.middle.y)), z: number(zero, f64(p.middle.z)) }
+		let _ = breaks.pose(b, e, middle, map(p.turn, v => number(zero, f64(v))), p.rests)
+	}
+}

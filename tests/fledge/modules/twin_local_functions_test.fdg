@@ -1,0 +1,74 @@
+use game/command
+use game/game
+use game/twin_tick as twin
+
+test "twin local functions capture the surrounding scope before publishing the name" {
+	let sources = [
+		"local n=11 local update=function(s) s.v.tick=n end local issue=function(s,c) s.v.direct=c.param end local buy=function(s,id,c) if id=='buy' then s.v.card=c.args[1] end return true end local guard=function(s,c) s.v.filters=c.param return false end tick=update command=issue filter_command=guard script_command=buy",
+		"local x=4 local f=function(s) s.v.tick=x end local old=f local f=function(s,c) f(s) s.v.direct=c.param+1 end tick=old command=f filter_command=function() return false end script_command=function() return true end",
+		"local function write(s) s.v.tick=13 end local f=write local g=f local function issue(s,c) if f==write and g==write then s.v.direct=c.param+4 end end tick,command=g,issue filter_command=function() return true end script_command=function() return false end",
+		"function tick(s) local n=22 local f=function() return n end local f=function() return f()+8 end s.v.tick=f() end function command(s,c) local f=function(x) return x+c.param end s.v.direct=f(7) end filter_command=function() return false end script_command=function() return false end",
+		"local f=function(s,...) local id,c=... if id=='buy' then s.v.card=c.param+select('#',...) end return true end local r=f script_command=r command=function() end filter_command=function() return true end",
+		"local f=function(s) s.v.tick=2 end local g=function(s) s.v.tick=5 end tick,tick=f,g command=function() end filter_command=function() return true end script_command=function() return false end",
+		"local x=5 local update=function(s) s.v.tick=x end local x=function() return x*3 end tick=update command=function(s,c) s.v.direct=x()+c.param end filter_command=function() return true end script_command=function() return true end",
+		"function tick(s) local put=function(st) st.v.tick=8 end put(s) end function command(s,c) local give=function(st,cmd) st.v.direct=cmd.param+6 end local alias=give alias(s,c) end filter_command=function() return true end script_command=function() return false end",
+		"tick=nil local original=function() return 7 end local f=original local g=f local f=function() return f()+9 end tick=function(s) if g==original and g~=f then s.v.tick=f()+g() end end command=function() end filter_command=function() return true end script_command=function() return false end"
+	]
+	// Native meter probe in both modes. Tick, direct, filters, card,
+	// filter result, script command result, cumulative errors.
+	let expected:[[long]] = [
+		[11,3,3,1,0,1,0],
+		[4,4,0,0,0,1,0],
+		[13,7,0,0,1,0,0],
+		[30,10,0,0,0,0,0],
+		[0,0,0,5,1,1,0],
+		[2,0,0,0,1,0,0],
+		[5,18,0,0,1,1,0],
+		[8,9,0,0,1,0,0],
+		[23,0,0,0,1,0,0]
+	]
+	let g = game.new_game()
+	let c = command.new_command()
+	c.param = 3
+	c.args_ = [1]
+	for i in 0..len(sources) {
+		let h = twin.prepare_module(sources[i],"meter",{})?
+		if twin.has_tick(h) { twin.tick(h,g) }
+		twin.invoke(h,g,"command","",c)
+		let allow = twin.invoke(h,g,"filter_command","",c)
+		let accept = twin.invoke(h,g,"script_command","buy",c)
+		let row = expected[i]
+		let fields = ["tick","direct","filters","card"]
+		for k in 0..4 {
+			if get(h.fields,fields[k],long(0))!=row[k] { fail(str(i)+" "+fields[k]+" "+h.last) }
+		}
+		assert allow==(row[4]==1)&&accept==(row[5]==1)&&h.errors==row[6]
+		assert len(h.extra)==0&&len(h.locals)==0&&len(h.closures)==0
+	}
+}
+
+test "twin local functions reject unbound captures and malformed assignments" {
+	for src in ["local f=function(s) return later end local later=1 tick=f",
+		"local f=function(s) return f(s) end tick=f",
+		"local f=function() end tick,command=f,missing",
+		"local f=function() end tick,=f","local f=function() end local g=f() tick=g",
+		"function tick(s) local f=function() return later end local later=42 s.v.x=f() end"] {
+		if let _ = twin.prepare_module(src,"meter",{}) { fail(src) } else _ {}
+	}
+}
+
+test "twin local functions keep alias identity after compacting a replaced declaration" {
+	let h = twin.prepare_module(@"tick=nil
+		local original=function() return 7 end
+		local f=original
+		local g=f
+		local f=function() return f()+9 end
+		tick=function(s)
+			if g==original and g~=f then s.v.sum=f()+g() end
+		end","meter",{})?
+	let g = game.new_game()
+	for _ in 0..2 {
+		twin.tick(h,g)
+		assert h.errors==0&&h.fields["sum"]==23
+	}
+}

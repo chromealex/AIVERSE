@@ -1,0 +1,72 @@
+use game/command
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin groups fold immutable bindings before helpers capture them" {
+	let h=_hook(@"local X <const>, Y, Z <const> = 6,7,8
+		local BASE,STEP=X*Y,Z//2
+		local function amount(i) return BASE+i*STEP end
+		function tick(s) s.v.value=amount(3) end
+		local VALUE,KEY=BASE+STEP,'next'
+		function command(s,c) s.v[KEY]=VALUE+c.param end")?
+	let c=command.new_command()
+	c.param=5
+	let g=game.new_game()
+	for _ in 0..2 {
+		twin.tick(h,g)
+		twin.invoke(h,g,"command","",c)
+		assert h.errors==0&&h.fields["value"]==54&&h.fields["next"]==51
+	}
+}
+
+test "twin groups publish globals for earlier helpers and hooks" {
+	let h=_hook(@"function cost() return GOLD+WOOD end
+		function tick(s) s.v.total=cost() s.v.difference=GOLD-WOOD end
+		local RATE,COUNT=3,7
+		GOLD,WOOD=RATE*COUNT,COUNT+1
+		function filter_command(s,c) return cost()==29 and RATE==3 end")?
+	let g=game.new_game()
+	twin.tick(h,g)
+	assert h.fields["total"]==29&&h.fields["difference"]==13&&h.errors==0
+	assert twin.invoke(h,g,"filter_command","",command.new_command())
+}
+
+test "twin groups fill missing values and evaluate surplus expressions" {
+	let h=_hook(@"local A,B
+		local C,D,E=7,nil
+		F,G=2
+		local H,I=3,4,false and (1//0)
+		function tick(s)
+			if not A and not B and not D and not E and not G then
+				s.v.sum=C+F+H+I
+			end
+		end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["sum"]==16
+	if let _=_hook("local A,B=1,2,1//0 function tick(s) end") { assert false } else _ {}
+}
+
+test "twin groups keep raw fixed values and lexical shadows" {
+	let h=_hook(@"local SCALE,FACTOR=1<<16,3
+		local HALF <const>,DOUBLE=fx.raw(SCALE//2),fx.raw(2*SCALE)
+		local function score(FACTOR) return FACTOR+fx.rawof(HALF) end
+		function tick(s)
+			local SCALE,FACTOR=FACTOR,SCALE
+			s.v.a,s.v.b=score(SCALE),fx.rawof(DOUBLE)+FACTOR
+		end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["a"]==32771&&h.fields["b"]==196608
+}
+
+test "twin groups reject unsafe bindings and expressions even when discarded" {
+	for source in ["local A,B=1,A","A,B=1,A","local A,B=1,2,game.tick()","local A,B=1,2,{}",
+		"local A,A=1,2","local A,B=1,2 B=3","local X,tick=1,2","local A,B <close> = 1,2",
+		"X,Y","local A,=1","local X,Y=1,","function command(s,c) s.v.x=Y end local X,Y=1,2",
+		"local X,Y=1,2 function command(s,c) X,Y=2,3 end"] {
+		if let _=_hook(source+" function tick(s) end") { assert false } else _ {}
+	}
+	if let _=syntax.parse("local X,Y=1,2 function tick(s) end") { assert false } else _ {}
+}

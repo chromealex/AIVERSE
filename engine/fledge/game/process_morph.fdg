@@ -1,0 +1,192 @@
+// MorphEcs.h, WorldProcessesExtendedAuthoring.h and WorldProcessesExtendedLinks.h.
+// GPU-TWIN and SIMD exempt for serial ECS ownership, archive and scheduled
+// contacts. The shared morph kernel owns the constraint calculation.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as parts
+use game/match_run as run
+use game/persistent_ecs as registry
+use game/pools
+use game/process_map as doc
+use game_data as data
+use morph
+use processes
+use world_saves as saves
+
+struct Runtime {
+	nodes: world.Pool[morph.MorphNode]
+	springs: world.Pool[morph.MorphSpring]
+	forces: world.Pool[morph.MorphForce]
+	impacts: world.Pool[morph.MorphImpact]
+}
+
+fn _node(a: ar.Archive, n: morph.MorphNode) -> morph.MorphNode {
+	let x = ar.wide(a,n.x,8)
+	let y = ar.wide(a,n.y,8)
+	let z = ar.wide(a,n.z,8)
+	let vx = ar.wide(a,n.vx,8)
+	let vy = ar.wide(a,n.vy,8)
+	let vz = ar.wide(a,n.vz,8)
+	let rest_x = ar.wide(a,n.rest_x,8)
+	let rest_y = ar.wide(a,n.rest_y,8)
+	let rest_z = ar.wide(a,n.rest_z,8)
+	let drag = ar.wide(a,n.drag,8)
+	let anchored = ar.flag(a,n.anchored)
+	let on = ar.flag(a,n.on)
+	let out = morph.MorphNode { x,y,z,vx,vy,vz,rest_x,rest_y,rest_z,drag,anchored,on,tick:ar.wide(a,n.tick,4) }
+	if !a.writing&&!morph.sound(out) { a.ok = false }
+	return out
+}
+
+fn _spring(a: ar.Archive, s: morph.MorphSpring) -> morph.MorphSpring {
+	let first = ar.entity(a,s.a)
+	let second = ar.entity(a,s.b)
+	let dx = ar.wide(a,s.dx,8)
+	let dy = ar.wide(a,s.dy,8)
+	let dz = ar.wide(a,s.dz,8)
+	let stiffness = ar.wide(a,s.stiffness,8)
+	if !a.writing&&(!processes.within(stiffness,1000)||!processes.near(dx,morph.PLACE)||!processes.near(dy,morph.PLACE)||!processes.near(dz,morph.PLACE)) { a.ok = false }
+	return morph.MorphSpring { a:first,b:second,dx,dy,dz,stiffness,on:ar.flag(a,s.on) }
+}
+
+fn _valid(x,y,z: long) -> bool = processes.near(x,morph.FORCE)&&processes.near(y,morph.FORCE)&&processes.near(z,morph.FORCE)
+
+fn _force(a: ar.Archive, f: morph.MorphForce) -> morph.MorphForce {
+	let node = ar.entity(a,f.node)
+	let x = ar.wide(a,f.x,8)
+	let y = ar.wide(a,f.y,8)
+	let z = ar.wide(a,f.z,8)
+	if !a.writing&&!_valid(x,y,z) { a.ok = false }
+	return morph.MorphForce { node,x,y,z,on:ar.flag(a,f.on) }
+}
+
+fn _impact(a: ar.Archive, i: morph.MorphImpact) -> morph.MorphImpact {
+	let x = ar.wide(a,i.x,8)
+	let y = ar.wide(a,i.y,8)
+	let z = ar.wide(a,i.z,8)
+	let tick = ar.wide(a,i.tick,4)
+	if !a.writing&&!_valid(x,y,z) { a.ok = false }
+	return morph.MorphImpact { x,y,z,tick,waits:ar.flag(a,i.waits) }
+}
+
+// Called at the host contact barrier. Retain one pending tick per node.
+fn enqueue_impact(p: Runtime, node: pools.Entity, tick,x,y,z: long) -> bool {
+	let e = pools.in_world(node)
+	if !world.has(p.nodes,e)||!processes.within(tick,4294967295)||!_valid(x,y,z) { return false }
+	let i = world.row(p.impacts,e)
+	var next = morph.MorphImpact { x,y,z,tick,waits:true }
+	if i>=0&&p.impacts.data[i].waits {
+		let old = p.impacts.data[i]
+		if old.tick!=tick { return false }
+		next.x = processes.held(old.x+x,morph.FORCE)
+		next.y = processes.held(old.y+y,morph.FORCE)
+		next.z = processes.held(old.z+z,morph.FORCE)
+	}
+	world.put(p.impacts,e,next)
+	return true
+}
+
+fn _stage[T](pool: world.Pool[T]) -> ecs.Column[T] =
+	ecs.Column { slot:pool.slot,owner:pool.owner,data:copy(pool.data) }
+
+fn _commit[T](pool: world.Pool[T], next: ecs.Column[T]) {
+	for i in 0..len(next.data) {
+		world.changes(pool,i)
+		pool.data[i] = next.data[i]
+	}
+}
+
+fn advance(p: Runtime, tick: long) -> bool = advance_with_load(p,tick,none)
+
+fn advance_with_load(p: Runtime,tick: long,load: (fn(ecs.Entity,morph.MorphNode)->[long]?)?) -> bool {
+	let turn = morph.ready(p.nodes.data,len(p.springs.owner),len(p.forces.owner),len(p.impacts.owner),tick)
+	if turn!=processes.CHANGED { return turn!=processes.REFUSED }
+	let loads: [long] = []
+	if let sample = load {
+		for i in 0..len(p.nodes.data) {
+			let node = p.nodes.data[i]
+			if !node.on||node.anchored {
+				for _ in 0..3 { push(loads,0) }
+			} else {
+				let extra = sample(p.nodes.owner[i],node)??[]
+				if len(extra)!=3 { return false }
+				for v in extra { push(loads,v) }
+			}
+		}
+	}
+	let nodes = _stage(p.nodes)
+	let impacts = _stage(p.impacts)
+	if !morph.advance(nodes,saves.column(p.springs),saves.column(p.forces),impacts,loads,tick) { return false }
+	_commit(p.nodes,nodes)
+	_commit(p.impacts,impacts)
+	return true
+}
+
+fn _tick(p: Runtime, tick: long) { advance(p,tick) }
+
+fn _at(x,y,z,drag: long, anchored,on: bool) -> morph.MorphNode = morph.MorphNode {
+	x,y,z,vx:0,vy:0,vz:0,rest_x:x,rest_y:y,rest_z:z,drag,anchored,on,tick:4294967295
+}
+
+fn _link(p: Runtime, item: doc.Item, key: str) -> ecs.Entity! {
+	let e = pools.in_world(get(item.links,key,pools.nobody()))
+	if e.index<0&&!doc.flag(item.config,"enabled") { return e }
+	if !world.has(p.nodes,e) { fail("MORPH link requires a node") }
+	return e
+}
+
+// process_map.prepare has checked ranges, counts and authored IDs.
+fn register(r: run.Run, items: [doc.Item]) -> Runtime! {
+	let ids = registry.component_ids(r.parts)
+	for id in ["morph.node","morph.spring","morph.force","morph.impact"] {
+		if contains(ids,id) { fail("MORPH already installed") }
+	}
+	let w = r.g.world
+	let p = Runtime { nodes:world.member(w),springs:world.member(w),forces:world.member(w),impacts:world.member(w) }
+	for x in items {
+		if x.kind!="MorphNode" { continue }
+		let e = pools.in_world(x.entity)
+		let c = x.config
+		if !world.alive(w.entities,e)||world.has(p.nodes,e) { fail("invalid MorphNode owner") }
+		world.put(p.nodes,e,_at(doc.integer(c,"restX"),doc.integer(c,"restY"),doc.integer(c,"restZ"),
+			doc.integer(c,"drag"),doc.flag(c,"anchored"),doc.flag(c,"enabled")))
+	}
+	for x in items {
+		if x.kind!="MorphSpring"&&x.kind!="MorphForce" { continue }
+		let e = pools.in_world(x.entity)
+		let c = x.config
+		if x.kind=="MorphSpring" {
+			if !world.alive(w.entities,e)||world.has(p.springs,e) { fail("invalid MorphSpring owner") }
+			let a = _link(p,x,"a")?
+			let b = _link(p,x,"b")?
+			world.put(p.springs,e,morph.MorphSpring {
+				a,b,dx:doc.integer(c,"restDx"),dy:doc.integer(c,"restDy"),dz:doc.integer(c,"restDz"),
+				stiffness:doc.integer(c,"stiffness"),on:doc.flag(c,"enabled")
+			})
+		} else if x.kind=="MorphForce" {
+			if !world.alive(w.entities,e)||world.has(p.forces,e) { fail("invalid MorphForce owner") }
+			let node = _link(p,x,"node")?
+			world.put(p.forces,e,morph.MorphForce {
+				node,x:doc.integer(c,"x"),y:doc.integer(c,"y"),z:doc.integer(c,"z"),on:doc.flag(c,"enabled")
+			})
+		}
+	}
+	let nobody = ecs.nobody()
+	parts.save_pool(r.g,r.parts,"morph.node",p.nodes,_at(0,0,0,100,false,true),_node)
+	parts.save_pool(r.g,r.parts,"morph.spring",p.springs,morph.MorphSpring { a:nobody,b:nobody,dx:0,dy:0,dz:0,stiffness:400,on:true },_spring)
+	parts.save_pool(r.g,r.parts,"morph.force",p.forces,morph.MorphForce { node:nobody,x:0,y:0,z:0,on:true },_force)
+	parts.save_pool(r.g,r.parts,"morph.impact",p.impacts,morph.MorphImpact { x:0,y:0,z:0,tick:4294967295,waits:false },_impact)
+	return p
+}
+
+fn bind(r: run.Run, items: [doc.Item]) -> Runtime! {
+	if any(items,x=>x.kind=="MorphNode"&&data.has_name(x.config,"gravityImpulseMilli")) {
+		fail("MORPH gravity requires a native frame owner")
+	}
+	let p = register(r,items)?
+	run.add(r,"morph.constraints",false,g=>_tick(p,g.tick))
+	return p
+}
+
+fn install(r: run.Run, items: [doc.Item]) -> ! { bind(r,items)? }

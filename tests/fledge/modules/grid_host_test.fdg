@@ -1,0 +1,121 @@
+use field_start
+use game/archive as ar
+use game/battle_map
+use game/digest
+use game/grid_fields as fields
+use game/map_grid as grid
+use game/match_setup as setup
+use game/num as n
+use game/pairs
+use game_data as data
+
+fn _read(path:str, bytes:str) -> str! {
+	if path=="h.bin" { return bytes }
+	fail("unexpected path")
+}
+
+test "Grid host encodes signed corners as raw little endian bytes" {
+	let c:[i16] = [-32768,-1,0,32767]
+	let s = grid.encode_corners(c)
+	let expected:[u8] = [0,128,255,255,0,0,255,127]
+	assert len(s)==8
+	for i in 0..8 { assert s[i]==expected[i] }
+}
+
+test "Grid host reads the decimal layer prefix before narrowing as C long" {
+	let rows = field_start._of(@"{""values"":{"" -0rest"":""4*6"","" +1tail"":""7*6""}}",2)?
+	assert rows[0]==4&&rows[6]==7
+	assert field_start._index("no digits")==0
+	if target.os=="windows"||target.arch=="wasm32" {
+		assert field_start._index("4294967297")==2147483647
+	}
+	if target.os!="windows"&&(target.arch=="arm64"||target.arch=="x86_64") {
+		let wide = field_start._of(@"{""values"":{""4294967297suffix"":""9*6""}}",2)?
+		assert wide[6]==9&&wide[0]==0
+		assert field_start._index("9223372036854775808")== -1
+		assert field_start._index("-9223372036854775809")==0
+	}
+}
+
+test "Grid host loads corner assets and samples clamped height and gradient" {
+	let c:[i16] = array(25,0)
+	c[0] = -16
+	c[1] = 32
+	c[5] = 16
+	c[6] = 32
+	c[24] = -32
+	let s = grid.encode_corners(c)
+	let doc = battle_map.prepare(@"{""size"":[4,4],""players"":[{""team"":1}],""terrain"":{""cornersFile"":""h.bin""}}",name=>_read(name,s))?
+	let m = setup.begin(setup._small(data.write(doc)))?
+	let g = pairs.the(m.g.state).grid
+	assert len(g.corner)==25&&g.corner[0]== -16&&g.corner[24]== -32
+	assert grid.cell_height(g,0,0)==n.one()
+	assert grid.surface_height(g,n.of(5),n.of(5))==n.of(-2)
+	let slope = grid.gradient(g,n.zero(),n.zero())
+	assert slope.x==n.of(2)&&slope.z==n.one()
+}
+
+test "Grid host maps per-player fields onto edge cells and preserves crossings" {
+	let w = setup._small(@"{""size"":[5,5],""players"":[{""team"":1},{""team"":2}],""gridFields"":{""fire"":{""values"":{""2"":""0*8 120""}}}}")
+	w.rules = @"{""types"":{""hall"":{""health"":{""max"":100}}},""fields"":{""fire"":{""type"":""int"",""min"":0,""max"":100,""perPlayer"":true,""resolution"":2,""effects"":[{""type"":""reveal"",""above"":50},{""type"":""blockMove"",""above"":90}]}}}"
+	let m = setup.begin(w)?
+	let g = m.g
+	let map_ = pairs.the(g.state).grid
+	let store = pairs.the(g.grid_field_store)
+	let f = fields.grid_field_find(pairs.the(fields.grid_fields_data(g)),"fire")
+	assert f==0&&fields.grid_field_get(g,f,2,2,2)==100&&!grid.passable(map_,4,4,1)
+	assert len(store.crossings)==0
+	let seen:[int] = []
+	fields.grid_field_reveal(g,(slot,cell)=>push(seen,slot*100+cell))
+	assert len(seen)==1&&seen[0]==224
+	assert fields.grid_field_add_hook(g,f,50,true)==0
+	assert fields.grid_field_fill_circle(g,f,n.of(4),n.of(4),n.zero(),2,20,0)==1
+	assert grid.passable(map_,4,4,1)&&len(store.crossings)==1
+	assert store.crossings[0].cell==8&&store.crossings[0].layer==2
+	let a = ar.writer()
+	fields.io_grid_fields(g,a)
+	let h = digest.new_hasher()
+	fields.hash_grid_fields(g,h)
+	// GridFields.cpp hashes 27 little-endian cells and the crossing as
+	// four 32-bit words. Its archive packs hook and layer as u16 and u8.
+	assert unchecked(u64(h.at))==12577225128115536111
+	let bytes = digest.new_hasher()
+	digest.raw(bytes,a.data)
+	assert len(a.data)==51&&unchecked(u64(bytes.at))==15233009862222722989
+	assert fields.grid_field_fill_rect(g,f,1,1,0,0,2,11,0)==4
+	let b = ar.reader(a.data)
+	fields.io_grid_fields(g,b)
+	let restored = digest.new_hasher()
+	fields.hash_grid_fields(g,restored)
+	assert b.ok&&b.at==len(a.data)&&restored.at==h.at
+}
+
+test "Grid host consumes body arrays only and preserves preloaded corner blobs" {
+	let doc = battle_map.prepare(@"{""world"":{""bodies"":{""a"":{""terrain"":{""cornersFile"":""bad""}}}},""terrain"":{""cornersFile"":""bad"",""cornersBlob"":""here""}}",path=>_read(path,""))?
+	assert data.member(data.member(doc,"terrain"),"cornersBlob").text=="here"
+	if let _ = battle_map.prepare(@"{""world"":{""bodies"":[{""id"":""a"",""terrain"":{""cornersFile"":""bad""}}]}}",path=>_read(path,"")) { assert false }
+	else why { assert why=="map world body 'a' terrain.cornersFile: cannot read 'bad'" }
+}
+
+test "Grid host step budgets and synchronous search agree before and after a wall edit" {
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,12,12)
+	grid.update_clearance(g)
+	grid.block(g,6,2,1,7,1)
+	let j = grid.new_map_path_job()
+	j.from = grid.cell_center(g,1,6)
+	j.to = grid.cell_center(g,10,6)
+	j.layer = 1
+	let direct = grid.new_map_path_job()
+	assert grid.find_path(g,j.from,j.to,1,direct.out,40000,0,false)
+	assert len(direct.out)>1&&!grid.begin_path(g,j,none)
+	var spent = 0
+	while !grid.step_path(g,j,1) { spent++
+		assert spent<200
+	}
+	assert spent>0&&j.found&&len(direct.out)==len(j.out)
+	for i in 0..len(j.out) { assert j.out[i]==direct.out[i] }
+	grid.block(g,6,2,1,7,-1)
+	assert grid.find_path(g,j.from,j.to,1,direct.out,40000,0,false)
+	assert len(direct.out)==1&&direct.out[0]==j.to
+}

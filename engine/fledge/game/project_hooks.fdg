@@ -1,0 +1,917 @@
+// Project Lua registers callbacks and immutable state defaults. Parse and validate the whole file
+// before installing any handlers, then allocate a fresh VM per match.
+use required_files
+use game/game
+use game/lua_tokens
+use game/num
+use game/project_calls
+use game/project_guards
+use game/project_state
+use game/project_events
+use game/project_log
+use game/rule_scripts as rules
+use game/script
+use game/tables as saved
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+use game/twin_core
+use game_data as data
+
+const STANDARD = "scripts/std/triggers.lua"
+const COMMANDS = "scripts/std/commands.lua"
+const VICTORY = "scripts/std/victory.lua"
+const WAVES = "scripts/std/waves.lua"
+
+fn _standard_file(path:str) -> bool = path==COMMANDS||path==STANDARD||path==VICTORY||path==WAVES
+
+fn _owns(file,name:str) -> bool {
+	if file==COMMANDS { return name=="auto_build"||name=="sell" }
+	if file==STANDARD { return name=="triggers" }
+	if file==VICTORY { return name=="victory" }
+	return file==WAVES&&name=="waves"
+}
+
+fn _slot(name:str) -> int {
+	if name=="auto_build" { return script.ordinal_std_fn(script.StdFn.AutoBuild) }
+	if name=="sell" { return script.ordinal_std_fn(script.StdFn.Sell) }
+	if name=="victory" { return script.ordinal_std_fn(script.StdFn.Victory) }
+	if name=="waves" { return script.ordinal_std_fn(script.StdFn.Waves) }
+	return script.ordinal_std_fn(script.StdFn.Triggers)
+}
+
+struct Callback { kind,name,file:str, period:long, value:num.Num, body:syntax.Node, registered:bool }
+struct Reader { file:str, tokens:[str], lines:[int], at:int }
+
+fn candidate(names:[str]) -> bool {
+	for name in names {
+		if _standard_file(name) { continue }
+		if !starts_with(name,"scripts/")||!ends_with(name,".lua")||starts_with(name,"scripts/std/")||starts_with(name,"scripts/wizard/") { return false }
+		for part in split(name,"/") {
+			if part==""||part==".."||part=="."||contains(part,"\\") { return false }
+		}
+	}
+	return true
+}
+
+fn _take(r:Reader) -> str! {
+	let token=r.tokens[r.at]
+	if token=="" { fail("unexpected end of script") }
+	r.at++
+	return token
+}
+
+fn _need(r:Reader,word:str) -> ! {
+	if _take(r)?!=word { fail("expected "+word) }
+}
+
+// VM preparation resolves locals and rewrites iterator nodes in place.
+// Distinct aliases can form a small import DAG with a very large expanded
+// tree. Bound the work before copying it into every VM.
+fn _remaining(n:syntax.Node,left:int) -> int! {
+	if left<=0 { fail("project declarations too large") }
+	var rest=left-1
+	for child in n.args { rest=_remaining(child,rest)? }
+	return rest
+}
+
+fn _copy(n:syntax.Node) -> syntax.Node {
+	let args:[syntax.Node]=[]
+	for child in n.args { push(args,_copy(child)) }
+	return syntax.Node {line:n.line,op:n.op,text:n.text,args}
+}
+
+fn _direct(n:syntax.Node) -> bool {
+	if n.op=="query"&&n.text=="std.triggers" { return true }
+	for child in n.args { if _direct(child) { return true } }
+	return false
+}
+
+// A file node captures declarations in order, before the VM binds event
+// arguments. Each registration sees exactly the prefix loaded so far.
+struct Scope { declarations:[syntax.Node], names,tables,programs:{str:bool}, scalar:vm.Initializers? }
+
+// Modules can publish functions and scalar fields. Neither a reference
+// to the module itself nor a mutable nested table may escape to a script.
+fn _library(f:syntax.Node) -> bool {
+	if f.op=="export_table" { return true }
+	if f.op!="import" { return false }
+	return f.args[1].args[int(f.args[2].text)].op=="export_table"
+}
+
+fn _exports(f:syntax.Node) -> syntax.Node {
+	return f.op=="import" ? f.args[1].args[int(f.args[2].text)] : f
+}
+
+fn _has_rows(f:syntax.Node) -> bool = _library(f)&&any(_exports(f).args,a=>a.op=="list")
+
+// Also support ipairs(settings.rows or {}) on immutable module data.
+// The fallback must be empty and reading the key must have no effects.
+fn _row_input(arg:syntax.Node,programs,lists:{str:bool}) -> bool {
+	if arg.op=="var" { return has(lists,arg.text) }
+	var value=arg
+	if arg.op=="or" {
+		if arg.args[1].op!="list"||len(arg.args[1].args)!=0 { return false }
+		value=arg.args[0]
+	}
+	return value.op=="index"&&value.args[0].op=="var"&&has(programs,value.args[0].text)&&value.args[1].op=="string"
+}
+
+fn _reads(n:syntax.Node,tables:{str:bool},allowed:bool) -> ! {
+	if (n.op=="assign"||n.op=="var"&&!allowed)&&has(tables,n.text) { fail("module table must be read only") }
+	for i in 0..len(n.args) {
+		_reads(n.args[i],tables,n.op=="index"&&i==0||n.op=="=="||n.op=="~=")?
+	}
+}
+
+// A file-local program can only be selected into a local and consumed
+// by the builtin ipairs. Neither its list nor a row may escape to state,
+// a mutable alias, a user iterator or a helper argument.
+fn _program_reads(n:syntax.Node,programs,lists,rows:{str:bool},parent:str,index:int) -> ! {
+	if n.op=="var" {
+		if has(programs,n.text)||has(lists,n.text)&&!(parent=="if"&&index==0)||
+			has(rows,n.text)&&!(parent=="index"&&index==0) { fail("read-only program data") }
+	}
+	if n.text=="ipairs"&&contains(["function","lambda","local","const","close","binding","range","generic","assign"],n.op) {
+		fail("expected builtin ipairs")
+	}
+	if (n.op=="local"||n.op=="const")&&len(n.args)==1 {
+		let expr=n.args[0]
+		if expr.op=="index"&&expr.args[0].op=="var"&&has(programs,expr.args[0].text) {
+			_program_reads(expr.args[1],programs,lists,rows,"index",1)?
+			lists[n.text]=true
+			return
+		}
+	}
+	if n.op=="generic"&&len(n.args[0].args)==1 {
+		let call=n.args[0].args[0]
+		if call.op=="apply"&&call.text=="ipairs"&&len(call.args)==2&&_row_input(call.args[1],programs,lists) {
+			let row=n.args[1]
+			if row.text==""||len(row.args)>0||n.text=="ipairs"||row.text=="ipairs" { fail("expected program row") }
+			rows[row.text]=true
+			_program_reads(n.args[2],programs,lists,rows,"generic",2)?
+			return
+		}
+	}
+	for i in 0..len(n.args) { _program_reads(n.args[i],programs,lists,rows,n.op,i)? }
+}
+
+fn _program(value:syntax.Node) -> ! {
+	if value.op!="list"||len(value.args)==0 { fail("expected nonempty program") }
+	for row in value.args {
+		if row.op!="record" { fail("expected program row") }
+		for i in 0..len(row.args)/2 {
+			if row.args[i*2].op!="string"||!contains(["string","int","bool","nil"],row.args[i*2+1].op) {
+				fail("expected literal program field")
+			}
+		}
+	}
+}
+
+fn _frozen(n:syntax.Node,scope:Scope) -> ! {
+	syntax._frozen(n,scope.names)?
+	if len(scope.tables)>0 { _reads(n,scope.tables,false)? }
+	if len(scope.programs)>0 { _program_reads(n,scope.programs,{},{},"",0)? }
+}
+
+fn _field(scope:Scope,table,key,value:syntax.Node) -> ! {
+	if key.op!="string"||key.text=="" { fail("expected named module export") }
+	if value.op=="anonymous" {
+		_frozen(value,scope)?
+	} else if value.op=="var" {
+		if !has(scope.names,value.text)||has(scope.tables,value.text) { fail("expected scalar or function") }
+	} else if value.op=="call"&&value.text=="fx.new" {
+		if len(value.args)<1||len(value.args)>2 { fail("expected literal fixed point value") }
+		let args:[vm.Value]=[]
+		for a in value.args {
+			if a.op=="int"&&is_long(a.text) { push(args,vm._number(long(a.text))) }
+			else if a.op=="string"&&len(value.args)==1 { push(args,vm._text(a.text)) }
+			else { fail("expected literal fx argument") }
+		}
+		let checked=vm._fx_call("fx.new",args)?
+	} else if !contains(["string","int","bool","nil"],value.op) { fail("unsupported module initializer") }
+	push(table.args,key)
+	push(table.args,value)
+}
+
+fn _table(r:Reader,scope:Scope,name:str,project:bool) -> ! {
+	let parsed=syntax.project_value(r.tokens,r.lines,r.at)?
+	r.at=parsed.next
+	let expr=parsed.body
+	if has(scope.names,name) { fail("duplicate module table") }
+	if project&&expr.op=="list"&&len(expr.args)>0 {
+		for value in expr.args {
+			if !contains(["string","int","bool"],value.op) { fail("expected literal list item") }
+		}
+		push(scope.declarations,syntax.Node {line:expr.line,op:"project_list",text:name,args:expr.args})
+		scope.names[name]=false
+		scope.tables[name]=true
+		return
+	}
+	if expr.op!="record"&&!(expr.op=="list"&&len(expr.args)==0) { fail("expected module record") }
+	let table=syntax.Node {line:expr.line,op:"export_table",text:name,args:[]}
+	let config=name=="@export"&&any(expr.args,a=>a.op=="list")
+	var i=0
+	while i<len(expr.args) {
+		let key=expr.args[i]
+		let value=expr.args[i+1]
+		if config {
+			if key.op!="string"||key.text=="" { fail("expected named config field") }
+			if value.op=="list" { _program(value)? }
+			else if !contains(["string","int","bool","nil"],value.op) { fail("expected literal config field") }
+			push(table.args,key)
+			push(table.args,value)
+		} else if project&&expr.args[1].op=="list" {
+			if key.op!="string"||key.text==""||has(scope.names,"ipairs") { fail("expected named program") }
+			_program(value)?
+			scope.programs[name]=true
+			push(table.args,key)
+			push(table.args,value)
+		} else { _field(scope,table,key,value)? }
+		i+=2
+	}
+	scope.names[name]=false
+	scope.tables[name]=true
+	push(scope.declarations,table)
+}
+
+// Keep the declaration order of the native chunk. Only extend a table
+// before later declarations can introduce new captures.
+fn _extend(r:Reader,scope:Scope,method:bool) -> ! {
+	let table=scope.declarations[len(scope.declarations)-1]
+	let owner=r.tokens[r.at-(method ? 0 : 1)]
+	if table.op!="export_table"||table.text!=owner { fail("unsupported module mutation") }
+	if method {
+		let fn_=syntax.project_table_function(r.tokens,r.lines,r.at-1)?
+		r.at=fn_.next
+		_field(scope,table,syntax.Node {line:fn_.body.line,op:"string",text:fn_.body.text,args:[]},fn_.body)?
+	} else {
+		_need(r,".")?
+		let name=_take(r)?
+		if !syntax._identifier(name) { fail("expected module field") }
+		_need(r,"=")?
+		let parsed=syntax.project_value(r.tokens,r.lines,r.at)?
+		r.at=parsed.next
+		_field(scope,table,syntax.Node {line:parsed.body.line,op:"string",text:name,args:[]},parsed.body)?
+	}
+}
+
+
+fn _body(r:Reader,kind,name:str,period:long,scope:Scope) -> Callback! {
+	_need(r,"(")?
+	let params:[str]=[]
+	let line=r.lines[r.at-(kind=="function" ? 3 : 2)]
+	// Lua binds missing arguments to nil, including all start parameters.
+	// Keep duplicates in order so the last formal shadows earlier slots.
+	if r.tokens[r.at]!=")" {
+		push(params,_take(r)?)
+		while r.tokens[r.at]=="," {
+			if len(params)>=200 { fail("too many project parameters") }
+			r.at++
+			push(params,_take(r)?)
+		}
+	}
+	_need(r,")")?
+	let parsed=syntax.project_parameters(r.tokens,r.lines,r.at,params)?
+	parsed.body.line=line
+	r.at=parsed.next
+	return _bind(r,kind,name,period,scope,parsed.body)?
+}
+
+// addHandler stores the current Lua function by reference. Resolve a
+// file-local name here, before any subsequent declaration can shadow it.
+fn _handler(r:Reader,kind,name:str,period:long,scope:Scope,out:[Callback]) -> Callback! {
+	let target=_take(r)?
+	if target=="function" { return _body(r,kind,name,period,scope)? }
+	if has(scope.names,target)&&!scope.names[target] { fail("expected function") }
+	if !has(scope.names,target) {
+		// Native addHandler retains the function object, even if a later
+		// chunk overwrites the global. Suppress only that object's implicit
+		// on_<event> registration, never an explicit second registration.
+		var at=len(out)
+		while at>0 {
+			at--
+			let c=out[at]
+			if c.kind=="function"&&c.name==target {
+				c.registered=true
+				return Callback {kind,name,file:c.file,period,value:num.zero(),body:c.body,registered:false}
+			}
+		}
+		fail("unknown project handler")
+	}
+	var i=len(scope.declarations)-1
+	while scope.declarations[i].text!=target { i-- }
+	let line=scope.declarations[i].line
+	let args=[syntax.Node {line,op:"var",text:target,args:[]}]
+	if kind!="start" { push(args,syntax.Node {line,op:"project_arg",text:"0",args:[]}) }
+	let call=syntax.Node {line,op:"apply",text:target,args}
+	return _bind(r,kind,name,period,scope,syntax.Node {line,op:"block",text:"",args:[call]})?
+}
+
+fn _bind(r:Reader,kind,name:str,period:long,scope:Scope,body:syntax.Node) -> Callback! {
+	if len(scope.declarations)>0 {
+		// Project callbacks may outlive this invocation. Mutable captures
+		// would escape rollback and cannot be rebuilt from the declaration.
+		_frozen(body,scope)?
+		let file=syntax.Node {line:0,op:"project_file",text:str(len(scope.declarations)),args:scope.declarations[..]}
+		let statements=[file]
+		for child in body.args { push(statements,child) }
+		body.args=statements
+	}
+	let remaining=_remaining(body,65536)?
+	let checked=vm.prepare_project(_copy(body))?
+	return Callback {kind,name,file:r.file,period,value:num.zero(),body,registered:false}
+}
+
+fn _text(r:Reader) -> str! {
+	let word=_take(r)?
+	if len(word)<2||word[0]!=34 { fail("expected string") }
+	return word[1..len(word)-1]
+}
+
+// Consult only already parsed immutable declarations. The last visible
+// binding wins, even if it is a helper or a nonnumeric shadow. Never call
+// a project initializer while validating every() or on_field_threshold().
+fn _signed(r:Reader,scope:Scope) -> long! {
+	let minus=r.tokens[r.at]=="-"
+	if minus { r.at++ }
+	var word=_take(r)?
+	if has(scope.names,word) {
+		let value=_constant(scope,word)?
+		if value.op!="int" { fail("expected constant integer") }
+		word=value.text
+	}
+	if !is_long(word)||long(word)< -2147483647||long(word)>2147483647 { fail("invalid period") }
+	return minus ? -long(word) : long(word)
+}
+
+fn _constant(scope:Scope,name:str) -> syntax.Node! {
+	var i=len(scope.declarations)
+	while i>0 {
+		i--
+		let decl=scope.declarations[i]
+		if decl.text!=name { continue }
+		if decl.op!="constant" { break }
+		return decl.args[0].args[0]
+	}
+	fail("expected an earlier scalar constant")
+}
+
+fn _amount(r:Reader,scope:Scope) -> num.Num! {
+	let offset=r.tokens[r.at]=="-" ? 1 : 0
+	if has(scope.names,r.tokens[r.at+offset]) {
+		let value=_constant(scope,r.tokens[r.at+offset])?
+		if value.op=="project_real" {
+			r.at+=offset+1
+			let amount=num.of_bits(unchecked(u64(long(value.text))))
+			return offset==1 ? num.zero()-amount : amount
+		}
+	}
+	if r.tokens[r.at]!="fx" { return num.of(_signed(r,scope)?) }
+	r.at++
+	_need(r,"(")?
+	let args:[vm.Value]=[]
+	if starts_with(r.tokens[r.at],"\"") { push(args,vm._text(_text(r)?)) }
+	else {
+		push(args,vm._number(_signed(r,scope)?))
+		if r.tokens[r.at]=="," { r.at+=1; push(args,vm._number(_signed(r,scope)?)) }
+	}
+	_need(r,")")?
+	return vm._amount(vm._fx_call("fx.new",args)?)?
+}
+
+struct Default { key:str, value:saved.Value }
+
+// Script.cpp sbRequire resolves only embedded chunks. A direct entry in
+// the game file list is independent of the require cache.
+struct Loader {
+	defaults:[Default]
+	sources:data.Node
+	out:[Callback]
+	imports:[str]
+	active:{str:bool}
+	loaded:{str:syntax.Node}
+	depth:int
+}
+
+fn _literal(r:Reader) -> str! {
+	let token=_take(r)?
+	if token=="-" { return "-"+_take(r)? }
+	return token
+}
+
+fn _result(scope:Scope,file,token:str,line:int) -> syntax.Node! {
+	if has(scope.names,token) {
+		var i=len(scope.declarations)-1
+		while scope.declarations[i].text!=token { i-- }
+		let f=scope.declarations[i]
+		if f.op=="constant" {
+			if f.args[0].args[0].op=="nil" { return syntax.project_constant("result","true",line)? }
+			return f
+		}
+		if f.op=="import" { return f }
+		let path=syntax.Node {line,op:"path",text:file,args:[]}
+		let frame=syntax.Node {line,op:"project_file",text:str(len(scope.declarations)),args:scope.declarations[..]}
+		let slot=syntax.Node {line,op:"slot",text:str(i),args:[]}
+		return syntax.Node {line,op:"import",text:token,args:[path,frame,slot]}
+	}
+	return syntax.project_constant("result",token=="nil" ? "true" : token,line)?
+}
+
+fn _require(r:Reader,l:Loader) -> syntax.Node! {
+	let parens=r.tokens[r.at]=="("
+	if parens { r.at++ }
+	let path=required_files.module_path(_text(r)?)
+	if parens { _need(r,")")? }
+	return _load(path,l)?
+}
+
+fn _load(path:str,l:Loader) -> syntax.Node! {
+	if has(l.loaded,path) { return l.loaded[path] }
+	if contains(path,"\0")||!candidate([path])||_standard_file(path)||starts_with(path,"scripts/view/")||!data.has_name(l.sources,path) { fail("unsupported or missing module") }
+	if has(l.active,path)||l.depth>=32 { fail("cyclic or deep module import") }
+	l.active[path]=true
+	l.depth++
+	push(l.imports,path)
+	let result=_file(path,data.text_in(l.sources,path,""),false,l)?
+	l.depth--
+	remove(l.active,path)
+	l.loaded[path]=result
+	return result
+}
+
+fn _no_self(n:syntax.Node,name:str) -> ! {
+	if n.text==name&&(n.op=="var"||n.op=="assign") { fail("self reference in record initializer") }
+	for child in n.args { _no_self(child,name)? }
+}
+
+// Fold only immutable fields of completed module imports. In Lua, false
+// and nil select the fallback while zero and the empty string do not.
+fn _setting(r:Reader,scope:Scope,name:str,line:int) -> syntax.Node! {
+	let source=_take(r)?
+	_need(r,".")?
+	let key=_take(r)?
+	if !syntax._identifier(key) { fail("expected config key") }
+	let result=syntax.project_constant(name,"nil",line)?
+	var i=len(scope.declarations)
+	while i>0 {
+		i--
+		let decl=scope.declarations[i]
+		if decl.text!=source { continue }
+		if decl.op!="import"||!_library(decl) { fail("expected imported settings") }
+		let fields=_exports(decl).args
+		for j in 0..len(fields)/2 {
+			if fields[2*j].text!=key { continue }
+			let value=fields[2*j+1]
+			if !contains(["string","int","bool","nil"],value.op) { fail("expected scalar config value") }
+			result.args[0].args[0]=_copy(value)
+		}
+		break
+	}
+	if r.tokens[r.at]=="or" {
+		r.at++
+		let fallback=syntax.project_constant(name,_literal(r)?,line)?
+		let selected=result.args[0].args[0]
+		if selected.op=="nil"||selected.op=="bool"&&selected.text=="false" { return fallback }
+	}
+	return result
+}
+
+// Validate the full expression, including dead branches. Fold only
+// earlier scalar bindings and pure arithmetic. No world, RNG or user
+// function can run when a project is inspected by the catalog.
+fn _closed(n:syntax.Node,scope:Scope) -> syntax.Node! {
+	if n.op=="query"&&syntax.core_constant(n.text) {
+		return syntax.Node {line:n.line,op:"int",text:str(twin_core.constant(n.text)?),args:[]}
+	}
+	if n.op=="var" { return _copy(_constant(scope,n.text)?) }
+	if n.op=="int"&&!is_long(n.text) { fail("integer out of range") }
+	if contains(["int","bool","nil","string"],n.op) { return n }
+	if !(syntax._power(n.op)>0&&n.op!=".."||contains(["single","neg","not","invert"],n.op)||
+		(n.op=="call"||n.op=="method")&&starts_with(n.text,"fx.")) { fail("expected pure project arithmetic") }
+	for i in 0..len(n.args) { n.args[i]=_closed(n.args[i],scope)? }
+	return n
+}
+
+fn _expression(r:Reader,scope:Scope,name:str,line:int) -> syntax.Node! {
+	// Preserve the literal fast path, including the minimum signed integer.
+	let at=r.at+(r.tokens[r.at]=="-" ? 1 : 0)
+	let token=r.tokens[at]
+	if token!=""&&(syntax._digit(token[0])||syntax._quoted(token)||contains(["true","false","nil"],token))&&
+		syntax._power(r.tokens[at+1])==0 {
+		return syntax.project_constant(name,_literal(r)?,line)?
+	}
+	let parsed=syntax.project_value(r.tokens,r.lines,r.at)?
+	r.at=parsed.next
+	let expr=_closed(parsed.body,scope)?
+	if scope.scalar==none {
+		scope.scalar=vm.Initializers {hook:vm.prepare_all({},{})?,shadowed:{},aliases:{},file:[],parameters:{}}
+	}
+	let result=syntax.project_constant(name,"nil",line)?
+	if let initial=scope.scalar {
+		let value=vm._initial_scalar(expr,initial)?
+		let literal=result.args[0].args[0]
+		if value.kind==vm.FIXED { literal.op="project_real"; literal.text=str(value.n) }
+		else if value.kind==vm.INTEGER { literal.op="int"; literal.text=str(value.n) }
+		else if value.kind==vm.BOOLEAN { literal.op="bool"; literal.text=value.n==0 ? "false" : "true" }
+		else if value.kind==vm.STRING { literal.op="string"; literal.text=value.text }
+		else if value.kind!=vm.NIL { fail("expected a scalar result") }
+	}
+	return result
+}
+
+// Bind file locals in source order. Simultaneous scalar declarations
+// cannot read siblings. Keep records separate so field captures always
+// see the preceding frame. Module imports use the shared require cache.
+fn _locals(r:Reader,scope:Scope,l:Loader) -> ! {
+	let names:[str]=[]
+	while true {
+		if len(scope.declarations)+len(names)>=200 { fail("too many file locals") }
+		let name=_take(r)?
+		if !syntax.project_name(name)||has(scope.tables,name)||contains(names,name) { fail("invalid project local") }
+		push(names,name)
+		if r.tokens[r.at]=="<" {
+			r.at++
+			_need(r,"const")?
+			_need(r,">")?
+		}
+		if r.tokens[r.at]!="," { break }
+		r.at++
+	}
+	_need(r,"=")?
+	if len(names)==1&&r.tokens[r.at]=="{" {
+		_table(r,scope,names[0],l.depth==0)?
+		// In a constructor Lua has not bound the new local yet. The
+		// module method VM binds the table before creating closures.
+		// Reject any self-reference, including field reads.
+		let fields=scope.declarations[len(scope.declarations)-1].args
+		for field in fields {
+			if field.op=="anonymous" { _no_self(field,names[0])? }
+		}
+		return
+	}
+	var next=true
+	for i in 0..len(names) {
+		let name=names[i]
+		let line=r.lines[r.at-1]
+		if len(names)==1&&has(scope.tables,r.tokens[r.at]) {
+			let constant=_setting(r,scope,name,line)?
+			scope.names[name]=false
+			push(scope.declarations,constant)
+		} else if next&&r.tokens[r.at]=="require" {
+			r.at++
+			let value=_require(r,l)?
+			if _library(value) { scope.tables[name]=true }
+			if _has_rows(value) { scope.programs[name]=true }
+			scope.names[name]=value.op=="import"&&!has(scope.tables,name)
+			push(scope.declarations,syntax.Node {line,op:value.op,text:name,args:value.args})
+			if i+1<len(names)&&r.tokens[r.at]!="," { fail("expected another initializer after require") }
+		} else if len(names)==1 {
+			let constant=_expression(r,scope,name,line)?
+			scope.names[name]=false
+			push(scope.declarations,constant)
+		} else {
+			let literal=next ? (_literal(r)?) : "nil"
+			let value=syntax.project_constant(name,literal,line)?
+			scope.names[name]=false
+			push(scope.declarations,value)
+		}
+		next=r.tokens[r.at]==","
+		if next {
+			if i+1==len(names) { fail("surplus project initializer") }
+			r.at++
+		}
+	}
+}
+
+// A module-level state default runs once before start, never as a
+// per-tick assignment. Admit only the same field on both sides.
+fn _default(r:Reader) -> Default! {
+	_need(r,".")?
+	let key=_take(r)?
+	if !syntax._identifier(key) { fail("expected state field") }
+	for word in ["=","state",".",key,"or"] { _need(r,word)? }
+	let v=syntax._project_scalar(_literal(r)?,r.lines[r.at-1])?
+	if v.op=="int" { return Default {key,value:saved.Whole(long(v.text))} }
+	if v.op=="string" { return Default {key,value:saved.Text(v.text)} }
+	if v.op=="bool" { return Default {key,value:saved.Flag(v.text=="true")} }
+	fail("expected scalar state default")
+}
+
+fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
+	let out=l.out
+	let lines:[int]=[]
+	let tokens=lua_tokens.located(source,true,lines)?
+	let r=Reader {file,tokens,lines,at:0}
+	let before=len(out)
+	let scope=Scope {declarations:[],names:{},tables:{},programs:{},scalar:none}
+	let periods:{str:long}={}
+	while tokens[r.at]!="" {
+		let mode=_take(r)?
+		if mode==";" { continue }
+		if standard&&mode!="local" {
+			if mode=="std" {
+				for word in [".","period","."] { _need(r,word)? }
+				let key=_take(r)?
+				if !_owns(file,key) { fail("unexpected standard period") }
+				_need(r,"=")?
+				// ScriptEngine stores a nonnegative Lua integer as uint32_t.
+				var word=_literal(r)?
+				if has(scope.names,word) {
+					let value=_constant(scope,word)?
+					if value.op!="int" { fail("expected constant period") }
+					word=value.text
+				}
+				if !is_long(word) { fail("invalid period") }
+				periods[key]=max(long(0),long(word))&4294967295
+			} else {
+				if mode!="function" { fail("expected standard rule override") }
+				_need(r,"std")?
+				_need(r,".")?
+				let name=_take(r)?
+				if !_owns(file,name) { fail("unexpected standard rule override") }
+				push(out,_body(r,"standard",name,1,scope)?)
+			}
+			continue
+		}
+		if mode=="state"&&l.depth==0 {
+			push(l.defaults,_default(r)?)
+			continue
+		}
+		if mode=="require" {
+			let ignored=_require(r,l)?
+			continue
+		}
+		if mode=="return"&&l.depth>0 {
+			let line=lines[r.at-1]
+			var token="nil"
+			if tokens[r.at]=="{" {
+				token="@export"
+				_table(r,scope,token,false)?
+			} else if tokens[r.at]!=""&&tokens[r.at]!=";" { token=_literal(r)? }
+			if tokens[r.at]==";" { r.at++ }
+			if tokens[r.at]!="" { fail("unsupported module return") }
+			return _result(scope,file,token,line)?
+		}
+		if l.depth>0&&(has(scope.tables,mode)||mode=="function"&&has(scope.tables,tokens[r.at])) {
+			_extend(r,scope,mode=="function")?
+			continue
+		}
+		if mode=="local" {
+			if len(scope.declarations)>=200 { fail("too many file locals") }
+			if tokens[r.at]!="function" {
+				_locals(r,scope,l)?
+				continue
+			}
+			let helper=syntax.project_helper(tokens,lines,r.at)?
+			r.at=helper.next
+			if has(scope.tables,helper.body.text) { fail("module shadowed by helper") }
+			scope.names[helper.body.text]=true
+			_frozen(helper.body,scope)?
+			push(scope.declarations,helper.body)
+			continue
+		}
+		if mode=="function" {
+			let fn_=_take(r)?
+			if has(scope.names,fn_) { fail("cannot reassign file helper") }
+			if !syntax.project_name(fn_) {
+				fail("unsupported project function")
+			}
+			push(out,_body(r,"function",fn_,0,scope)?)
+			continue
+		}
+		_need(r,"(")?
+		var kind=mode
+		var event=""
+		var value=num.zero()
+		if mode=="on" {
+			let word=_take(r)?
+			if len(word)<3||word[0]!=34 { fail("expected event name") }
+			event=word[1..len(word)-1]
+			if event=="start"||event=="tick" { kind=event }
+			else if rules._named(event)>=0||rules.event_type(event)>=0 { kind="event" }
+			else { fail("unsupported event") }
+		} else if mode=="every" {
+			value=_amount(r,scope)?
+			if value<=num.zero() { fail("every: seconds must be positive") }
+		} else if mode=="on_area" {
+			event=_text(r)?
+			_need(r,",")?
+			kind=_text(r)?
+			if kind!="enter"&&kind!="leave" { fail("invalid area direction") }
+		} else if mode=="on_field_threshold" {
+			kind="rise"
+			event=_text(r)?
+			_need(r,",")?
+			value=_amount(r,scope)?
+		} else { fail("unsupported registration") }
+		_need(r,",")?
+		let cb=_handler(r,kind,event,1,scope,out)?
+		cb.value=value
+		if mode=="on_field_threshold"&&tokens[r.at]=="," {
+			r.at++
+			cb.kind=_text(r)?
+			if cb.kind!="rise"&&cb.kind!="fall" { fail("invalid threshold direction") }
+		}
+		push(out,cb)
+		_need(r,")")?
+	}
+	if standard {
+		var found=false
+		for i in before..len(out) {
+			if out[i].file!=file { continue }
+			out[i].period=get(periods,out[i].name,long(1))
+			found=true
+		}
+		if !found { fail("no callbacks") }
+	}
+	return syntax.project_constant("result","true",0)?
+}
+
+// Resolve handler imports only after all root chunks have registered.
+// A cached result may come from a later chunk. A first load at runtime
+// cannot install handlers or replace globals once ScriptEngine locks them.
+struct Plan { defaults:[Default], callbacks:[Callback], modules:{str:syntax.Node} }
+
+fn _link(n:syntax.Node,l:Loader,modules:{str:syntax.Node},todo:[syntax.Node],tables:{str:bool},parent:str,first:bool) -> ! {
+	if n.op=="project_require" {
+		if !has(modules,n.text) {
+			let before=len(l.out)
+			let value=_load(required_files.module_path(n.text),l)?
+			if _has_rows(value) { fail("import configuration before registering callbacks") }
+			if len(l.out)!=before { fail("registration in delayed module") }
+			let remaining=_remaining(value,65536)?
+			let module_=_copy(value)
+			vm._check(module_,[],0,"")?
+			modules[n.text]=module_
+			push(todo,module_)
+		}
+		if _library(modules[n.text])&&parent!="local"&&parent!="const"&&parent!="block"&&parent!="cleanup"&&
+			parent!="=="&&parent!="~="&&!(parent=="index"&&first) { fail("mutable module reference") }
+	}
+	if (n.op=="local"||n.op=="const")&&len(n.args)==1&&n.args[0].op=="project_require" {
+		let child=n.args[0]
+		_link(child,l,modules,todo,tables,n.op,true)?
+		if _library(modules[child.text]) { tables[n.text]=true }
+		return
+	}
+	for i in 0..len(n.args) { _link(n.args[i],l,modules,todo,tables,n.op,i==0)? }
+}
+
+fn _resolve(l:Loader,standard:bool) -> Plan! {
+	let modules:{str:syntax.Node}={}
+	let todo:[syntax.Node]=[]
+	for c in l.out { push(todo,c.body) }
+	var at=0
+	while at<len(todo) {
+		let body=todo[at]
+		at++
+		let tables:{str:bool}={}
+		_link(body,l,modules,todo,tables,"",false)?
+		if len(tables)>0 { _reads(body,tables,false)? }
+		if standard&&_direct(body) { fail("custom trigger dispatch requires Lua") }
+	}
+	return Plan {defaults:l.defaults,callbacks:l.out,modules}
+}
+
+fn read(names:[str],sources:data.Node) -> Plan! = read_with_imports(names,sources,[])?
+
+fn read_with_imports(names:[str],sources:data.Node,imports:[str]) -> Plan! {
+	if !candidate(names) { fail("unsupported script path") }
+	let out:[Callback]=[]
+	let l=Loader {defaults:[],sources,out,imports,active:{},loaded:{},depth:0}
+	// Standard chunks run once in engine order, before the game scripts.
+	for name in [COMMANDS,STANDARD,VICTORY,WAVES] {
+		if contains(names,name) {
+			if !data.has_name(sources,name) { fail("missing standard script") }
+			let ignored=_file(name,data.text_in(sources,name,""),true,l)?
+		}
+	}
+	for name in names {
+		if _standard_file(name) { continue }
+		if !data.has_name(sources,name) { fail("missing script") }
+		let ignored=_file(name,data.text_in(sources,name,""),false,l)?
+	}
+	if len(out)==0 { fail("no callbacks") }
+	return _resolve(l,contains(names,STANDARD))?
+}
+
+fn _invoke(h:vm.Hook,g:game.Game) -> bool {
+	project_log.attach(h,g)
+	let s=rules._of(g)
+	let b=rules.allowance(g,s)
+	let before=h.errors
+	let result=vm.invoke_limited(h,g,b)
+	if h.errors!=before&&b.remaining<0 { h.last=project_guards.exhausted(s) }
+	project_log.detach(h)
+	return result
+}
+
+// ScriptEngine stores a failed global by name and a failed event by its
+// registration index. Both are part of the match checksum and rollback.
+fn _named(handler:vm.Hook,g:game.Game,name:str,c:rules.Call) -> bool {
+	let h=len(handler.project_args)==0 ? handler : vm.nested_project(handler)
+	let s=rules._of(g)
+	if rules.has_value(s.unknown,name)||rules.allowance(g,s).remaining<0 { return false }
+	let before=h.errors
+	project_state.prepare_args(h)
+	if let arg=project_calls.argument(h,g,c) {
+		h.project_args=[arg]
+		let result=_invoke(h,g)
+		if before==h.errors { return result }
+	} else why { h.last=why }
+	project_guards.disable(g,name,h.last)
+	return false
+}
+
+fn _action(h:vm.Hook,g:game.Game,name:str,c:rules.Call) { _named(h,g,name,c) }
+
+fn _event(h:vm.Hook,g:game.Game,e:rules.Event,index:int) {
+	if rules.allowance(g,rules._of(g)).remaining<0 { return }
+	let before=h.errors
+	project_state.prepare_args(h)
+	if e.name=="tick"||e.name=="every" { h.project_args=[vm._number(g.tick)] }
+	else if e.name!="start" { h.project_args=[project_events.argument(h,g,e,rules._named(e.name)>=0)] }
+	_invoke(h,g)
+	if h.errors!=before {
+		let s=rules._of(g)
+		s.disabled[index]=1
+		// kEvNames[EvSim] is "event". The payload retains the simulation name.
+		let label=s.handlers[index].when==rules.When.Any ? "event" : e.name
+		let where=h.module_id+":"+str(h.bodies["tick"].line)
+		rules.mistake(g,h.last+" ["+label+" handler "+where+" disabled]")
+	}
+}
+
+fn _missing_standard(g:game.Game,args:[long]) {}
+
+fn _standard(h:vm.Hook,g:game.Game,args:[long]) {
+	let before=h.errors
+	h.project_args=[vm._number(g.tick)]
+	for arg in args { push(h.project_args,vm._number(arg)) }
+	// Native callStd runs outside the user instruction counter.
+	project_log.attach(h,g)
+	vm.invoke(h,g,"tick","",none)
+	project_log.detach(h)
+	// ScriptEngine::callStd retries the rule but reports only its first error.
+	if before==0&&h.errors!=0 { rules.mistake(g,"standard library: "+h.last) }
+}
+
+fn _listen(s:rules.Scripts,h:vm.Hook,name:str) {
+	let index=len(s.handlers)
+	rules.on(s,name,(g,e)=>_event(h,g,e,index))
+}
+
+fn _add(s:rules.Scripts,c:Callback,h:vm.Hook) {
+	let index=len(s.handlers)
+	let handle:fn(game.Game,rules.Event)=(g,e)=>_event(h,g,e,index)
+	if c.kind=="function" {
+		let name=c.name
+		project_guards.register(s,name,h)
+		rules.action(s,name,(g,call)=>_action(h,g,name,call))
+		rules.condition(s,name,(g,call)=>_named(h,g,name,call))
+	} else if c.kind=="standard" {
+		rules.instead(s,_slot(c.name),c.period,(g,args)=>_standard(h,g,args))
+	} else if c.kind=="every" { rules.every(s,c.value,handle) }
+	else if c.kind=="enter" { rules.on_enter(s,c.name,handle) }
+	else if c.kind=="leave" { rules.on_leave(s,c.name,handle) }
+	else if c.kind=="rise"||c.kind=="fall" { rules.on_field_threshold(s,c.name,c.value,c.kind=="fall",handle) }
+	else { rules.on(s,c.name,handle) }
+}
+
+fn install(s:rules.Scripts,plan:Plan) {
+	for d in plan.defaults {
+		if !saved.flag(s.state,d.key) { saved.put(s.state,d.key,d.value) }
+	}
+	let globals:{str:vm.Hook}={}
+	let session=project_state.session()
+	session.modules=plan.modules
+	for c in plan.callbacks {
+		if let h=vm.prepare_project(_copy(c.body)) {
+			h.session=session
+			h.module_id=len(c.file)>59 ? "..."+c.file[len(c.file)-56..] : c.file
+			_add(s,c,h)
+			if c.kind=="function" {
+				if c.registered { if has(globals,c.name) { remove(globals,c.name) } }
+				else { globals[c.name]=h }
+			}
+		} else why { rules.wrong(s,0,why) }
+	}
+	// A commands.lua override always owns both slots. A missing function
+	// is diagnosed at load and never falls back to the built-in command.
+	if any(plan.callbacks,c=>c.file==COMMANDS) {
+		for name in ["auto_build","sell"] {
+			if !has(s.own,_slot(name)) {
+				rules.wrong(s,0,"standard library: std."+name+" is missing")
+				rules.instead(s,_slot(name),0,_missing_standard)
+			}
+		}
+	}
+	// The native host looks these up after executing all top-level
+	// registrations, in event order, using the last definition of each.
+	let names=["start","tick"]
+	for row in rules._first_names() { push(names,row.name) }
+	for name in names {
+		let key="on_"+name
+		if has(globals,key) { _listen(s,globals[key],name) }
+	}
+}

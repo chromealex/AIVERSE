@@ -1,0 +1,137 @@
+use game/archive as ar
+use game/core_access as decl
+use game/digest
+use game/game
+use game/sides
+use game/game_core as core
+use game/game_state as state
+use game/match_run as run
+use game/match_setup as setup
+use game/pools
+use game/system_access as access
+
+fn _match() -> setup.Played! {
+	let rules = @"{""types"":{""hero"":{""health"":{""max"":100}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	let map_ = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""hero"",""owner"":1,""pos"":[3,3]},{""type"":""hero"",""owner"":2,""pos"":[9,9]}]}"
+	return setup.begin(setup.Wish {rules,map_,seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline})?
+}
+
+test "core access script timers and encounters follow hook reach" {
+	let a = decl.declared("scripts")?
+	assert access.may_write(a,"ScriptTimers")&&access.may_write_world(a,"ScriptAreaMembership")
+	assert access.may_write_world(a,"EncounterCasts")&&access.may_read(a,"MapRegion")&&!access.may_write(a,"MapRegion")
+	let flush = decl.declared("scripts.flush")?
+	assert !access.may_write(flush,"ScriptTimers")&&!access.may_write_world(flush,"EncounterStore")
+	assert access.may_read(flush,"MapZone")&&contains(flush.world_reads,"MapZoneIndex")
+	let cmd = decl.declared("commands")?
+	assert access.may_write(cmd,"ScriptCooldowns")&&access.may_write(cmd,"SidePrompt")
+	assert access.may_write_world(cmd,"PromptStore")&&access.may_write_world(cmd,"TriggerState")
+	assert access.may_write(cmd,"MapRegion")&&access.may_write(cmd,"vehicles::VehicleDrive")
+	assert access.may_write_world(cmd,"NativeStore")&&cmd.structural&&cmd.ordered
+	if let _ = decl.declared("typo") { assert false }
+	else why { assert why=="GameCore system without an access declaration: typo" }
+}
+
+test "sample audit covers neutral economy, possession and loss of production" {
+	assert access.may_write_world(decl.declared("production")?,"NeutralSide")
+	assert access.may_write(decl.declared("death")?,"Production")
+	assert access.may_write_world(decl.declared("commands")?,"NeutralSideOf<SidePossessed>")
+}
+
+test "core access partial component input leaves no incomplete entity row" {
+	let m = _match()?
+	let a = ar.writer()
+	ar.count(a,2,1)
+	ar.entity(a,m.placed[0])
+	ar.half(a,11)
+	ar.entity(a,m.placed[1])
+	let read = ar.reader(a.data)
+	state.io_by_index(m.g,read,i=>_field(read,i))
+	assert !read.ok
+	assert pools.has(m.g.mode_point_stats,m.placed[0])
+	assert !pools.has(m.g.mode_point_stats,m.placed[1])
+}
+
+fn _field(a:ar.Archive,i:int) { ar.half(a,i) }
+
+test "core access slot bounds and generation changes keep read queries safe" {
+	let m = _match()?
+	let hero = m.placed[0]
+	let scratch = core.new_core_scratch()
+	core.note_gatherer(scratch,hero)
+	core.note_gatherer(scratch,hero)
+	assert pools.get(scratch.gather_count,hero)==2
+	let other = pools.Entity { index:hero.index,gen:hero.gen+1 }
+	core.note_gatherer(scratch,other)
+	assert !pools.has(scratch.gather_count,hero)&&pools.get(scratch.gather_count,other)==1
+	assert core.current_weapon_damage(m.g,hero,-1)==none
+	assert core.current_weapon_damage(m.g,hero,0)==none
+	assert core.current_weapon_damage(m.g,other,0)==none
+}
+
+// Fingerprint from the 45 native declarations in GameCoreAccess.cpp,
+// expanding Native.cpp and Prompts.cpp then sorting each access set.
+test "core access all built-in dependency sets agree with the native table" {
+	let h = digest.new_hasher()
+	let names = ["gameplayClock","economy","fields","production","construction","settlers",
+		"lanes","garrison","waves","neutrals","dungeon","orders",
+		"mech","abilities","effects","originals","fidelity","targeting",
+		"fieldops","weapon.cadence","movement","transit","weapons","projectiles",
+		"encounters","commerce","raid","progression","environmentDamage","environment",
+		"death","capture","creep","gridfields","vision","environment3",
+		"modes","victory","triggers","scripts.flush","scripts","matchstats",
+		"traffic","commands","outcome"]
+	for name in names {
+		let a = decl.declared(name)?
+		assert a.name==name&&a.ordered&&a.stage==""
+		digest.text(h,name)
+		digest.narrow(h,a.structural ? 1 : 0)
+		for group in [a.reads,a.writes,a.world_reads,a.world_writes] {
+			sort(group)
+			digest.narrow(h,len(group))
+			for id in group { digest.text(h,id) }
+		}
+	}
+	assert digest.value_of(h)==1241680675199975431
+}
+
+test "core access declarations stay with installed systems and leave project labels independent" {
+	let m = _match()?
+	let r = m.run
+	let h = run.checksum(r)
+	let waves = access.waves(map(r.systems,s=>s.access))
+	assert len(waves)==len(r.systems)
+	for system in r.systems {
+		if let a = system.access {
+			assert a.name==system.name&&access.same_dependencies(a,decl.declared(system.name)?)
+		} else { assert false }
+	}
+	if let a = r.command_access {
+		assert access.may_write_world(a,"NativeStore")
+		access.write_world(a,["TestHost"])
+		assert !access.may_write_world(decl.declared("commands")?,"TestHost")
+	} else { assert false }
+	assert run.checksum(r)==h
+	run.add(r,"vision",false,_=>_noop())
+	assert r.systems[len(r.systems)-1].access==none
+}
+
+fn _noop() {}
+
+test "core access read-only roads and per-side vision keep neutral separate" {
+	let empty = game.new_game()
+	assert state.settler_roads2(empty).roads_dirty&&empty.settler_roads==none
+	state.settler_roads(empty).roads_dirty = false
+	assert !state.settler_roads2(empty).roads_dirty
+	let m = _match()?
+	let g = m.g
+	assert state.scatter_sides_cells(g,[[2],[0],[1]])
+	assert !state.scatter_sides_cells(g,[[1],[0]])
+	assert sides.maybe(g,g.side_vision,0)==none&&sides.maybe(g,g.side_vision,3)==none
+	let rows = state.gather_sides(g,x=>x.cells)
+	assert len(rows)==3&&rows[0][0]==2&&rows[1][0]==0&&rows[2][0]==1
+	rows[0][0] = 0
+	assert sides.of(g,g.side_vision,0).cells[0]==2
+	assert state.scatter_sides_cells(g,[])
+	assert sides.sides_of(g,g.side_vision)==0&&len(g.side_vision.owner)==0
+}

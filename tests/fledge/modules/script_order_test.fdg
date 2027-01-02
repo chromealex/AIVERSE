@@ -1,0 +1,62 @@
+use game/command
+use game/num
+use game/pools
+use game/script_order as order
+use game/vec
+
+test "script order mirrors NativeLua pushCommand including unsigned tick and signed entity bits" {
+    let c = command.new_command()
+    c.type_ = 40000
+    c.player = 254
+    c.param = -4294967297
+    c.flags = 5
+    c.tick = 4294967295
+    c.seq = 2147483648
+    c.target_ = pools.Entity {index:9,gen:4294967295}
+    c.point = vec.V3 {x:num.ratio(-3,2),y:num.from_steps(1),z:num.of(8)}
+    c.units = [pools.Entity {index:3,gen:2},pools.nobody(),pools.Entity {index:17,gen:4294967295}]
+    c.args_ = [-2,8589934593]
+    let words = order.words(c)
+    let expected:[long] = [40000,254,-4294967297,5,4294967295,2147483648,-4294967287,
+                          -98304,1,524288,3,2,8589934595,4294967295,-4294967279,-2,8589934593]
+    assert len(words)==len(expected)
+    for i in 0..len(expected) { assert words[i]==expected[i] }
+    c.args_[0] = 77
+    c.units[0] = pools.nobody()
+    assert words[12]==8589934595&&words[15]== -2
+    words[13] = 5
+    words[16] = 8
+    assert c.units[1]==pools.nobody()&&c.args_[1]==8589934593
+}
+
+test "script order empty selections and arguments have independent counts" {
+    let c = command.new_command()
+    let empty = order.words(c)
+    assert len(empty)==12&&empty[6]==4294967295&&empty[10]==0&&empty[11]==0
+    c.args_ = [-77]
+    let args = order.words(c)
+    assert len(args)==13&&args[10]==0&&args[11]==1&&args[12]== -77
+    c.args_ = []
+    c.units = [pools.nobody()]
+    let units = order.words(c)
+    assert len(units)==13&&units[10]==1&&units[11]==0&&units[12]==4294967295
+}
+
+test "script order requires only the hosts requested in the hook mask" {
+    assert order.TICK==1&&order.DIRECT==2&&order.SCRIPTED==4&&order.FILTER==8
+    for filter_ in [false,true] {
+        for host in [false,true] {
+            for mask in 1..16 {
+                let allowed = (filter_||(mask&8)==0)&&(host||(mask&4)==0)
+                if let _ = order.validate(mask,filter_,host) { assert allowed } else why {
+                    assert !allowed
+                    if !filter_&&(mask&8)!=0 { assert starts_with(why,"filter_command:") }
+                    else { assert why=="missing script host" }
+                }
+            }
+        }
+    }
+    for mask in [-1,0,16,17,31] {
+        if let _ = order.validate(mask,true,true) { assert false } else why { assert why=="invalid script hook mask" }
+    }
+}

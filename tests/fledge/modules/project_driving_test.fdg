@@ -1,0 +1,46 @@
+use game/headless_cli as cli
+use game/num
+use match_bytes as bytes
+
+// Short countdown variant of tests/tests_driving.inc raceMap.
+const MAP=@"{""size"":[40,24],""players"":[{""name"":""A"",""team"":1},{""name"":""B"",""team"":2,""bot"":true}],""entities"":[{""type"":""guy"",""owner"":1,""pos"":[5.5,11.5]},{""type"":""sedan"",""owner"":1,""pos"":[7.5,10.5]},{""type"":""sedan"",""owner"":2,""pos"":[8.5,8.5]}],""race"":{""laps"":1,""checkpoints"":[{""x"":20,""z"":6,""yaw"":0.25,""width"":5},{""x"":32,""z"":12,""yaw"":0,""width"":5},{""x"":20,""z"":18,""yaw"":-0.25,""width"":5},{""x"":8,""z"":12,""yaw"":0.5,""width"":5}],""grid"":[{""x"":7.5,""z"":10.5,""yaw"":0.5},{""x"":8.5,""z"":8.5,""yaw"":0.5}],""line"":[[8,6],[32,6],[32,18],[8,18]]}}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""victory"":""noUnits"",""resources"":{""gold"":{""start"":0}},""directControl"":{""heroes"":[""guy""],""autoFire"":false},""driving"":{""metersPerCell"":4,""vehicles"":{""sedan"":{""length"":1.1,""width"":0.5,""wheeled"":{""massMilli"":1200000}}}},""race"":{""countdownTicks"":5,""finishGraceTicks"":400,""vehicles"":{""botMaxSpeedMilli"":22000,""botCornerAccelMilli"":6000}},""types"":{""guy"":{""health"":{""max"":100},""move"":{""speed"":4,""radius"":0.3},""sight"":10},""sedan"":{""health"":{""max"":400},""move"":{""speed"":0,""radius"":0.5},""sight"":2}}}"
+const SOURCE=@"on('start',function()
+  assert(driving.car_of(0)==nil and driving.car_of(257)==nil)
+  assert(not driving.is_vehicle(-1) and driving.driver(false)==nil and driving.speed(nil)==fx(0))
+  local driving={speed=function() return 'local' end}
+  game.log(driving.speed())
+end)
+on('tick',function(t)
+  if t==1 or t==18 then
+    for _,e in ipairs(game.units()) do
+      game.log(game.type_of(e),tostring(driving.is_vehicle(e)),tostring(driving.speed(e)>fx(0)),game.type_of(driving.driver(e)))
+    end
+    local car=driving.car_of(1)
+    local hero=driving.driver(car)
+    game.log(t,game.type_of(car),game.type_of(hero),tostring(driving.is_vehicle(car)),tostring(driving.is_vehicle(hero)),tostring(driving.speed(car)>fx(0)))
+  end
+end)"
+const BAD=@"on('start',function() driving.car_of('1') end)"
+
+fn _run(source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(source)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "driving identifies the occupied car and observes acceleration after countdown" {
+	let out=_run(SOURCE)?
+	for line in ["[script t=0] local","1 sedan guy true false false","18 sedan guy true false true","sedan true true nil"] {
+		if !contains(out,line) { fail(out[..min(len(out),750)]) }
+	}
+	assert contains(out,num.FLOAT ? "27b413e9b433756e" : "e252906016583ea5")
+}
+
+test "driving rejects a string player and disables the faulty handler" {
+	let out=_run(BAD)?
+	assert contains(out,"scripts/custom.lua:1: player: integer expected")
+	assert contains(out,num.FLOAT ? "a0308347ff7b0e2f" : "897c7b4fdec8fe50")
+}

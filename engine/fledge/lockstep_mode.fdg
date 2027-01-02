@@ -1,0 +1,15 @@
+// engine/net/LockstepMode.h. Applies only to input replication.
+if feature("float") {
+	const SUPPORTED = false
+} else {
+	const SUPPORTED = true
+}
+
+fn refusal(deterministic:bool) -> str {
+	if deterministic { return "" }
+	return "lockstep needs the deterministic numeric mode (NEMI_NUMERIC_MODE=deterministic, game.json simulation.numericMode \"deterministic\"); this build is float"
+}
+
+fn require(deterministic:bool) -> ! {
+	if !deterministic { fail(refusal(deterministic)) }
+}

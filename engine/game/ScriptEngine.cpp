@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <iterator>
 #include "Internal.h"
-#include "StdLua.h"
+#include "engine/game/fledge/MatchSession.h"
 #include "StdRules.h"
 #include "UserScriptEvidence.h"
 #include <stdexcept>
@@ -47,7 +47,13 @@ int evFromSim(uint16_t t) {
 }
 
 struct Handler { Ev ev = EvStart; int ref = LUA_NOREF; uint32_t period = 0; int area = -1; std::string where; uint16_t simType = 0; };
-struct PendingEffect { std::string fn; const Json* args = nullptr; EffectCtx ctx; std::vector<Entity> targets; };
+struct PendingEffect {
+    std::string fn;
+    const Json* args = nullptr; // Lua uses the rules' own argument object
+    EffectCtx ctx;
+    std::vector<Entity> targets;
+    std::string json = {}; // direct handlers own a copy, never a pointer into a borrowed match
+};
 
 void setInt(lua_State* L, const char* k, int64_t v) { lua_pushinteger(L, v); lua_setfield(L, -2, k); }
 void setStr(lua_State* L, const char* k, const std::string& v) { lua_pushlstring(L, v.data(), v.size()); lua_setfield(L, -2, k); }
@@ -59,6 +65,7 @@ struct ScriptEngine::Impl {
     ScriptEngine& self;
     GameCore& m;
     Vm vm;
+    HostRules direct;
     std::vector<Handler> handlers;
     uint32_t evMask = 0;
     uint64_t epochCounter = 0, lastEpoch = 0;
@@ -76,16 +83,12 @@ struct ScriptEngine::Impl {
     int stdRefs[size_t(StdFn::Count)];
     uint32_t stdPeriod[size_t(StdFn::Count)] = {};   // std.period.<name>: call when tick % period == 0 (0: never)
     bool stdFailed[size_t(StdFn::Count)] = {};
-    bool stdNative[size_t(StdFn::Count)] = {};       // no script of the game: StdRules.cpp
+    bool stdNative[size_t(StdFn::Count)] = {};       // the project does not override this rule
 
     Impl(ScriptEngine& s, GameCore& mod) : self(s), m(mod) { for (int& r : stdRefs) r = LUA_NOREF; }
 
     void logLine(bool error, const std::string& text) {
-        ScriptLogEntry e{error, vm.sim ? vm.sim->tick() : 0, text};
-        if (error) ++self.errors_;
-        if (self.log_.size() > 500) self.log_.erase(self.log_.begin());
-        self.log_.push_back(e);
-        if (self.onLog) self.onLog(e);
+        self.fledgeLog(error, vm.sim ? vm.sim->tick() : 0, text);
     }
     ScriptStore& store(Simulation& sim) { return *sim.world().resource<ScriptStore>(); }
 
@@ -503,6 +506,15 @@ int addHandler(lua_State* L, Vm& vm, Ev ev, int fnIdx, uint32_t period, int area
     }
     return fail(vm, std::string("on: unknown event '") + name + "' (docs/scripting.md § Events)");
 }
+// Keep the direct Lua entry available independently of the scheduled system.
+int lStandardTriggers(lua_State* L, Vm& vm) {
+    int64_t tick;
+    if (!argInt(L, vm, 1, tick, "std.triggers")) return -1;
+    try { callMatch(*vm.sim, MatchCall::TriggerRules, MatchArgs().add(tick)); }
+    catch (const std::exception& e) { return fail(vm, e.what()); }
+    return 0;
+}
+
 // every(seconds, function(tick) ... end)
 [[maybe_unused]] int lEvery(lua_State* L, Vm& vm) {
     Real s;
@@ -572,6 +584,17 @@ int lStrictNewIndex(lua_State* L, Vm& vm) {
 ScriptEngine::ScriptEngine(GameCore& module) : impl_(std::make_unique<Impl>(*this, module)) {}
 ScriptEngine::~ScriptEngine() = default;
 
+bool ScriptEngine::hasSimulationVm() const { return impl_->vm.L != nullptr; }
+const std::string& ScriptEngine::fledgeRules() const { return impl_->direct.token; }
+
+void ScriptEngine::fledgeLog(bool wrong, uint32_t tick, const std::string& text) {
+    ScriptLogEntry entry{wrong, tick, text};
+    if (wrong) ++errors_;
+    if (log_.size() > 500) log_.erase(log_.begin());
+    log_.push_back(entry);
+    if (onLog) onLog(entry);
+}
+
 void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
     Impl& im = *impl_;
     if constexpr (!kUserScriptDispatch) {
@@ -590,10 +613,6 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
     vm.module = &im.m;
     vm.sim = &sim; vm.spatialOk = false;
     ScriptStore& st = sim.world().setResource<ScriptStore>();
-    if (!vm.open(Mode::Sim, size_t(256) << 20)) { im.logLine(true, "cannot create the Lua state"); return; }
-    lua_State* L = vm.L;
-    if constexpr (kUserScriptDispatch)
-        for (auto& [path, text] : rules["$scriptSources"].members()) vm.sources[path] = text.str();
     vm.budget = std::max<int64_t>(10000, rules.getInt("scriptBudget", 1000000));
     im.cmdBudget = std::max<int64_t>(1000, rules.getInt("commandBudget", 200000));
     if constexpr (kUserScriptDispatch) {
@@ -603,11 +622,79 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
         for (auto& e : errs) im.logLine(true, "rules " + e);
     }
 
+    im.direct = hostRules(rules, map);
+    const bool direct = !im.direct.token.empty();
+    const auto files = scriptFiles(rules, map);
+    const auto& sources = rules["$scriptSources"].members();
+    // Keep the original scheduler component layout even for view-only sources.
+    if (direct || !files.empty() || (kUserScriptDispatch && !sources.empty())) {
+        st.scheduleSeat = sim.playerEntity(1);
+        if (st.scheduleSeat.valid()) {
+            sim.world().add<ScriptTimers>(st.scheduleSeat);
+            sim.world().add<ScriptAreaMembership>(st.scheduleSeat);
+        } else {
+            sim.world().setResource<ScriptTimers>();
+            sim.world().setResource<ScriptAreaMembership>();
+        }
+    }
+
+    static const char* const kStdModules[] = {"victory", "waves", "triggers", "commands", "commands"};
+    // A view file (or its dependencies) is not a simulation entry. Standard
+    // replacements, however, are selected by embedded path even without a listing.
+    bool needsVm = kUserScriptDispatch && std::any_of(files.begin(), files.end(),
+        [](const std::string& path) { return path.rfind("scripts/std/", 0) != 0; });
+    for (size_t k = 0; k < size_t(StdFn::Count); ++k) {
+        const bool overridden = kUserScriptDispatch && !sources.empty() &&
+            rules["$scriptSources"].has(std::string("scripts/std/") + kStdModules[k] + ".lua");
+        im.stdNative[k] = !overridden;
+        needsVm |= overridden;
+    }
+    // A native factory can provide a global handler without a source file.
+    const auto libraries = nativeLuaLibraries(rules, im.m.nativeDefinitions());
+    if (direct) {
+        if (needsVm) throw std::runtime_error("cannot mix fledgeRules with simulation script overrides");
+        userScripts_ = true;
+        st.state = std::move(im.direct.initial);
+    } else if ((needsVm || !libraries.empty()) && !loadSimulationVm(rules, files, libraries)) return;
+
+    // references from data
+    const Rules& r = im.m.rules();
+    for (auto& list : r.payloads)
+        for (auto& e : list)
+            if (e.kind == EffectKind::Script && !hasFunction(e.scriptFn)) im.logLine(true, "effect 'script': function '" + e.scriptFn + "' is not defined");
+    for (auto& d : im.m.triggers().defs) {
+        for (auto& c : d.conditions)
+            if (c.kind == TrigCondition::Script && !hasFunction(c.name)) im.logLine(true, "trigger '" + d.id + "': script function '" + c.name + "' is not defined");
+        for (auto& a : d.actions)
+            if (a.kind == TrigAction::Script && !hasFunction(a.name)) im.logLine(true, "trigger '" + d.id + "': script function '" + a.name + "' is not defined");
+    }
+    st.userScripts = userScripts_;
+    st.disabled.assign(direct ? im.direct.handlers : im.handlers.size(), 0);
+    if (userScripts_) scriptPart<ScriptAreaMembership>(sim.world(), st).inside.resize(st.disabled.size());
+    if (hasSimulationVm()) {
+        im.stateDirty = true;
+        im.flushState(sim);
+        im.flushData(sim);
+    } else if (!direct) {
+        // script::serialize of an empty table (tag and zero uint64 count).
+        st.state.assign(9, char(0));
+        st.state[0] = '{';
+    }
+    st.serial = im.lastEpoch = ++im.epochCounter;
+}
+
+bool ScriptEngine::loadSimulationVm(const Json& rules, const std::vector<std::string>& files, const std::vector<NativeLuaLibrary>& libraries) {
+    Impl& im = *impl_;
+    Vm& vm = im.vm;
+    if (!vm.open(Mode::Sim, size_t(256) << 20)) { im.logLine(true, "cannot create the Lua state"); return false; }
+    lua_State* L = vm.L;
+    if constexpr (kUserScriptDispatch)
+        for (auto& [path, text] : rules["$scriptSources"].members()) vm.sources[path] = text.str();
     vm.pushData = [&im](Entity e) { im.pushData(*im.vm.sim, e); };
     vm.dataHas = [&im](Entity e, const char* k) { return im.dataHas(*im.vm.sim, e, k); };
     openGameApi(vm);
     openStdApi(vm);
-    openNativeLua(L, rules, im.m.nativeDefinitions());   // Lua functions of the game's C++ modules (Native.h)
+    for (auto open : libraries) open(L);
     lua_newtable(L);
     lua_newtable(L);
     lua_setfield(L, -2, "period");
@@ -627,31 +714,26 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
     lua_pushvalue(L, -1); lua_setfield(L, LUA_REGISTRYINDEX, "game.state");
     lua_setglobal(L, "state");
 
-    const auto files = scriptFiles(rules, map);
-    if (!files.empty() || !vm.sources.empty()) {
-        st.scheduleSeat = sim.playerEntity(1);
-        if (st.scheduleSeat.valid()) {
-            sim.world().add<ScriptTimers>(st.scheduleSeat);
-            sim.world().add<ScriptAreaMembership>(st.scheduleSeat);
-        } else {
-            sim.world().setResource<ScriptTimers>();
-            sim.world().setResource<ScriptAreaMembership>();
-        }
-    }
-
-    // the standard library first (engine code: no budget); scripts/std/<name>.lua of the game replaces a module. Those without a
-    // file in stdlua::kFiles are in StdRules.cpp
+    // Match systems run Fledge rules. Only explicit project overrides
+    // are chunks, loaded in the original order before the other scripts.
     vm.loading = true;
     lua_sethook(L, nullptr, 0, 0);
     for (const char* module : {"commands", "triggers", "victory", "waves"}) {
-        const std::string over = std::string("scripts/std/") + module + ".lua";
-        auto it = vm.sources.find(over);
-        const bool own = it != vm.sources.end();
-        const stdlua::File* f = stdlua::kFiles;
-        while (f->name && std::string_view(f->name) != module) ++f;
-        if (!own && !f->name) continue;
-        const std::string name = own ? over : std::string("std/") + module + ".lua";
-        const std::string text = own ? it->second : std::string(reinterpret_cast<const char*>(f->data), f->size);
+        const std::string name = std::string("scripts/std/") + module + ".lua";
+        const auto it = vm.sources.find(name);
+        if (it == vm.sources.end()) {
+            if (std::string_view(module) == "triggers") {
+                lua_getglobal(L, "std");
+                lua_pushcfunction(L, bind<lStandardTriggers>);
+                lua_setfield(L, -2, "triggers");
+                lua_getfield(L, -1, "period");
+                lua_pushinteger(L, im.m.triggers().defs.empty() ? 0 : 1);
+                lua_setfield(L, -2, "triggers");
+                lua_pop(L, 2);
+            }
+            continue;
+        }
+        const auto& text = it->second;
         std::string err;
         if (!loadChunk(vm, name, text, err) || lua_pcall(L, 0, 0, 0) != LUA_OK) {
             if (err.empty()) { err = lua_tostring(L, -1) ? lua_tostring(L, -1) : "error"; lua_pop(L, 1); }
@@ -659,14 +741,12 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
         }
     }
     static const char* const kStdNames[] = {"victory", "waves", "triggers", "auto_build", "sell"};
-    static const char* const kStdModules[] = {"victory", "waves", "triggers", "commands", "commands"};
     static_assert(sizeof(kStdNames) / sizeof(kStdNames[0]) == size_t(StdFn::Count));
     // modules schedule themselves: std.period.<name> = N (every N ticks, 0 = not needed by this game)
     lua_getglobal(L, "std");
     lua_getfield(L, -1, "period");
     const bool hasPeriods = lua_istable(L, -1);
     for (size_t k = 0; k < size_t(StdFn::Count); ++k) {
-        im.stdNative[k] = StdFn(k) != StdFn::Triggers && !vm.sources.count(std::string("scripts/std/") + kStdModules[k] + ".lua");
         if (im.stdNative[k]) continue;
         im.stdPeriod[k] = 1;
         if (hasPeriods) {
@@ -724,25 +804,7 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
     lua_pushboolean(L, 1); lua_setfield(L, -2, "__metatable");
     lua_setmetatable(L, -2);
     lua_pop(L, 1);
-
-    // references from data
-    const Rules& r = im.m.rules();
-    for (auto& list : r.payloads)
-        for (auto& e : list)
-            if (e.kind == EffectKind::Script && !hasFunction(e.scriptFn)) im.logLine(true, "effect 'script': function '" + e.scriptFn + "' is not defined");
-    for (auto& d : im.m.triggers().defs) {
-        for (auto& c : d.conditions)
-            if (c.kind == TrigCondition::Script && !hasFunction(c.name)) im.logLine(true, "trigger '" + d.id + "': script function '" + c.name + "' is not defined");
-        for (auto& a : d.actions)
-            if (a.kind == TrigAction::Script && !hasFunction(a.name)) im.logLine(true, "trigger '" + d.id + "': script function '" + a.name + "' is not defined");
-    }
-    st.userScripts = userScripts_;
-    st.disabled.assign(im.handlers.size(), 0);
-    if (userScripts_) scriptPart<ScriptAreaMembership>(sim.world(), st).inside.resize(im.handlers.size());
-    im.stateDirty = true;
-    im.flushState(sim);
-    im.flushData(sim);
-    st.serial = im.lastEpoch = ++im.epochCounter;
+    return true;
 }
 
 void ScriptEngine::flush(Simulation& sim) {
@@ -774,6 +836,10 @@ bool ScriptEngine::peekData(Simulation& sim, Entity e, std::string& blob) {
 }
 
 bool ScriptEngine::hasFunction(const std::string& name) const {
+    if (!fledgeRules().empty()) {
+        const auto& names = impl_->direct.functions;
+        return std::find(names.begin(), names.end(), name) != names.end();
+    }
     lua_State* L = impl_->vm.L;
     if (!L) return false;
     lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
@@ -873,6 +939,7 @@ void ScriptEngine::callStd(Simulation& sim, StdFn fn, std::initializer_list<int6
         switch (fn) {
             case StdFn::Victory: if (sim.tick() % kVictoryPeriod == 0) sysVictoryRules(sim); break;
             case StdFn::Waves: sysWaveRules(sim); break;
+            case StdFn::Triggers: if (!im.m.triggers().defs.empty()) runMatchSystem(sim, MatchSystem::Triggers); break;
             case StdFn::AutoBuild: autoBuild(sim, uint8_t(arg(0)), arg(1)); break;
             case StdFn::Sell: sellStructure(sim, uint8_t(arg(0)), Entity::fromPacked(uint64_t(arg(1)))); break;
             default: break;
@@ -910,6 +977,13 @@ bool ScriptEngine::callCondition(Simulation& sim, const std::string& fn, const J
 }
 
 void ScriptEngine::callAction(Simulation& sim, const std::string& fn, const Json& args, uint8_t player, Entity unit, Vec3 at, const std::string& trigger) {
+    if (!fledgeRules().empty()) {
+        MatchArgs input;
+        input.text(fn).text(args.dump(-1)).add(int64_t(player)).add(unit).add(at).text(trigger);
+        callMatch(sim, MatchCall::ScriptAction, input);
+        sim.settle(); // Native callers can observe the updated world and log immediately.
+        return;
+    }
     if constexpr (!kUserScriptDispatch) return;
     Impl& im = *impl_;
     if (!im.vm.L) return;
@@ -920,19 +994,41 @@ void ScriptEngine::callAction(Simulation& sim, const std::string& fn, const Json
 }
 
 void ScriptEngine::queueEffect(const EffectDef& e, const EffectCtx& ctx, std::vector<Entity> targets) {
-    if constexpr (!kUserScriptDispatch) return;
     queueEffect(e.scriptFn, &e.scriptArgs, ctx, std::move(targets));
 }
 
 void ScriptEngine::queueEffect(const std::string& fn, const Json* args, const EffectCtx& ctx, std::vector<Entity> targets) {
+    if (!fledgeRules().empty()) {
+        queueFledgeEffect(fn, args ? args->dump(-1) : "null", ctx, std::move(targets));
+        return;
+    }
     if constexpr (!kUserScriptDispatch) return;
+    if (!hasSimulationVm()) return;
     impl_->effects.push_back({fn, args, ctx, std::move(targets)});
+}
+
+void ScriptEngine::queueFledgeEffect(const std::string& fn, std::string json, const EffectCtx& ctx, std::vector<Entity> targets) {
+    impl_->effects.push_back({fn, nullptr, ctx, std::move(targets), std::move(json)});
+}
+
+void ScriptEngine::takeFledgeEffects(MatchArgs& out) {
+    auto& effects = impl_->effects;
+    if (effects.empty() || fledgeRules().empty()) return;
+    out.add(int64_t(effects.size()));
+    for (const auto& effect : effects) {
+        const auto& ctx = effect.ctx;
+        out.text(effect.fn).text(effect.json).add(int64_t(ctx.owner)).add(ctx.caster).add(ctx.target)
+            .add(int64_t(ctx.sourceType)).add(ctx.point).add(ctx.scale).add(int64_t(effect.targets.size()));
+        for (Entity target : effect.targets) out.add(target);
+    }
+    // Drain before entering Fledge. Effects queued by a nested call belong to the next dispatch.
+    effects.clear();
 }
 
 uint32_t ScriptEngine::ownStandard() const {
     uint32_t bits = 0;
     for (size_t i = 0; i < size_t(StdFn::Count); ++i)
-        if (impl_->stdNative[i] || (StdFn(i) == StdFn::Triggers && !impl_->vm.sources.count("scripts/std/triggers.lua"))) bits |= 1u << i;
+        if (impl_->stdNative[i]) bits |= 1u << i;
     return bits;
 }
 
@@ -999,6 +1095,14 @@ bool ScriptEngine::allowTrain(Simulation& sim, uint8_t player, uint16_t type, En
 }
 
 bool ScriptEngine::allowNamed(Simulation& sim, const std::string& fn, uint8_t player, const std::string& arg) {
+    if (!fledgeRules().empty()) {
+        if (!hasFunction(fn)) return true;
+        MatchArgs input;
+        input.text(fn).add(int64_t(player)).text(arg);
+        const bool allowed = callMatch(sim, MatchCall::ScriptVeto, input) != 0;
+        sim.settle(); // A veto can emit a reason even when it rejects the action.
+        return allowed;
+    }
     if constexpr (!kUserScriptDispatch) return true;
     Impl& im = *impl_;
     if (!im.vm.L || !userScripts_ || im.hookDepth > 0 || !hasFunction(fn)) return true;
@@ -1055,7 +1159,7 @@ Real ScriptEngine::commandCooldown(Simulation& sim, uint8_t player, int index) c
 void ScriptEngine::runCommand(Simulation& sim, const Command& in) {
     if constexpr (!kUserScriptDispatch) return;
     Impl& im = *impl_;
-    if (!im.vm.L || in.param < 0 || size_t(in.param) >= commands().size() || in.player == 0 || in.player > sim.players().size()) return;
+    if (in.param < 0 || size_t(in.param) >= commands().size() || in.player == 0 || in.player > sim.players().size()) return;
     const ScriptCommandDef& d = commands()[size_t(in.param)];
     Command c = in;
     if (!validateScriptCommand(im.m, sim, d, c)) return;
@@ -1069,15 +1173,39 @@ void ScriptEngine::runCommand(Simulation& sim, const Command& in) {
         payScriptCommand(sim, d, c);
         return;
     }
-    im.enter(sim);
+    const auto missing = [&] {
+        if (im.noCmdHandlerLogged) return;
+        im.noCmdHandlerLogged = true;
+        im.logLine(true, "script command '" + d.id + "': no function " + d.fn);
+    };
+    if (!fledgeRules().empty()) {
+        MatchArgs input;
+        input.text(d.fn).text(d.id).add(int64_t(c.player)).add(int64_t(c.units.size()));
+        for (Entity unit : c.units) input.add(unit);
+        input.add(int64_t(d.args.size()));
+        size_t slot = 0;
+        for (const auto& arg : d.args) {
+            input.text(arg.name).add(int64_t(arg.kind)).add(int64_t(arg.values.size()));
+            for (const auto& value : arg.values) input.text(value);
+            for (int i = 0; i < arg.slots(); ++i) input.add(c.args[slot++]);
+        }
+        const auto result = callMatch(sim, MatchCall::ScriptOrder, input);
+        sim.settle(); // Publish the handler's changes before the host pays or resumes its outer loan.
+        if (result == 1) payScriptCommand(sim, d, c);
+        else if (result == -1) missing();
+        return;
+    }
     lua_State* L = im.vm.L;
-    lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
-    lua_pushlstring(L, d.fn.data(), d.fn.size());
-    lua_rawget(L, -2);
-    lua_remove(L, -2);
-    if (!lua_isfunction(L, -1)) {
-        lua_pop(L, 1);
-        if (!im.noCmdHandlerLogged) { im.noCmdHandlerLogged = true; im.logLine(true, "script command '" + d.id + "': no function " + d.fn); }
+    if (L) {
+        im.enter(sim);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+        lua_pushlstring(L, d.fn.data(), d.fn.size());
+        lua_rawget(L, -2);
+        lua_remove(L, -2);
+    }
+    if (!L || !lua_isfunction(L, -1)) {
+        if (L) lua_pop(L, 1);
+        missing();
         return;
     }
     lua_pushinteger(L, c.player);

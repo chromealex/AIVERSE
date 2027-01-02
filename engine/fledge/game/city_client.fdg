@@ -1,0 +1,229 @@
+// CityNet.cpp client. The city codec validates complete packets before any
+// records reach the view. Entity identifiers are the codec's signed 32-bit bits.
+// GPU-TWIN and SIMD exempt for ordered connection IO and per-peer bookkeeping.
+use city
+use game/archive
+use game/city_project as project
+use game/command
+use game/components as ev
+use game/match_run as run
+use game/pairs
+use game/simulation
+use net_conn as net
+
+struct Seen { state:city.CityUnit, tick:long, fixed:bool }
+value struct Event { tick,id:long, kind,x,z:int, subject:long }
+value struct Account { cash,debt,day:long }
+struct RemoteEvent { data:city.CityNews, message:simulation.MatchMessage? }
+
+struct Client {
+	conn:net.Conn
+	content:u64
+	player:str
+	ticket:[u8]
+	sent_hello:bool
+	bytes_in,bytes_out,snapshots:long
+	slot:int
+	tick,hero,tick_rate,expire,oldest:long
+	entities:{int:Seen}
+	shots:[city.CityFlying]
+	events:[Event]
+	sim_events:[RemoteEvent]
+	account:Account
+	premises:[city.CityPremise]
+	premises_version:long
+	units:[city.CityUnit]
+	rows:[Seen]
+	packet:[u8]
+	flying:[city.CityFlying]
+	ids:[int]
+	news:[city.CityNews]
+	small:[long]
+}
+
+let UNIT=city.CityUnit {id:0,kind:0,owner:0,x:0,z:0,yaw:0,hp:0,flags:0}
+let SHOT=city.CityFlying {id:0,source:-1,x:0,y:0,z:0}
+let NEWS=city.CityNews {value:0,key:-1,lasts:0,kind:0,player:0,a:-1,b:-1,x:0,z:0,flags:0,
+	resource:65535,subject:65535,owner:65535,from_x:0,from_z:0,load:65535,text:-1,letters:0,style:0,jumps:false}
+
+fn open(conn:net.Conn,content:u64,player:str,ticket:[u8]) -> Client =
+	Client {conn,content,player:len(player)>64 ? player[..64] : player,ticket:len(ticket)>64 ? [] : ticket[..],
+		sent_hello:false,bytes_in:0,bytes_out:0,snapshots:0,slot:0,tick:0,hero:0,tick_rate:20,expire:50,oldest:4294967296,
+		entities:{},shots:[],events:[],sim_events:[],account:Account {cash:0,debt:0,day:0},premises:[],premises_version:0,
+		units:[],rows:[],packet:[],flying:[],ids:[],news:[],small:array(6,long(0))}
+
+fn ready(c:Client) -> bool = c.slot!=0
+fn connected(c:Client) -> bool = c.conn.state()!=net.ConnState.Closed
+fn close(c:Client) { c.conn.close() }
+fn rtt_ms(c:Client) -> int = c.conn.round()
+
+fn take_events(c:Client) -> [Event] {
+	let received=c.events
+	c.events=[]
+	return received
+}
+
+fn take_sim_events(c:Client) -> [RemoteEvent] {
+	let received=c.sim_events
+	c.sim_events=[]
+	return received
+}
+
+fn submit(c:Client,x:command.Command) -> bool {
+	if !ready(c)||!connected(c) { return false }
+	let a=archive.writer()
+	push(a.data,2)
+	run._command(a,command.clone_command(x))
+	net.say(c.conn,a.data)
+	c.bytes_out+=len(a.data)
+	return true
+}
+
+// Keep packet-order runs free of map lookups and row allocations. Stop on
+// the first changed ID so that even duplicate IDs retain last-write ordering.
+fn _matched(rows:[Seen],b:[u8],tick:long,start,count:int) -> int {
+	var i=start
+	let end=min(count,len(rows))
+	while i<end {
+		let row=rows[i]
+		let at=11+i*city.UNIT
+		let id=city._as_u32(b,at)
+		if row.state.id!=id { break }
+		row.state=city.unit_fields(b,at,id)
+		row.tick=tick
+		row.fixed=false
+		i+=1
+	}
+	return i
+}
+
+fn _snapshot(c:Client,b:[u8]) {
+	if len(c.flying)==0 { c.flying=array(256,SHOT) }
+	let head=city.snapshot_head(b,int(c.tick),c.flying)
+	if head.tick<0 { return }
+	c.tick=head.tick
+	c.hero=long(head.hero)&0xffffffff
+	// Adjacent snapshots often have the same ordering. Cache the row references
+	// and verify each ID. Removals invalidate the cache, fixed updates edit in place.
+	let rows=c.rows
+	var i=0
+	while i<head.units {
+		i=_matched(rows,b,c.tick,i,head.units)
+		if i>=head.units { break }
+		let u=city.unit_at(b,11+i*city.UNIT)
+		if !has(c.entities,u.id) { c.entities[u.id]=Seen {state:u,tick:c.tick,fixed:false} }
+		let row=c.entities[u.id]
+		if i==len(rows) { push(rows,row) }
+		else { rows[i]=row }
+		row.state=u
+		row.tick=c.tick
+		row.fixed=false
+		i+=1
+	}
+	pairs.resize(c.shots,head.shots,SHOT)
+	for i in 0..head.shots { c.shots[i]=c.flying[i] }
+	c.snapshots+=1
+	// An updated or removed entity can leave a conservative lower bound.
+	// Only scan when a moving record could actually expire.
+	if head.units>0 { c.oldest=min(c.oldest,c.tick) }
+	if c.tick-c.oldest<=c.expire { return }
+	c.oldest=4294967296
+	for id in keys(c.entities) {
+		let seen=c.entities[id]
+		if seen.fixed { continue }
+		if c.tick-seen.tick>c.expire { remove(c.entities,id); pairs.clear(c.rows) }
+		else { c.oldest=min(c.oldest,seen.tick) }
+	}
+}
+
+fn _fixed(c:Client,b:[u8]) {
+	let n=city.read_standing(b,c.units)
+	if n<=0 { return }
+	let tick=long(city._as_u32(b,1))&0xffffffff
+	for i in 0..n {
+		let u=c.units[i]
+		if !has(c.entities,u.id) {
+			c.entities[u.id]=Seen {state:u,tick,fixed:true}
+		} else {
+			let row=c.entities[u.id]
+			if row.tick<=tick { row.state=u; row.tick=tick; row.fixed=true }
+		}
+	}
+}
+
+fn _gone(c:Client,b:[u8]) {
+	if len(c.ids)<len(b)/4 { c.ids=array(len(b)/4,0) }
+	let n=city.read_gone(b,c.ids)
+	if n<=0 { return }
+	let tick=long(city._as_u32(b,1))&0xffffffff
+	for i in 0..n {
+		let id=c.ids[i]
+		if has(c.entities,id) {
+			let seen=c.entities[id]
+			if seen.fixed||seen.tick<tick { remove(c.entities,id); pairs.clear(c.rows) }
+		}
+	}
+}
+
+fn _news(c:Client,b:[u8]) {
+	if len(c.news)==0 { c.news=array(96,NEWS) }
+	let n=city.read_news(b,ev.EV_CHAIN_JUMP,ev.EV_MESSAGE,ev.EV_CHAT,c.news)
+	if n<=0||len(c.sim_events)+n>4096 { return }
+	for i in 0..n {
+		let e=c.news[i]
+		var msg:simulation.MatchMessage?=none
+		if e.text>=0 {
+			let end=e.text+e.letters
+			msg=simulation.MatchMessage {text:str(b[e.text..end]),style:str(b[end+2..end+2+e.style]),duration:f32(e.lasts)/f32(1000)}
+		}
+		push(c.sim_events,RemoteEvent {data:e,message:msg})
+	}
+}
+
+fn receive(c:Client,b:[u8]) {
+	if len(b)==0||len(b)>131072 { return }
+	c.bytes_in+=len(b)
+	let kind=int(b[0])
+	let v=c.small
+	if kind==city.WELCOME {
+		if !city.read_small(b,v)||v[0]==0||v[2]==0||v[2]>1000 { return }
+		c.slot=int(v[0])
+		c.hero=v[1]
+		c.tick_rate=v[2]
+		c.expire=max(v[2],(v[4]*v[2]*5/2000)&0xffffffff)
+	} else if kind==city.SNAPSHOT { _snapshot(c,b) }
+	else if kind==city.FIXED {
+		if len(c.units)<len(b)/city.UNIT { c.units=array(len(b)/city.UNIT,UNIT) }
+		_fixed(c,b)
+	} else if kind==city.GONE { _gone(c,b) }
+	else if kind==city.NEWS { _news(c,b) }
+	else if kind==city.PREMISES {
+		let total=city.premises_of(b)
+		if total<0 { return }
+		if len(c.premises)!=total { c.premises=array(total,project.EMPTY_PREMISE) }
+		city.read_premises(b,c.premises)
+		c.premises_version=(c.premises_version+1)&0xffffffff
+	} else if kind==city.ACCOUNT {
+		if city.read_small(b,v) { c.account=Account {cash:v[0],debt:v[1],day:v[2]} }
+	} else if kind==city.EVENT&&city.read_small(b,v)&&len(c.events)<4096 {
+		push(c.events,Event {tick:v[0],id:v[1],kind:int(v[2]),x:int(v[3]),z:int(v[4]),subject:v[5]})
+	}
+}
+
+fn poll(c:Client,now:long) {
+	c.conn.update(now)
+	if !c.sent_hello&&c.conn.state()==net.ConnState.Connected {
+		let b:[u8]=array(32+len(c.player)+len(c.ticket),0)
+		let n=city.hello(project.PROTOCOL,unchecked(long(c.content)),c.player,c.ticket,b)
+		c.conn.say(net._at(b,0),n)
+		c.bytes_out+=n
+		c.sent_hello=true
+	}
+	for i in 0..256 {
+		let n=c.conn.size()
+		if n<0 { break }
+		if n!=len(c.packet) { c.packet=array(n,0) }
+		c.conn.take(net._at(c.packet,0))
+		receive(c,c.packet)
+	}
+}

@@ -104,6 +104,19 @@ fn without(at: Node, name: str) -> Node {
 	return out
 }
 
+// Json::operator== preserves member order and numeric spelling. The
+// semantic comparison in collab_document deliberately has other rules.
+fn equal(a,b:Node) -> bool {
+	if a.kind!=b.kind { return false }
+	if a.kind==NOTHING { return true }
+	if a.kind<LIST { return a.text==b.text }
+	if len(a.items)!=len(b.items) { return false }
+	for i in 0..len(a.items) {
+		if a.kind==OBJECT&&a.names[i]!=b.names[i]||!equal(a.items[i],b.items[i]) { return false }
+	}
+	return true
+}
+
 // ---- reading
 
 // Keeps the first error; always false.
@@ -662,13 +675,15 @@ fn _list(to: _Listing, at: Node) {
 
 // Over several lines, as the files of a game are saved: what `dump` gives for the rows of a document.
 fn indented(at: Node, step: int) -> str {
+	if step<0 { return write(at) }
 	let sizes = _Listing { rows: [], texts: [], count: 0, size: 0 }
 	_list(sizes, at)
 	let rows = array(sizes.count, ShortRow { kind: 0, size: 0 })
 	let texts: [u8] = array(sizes.size, 0)
 	_list(_Listing { rows: rows, texts: texts, count: 0, size: 0 }, at)
 	// Room for most documents; one with deep lines or many escapes is written again.
-	let to: [u8] = array(len(texts)+len(texts)/8+len(rows)*(8+3*step), 0)
+	// JsonText::written caps only its estimate, never the indentation.
+	let to: [u8] = array(len(texts)+len(texts)/8+len(rows)*(8+3*min(step,64)), 0)
 	let size = dump(rows, texts, step, to)
 	if size<=len(to) { return str(to[0..size]) }
 	let more: [u8] = array(size, 0)
@@ -988,4 +1003,12 @@ test "includes come together and go back" {
 	let parts = split_up(c.doc, origin_of(c), 2)?
 	assert write(parts[0])==first&&write(parts[1])==second
 	assert clean("a/./b//../c")=="a/c"&&clean("../x/..")==".."&&!_inside("../x", "")
+}
+
+test "Json dump negative indentation and large allocation estimates" {
+	let x = parse(@"{""a"":{""nested"":1},""b"":""c""}")?
+	assert indented(x,-500)==write(x)
+	assert indented(x,-1)==write(x)
+	assert indented(number_of(0),2147483647)=="0"
+	assert contains(indented(x,72),chr(10)+join(array(72," "),"")+chr(34)+"a"+chr(34))
 }

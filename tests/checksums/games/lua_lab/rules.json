@@ -1,14 +1,6 @@
-// Lua lab: Iron and Gold + prototypes of mechanics the C++ core does not have (docs/lua-coverage.md).
 {
  "victory": "noStructures",
- "scripts": [
-  "scripts/abilities.lua",
-  "scripts/fire.lua",
-  "scripts/attrition.lua",
-  "scripts/programs.lua",
-  "scripts/rewind.lua",
-  "scripts/bounty.lua"
- ],
+ "fledgeRules": ["lab"],
  "viewScripts": [
   "scripts/view/lab.fdg"
  ],
@@ -583,7 +575,6 @@
   }
  },
  "scriptBudget": 20000000,
- // grid fields (docs/fields.md): the fire prototype runs on C++ kernels; scripts/fire.lua only lays the fuel
  "fields": {
   "fuel": {"type": "int", "min": 0, "max": 100, "view": {"show": false}},
   "fire": {

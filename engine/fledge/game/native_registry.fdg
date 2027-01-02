@@ -1,0 +1,184 @@
+// NativeRegistry.cpp. Registrars append. NativeModules::load, which knows
+// the requested id, diagnoses duplicate factories. A project can retain
+// its own registry and hand independent copies to simultaneous matches.
+use game/match_run as run
+use game/native
+use game/native_fields as wire
+use game/command
+use game/script_commands as cards
+use game/game
+use game/system_access as access
+use game/live_command
+use game/live_edits as edits
+use game/pools
+use game/pairs
+use game/rule_scripts
+use game_data as data
+
+struct Context {
+	r:run.Run
+	s:rule_scripts.Scripts
+	id:str
+	config,map_:data.Node
+	placed:[pools.Entity]
+	command:int
+}
+
+struct Definition {
+	id:str
+	version:long
+	create:(fn(Context)->native.Entry!)?
+}
+struct Registry { definitions:[Definition] }
+
+fn registry() -> Registry = Registry {definitions:[]}
+fn _copy(d:Definition) -> Definition = Definition {id:d.id,version:d.version,create:d.create}
+fn register(r:Registry,batch:[Definition]) {
+	for d in batch { push(r.definitions,_copy(d)) }
+}
+fn compiled(r:Registry) -> [Definition] = map(r.definitions,d=>_copy(d))
+
+fn resolve(defs:[Definition],id:str) -> Definition! {
+	let prefix = "native module '"+id+"': "
+	var found:Definition? = none
+	for d in defs {
+		if d.id!=id { continue }
+		if found!=none { fail(prefix+"duplicate factory") }
+		found = d
+	}
+	if let d = found {
+		if d.create!=none { return d }
+	}
+	fail(prefix+"not compiled into this build")
+}
+
+
+// The project opts into the legacy store before declaring writable fields.
+// As in Simulation::registerLiveEditField, built-ins and earlier modules win.
+fn live_field(x:Context,f:edits.Field,write:fn(pools.Entity,[long])->bool,read:(fn(pools.Entity)->[long]?)?) -> ! {
+	let g = x.r.g
+	if x.r.ready||!get(g.core.native.legacy_ticks,x.id,false)||
+		!live_command.is_name(f.component)||!live_command.is_name(f.name)||
+		any(edits.fields_for(g),v=>v.component==f.component&&v.name==f.name) {
+		fail("native module '"+x.id+"': live edit field "+f.component+"."+f.name+" is invalid or already registered")
+	}
+	push(g.core.native.live_fields,edits.Binding {id:x.id,field:edits.copy_field(f),write,read})
+}
+
+// NativeModule::bind for the open NativeState format. Unlike typed
+// projections, both maps may gain or lose keys at any tick. The two
+// tables are borrowed in place across restores and code revisions.
+fn legacy(x:Context,version:long,a:access.Access?,setup:fn(game.Game,wire.Projection,data.Node)->!,
+		tick:(fn(game.Game,wire.Projection))?,direct:(fn(game.Game,wire.Projection,command.Command))?) -> native.Entry! {
+	let g = x.r.g
+	let n = g.core.native
+	let id = x.id
+	if x.r.ready||has(n.legacy,id)||has(n.encoded,id)||has(n.persistent,id) { fail("native module already registered") }
+	let state = wire.empty()
+	setup(g,state,data.twin(x.config))?
+	n.legacy_ticks[id] = true
+	n.open_state[id] = true
+	n.legacy[id] = state.arrays
+	if let call = direct { n.commands[id] = c=>call(g,state,c) }
+	// A legacy factory without a tick still reserves the system for overlays.
+	push(x.r.systems,run.System {name:"native."+id,always:false,access:a,run:world=>_step(tick,world,state)})
+	return native.Entry {id,version,command:x.command,config:data.write(x.config),fields:state.fields,valid:(old,next)=>true}
+}
+
+// NativeModule::bind keeps these alongside the direct command. The
+// overlay captures them at the end of setup, including partial twins.
+// Only filterCommand receives the mutable working copy from GameCore.
+fn legacy_orders(x:Context,e:native.Entry,
+		scripted:(fn(game.Game,wire.Projection,cards.ScriptCommandDef,command.Command)->bool)?,
+		filter_:(fn(game.Game,wire.Projection,command.Command)->bool)?) -> ! {
+	let g = x.r.g
+	let n = g.core.native
+	let id = x.id
+	if x.r.ready||id!=e.id||!get(n.open_state,id,false)||!has(n.legacy,id) {
+		fail("native module '"+id+"': commands require legacy state during setup")
+	}
+	if scripted!=none&&has(x.s.native_orders,id)||filter_!=none&&has(n.filters,id) {
+		fail("native module '"+id+"': duplicate legacy command handler")
+	}
+	let state = wire.Projection {fields:e.fields,arrays:n.legacy[id]}
+	if let call = scripted { x.s.native_orders[id] = (d,c)=>call(g,state,cards.detached(d),c) }
+	if let allow = filter_ { n.filters[id] = c=>allow(g,state,c) }
+}
+
+fn _step(tick:(fn(game.Game,wire.Projection))?,g:game.Game,state:wire.Projection) {
+	if let call = tick { call(g,state) }
+}
+
+// Native.cpp liveConfig. Probes and rejected installations leave both
+// borrowed maps intact. A restore calls the handler with migrate=false.
+fn _config(e:native.Entry,arrays:{str:[long]},previous,payload:str,migrate,install:bool,
+		apply:fn(wire.Projection,data.Node,data.Node,bool)->bool) -> str! {
+	let next = data.parse(payload)?
+	if next.kind!=data.OBJECT { fail("config must be a JSON object") }
+	let canonical = data.write(next)
+	let probe = wire.clone(wire.Projection {fields:e.fields,arrays})
+	if !apply(probe,data.parse(previous)?,next,migrate) {
+		fail("native module '"+e.id+"' refused the config")
+	}
+	if install {
+		pairs.become_map(e.fields,probe.fields)
+		pairs.become_map(arrays,probe.arrays)
+		e.config = canonical
+	}
+	return canonical
+}
+
+fn _install_config(e:native.Entry,arrays:{str:[long]},state:str,live:bool,
+		apply:fn(wire.Projection,data.Node,data.Node,bool)->bool) -> bool {
+	if let _ = _config(e,arrays,e.config,state,live,true,apply) { return true }
+	return false
+}
+
+// Use this same owner for a revised linked declaration.
+fn config_owner(e:native.Entry,arrays:{str:[long]},
+		apply:fn(wire.Projection,data.Node,data.Node,bool)->bool) -> run.Owner =
+	run.Owner {target:"native:"+e.id,most:65536,save:()=>e.config,
+		fold:(previous,next)=>_config(e,arrays,previous,next,true,false,apply),
+		install:(state,live)=>_install_config(e,arrays,state,live,apply)}
+
+fn _canonical(config:str) -> bool {
+	if let j = data.parse(config) { return j.kind==data.OBJECT&&data.write(j)==config }
+	return false
+}
+
+fn live_config(x:Context,e:native.Entry,apply:fn(wire.Projection,data.Node,data.Node,bool)->bool) -> ! {
+	let n = x.r.g.core.native
+	if x.id!=e.id||!get(n.open_state,x.id,false)||!has(n.legacy,x.id) {
+		fail("native module '"+x.id+"': live config requires legacy state")
+	}
+	let owner = config_owner(e,n.legacy[x.id],apply)
+	if has(n.reload,owner.target)||!run.own(x.r,owner) {
+		fail("native module '"+x.id+"': live config target is invalid")
+	}
+	// Unlike a fixed project projection the archive may contain arbitrary
+	// keys. The command log supplies the expected canonical configuration.
+	n.reload[owner.target] = (config,saved)=>_canonical(config)
+}
+
+// openNativeLua for compiled rules. Resolve the first available factory
+// in rules order without running its simulation setup. Only the typed
+// library table is visible to an opener. Invalid module lists are still
+// diagnosed by attach_registered. The script host verifies source hashes.
+fn rule_binding[T](rules:data.Node,defs:[Definition],openers:{str:fn(T)},fresh:fn()->T,
+		register_:fn(rule_scripts.Scripts,T)) -> fn(rule_scripts.Scripts) {
+	let calls:[fn(T)] = []
+	let list = data.member(rules,"nativeModules")
+	if list.kind==data.LIST {
+		for item in list.items {
+			if item.kind!=data.OBJECT { continue }
+			let id = data.text_in(item,"id","")
+			if has(openers,id)&&any(defs,d=>d.id==id&&d.create!=none) { push(calls,openers[id]) }
+		}
+	}
+	return s=>_open(s,calls,fresh(),register_)
+}
+
+fn _open[T](s:rule_scripts.Scripts,calls:[fn(T)],globals:T,register_:fn(rule_scripts.Scripts,T)) {
+	for call in calls { call(globals) }
+	register_(s,globals)
+}

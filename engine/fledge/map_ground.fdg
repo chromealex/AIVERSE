@@ -95,8 +95,9 @@ fn part_of(m: MapFold, p: MapPlace) -> int {
 }
 
 // The place of part 0 that is like p.
-fn fold(m: MapFold, p: MapPlace) -> MapPlace {
-	let k = part_of(m, p)
+fn fold(m: MapFold, p: MapPlace) -> MapPlace = _domain(m,p,part_of(m,p))
+
+fn _domain(m: MapFold, p: MapPlace, k: int) -> MapPlace {
 	if k==0 { return p }
 	let cx = long(m.wide)<<15
 	let cy = long(m.high)<<15
@@ -112,11 +113,24 @@ fn cell(m: MapFold, p: MapPlace) -> MapPlace = MapPlace { x: min(max(p.x>>16, 0)
 fn nearest(m: MapFold, p: MapPlace) -> MapPlace = MapPlace { x: min(max((p.x+32768)>>16, 0), m.wide), y: min(max((p.y+32768)>>16, 0), m.high) }
 
 // For each cell, by rows, the cell of part 0 that is like it; the same for corners.
+// GenField::Sym returns both the sector and the clamped cell. Reuse
+// the sector for inverse rotation, including non-square rotational maps.
+value struct FoldedCell { part: int, point: MapPlace }
+
+fn fold_cell(m: MapFold, x, y: int) -> FoldedCell {
+	let p = middle(x,y)
+	let part = part_of(m,p)
+	return FoldedCell { part, point: cell(m,_domain(m,p,part)) }
+}
+
+fn image_cell(m: MapFold, k, x, y: int) -> MapPlace = cell(m,image(m,k,middle(x,y)))
+fn fold_corner(m: MapFold, x, y: int) -> MapPlace = nearest(m,fold(m,corner(x,y)))
+
 fn folded_cells(m: MapFold) -> [int] {
-	return map(range(0, m.wide*m.high), i => _at(cell(m, fold(m, middle(i%m.wide, i/m.wide))), m.wide))
+	return map(range(0, m.wide*m.high), i => _at(fold_cell(m,i%m.wide,i/m.wide).point, m.wide))
 }
 fn folded_corners(m: MapFold) -> [int] {
-	return map(range(0, (m.wide+1)*(m.high+1)), i => _at(nearest(m, fold(m, corner(i%(m.wide+1), i/(m.wide+1)))), m.wide+1))
+	return map(range(0, (m.wide+1)*(m.high+1)), i => _at(fold_corner(m,i%(m.wide+1),i/(m.wide+1)), m.wide+1))
 }
 fn _at(p: MapPlace, row: int) -> int = int(p.y)*row+int(p.x)
 

@@ -1,0 +1,153 @@
+// testPipeline from tests/ecs_scene_resource_pipeline_test.cpp. Preparation
+// completes on demand here. The native backend checks thread ownership.
+use archive
+use ecs_registry as registry
+use ecs_world as world
+use game/pairs
+use scene_loading as loading
+use scene_owners as owners
+use scene_supplies as supplies
+
+const SHARED = "render/shared"
+const VILLAGE = "collision/village"
+const LAKE = "water/lake"
+
+fn _read(asset: str) -> supplies.Work[loading.Manifest] {
+	var needs = ""
+	if asset=="scenes/global" { needs = "\"render/shared\"" }
+	else if asset=="scenes/village" { needs = "\"collision/village\",\"render/shared\"" }
+	else if asset=="scenes/lake" { needs = "\"render/shared\",\"water/lake\"" }
+	else if asset=="scenes/unknown" { needs = "\"render/not-catalogued\"" }
+	else { return supplies.broken("missing manifest") }
+	let doc = $"{{\"version\":1,\"id\":\"{asset}\",\"dependencies\":[{needs}],\"objects\":[]}}"
+	if let m = loading.opened(asset, doc) { return supplies.done(m) } else why { return supplies.broken(why) }
+}
+
+fn _record(counts: {str:int}, key: str) { counts[key] = get(counts,key,0)+1 }
+
+fn _publish(counts: {str:int}, key, payload: str) -> ! {
+	assert payload==key
+	_record(counts,key)
+}
+
+fn _clone(s: owners.SceneState) -> owners.SceneState {
+	let a = archive.writer()
+	owners.state(a,s)
+	assert a.ok
+	let b = archive.reader(a.data)
+	let out = owners.new_state()
+	owners.state(b,out)
+	assert b.ok&&b.at==len(a.data)
+	return out
+}
+
+fn _wait(p: loading.Pipeline[str], t: loading.Ticket, limit: int, bytes: long) {
+	for _ in 0..8 {
+		if loading.is_supplied(p,t) { return }
+		let before = p.stock.placed
+		loading.update(p,2,limit,bytes)
+		assert p.stock.placed-before<=32*limit
+	}
+	assert loading.is_supplied(p,t)
+}
+
+fn _shared(p: loading.Pipeline[str], refs: int) {
+	assert get(p.loader.held,SHARED,0)==refs
+	if refs==0 { assert !has(p.stock.entries,SHARED) }
+	else { assert p.stock.entries[SHARED].leases==1 }
+}
+
+test "scene residency preserves shared publication through replacement and two COW restores" {
+	let published: {str:int} = {}
+	let retired: {str:int} = {}
+	let stock: supplies.Stock[str] = supplies.stock()
+	stock.staging = 64
+	stock.resident = 96
+	stock.at_once = 2
+	stock.most = 64
+	let prepare: fn(str) -> fn() -> supplies.Work[str] = key => (() => supplies.done(key))
+	for kind in [supplies.RENDER,supplies.COLLISION,supplies.WATER] {
+		assert supplies.add_kind(stock,kind,supplies.Kind { prepare, publish: (key,it) => _publish(published,key,it), retire: key => _record(retired,key) })
+	}
+	let size = supplies.Size { staging: 32, resident: 32, publish: 16 }
+	assert supplies.define(stock,SHARED,supplies.RENDER,size)
+	assert supplies.define(stock,VILLAGE,supplies.COLLISION,size)
+	assert supplies.define(stock,LAKE,supplies.WATER,size)
+	assert !supplies.define(stock,"../invalid",supplies.RENDER,size)
+	assert !supplies.define(stock,SHARED,supplies.RENDER,size)
+
+	let r = registry.registry(registry.types())
+	let owner: world.Pool[long] = registry.component[long](r,"SceneOwner",none)?
+	let state = registry.resource[owners.SceneState](r,"SceneState",_clone)?
+	registry.set_resource(state,owners.new_state())
+	let scenes = owners.Scenes { w: r.scene, owner, state: pairs.the(registry.write(state)), tree: none }
+	let loader = loading.loader(scenes,asset => (() => _read(asset)),key => supplies.lease(stock,key),key => supplies.unlease(stock,key),none)
+	let p = loading.pipeline(loader,stock)
+	let global = loading.ask(p,"scenes/global",false,true)
+	let village = loading.ask(p,"scenes/village",false,false)
+	assert global.scene!=0&&village.scene!=0
+	assert !pairs.the(owners.record(scenes,global.scene)).active
+	assert !loading.enter(p,global)
+	_wait(p,global,1,16)
+	_wait(p,village,1,16)
+	assert stock.staged==0&&stock.placed==64
+	assert published[SHARED]==1&&published[VILLAGE]==1
+	assert loading.enter(p,global)&&loading.enter(p,village)
+	assert len(scenes.state.scenes)==2
+	_shared(p,2)
+	assert stock.entries[SHARED].pins==0
+
+	let unknown = loading.ask(p,"scenes/unknown",true,false)
+	loading.update(p,2,2,64)
+	assert loading.fault(p,unknown)!=""&&!loading.enter(p,unknown)
+	assert owners.record(scenes,village.scene)!=none&&loading.give_up(p,unknown)
+
+	let lake = loading.ask(p,"scenes/lake",true,false)
+	_wait(p,lake,1,16)
+	_shared(p,2)
+	assert loading.enter(p,lake)
+	assert owners.record(scenes,village.scene)==none&&owners.record(scenes,global.scene)!=none
+	assert retired[VILLAGE]==1&&stock.placed==64
+	_shared(p,2)
+
+	// Keep leases outside the snapshots. Reacquire the writable scene
+	// registry after each snapshot boundary before touching the world.
+	registry.enable_cow(r,true)?
+	let before = registry.keep(r)?
+	scenes.state = pairs.the(registry.write(state))
+	let again = loading.ask(p,"scenes/village",false,false)
+	_wait(p,again,2,64)
+	assert loading.enter(p,again)&&len(scenes.state.scenes)==3&&stock.placed==96
+	let marker = owners.create(scenes,again.scene)
+	let with_village = registry.keep(r)?
+	registry.restore(before)?
+	world.unpack(owner)
+	scenes.state = pairs.the(registry.write(state))
+	loading.all_restored(p)
+	assert !world.alive(r.scene.entities,marker)
+	assert stock.placed==64&&retired[VILLAGE]==2&&get(retired,SHARED,0)==0
+	assert len(scenes.state.scenes)==2&&len(loading.queue_all_restored(p))==0
+	_shared(p,2)
+
+	registry.restore(with_village)?
+	world.unpack(owner)
+	scenes.state = pairs.the(registry.write(state))
+	loading.all_restored(p)
+	assert stock.placed==64&&owners.owner_of(scenes,marker)==again.scene
+	let jobs = loading.queue_all_restored(p)
+	assert len(jobs)==1&&jobs[0].scene==again.scene
+	_wait(p,jobs[0],2,64)
+	assert loading.enter(p,jobs[0])&&published[SHARED]==1
+	assert owners.owner_of(scenes,marker)==again.scene
+	registry.release(before)
+	registry.release(with_village)
+	_shared(p,3)
+	assert loading.leave(p,again.scene)&&retired[VILLAGE]==3
+	_shared(p,2)
+	assert len(scenes.state.scenes)==2&&loading.leave(p,global.scene)
+	_shared(p,1)
+	assert loading.leave(p,lake.scene)
+	_shared(p,0)
+	assert retired[SHARED]==1&&published[SHARED]==1
+	assert stock.placed==0&&stock.staged==0&&supplies.count(stock,supplies.PUBLISHED)==0
+}

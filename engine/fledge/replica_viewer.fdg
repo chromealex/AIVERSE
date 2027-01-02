@@ -177,6 +177,11 @@ fn _behind(a, b: long) -> bool {
 }
 
 fn open(asked: ReplicaView, classes: [wire.ReplicaClass], fields, snaps: [wire.ReplicaField], patched: [bool], tell: fn([ReplicaNow], [view.ReplicaClock], [view.ReplicaKnown], [view.ReplicaHeld], [u64], [wire.ReplicaValue], [u64], [u64], [ReplicaNews], [u8])) -> fn(ViewOp, long, long, ptr) -> long {
+	let s = new_viewer(asked,classes,fields,snaps,patched,tell)
+	return (op, x, y, p) => _call(s, op, x, y, p)
+}
+
+fn new_viewer(asked: ReplicaView, classes: [wire.ReplicaClass], fields, snaps: [wire.ReplicaField], patched: [bool], tell: fn([ReplicaNow], [view.ReplicaClock], [view.ReplicaKnown], [view.ReplicaHeld], [u64], [wire.ReplicaValue], [u64], [u64], [ReplicaNews], [u8])) -> Viewer {
 	let s = Viewer {
 		tell, asked, classes: _same(classes), fields: _same(fields), snaps: _same(snaps), patched: _same(patched),
 		now: [ReplicaNow {
@@ -199,7 +204,7 @@ fn open(asked: ReplicaView, classes: [wire.ReplicaClass], fields, snaps: [wire.R
 	}
 	_more_entries(s, 64)
 	_facts(s)
-	return (op, x, y, p) => _call(s, op, x, y, p)
+	return s
 }
 
 // No operation leaves something behind that nobody keeps: that would stay until the end of the client.

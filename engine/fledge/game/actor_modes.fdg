@@ -12,6 +12,7 @@ use game/vec
 use game_rows as doc
 use gameplay_settings
 use locomotion as loco
+use locomotion_states as modes
 use match_people as m
 use rules_doc as rules
 use water
@@ -49,45 +50,14 @@ struct Modes {
 
 // ---- settings: thousandths, ticks and switches of the section "locomotion" of the settings of the mechanics ----
 
-fn _lengths() -> [str] = [
-	"maxSlopeMilliDegrees", "slideAccelerationMilli", "slideSpeedMilli", "ledgeMinHeightMilli", "ledgeMaxHeightMilli", "ledgeShimmySpeedMilli",
-	"ledgeClimbDepthMilli", "ladderSpeedMilli", "ladderExitRiseMilli", "ladderExitDepthMilli", "ladderJumpPushMilli", "swimExitDepthMilli",
-	"swimEnterDepthMilli", "swimFloatDepthMilli", "swimDiveDepthMilli", "swimSpeedMilli", "swimVerticalSpeedMilli", "swimAccelerationMilli",
-	"buoyancyMilli", "waterJumpSpeedMilli", "climbSpeedMilli", "wallJumpPushMilli", "mantleMinHeightMilli", "vaultMaxHeightMilli", "mantleMaxHeightMilli",
-	"vaultMinSpeedMilli", "dashSpeedMilli", "dashEndSpeedMilli", "wallSlideSpeedMilli", "wallRunSpeedMilli", "wallRunMinSpeedMilli",
-	"wallRunGravityScaleMilli", "grappleMaxLengthMilli", "grappleSpeedMilli", "grappleArriveMilli", "grappleReelSpeedMilli", "glideFallSpeedMilli",
-	"glideForwardSpeedMilli"
-]
-
-fn _times() -> [str] = [
-	"ledgeClimbTicks", "ledgeRegrabTicks", "ladderExitTicks", "vaultTicks", "mantleTicks", "dashTicks", "dashCooldownTicks", "airDashes", "wallRunTicks",
-	"wallRunCooldownTicks", "grappleTicks", "oneWayDropTicks", "wallReattachTicks"
-]
-
-fn _switches() -> [str] = [
-	"autoLedgeGrab", "climbEnabled", "dashEnabled", "wallSlideEnabled", "wallRunEnabled", "grappleEnabled", "grappleSwing", "glideEnabled"
-]
-
-fn _strength() -> [str] = [
-	"climbStamina", "climbStaminaDrain", "climbStaminaRegen"
-]
-
-fn _of(row: [long], names: [str]) -> [long] = map(names, name => row[gameplay_settings.place("locomotion", name)])
-
 fn _settings(text: str) -> Modes! {
-	let row: [long] = array(gameplay_settings.how_many(), 0)
-	let wrong = gameplay_settings.read("{\"schemaVersion\":1,\"locomotion\":"+text+"}", row)
+	let wrong: [str] = []
+	let values = gameplay_settings.section("{\"schemaVersion\":1,\"locomotion\":"+text+"}", "locomotion", wrong)?
 	if len(wrong)>0 { fail("rules."+wrong[0]) }
-	let ground = map(_of(row, ["groundSpeedMilli", "airSpeedMilli", "accelerationMilli", "brakingMilli", "gravityMilli", "jumpSpeedMilli"]), x => num.ratio(x, 1000))
-	let n = map(_of(row, _lengths()), x => num.ratio(x, 1000))
-	n[0] = num.ratio(_of(row, _lengths()[0..1])[0], 360000)
-	let mt: [u32] = map(_of(row, ["coyoteTicks", "bufferTicks", "maxJumps"]), x => u32(x))
-	let t: [u32] = map(_of(row, _times()), x => u32(x))
-	let f: [u8] = map(_of(row, _switches()), x => int(x))
-	let w = loco.Rules { mt, t, f, l: _of(row, _strength()) }
-	let bad = loco.wrong(ground, n, w)
+	let cfg = modes.of_section(values,num.one())
+	let bad = modes.wrong(cfg)
 	if bad!="" { fail("rules."+bad) }
-	return Modes { ground, n, w, on_map: false, ledges: {}, waters: [], who: [] }
+	return Modes { ground: cfg.ground, n: cfg.n, w: cfg.w, on_map: false, ledges: {}, waters: [], who: [] }
 }
 
 fn new_ways() -> Ways {

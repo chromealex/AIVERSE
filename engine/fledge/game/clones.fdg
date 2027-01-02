@@ -71,8 +71,6 @@ fn clone_list_xp_orb(x: [xp_pickups.XpOrb]) -> [xp_pickups.XpOrb] {
 
 fn clone_pair_bool_pair_int_u64(x: pairs.Pair[bool, pairs.Pair[int, u64]]) -> pairs.Pair[bool, pairs.Pair[int, u64]] = pairs.Pair { a: x.a, b: clone_pair_int_u64(x.b) }
 
-fn clone_pair_entity_maybe_status_inst(x: pairs.Pair[pools.Entity, components.StatusInst?]) -> pairs.Pair[pools.Entity, components.StatusInst?] = pairs.Pair { a: x.a, b: x.b }
-
 fn clone_list_order(x: [components.Order]) -> [components.Order] {
 	let out: [components.Order] = []
 	for v in x { push(out, components.clone_order(v)) }

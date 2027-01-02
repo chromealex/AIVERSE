@@ -1,0 +1,105 @@
+use ecs
+use ecs_world as world
+use scene_tree as tree
+use scene_owners as scenes
+use game/match_run as run
+use game/num
+use game/scene_hierarchy as scene
+
+fn _at(x:int) -> [num.Num] {
+	let local = scene.identity()
+	local[0] = num.of(x)
+	return local
+}
+
+fn _check(h:scene.Hierarchy,e:ecs.Entity,x:int) {
+	let at = world.row(h.place.rows,e)*tree.PLACE
+	assert at>=0&&h.place.values[at]==num.of(x)
+	assert h.place.values[at+tree.MATRIX+3]==num.of(x)
+}
+
+test "Scene hierarchy follows the simulation restore hook and skips clean branches" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let w = r.g.world
+	let root = world.create(w.entities)
+	let child = world.create(w.entities)
+	let h = scene.hierarchy(w)
+	assert scene.attach(h,root,_at(10))&&scene.attach(h,child,_at(2))
+	assert scene.set_parent(h,child,root)
+	scene.install(r,h,"scene-hierarchy")?
+	assert len(r.systems)==1&&h.index.state[tree.UPDATED]==2
+	if let a = r.systems[0].access {
+		assert len(a.reads)==2&&len(a.writes)==1&&a.structural&&a.stage=="hierarchy"
+		assert len(a.world_reads)==0&&len(a.world_writes)==0
+	} else { assert false }
+	_check(h,child,12)
+	let before = run.share_moment(r)
+	assert scene.set_local(h,root,_at(20))&&run.step(r)
+	_check(h,child,22)
+	run.go_back(r,before)
+	_check(h,child,12)
+	assert h.index.state[tree.UPDATED]==2&&h.index.state[tree.VISITED]==2&&run.step(r)
+	assert h.index.state[tree.UPDATED]==0&&h.index.state[tree.VISITED]==0
+	_check(h,child,12)
+}
+
+test "Scene hierarchy repairs cycles and missing derived rows, detaches and reuses generations" {
+	let w = world.world()
+	let h = scene.hierarchy(w)
+	let a = world.create(w.entities)
+	let b = world.create(w.entities)
+	let c = world.create(w.entities)
+	assert scene.attach(h,c,_at(4))&&scene.attach(h,a,_at(10))&&scene.attach(h,b,_at(3))
+	assert !scene.attach(h,c,_at(7))
+	assert scene.set_parent(h,b,a)&&scene.set_parent(h,c,b)&&!scene.set_parent(h,a,c)
+	assert scene.update(h)==3
+	_check(h,c,17)
+	scene._drop(h.place,b.index)
+	assert scene.set_local(h,b,_at(5))&&scene.update(h)==2
+	_check(h,c,19)
+	world.put(h.parent,a,c)
+	scene.rebuild(h)
+	assert !world.has(h.parent,c)&&scene.update(h)==3
+	_check(h,b,19)
+	assert scene.detach(h,c)&&scene.update(h)==2
+	assert !world.has(h.parent,a)
+	_check(h,b,15)
+	world.destroy(w,c)
+	let d = world.create(w.entities)
+	assert d.index==c.index&&d.gen!=c.gen&&!scene.attach(h,c,_at(0))
+	assert scene.attach(h,d,_at(1))&&scene.update(h)==1
+	_check(h,d,1)
+}
+
+fn _spawn(e:ecs.Entity) -> [num.Num]? {
+	if e.index==0 { return _at(9) }
+	return none
+}
+
+test "Scene hierarchy adapter preserves the child of an unloaded scene" {
+	let w = world.world()
+	let h = scene.hierarchy(w)
+	let hooks = scene.adapter(h,_spawn)
+	let all = scenes.scenes(w,hooks)
+	let a = scenes.begin(all,"first",false,false)
+	let b = scenes.begin(all,"second",false,false)
+	let root = scenes.create(all,a)
+	let child = scenes.create(all,b)
+	assert hooks.attach(root)&&hooks.attach(child)&&hooks.set_parent(child,root)
+	assert scene.update(h)==2
+	_check(h,child,9)
+	assert scenes.unload(all,a)&&scene.update(h)==1
+	assert h.index.state[tree.COUNT]==1&&world.alive(w.entities,child)
+	_check(h,child,0)
+}
+
+test "Scene hierarchy restore discards obsolete generations before rebuilding" {
+	let w = world.world()
+	let h = scene.hierarchy(w)
+	let e = world.create(w.entities)
+	assert scene.attach(h,e,_at(1))
+	w.entities = world.entities()
+	scene.rebuild(h)
+	assert scene.update(h)==0&&h.index.state[tree.COUNT]==0
+	assert len(h.local.rows.owner)==0&&len(h.place.rows.owner)==0
+}

@@ -1,0 +1,125 @@
+// apps/headless/main.cpp: observed matches and their file protocol.
+// GPU-TWIN and SIMD exempt for command dispatch, file I/O and report text.
+use playtest_output as output
+use image
+use game/headless_script_log as script_log
+use game/game_core
+use game/headless_generate as generate
+use game/headless_project as projects
+use game/headless_replay as files
+use game/headless_rules
+use game/headless_softlock as locks
+use game/match_run
+use game/playtest
+use game/replay
+use game/rule_scripts
+use game_data as data
+use game/offline_reports as offline
+use headless_binding
+use headless_options as cli
+use places
+use time as clock
+
+struct Reply { code: int, out, error: str }
+
+fn _limits(a: cli.Args, map_: data.Node) -> playtest.Limits {
+	let o = playtest.usual()
+	o.passive = playtest.passive_seats(map_)
+	if a.stuck_seconds>0.0 { o.stuck_seconds = a.stuck_seconds }
+	if a.dead_end_seconds>0.0 { o.dead_end_seconds = a.dead_end_seconds }
+	if a.idle_seconds>0.0 { o.idle_seconds = a.idle_seconds }
+	if a.frozen_seconds>0.0 { o.frozen_seconds = a.frozen_seconds }
+	o.pictures = a.playtest_frames
+	return o
+}
+
+fn _progress(write:fn(str,[u8])->bool,dir,id:str,r:match_run.Run,rep:replay.Replay) {
+	let path = output.progress(dir,id,r.g.tick,r.g.tick_rate)
+	if path!="" { write(path,replay.encode(rep)) }
+}
+
+fn _launch(a:cli.Args,p:projects.Prepared,map_:data.Node,setup:long,lines:[str],read:fn(str)->str!,write:fn(str,[u8])->bool)->match_run.Run! {
+	let launched = projects._launch(p.wish,name=>read(a.project+"/"+name))?
+	let r = launched.run
+	script_log.attach(r,a.quiet,lines)
+	r.g.core.vision_debug = a.vision_debug
+	if !a.quiet&&(a.bench_paths>0||data.member(map_, "world").kind==data.OBJECT) {
+		let cost = places.fixed(f64(clock.monotonic()-setup)/1000000.0,0)
+		push(lines,$"Setup: {cost} ms")
+	}
+	let note = generate.report(a,launched.generated,write)?
+	if note!="" { push(lines,note) }
+	return r
+}
+
+fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> Reply! {
+	let setup = clock.monotonic()
+	let p = projects.prepare(a, read)?
+	let map_ = data.parse(p.wish.map_)?
+	let dir = a.playtest
+	var scripts: fn() -> rule_scripts.Scripts = rule_scripts.scripts
+	if p.wish.script!=none {
+		let doc = data.parse(p.wish.rules)?
+		let names_ = headless_rules.offline_entries(doc,map_,projects.offline_game(p.module,p.wish.role))?
+		let f = headless_rules.factory(names_,headless_binding.compiled(),data.member(doc,"$scriptSources"),"headless")?
+		scripts = () => headless_rules.make(f)
+	}
+	// A game manifest can install a voxel host. Check the real state,
+	// after setup and generation but before creating any playtest files.
+	let current = scripts()
+	p.wish.script = current
+	let lines:[str] = []
+	let r = _launch(a,p,map_,setup,lines,read,write)?
+	if let _ = cli.validate_grid(a,game_core.has_grid(r.g)) {} else why {
+		return Reply {code:2,out:join(lines,"\n"),error:why}
+	}
+	let id = output.prepare(dir,p.map_path,a.seed)?
+	let names = replay.new_replay(build)
+	names.module = p.module
+	names.rules_path = p.rules_path
+	names.map_path = p.map_path
+	names.data_sum = files.data_sum(p.rules_path, p.map_path, read)
+	let test_ = playtest.Test {
+		wish: p.wish, scripts, limits: _limits(a, map_)
+		seconds: f64(a.max_seconds), level: a.difficulty, twice: a.playtest_twin, folder: "frames/"+id+"-", names
+		each_second: (r, rep) => _progress(write,dir,id,r,rep)
+	}
+	let done = playtest.observe_started(test_,a.workers,w=>projects.start(w,name=>read(a.project+"/"+name)),r,current)?
+	let reply = output.finish(done.run,id,a.project,a.map_file,generate.relative(a.project,p.map_path),dir,
+		a.seed,a.max_seconds,replay.encode(done.replay),len(done.pictures),i=>done.pictures[i].label,
+		i=>done.pictures[i].png,write,(path,text)=>write(path,data.bytes_of(text)))?
+	push(lines,reply.out)
+	return Reply {code:reply.code,out:join(lines,"\n"),error:""}
+}
+
+fn _softlock(dir: str, report: data.Node, frames: [[u8]], write: fn(str, [u8]) -> bool) -> Reply! {
+	let reply = offline.softlock(dir,report,frames,write)?
+	return Reply {code:reply.code,out:reply.out,error:reply.error}
+}
+
+fn _png(w,h:int,rgba:[u8])->[u8]! = image.encode(image.Image {width:w,height:h,pixels:rgba},"png",0)?
+
+fn _analyze(a:cli.Args,r:match_run.Run,text:str,write:fn(str,[u8])->bool)->Reply! {
+	let checked = locks.check_started(a,r,text,_png)?
+	return _softlock(a.softlock,checked.report,checked.frames,write)
+}
+
+fn run(a: cli.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
+	if a.playtest_report!="" {
+		let r = offline.report(a.playtest_report, read, write)?
+		return Reply {code:r.code,out:r.out,error:r.error}
+	}
+	let text: fn(str) -> str! = name => str(read(name)?)
+	if a.softlock!="" {
+		let setup = clock.monotonic()
+		let p = projects.prepare(a,text)?
+		let lines:[str] = []
+		let r = _launch(a,p,data.parse(p.wish.map_)?,setup,lines,text,write)?
+		if let reply = _analyze(a,r,p.wish.map_,write) {
+			push(lines,reply.out)
+			reply.out = join(lines,"\n")
+			return reply
+		} else why { return Reply {code:2,out:join(lines,"\n"),error:"error: "+why} }
+	}
+	return _observe(a, build, text, write)
+}

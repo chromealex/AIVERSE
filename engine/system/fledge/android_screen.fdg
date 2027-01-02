@@ -80,7 +80,7 @@ fn begin(row: [long], gpu: fn(str)) -> bool {
 	if row[CONTEXT]!=0 { return true }
 	if row[DISPLAY]==0 {
 		row[DISPLAY] = _egl("eglGetDisplay", 0, 0, 0, 0, 0)
-		_egl("eglInitialize", row[DISPLAY], 0, 0, 0, 0)
+		if row[DISPLAY]==0||native.small(_egl("eglInitialize", row[DISPLAY], 0, 0, 0, 0))==0 { return false }
 	}
 	let wish: [int] = [0x3040, 0x40, 0x3033, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3025, 24, 0x3038] // ES 3 in a window, 8 bits a color, 24 of depth
 	let found: [long] = [0]
@@ -90,6 +90,7 @@ fn begin(row: [long], gpu: fn(str)) -> bool {
 	row[CONFIG] = found[0]
 	let version: [int] = [0x3098, 3, 0x3038]
 	row[CONTEXT] = _egl("eglCreateContext", row[DISPLAY], row[CONFIG], 0, native.at_ints(version), 0)
+	if row[CONTEXT]==0 { return false }
 	_look(row, gpu)
 	return true
 }
@@ -97,7 +98,7 @@ fn begin(row: [long], gpu: fn(str)) -> bool {
 // A surface for a new window
 fn open(row: [long], window: long) -> bool {
 	row[SURFACE] = _egl("eglCreateWindowSurface", row[DISPLAY], row[CONFIG], window, 0, 0)
-	if !_current(row, row[SURFACE], row[CONTEXT]) { return false }
+	if row[SURFACE]==0||!_current(row, row[SURFACE], row[CONTEXT]) { return false }
 	if starts_with(android_start.setting("NEMI_BENCH_UNCAPPED"), "1") { _egl("eglSwapInterval", row[DISPLAY], 0, 0, 0, 0) } // to measure speed
 	let egl = native.library(["libEGL.so"])
 	row[SWAP] = native.symbol(egl, "eglSwapBuffers")
@@ -105,15 +106,16 @@ fn open(row: [long], window: long) -> bool {
 	return true
 }
 
-fn size(row: [long], out: [int]) {
+fn size(row: [long], out: [int]) -> bool {
 	let one: [int] = [0]
-	native.call(row[QUERY], row[DISPLAY], row[SURFACE], WIDTH, native.at_ints(one), 0)
+	if native.small(native.call(row[QUERY], row[DISPLAY], row[SURFACE], WIDTH, native.at_ints(one), 0))==0 { return false }
 	out[0] = one[0]
-	native.call(row[QUERY], row[DISPLAY], row[SURFACE], HEIGHT, native.at_ints(one), 0)
+	if native.small(native.call(row[QUERY], row[DISPLAY], row[SURFACE], HEIGHT, native.at_ints(one), 0))==0 { return false }
 	out[1] = one[0]
+	return true
 }
 
-fn show(row: [long]) { native.call(row[SWAP], row[DISPLAY], row[SURFACE], 0, 0, 0) }
+fn show(row: [long]) -> bool { return native.small(native.call(row[SWAP], row[DISPLAY], row[SURFACE], 0, 0, 0))!=0 }
 
 // The window goes away, the context stays
 fn close(row: [long]) {

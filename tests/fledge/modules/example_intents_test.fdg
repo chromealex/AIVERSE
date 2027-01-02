@@ -1,0 +1,126 @@
+use ecs_world as world
+use fs
+use game/ai_policy_parts as policy
+use game/authored_plans
+use game/command
+use game/components
+use game/director_delivery as delivery
+use game/example_intents as intent
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/row_in as take
+use game/rule_scripts as scripts
+use game/script_commands as cards
+use game_data as data
+use game_rows as doc
+use mind_plans as mind
+use mind_turns as turns
+use process
+use rule_minds
+use rule_rows as rows
+use tension
+
+fn _read(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _tree(file: str, count: int) -> mind.MindPlan! {
+	let s = rows.sheet(doc.read(data.bytes_of(_read(file)?))?,!num.FLOAT)
+	rule_minds.plans(s,doc.At {row:0})
+	let offered = rows.Row {row:rows.done(s)?,at:0,exact:s.exact}
+	take.whole(offered,65536)
+	take.whole(offered,1)
+	assert take.next(offered)==1
+	return authored_plans.read(offered,count,"actions")?
+}
+
+test "example intents transmute graph proposes only mass transfer" {
+	let tree = _tree("transmute/ai/transmute.json",1)?
+	let request = intent.Transfer {source:pools.Entity {index:2,gen:1},target_:pools.Entity {index:3,gen:1},amount:num.of(3),sequence:1}
+	assert intent.transmute(tree,false,1,request,2)==none
+	let c = pairs.the(intent.transmute(tree,true,1,request,2))
+	assert c.type_==0xF102&&c.player==1&&c.param==1&&len(c.units)==1
+	assert c.units[0]==request.source&&c.target_==request.target_
+	assert len(c.args_)==4&&c.args_[0]==0&&c.args_[1]==(num.FLOAT ? 0x4008000000000000 : 196608)
+	assert c.args_[2]==1&&c.args_[3]==2
+}
+
+test "example intents workshop routes only valid offers and preserves graph priority" {
+	let tree = _tree("mechanics520/ai/workshop.json",19)?
+	let wish = setup._small(_read("mechanics520/maps/workshop.json")?)
+	wish.rules = _read("mechanics520/rules.json")?
+	wish.seed = 41
+	let s = scripts.scripts()
+	wish.script = s
+	let m = setup.begin(wish)?
+	let before = run.checksum(m.run)
+	let all: [command.Command] = []
+	for id in intent.labels {
+		let c = command.new_command()
+		c.type_ = components.CMD_SCRIPT
+		c.param = cards.index_of(s.commands,id)
+		c.player = 1
+		c.tick = m.g.tick
+		c.seq = 5
+		c.units = [m.placed[0]]
+		c.args_ = [73,11]
+		let proposal = pairs.the(intent.workshop(tree,s.commands,1,m.g.tick,[c]))
+		assert command.same_live_command(c,proposal)&&c.seq==proposal.seq&&c.tick==proposal.tick
+		proposal.args_[0] = 92
+		assert c.args_[0]==73
+		push(all,c)
+	}
+	let move = all[0]
+	let echo = all[1]
+	for offers in [[move,echo],[echo,move]] {
+		assert pairs.the(intent.workshop(tree,s.commands,1,0,offers)).param==move.param
+	}
+	assert intent.workshop(tree,s.commands,1,0,[])==none
+	assert intent.workshop(tree,s.commands,1,0,[echo,echo])==none
+	assert intent.workshop(tree,s.commands,2,0,[move])==none
+	assert intent.workshop(tree,s.commands,1,1,[move])==none
+	let bad = command.clone_command(move)
+	bad.param = -1
+	assert intent.workshop(tree,s.commands,1,0,[bad])==none
+	tree.actions[1] = 0
+	assert intent.workshop(tree,s.commands,1,0,[echo])==none
+	assert run.checksum(m.run)==before&&len(m.run.executed)==0
+}
+
+test "example intents director checks freshness, authorization and duplicate stamps" {
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+	wish.rules = @"{""types"":{""hero"":{""hp"":100}},""encounters"":{""wavePacing"":{""maxRestTicks"":60}}}"
+	let g = setup.begin(wish)?.g
+	let w = g.world
+	let minds = turns.new_turns(w)
+	let d = policy.Directors {directors:world.member(w),inputs:world.member(w),intents:world.member(w)}
+	let e = world.create(w.entities)
+	let actor = pools.of_world(e)
+	let stamps: world.Pool[turns.MindStamp] = world.member(w)
+	world.put(stamps,e,turns.no_stamp())
+	world.put(minds.thinkers,e,turns.MindThinker {revision:1,channels:long(1)<<turns.DIRECTOR,seen:g.tick})
+	world.put(d.inputs,e,policy.DirectorInput {tick:g.tick,health:0,pressure:0,ready:true})
+	world.put(d.intents,e,policy.DirectorIntent {tick:g.tick,difficulty:0,cue:tension.REST,accepted:true})
+	assert turns.share(minds,turns.usual())
+	turns.give(minds,g.tick)
+	let before = len(g.events)
+	assert delivery.dispatch(g,minds,d,stamps,actor,1,60,8,9,(a,b,c)=>true)==turns.STALE
+	assert turns.use_turn(minds,e,g.tick,turns.DIRECTOR,1)
+	assert delivery.dispatch(g,minds,d,stamps,actor,1,60,8,9,(a,b,c)=>false)==turns.REFUSED
+	assert delivery.dispatch(g,minds,d,stamps,actor,1,60,8,9,(a,b,c)=>true)==turns.DUPLICATE
+	assert len(g.events)==before
+	g.tick += 1
+	minds.thinkers.data[0].revision += 1
+	minds.thinkers.data[0].seen = g.tick
+	turns.give(minds,g.tick)
+	assert turns.use_turn(minds,e,g.tick,turns.DIRECTOR,1)
+	assert delivery.dispatch(g,minds,d,stamps,actor,1,60,8,9,(a,b,c)=>true)==turns.STALE
+	d.inputs.data[0].tick = g.tick
+	d.intents.data[0].tick = g.tick
+	assert delivery.dispatch(g,minds,d,stamps,actor,1,60,8,9,(a,b,c)=>a==actor&&b==1&&c==tension.REST)==turns.ACCEPTED
+	assert len(g.events)==before+1&&g.events[before].type_==delivery.NATIVE&&g.events[before].value_==8
+}

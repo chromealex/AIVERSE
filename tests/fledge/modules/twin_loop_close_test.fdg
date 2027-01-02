@@ -1,0 +1,80 @@
+use twin_loop_fixture as fixture
+use game/twin_tick as twin
+use game/game
+
+const GOOD=@"function tick(s)
+ if game.tick()~=0 then return end
+ for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+ local function finish(t,why) print('close',t.label,why) return 88 end
+ local function step(t,k) if k==nil then return 1,42 end end
+ local function run(label)
+  local token=setmetatable({label=label},{__close=finish,__metatable='private'})
+  return step,nil,nil,token
+ end
+ local function work()
+  for i,v in run('outer') do
+   for j in run('inner') do return i,v end
+  end
+ end
+ for i in run('full') do print(i) end
+ for i in run('stop') do break end
+ print(work())
+ for i in step,nil,nil,false do print('skip') end
+end"
+
+const BAD=@"function tick(s)
+ if game.tick()~=0 then return end
+ for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+ local function finish(t,why) print('close',t.label,why) end
+ local function step() return 1 end
+ for i in step,nil,nil,setmetatable({label='err'},{__close=finish}) do
+  error('body failure')
+ end
+end"
+
+const INVALID=@"function tick(s)
+ if game.tick()~=0 then return end
+ for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+ local function step() print('must not run') end
+ for i in step,nil,nil,{} do end
+end"
+
+test "twin loop close reproduces NativeLua exhaustion, break and nested return" {
+	let lines=fixture.run(GOOD,0)?
+	let expected=["1","close\tfull\tnil","close\tstop\tnil","close\tinner\tnil","close\touter\tnil","1\t42","skip"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin loop close propagates located errors and rejects invalid state before calling the step" {
+	let errors=fixture.run(BAD,1)?
+	assert len(errors)==2
+	assert errors[0]=="[lua:income] close\terr\tincome.twin.lua:7: body failure\n"
+	assert errors[1]=="[lua:income] tick: income.twin.lua:7: body failure\n"
+	let invalid=fixture.run(INVALID,1)?
+	assert len(invalid)==1&&invalid[0]=="[lua:income] tick: income.twin.lua:5: variable '(for state)' got a non-closable value\n"
+}
+
+test "twin loop close rechecks the method and reports cleanup failures to outer closers" {
+	let h=fixture.hook(@"function tick(s)
+		local function step() return true end
+		local function replacement(t,why)
+			if why=='step error' then s.v.inner=1 end
+			error('cleanup error')
+		end
+		local function failstep() error('step error') end
+		local function outer(t,why) if why=='cleanup error' then s.v.outer=1 end end
+		local mt={__close=outer}
+		for i in step,nil,nil,setmetatable({},{__close=outer}) do
+			for j in step,nil,nil,setmetatable({},mt) do
+				mt.__close=replacement
+				failstep()
+			end
+		end
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==1&&h.last=="tick: cleanup error"
+	assert h.fields["inner"]==1&&h.fields["outer"]==1&&len(h.locals)==0
+}

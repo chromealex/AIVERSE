@@ -1,0 +1,104 @@
+// Native fixture and field order in fledge-render-lamp-presentation.md.
+use encoding
+use gi_frames
+use lamp_cells as cells
+use lamp_frame as frame
+use lamp_sources as sources
+use luma_lights
+
+fn _mix(h, v: u64) -> u64 = unchecked((h^v)*1099511628211)
+
+fn _fields(h: u64, place, way, color: vec3, more: [f32]) -> u64 {
+	var sum = h
+	for v in [place.x, place.y, place.z, way.x, way.y, way.z, color.x, color.y, color.z] { sum = _mix(sum, encoding.f32_bits(f64(v))) }
+	for v in more { sum = _mix(sum, encoding.f32_bits(f64(v))) }
+	return sum
+}
+
+fn _point(i: int) -> frame.PointLamp {
+	var src = frame.lamp(f32(i), 3.0, f32(i%7))
+	src.key = 99
+	src.place = vec3(f32(i), 2.0, 3.0)
+	src.radius = 4.0
+	src.color = vec3(0.5)
+	src.priority = f32(i-4)
+	src.source = 0.25
+	src.half = 1.0
+	if i%2!=0 {
+		src.way = vec3(1.0, 0.0, 0.0)
+		src.inner = 0.8
+		src.outer = 0.6
+	}
+	return src
+}
+
+test "native GI pass policy and 128 conversions through the indirect light budget" {
+	var h: u64 = 14695981039346656037
+	for hdr in [false, true] {
+		for gpu in [false, true] {
+			let accepted = gi_frames.pass_allowed(hdr, gpu)
+			assert accepted==(hdr||!gpu)
+			h = _mix(h, accepted ? 1 : 0)
+		}
+	}
+	let expected: [u64] = [11561561475741139776, 17223798677510947889, 6591624694466217216, 2366339359444902138,
+		12357376979087006043, 18007954073596959526, 4642717577433631504, 13316912390656453109]
+	for group in 0..8 {
+		let lamps: [cells.SceneLamp] = []
+		for j in 0..16 {
+			let i = 16*group+j
+			let x = sources.from_point(_point(i), u64(1234+i), i%3!=0)?
+			push(lamps, x)
+			h = _mix(h, x.key)
+			h = _mix(h, x.kind==cells.CONE ? 1 : 0)
+			h = _mix(h, x.shadows ? 1 : 0)
+			h = _mix(h, x.gives_indirect ? 1 : 0)
+			h = _fields(h, x.place, x.way, x.color, [x.range, x.strength, x.inner, x.outer, x.radius, x.half, x.weight])
+		}
+		let indirect = sources.indirect(lamps, 64)?
+		h = _mix(h, u64(len(indirect)))
+		// The old point-only name forwards to the same selection, including cones.
+		h = _mix(h, u64(len(sources.indirect(lamps, len(indirect))?)))
+		for l in indirect {
+			h = _mix(h, u64(l.key))
+			h = _fields(h, l.place, l.way, l.color, [l.radius, l.power, l.inner, l.outer])
+		}
+		assert h==expected[group]
+		if let _a = sources.indirect(lamps, len(indirect)-1) { assert false } else e { assert e=="GI source budget reached; explicit subset policy required" }
+		if let _b = sources.indirect(lamps, 65) { assert false } else e { assert e=="GI CPU reference source limit is 64" }
+	}
+}
+
+test "mobile direct selection leaves remote indirect lights and authored cones intact" {
+	var point = frame.lamp(0.0, 0.0, 16.0)
+	point.place = vec3(0.0)
+	point.radius = 8.0
+	point.color = vec3(1.0, 0.0, 0.0)
+	let a = sources.from_point(point, 1, true)?
+	point.place = vec3(1000.0, 0.0, 0.0)
+	let far = sources.from_point(point, 3, true)?
+	point.place = vec3(2.0, 0.0, 0.0)
+	point.power = 4.0
+	point.color = vec3(0.0, 1.0, 0.0)
+	point.inner = 0.8
+	point.outer = 0.6
+	let b = sources.from_point(point, 2, true)?
+	let lamps = [far, b, a]
+	let box = cells.LampBox { low: vec3(0.0), high: vec3(0.0) }
+	let edits = array(3, cells.LampEdit { key: 0, before: box, now: box, was: false, is_there: false, indirect: false })
+	assert cells.change([], lamps, edits).added==3
+	let selected = [point]
+	let plan = luma_lights.keep(lamps, vec3(0.0), 16.0, selected)
+	assert plan.near==2&&plan.count==1&&plan.kept>0.0&&plan.kept<plan.all
+	assert selected[0].key==1
+	let gi = sources.indirect(lamps, 64)?
+	assert len(gi)==3&&gi[0].key==1&&gi[1].key==2&&gi[2].key==3
+	assert gi[1].outer==f32(0.6)&&gi[1].inner==f32(0.8)&&gi[1].way.y==f32(-1.0)
+	var src = _point(1)
+	src.place = vec3(1.0, 2.0, 3.0)
+	src.power = 2.0
+	src.outer = -2.0
+	src.inner = -2.0
+	let imported = sources.from_point(src, 1234, true)?
+	assert imported.key==1234&&imported.gives_indirect&&imported.place.y==2.0
+}

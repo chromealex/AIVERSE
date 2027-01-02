@@ -1,0 +1,205 @@
+// checkPlanetDeadwood and checkPlanetNutrients in world_processes_gamecore_native_test.cpp
+use dead_wood as wood
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/nereid_sphere_water as sea
+use game/num
+use game/outside
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_deadwood as logs
+use game/process_forest_authority as auth
+use game/process_roots as roots
+use game/surface
+use game/vec
+use nature_falls as terra
+use plant_soil as soil
+
+struct Fixture {
+	m: run.Run
+	runtime: logs.Runtime
+	v: logs.Resource
+	c: logs.Context
+	cell: int
+}
+
+fn _fixture(fallen: bool) -> Fixture! {
+	let body = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(body)
+	moon.id = "moon"
+	let s = surface.Surface {bodies:[body,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	let m = run.new_run(1,20,0,false,run.Role.Offline)
+	let runtime = logs.install(m,s,500)?
+	let v = pairs.the(runtime.value)
+	let land = terra.Land {revision:0,ground:0,plants:[]}
+	let delivery = roots.fresh()
+	let cell = surface.grid_cell(s,0,0,7,fallen ? 7 : 3)
+	for i in 0..(fallen ? 2 : 1) {
+		var plant = auth.fresh()
+		plant.id = soil.PlantId {key:u64(17+i),species:1}
+		plant.fallen = i==0&&fallen
+		push(land.plants,plant)
+		let spot = i==0 ? cell : surface.grid_cell(s,1,0,7,7)
+		push(delivery.bindings,roots.Binding {id:plant.id,body_id:s.bodies[i].id,planted:surface.cell_center(s,spot)})
+	}
+	let c = logs.Context {g:m.g,s,land,delivery,lives:[],tick:0}
+	return Fixture {m,runtime,v,c,cell}
+}
+
+test "planet deadwood keeps mass, fertility and deterministic decay on the original body" {
+	let f = _fixture(true)?
+	let v = f.v
+	let c = f.c
+	assert logs.valid(v,c.s)&&logs.init(c.s,1001)==none
+	if let _ = logs.install(f.m,c.s,500) {assert false} else why {assert contains(why,"already installed")}
+	assert pairs.the(logs.decay(v,c,1,none)).processed==1
+	assert v.book[wood.ALL]==4320&&len(v.logs)==1&&v.logs[0].fell&&v.revision==1
+	let before = logs.clone(v)
+	c.tick = 10000
+	let step = pairs.the(logs.decay(v,c,1,none))
+	assert step.decayed==400&&step.returned==120&&step.respired==280&&step.revision==2
+	assert len(v.logs)==1&&v.book[wood.ALL]==4320&&v.logs[0].left==3920&&logs.valid(v,c.s)
+	assert logs.fertility(v,c.s,c.delivery.bindings[0],500)==530
+	assert logs.fertility(v,c.s,c.delivery.bindings[1],500)==500
+	assert pairs.the(logs.decay(before,c,1,none)).decayed==step.decayed
+	assert pairs.the(logs.decay(v,c,1,none)).processed==0
+	c.tick = 200000
+	let gone = pairs.the(logs.decay(v,c,1,none))
+	assert len(gone.gone)==1&&gone.gone[0].key==17&&v.logs[0].left==0
+	assert logs.seed(v,c.s,c.land.plants[0],c.delivery.bindings[0],c.tick)
+	assert v.book[wood.ALL]==4320&&len(v.logs)==1&&logs.valid(v,c.s)
+}
+
+fn _ocean(f: Fixture) {
+	let c = f.c
+	let up = surface.cell_dir(c.s,f.cell)
+	let target = surface.cell_dir(c.s,surface.neighbor(c.s,f.cell,0))
+	let ahead = outside.fixed_math_fx_normalize(target-up*vec.dot(target,up))
+	var ocean = sea.new_water_sphere_component()
+	ocean.center = surface.anchor(0)
+	ocean.surface_radius = num.of(70)
+	ocean.floor_radius = num.of(50)
+	ocean.current_speed = num.of(10)
+	ocean.axis = outside.fixed_math_fx_cross(up,ahead)
+	pools.put(c.g.water_sphere_component,game.create(c.g),ocean)
+}
+
+fn _rain(body: str,p: vec.V3) -> logs.Weather = logs.Weather {rain:1000,damp:1000}
+
+test "planet deadwood routes dissolved nutrients across a seam and rejects duplicate seas" {
+	let f = _fixture(false)?
+	let v = f.v
+	let c = f.c
+	let s = c.s
+	let dest = surface.neighbor(s,f.cell,0)
+	let face = [0]
+	assert surface.cell_face(s,dest,[0],face,[0],[0])&&face[0]!=0
+	v.book[wood.ALL] = 1000
+	push(v.soil,wood.SoilFood {x:f.cell%s.w,z:f.cell/s.w,units:1000})
+	_ocean(f)
+	let first = pairs.the(logs.nutrients(v,c,1,_rain,none))
+	assert first.absorbed==2&&first.leached==64&&first.advected==0
+	let saved = logs.clone(v)
+	c.tick = 1
+	let second = pairs.the(logs.nutrients(v,c,1,_rain,none))
+	assert second.advected==64&&logs.valid(v,s)
+	assert any(v.water,k=>k.x==dest%s.w&&k.z==dest/s.w&&k.units>0)
+	assert pairs.the(logs.nutrients(saved,c,1,_rain,none)).advected==second.advected
+	_ocean(f)
+	c.tick = 2
+	assert logs.nutrients(v,c,1,_rain,none)==none&&v.last_nutrient==1&&v.revision==2
+}
+
+test "planet deadwood validates scheduler, topology, grass, harvest and failure atomicity" {
+	let f = _fixture(true)?
+	let v = f.v
+	let c = f.c
+	assert logs.decay(v,c,1,(body,p)=>wood.WoodWeather {warm:9000,damp:700})==none
+	assert len(v.logs)==0&&v.revision==0&&!v.initialized
+	assert logs.decay(v,c,0,none)==none
+	assert logs.decay(v,c,1,none)!=none
+	c.tick = 51
+	assert logs.decay_with(v,c,1,1,50,none)==none&&v.last==0&&v.logs[0].seen==0
+	let bad = logs.clone(v)
+	bad.logs[0].x += 1
+	assert !logs.valid(bad,c.s)
+	bad.logs[0].x -= 1
+	bad.topology = 0
+	assert !logs.valid(bad,c.s)
+	let t = c.land.plants[1]
+	var grass = t
+	grass.roots = auth.profile(soil.GRASS)?
+	assert !logs.seed(v,c.s,grass,c.delivery.bindings[1],0)
+	let active = _fixture(false)?
+	active.v.book[wood.ALL] = 20
+	let a = pairs.the(logs.address(active.c.s,active.c.delivery.bindings[0]))
+	push(active.v.soil,wood.SoilFood {x:a.x/wood.CELL,z:a.z/wood.CELL,units:20})
+	assert pairs.the(logs.nutrients(active.v,active.c,1,none,id=>true)).absorbed==0
+	assert active.v.soil[0].units==20&&active.v.revision==0
+}
+
+fn _legacy(v: logs.Resource,version: int) -> [u8] {
+	let a = ar.writer()
+	ar.unsigned(a,v.topology)
+	ar.half(a,500)
+	ar.half(a,version)
+	for n in [1,0,0] {ar.wide(a,n,8)}
+	ar.flag(a,true)
+	for n in [4320,0,0] {ar.wide(a,n,8)}
+	if version==2 {
+		for _ in 0..7 {ar.wide(a,0,8)}
+		ar.flag(a,false)
+	}
+	let l = v.logs[0]
+	ar.half(a,1)
+	ar.half(a,1)
+	for n in [long(17),l.x,l.z,0,0,4320] {ar.wide(a,n,8)}
+	ar.half(a,40)
+	ar.half(a,300)
+	ar.half(a,0)
+	ar.flag(a,true)
+	if version==2 {ar.wide(a,4321,8)}
+	ar.half(a,0)
+	if version==2 {ar.half(a,0)}
+	return a.data
+}
+
+test "planet deadwood reads both legacy versions and restores v3 with strict mass validation" {
+	let f = _fixture(true)?
+	assert logs.decay(f.v,f.c,1,none)!=none
+	let r = f.m.parts
+	let schema = r.all[kept._find(r,logs.ID)]
+	assert schema.version==1&&schema.kind==kept.RESOURCE
+	let bytes = kept._chunk(schema).bytes
+	assert len(bytes)==1+146+73&&bytes[13]==3
+	for version in 1..3 {
+		let a = ar.reader(_legacy(f.v,version))
+		let got = logs.io(a,logs.fresh())
+		assert a.ok&&ar.left(a)==0&&logs.valid(got,f.c.s)
+		assert got.logs[0].first==(version==1 ? u64(4320) : u64(4321))
+		let w = ar.writer()
+		logs.io(w,got)
+		assert w.ok&&w.data[12]==3
+	}
+	let saved = ar.writer()
+	assert kept.through(r,saved,none)==""
+	f.c.tick = 10000
+	assert logs.decay(f.v,f.c,1,none)!=none
+	assert kept.through(r,ar.reader(saved.data),none)==""
+	let restored = pairs.the(f.runtime.value)
+	assert restored.logs[0].left==4320&&restored.last==0&&logs.valid(restored,f.c.s)
+	for i in [13,42,len(bytes)-4] {
+		let bad = copy(bytes)
+		bad[i] = i==13 ? 9 : 1
+		let read = ar.reader(bad)
+		schema.read(read)
+		assert !read.ok
+	}
+}

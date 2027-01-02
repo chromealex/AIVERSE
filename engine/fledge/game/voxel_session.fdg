@@ -1,0 +1,288 @@
+// VoxelSession.cpp. Only the server steps the match. A client replays
+// movement against its local mirror, without predicting block edits.
+// GPU-TWIN and SIMD exempt for serial packet and connection processing.
+use game/archive as ar
+use game/digest
+use game/match_run as run
+use game/match_setup as setup
+use game/num as n
+use game/pairs
+use game/vec
+use game/voxel_actions as actions
+use game/voxel_content as rules
+use game/voxel_match as host
+use game/voxel_player as motor
+use game/voxel_replication as replication
+use game/voxel_roster as roster
+use game/voxel_stream as stream
+use game/voxel_world as world
+use game_data as data
+use net_conn as net
+
+const PROTOCOL = 1
+
+struct RemotePlayer { slot:int,pos:vec.V3,yaw,pitch:n.Num,health,holding:int }
+struct RemoteMob { id:long,pos:vec.V3,yaw:n.Num,health:int,hurt_at:long }
+struct Snapshot { tick,ack:long,time:u64,own:roster.Player,players:[RemotePlayer],mobs:[RemoteMob] }
+struct Peer { slot:int,conn:net.Conn,inputs:[motor.Input],ready:bool,voxel:replication.Peer }
+struct Server { session:host.Session,content:u64,sent:long,peers:[Peer] }
+struct Client {
+	stream_:stream.Stream,mirror:world.World,conn:net.Conn
+	latest:Snapshot,predicted:roster.Player,pending:[motor.Input]
+	sequence:long,slot:int,ready,hello:bool,content_id:u64,chunks:long
+}
+
+fn content_id(rules_,map_:data.Node) -> u64 {
+	let h = digest.new_hasher()
+	digest.text(h,data.write(rules_))
+	digest.text(h,data.write(map_))
+	digest.narrow(h,PROTOCOL)
+	return unchecked(u64(digest.value_of(h)))
+}
+
+fn _empty(c:rules.Content) -> roster.Player {
+	let p = roster.player(c,vec.new_v3(),0)
+	p.health = 20
+	for item in p.hotbar { item.block = 0; item.count = 0 }
+	return p
+}
+
+fn _snapshot(c:rules.Content) -> Snapshot = Snapshot {tick:0,ack:0,time:0,own:_empty(c),players:[],mobs:[]}
+
+fn _through(a:ar.Archive,s:Snapshot) -> bool {
+	if ar.small(a,'S',1)!='S' { return false }
+	s.tick = ar.half(a,s.tick)
+	s.ack = ar.half(a,s.ack)
+	s.time = ar.unsigned(a,s.time)
+	roster.io_player(a,s.own)
+	let count = ar.count(a,len(s.players),10)
+	if !a.ok||!a.writing&&count>256 { return false }
+	for i in 0..count {
+		if !a.writing { push(s.players,RemotePlayer {slot:0,pos:vec.new_v3(),yaw:n.zero(),pitch:n.zero(),health:0,holding:0}) }
+		let p = s.players[i]
+		p.slot = ar.small(a,p.slot,1)
+		p.pos = ar.point(a,p.pos)
+		p.yaw = ar.number(a,p.yaw)
+		p.pitch = ar.number(a,p.pitch)
+		p.health = ar.signed(a,p.health,4)
+		p.holding = ar.small(a,p.holding,2)
+	}
+	let mobs = ar.count(a,len(s.mobs),10)
+	if !a.ok||!a.writing&&mobs>1024 { return false }
+	for i in 0..mobs {
+		if !a.writing { push(s.mobs,RemoteMob {id:0,pos:vec.new_v3(),yaw:n.zero(),health:0,hurt_at:0}) }
+		let m = s.mobs[i]
+		m.id = ar.half(a,m.id)
+		m.pos = ar.point(a,m.pos)
+		m.yaw = ar.number(a,m.yaw)
+		m.health = ar.signed(a,m.health,4)
+		m.hurt_at = ar.half(a,m.hurt_at)
+	}
+	return a.ok&&ar.left(a)==0
+}
+
+fn encode_snapshot(s:Snapshot) -> [u8] {
+	let a = ar.writer()
+	_through(a,s)
+	return a.data
+}
+
+fn decode_snapshot(bytes:[u8],c:rules.Content) -> Snapshot? {
+	let s = _snapshot(c)
+	return _through(ar.reader(bytes),s) ? s : none
+}
+
+fn _input(a:ar.Archive,i:motor.Input) -> bool {
+	if ar.small(a,'I',1)!='I' { return false }
+	i.forward = ar.signed(a,i.forward,4)
+	i.right = ar.signed(a,i.right,4)
+	let yaw = ar.wide(a,n.steps(i.yaw),8)
+	let pitch = ar.wide(a,n.steps(i.pitch),8)
+	if !a.writing { i.yaw = n.from_steps(yaw); i.pitch = n.from_steps(pitch) }
+	i.buttons = ar.signed(a,i.buttons,4)
+	i.slot = ar.small(a,i.slot,1)
+	i.sequence = ar.half(a,i.sequence)
+	return a.ok&&ar.left(a)==0
+}
+
+fn server(rules_,map_:data.Node,seed:u64) -> Server! {
+	// SimConfig {seed,0,0} selects 20 Hz. Voxel movement and snapshot cadence
+	// use the separate voxelGame tickRate, including in custom projects.
+	let wish = setup.Wish {
+		rules:data.write(rules_),map_:data.write(map_),seed,rate:20,ways:-1,
+		host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+	return Server {session:host.open(wish)?,content:content_id(rules_,map_),sent:0,peers:[]}
+}
+
+fn occupied(s:Server,slot:int) -> bool = any(s.peers,p=>p.slot==slot&&p.conn.state()!=net.ConnState.Closed)
+
+fn attach(s:Server,slot:int,conn:net.Conn?) -> bool {
+	if slot<1||slot>len(s.session.h.r.players)||occupied(s,slot) { return false }
+	if let link = conn {
+		s.peers = filter(s.peers,p=>p.slot!=slot)
+		push(s.peers,Peer {slot,conn:link,inputs:[],ready:false,voxel:replication.peer()})
+		return true
+	}
+	return false
+}
+
+fn _say(s:Server,p:Peer,b:[u8],latest:bool) {
+	s.sent += len(b)
+	if latest { net.show(p.conn,b) } else { net.say(p.conn,b) }
+}
+
+fn poll_server(s:Server,now:long) {
+	for p in s.peers {
+		p.conn.update(now)
+		for msg in net.all(p.conn) {
+			if len(msg)==0 { continue }
+			if msg[0]=='H'&&!p.ready {
+				let a = ar.reader(msg)
+				a.at = 1
+				let protocol = ar.half(a,0)
+				let id = ar.unsigned(a,0)
+				if !a.ok||protocol!=PROTOCOL||id!=s.content { p.conn.close(); break }
+				p.ready = true
+				let out = ar.writer()
+				ar.small(out,'W',1)
+				ar.small(out,p.slot,1)
+				ar.half(out,s.session.m.g.tick)
+				_say(s,p,out.data,false)
+			} else if msg[0]=='I'&&p.ready {
+				let i = motor.Input {forward:0,right:0,yaw:n.zero(),pitch:n.zero(),buttons:0,slot:0,sequence:0}
+				if _input(ar.reader(msg),i) {
+					push(p.inputs,i)
+					if len(p.inputs)>8 { remove(p.inputs,0) }
+				}
+			}
+		}
+	}
+	s.peers = filter(s.peers,p=>p.conn.state()!=net.ConnState.Closed)
+}
+
+fn _shot(r:roster.Roster,own:roster.Player,tick:long,radius:int) -> Snapshot {
+	let shot = Snapshot {tick,ack:own.last_sequence,time:r.time,own,players:[],mobs:[]}
+	let reach = n.of(radius*16)
+	for p in r.players {
+		if p.slot!=own.slot&&p.active&&vec.square(p.body.pos-own.body.pos)<reach*reach {
+			push(shot.players,RemotePlayer {slot:p.slot,pos:p.body.pos,yaw:p.body.yaw,pitch:p.body.pitch,health:p.health,holding:p.hotbar[p.selected].block})
+		}
+	}
+	for m in r.mobs {
+		if vec.square(m.pos-own.body.pos)<reach*reach {
+			push(shot.mobs,RemoteMob {id:m.id,pos:m.pos,yaw:m.yaw,health:m.health,hurt_at:m.hurt_at})
+		}
+	}
+	return shot
+}
+
+fn _chunk(v:n.Num) -> int = int(n.floored(v)>>4)
+
+fn step(s:Server) -> bool {
+	let m = s.session.m
+	for p in s.peers {
+		if p.ready&&len(p.inputs)>0 {
+			let cmd = motor.encode(p.slot,remove(p.inputs,0))
+			cmd.tick = m.g.tick
+			run.inject(m,cmd)
+		}
+	}
+	if !run.step(m) { return false }
+	let h = s.session.h
+	let c = h.s.c
+	let tick = m.g.tick
+	let snap = tick*c.snapshot_rate/c.tick_rate!=(tick-1)*c.snapshot_rate/c.tick_rate
+	for p in s.peers {
+		if !p.ready { continue }
+		let own = h.r.players[p.slot-1]
+		let at = own.body.pos
+		for body in replication.pump(p.voxel,h.w,_chunk(at.x),_chunk(at.y),_chunk(at.z),c.view_radius,h.w.high-h.w.low,24,512*1024) {
+			let packet:[u8] = ['V']
+			pairs.append(packet,body)
+			_say(s,p,packet,false)
+		}
+		if snap { _say(s,p,encode_snapshot(_shot(h.r,own,tick,c.view_radius)),true) }
+	}
+	h.w.edits = []
+	h.w.overflow = false
+	return true
+}
+
+fn client(rules_,map_:data.Node,conn:net.Conn) -> Client! {
+	let c = rules.read(rules_)?
+	return Client {
+		stream_:stream.stream(c),mirror:world.world(c.low,c.high,len(c.solid))?,conn,
+		latest:_snapshot(c),predicted:_empty(c),pending:[],sequence:0,slot:0,ready:false,hello:false,
+		content_id:content_id(rules_,map_),chunks:0
+	}
+}
+
+fn connected(c:Client) -> bool = c.conn.state()!=net.ConnState.Closed
+
+fn _predict(c:Client,i:motor.Input) {
+	let cfg = c.stream_.c
+	motor.move(c.predicted.body,i,actions.cells(c.mirror,cfg),n.ratio(1,cfg.tick_rate))
+}
+
+fn _rebase(c:Client) {
+	while len(c.pending)>0&&c.pending[0].sequence<=c.latest.ack { remove(c.pending,0) }
+	// Keep prediction independent of the authoritative player's inventory and body.
+	let a = ar.writer()
+	roster.io_player(a,c.latest.own)
+	roster.io_player(ar.reader(a.data),c.predicted)
+	for i in c.pending { _predict(c,i) }
+}
+
+fn poll_client(c:Client,now:long) {
+	c.conn.update(now)
+	if !c.hello&&c.conn.state()==net.ConnState.Connected {
+		let a = ar.writer()
+		ar.small(a,'H',1)
+		ar.half(a,PROTOCOL)
+		ar.unsigned(a,c.content_id)
+		net.say(c.conn,a.data)
+		c.hello = true
+	}
+	var rebase = false
+	for msg in net.all(c.conn) {
+		if len(msg)==0 { continue }
+		if msg[0]=='W' {
+			c.slot = len(msg)>1 ? int(msg[1]) : 0
+			c.ready = c.slot>0
+		} else if msg[0]=='S' {
+			if let shot = decode_snapshot(msg,c.stream_.c) {
+				if shot.tick>=c.latest.tick { c.latest = shot; rebase = true }
+			}
+		} else if msg[0]=='V' {
+			if let result = replication.apply(c.mirror,msg[1..len(msg)]) {
+				c.chunks += result.inserted
+				for e in result.applied { stream.change(c.stream_,c.mirror,e.x,e.y,e.z) }
+			}
+		}
+	}
+	let dirty:[world.Chunk] = []
+	for key in keys(c.mirror.chunks) {
+		let p = c.mirror.chunks[key]
+		if p.light_dirty { push(dirty,p) }
+	}
+	pairs.sort_with(dirty,(a,b)=>a.x!=b.x ? a.x<b.x : a.z!=b.z ? a.z<b.z : a.y>b.y)
+	for p in dirty { stream._lit(c.stream_,c.mirror,p) }
+	if rebase { _rebase(c) }
+}
+
+fn submit(c:Client,input:motor.Input) -> bool {
+	if !c.ready { return false }
+	c.sequence = (c.sequence+1)&4294967295
+	let i = motor.Input {
+		forward:input.forward,right:input.right,yaw:input.yaw,pitch:input.pitch,
+		buttons:input.buttons,slot:input.slot,sequence:c.sequence
+	}
+	let a = ar.writer()
+	_input(a,i)
+	net.say(c.conn,a.data)
+	push(c.pending,i)
+	if len(c.pending)>120 { remove(c.pending,0) }
+	if c.predicted.slot!=0&&c.predicted.health>0 { _predict(c,i) }
+	return true
+}

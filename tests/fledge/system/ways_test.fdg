@@ -57,7 +57,7 @@ fn _step(p: Secure) {
 
 fn _reach(p: Secure, most: int) -> bool {
 	for i in 0..most/10 {
-		if p.peer!=none&&p.client.state()==net_conn.ConnState.Connected { return true }
+		if p.peer!=none&&p.client.state()==net_conn.ConnState.Connected { return !p.wrong }
 		_step(p)
 	}
 	return false
@@ -80,12 +80,15 @@ test "encrypted, both directions" {
 	let p = _secure(net_sim.clean(), 30, 42, 5)
 	assert _reach(p, 5000)&&!p.wrong
 	let peer = p.peer?
-	net_conn.say(p.client, _bytes(1, 2, 3))
+	net_conn.say(p.client, [1,2,3])
 	net_conn.say(peer, _bytes(9, 8, 2))
 	assert net_conn.throw(p.client, _bytes(7, 7, 900))
 	assert !net_conn.throw(p.client, _bytes(7, 7, net_conn.MOST_DATAGRAM+1))
 	for i in 0..50 { _step(p) }
-	assert len(net_conn.hear(peer)?)==3&&len(net_conn.hear(p.client)?)==2&&len(net_conn.catch(peer)?)==900
+	let up = net_conn.hear(peer)?
+	let down = net_conn.hear(p.client)?
+	assert len(up)==3&&up[0]==1&&up[1]==2&&up[2]==3
+	assert len(down)==2&&down[0]==9&&down[1]==8&&len(net_conn.catch(peer)?)==900
 	assert net_conn.hear(peer)==none&&net_conn.catch(peer)==none
 	assert p.door.counts[0].handshakes==1&&net_udp.sessions(p.door)==1
 	assert p.client.name=="secure udp 10.0.0.1:27017"&&peer.name=="secure udp 10.1.0.1:40000 player alice"
@@ -98,7 +101,7 @@ test "encrypted, both directions" {
 
 test "no ticket for this server, and strangers" {
 	let p = _secure(net_sim.clean(), 30, 41, 5)
-	assert !_reach(p, 1500)&&p.door.counts[0].refused>0
+	assert !_reach(p, 1500)&&p.door.counts[0].refused>0&&p.peer==none
 	let stranger = net_sim.open(p.net, net_sim.address(10, 6, 6, 6, 5555), net_sim.clean())
 	for first in [0xA1, 0xA4, 0x77] {
 		let junk = _bytes(first, 0xA1, first==0xA1 ? 1000 : first==0xA4 ? 64 : 1)
@@ -269,6 +272,37 @@ test "UDP over real sockets" {
 	c.close()
 	net_udp.close(door)
 	assert net_ways.connect("host:0")==none&&net_ways.connect("wss://x")==none
+}
+
+// Exact two-byte echo and wall deadline in secure_real_udp_on_loopback.
+test "secure_real_udp_on_loopback" {
+	let key = net_ways.new_key()
+	let door = net_ways.safe_door(net_ways.udp_port(0,true)?,key,c=>true,16)
+	let claims = _claims(1)
+	claims.player = "bob"
+	claims.until = net_ways.wall()+60000
+	let ticket = net_tickets.issue(r=>net_ways.random(r),key,claims,"127.0.0.1:"+str(door.port.number))
+	let c = net_ways.connect_safe(ticket)?
+	let p = Pair {a:c,b:none}
+	let start = time.monotonic()
+	var echoed = false
+	while !echoed&&time.monotonic()-start<3000000000 {
+		let now = time.monotonic()/1000000
+		c.update(now)
+		_let_in(door,p,now)
+		if let peer = p.b {
+			peer.update(now)
+			for message in net_conn.all(peer) { net_conn.say(peer,message) }
+		}
+		if c.state()==net_conn.ConnState.Connected { net_conn.say(c,[4,2]) }
+		for message in net_conn.all(c) {
+			if len(message)==2&&message[0]==4&&message[1]==2 { echoed = true }
+		}
+		time.sleep(2)
+	}
+	c.close()
+	net_udp.close(door)
+	assert echoed
 }
 
 test "encrypted UDP over real sockets" {

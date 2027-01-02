@@ -4,7 +4,8 @@
 //   Economy.cpp   resources, capacity/power, fields, production, research, construction, garrisons
 //   Units.cpp     orders, movement, gathering, building behaviour
 //   Combat.cpp    targeting, weapons, projectiles, abilities, buffs, heroes, squads, death
-//   World.cpp     vision (with heights), creep, control points, regions, waves, neutrals, victory
+//   engine/fledge/game/vision.fdg    flat and planetary vision (with heights)
+//   engine/fledge/game/world.fdg     creep, control points and neutrals
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -52,7 +53,7 @@ namespace nemi::fluid { class LiquaGpuStepper; }
 namespace nemi::game {
 
 // ---------------------------------------------------------------- module
-struct VisionCache;   // Vision.cpp
+struct VisionCache;   // Opaque native compatibility type.
 
 // Match outcome, frozen at the end of the first tick that has a result (docs/battle-net.md): result() keeps returning
 // it and the report blob never changes again, so every client's hosted-battle result report is identical however far
@@ -71,7 +72,8 @@ const ModesRules& modesRules(const World& w);
 // Map players[i].ai by seat slot (immutable map data): world resource, never hashed or saved (setup rebuilds it).
 struct AIPlayersConfig { std::vector<AIPlayerRules> bySlot; };
 const AIPlayerRules* aiPlayerRules(const Simulation& sim, uint8_t slot);
-// Derived vision cache of the vision system (Vision.cpp): world resource, never hashed or saved.
+// Keep the native resource identity for system access and match snapshots.
+// The derived cache lives in Fledge and is never hashed or saved.
 struct VisionScratch { std::shared_ptr<VisionCache> cache; };
 // Working buffers of the GameCore systems: the world resource CoreScratch (derived, never hashed or saved).
 struct CoreScratch {
@@ -110,29 +112,12 @@ inline const std::vector<Entity>& mapPlaced(const World& w) {
     return p ? p->placed : kNone;
 }
 
-// Path searches of the orders pass that wait to run together on the simulation's workers (Units.cpp, sysOrders).
-// Empty between systems, never part of the state.
-struct PathBatch {
-    struct Item { Entity unit; MapPathJob job; };
-    bool collecting = false;
-    uint64_t solved = 0;                              // searches run so far (diagnostics, tests)
-    std::vector<Item> items;                          // request order; a dropped request has no unit
-    std::vector<uint32_t> itemOf;                     // entity index -> item + 1, 0: none
-    std::vector<std::unique_ptr<PathSearch>> lanes;   // search buffers, kept between ticks
-    bool has(Entity e) const { return e.index < itemOf.size() && itemOf[e.index] != 0; }
-    void drop(Entity e) {
-        if (!has(e)) return;
-        items[itemOf[e.index] - 1].unit = kNullEntity;
-        itemOf[e.index] = 0;
-    }
-};
-
 class GameCore final {
 public:
     GameCore();
     explicit GameCore(std::vector<NativeDefinition> nativeDefinitions);
     const std::vector<NativeDefinition>& nativeDefinitions() const { return nativeDefinitions_; }
-    uint64_t batchedPaths() const { return pathBatch_.solved; }   // path searches that ran together on the workers
+    uint64_t batchedPaths() const { return batchedPaths_; }   // path searches that ran together on the workers
     ~GameCore();
     // Runtime CPU/GPU choice for the module's compute algorithms (engine/compute/ComputePolicy.h): the host owns the
     // profiler, the policy and a dedicated compute device (never the window's render device). Today the ORCA solve of
@@ -259,8 +244,8 @@ public:
     bool canAffordBuildStart(Simulation& sim, uint8_t player, uint16_t type, int* missing = nullptr) const;
     bool canAfford(Simulation& sim, uint8_t player, const std::vector<Amount>& cost, Real supply = {}, int* missing = nullptr) const;
     bool isVisible(Simulation& sim, uint8_t player, Vec3 p) const;
-    // Tests / tools: run the brute-force reference vision instead of the cached one (results are identical;
-    // NEMI_VISION=ref does the same, NEMI_VISION=check runs both and aborts on a difference).
+    // Tests and tools can run the brute-force vision reference for this host.
+    // The standalone runner also accepts NEMI_VISION=ref or NEMI_VISION=check.
     void setVisionReference(bool on);
     bool visionReference() const { return visionRef_; }
     bool hostile(Simulation& sim, uint8_t a, uint8_t b) const;
@@ -484,9 +469,7 @@ private:
     void ioRoutes(Archive& a, GameState& gs);
     void hashRoutes(Simulation& sim, Hasher& h);
     int routeIndex(Simulation& sim, Entity a, Entity b) const;
-    // A unit's path to m.goal (Units.cpp): rules movement.pathRequests "sync" runs findPath now; "async" queues the
-    // search (Mobile::pathWait) and servePathWaits runs the waiting searches through the NAV path request scheduler.
-    PathBatch pathBatch_;
+    uint64_t batchedPaths_ = 0;   // Fledge search diagnostics only, outside snapshots and checksums
 
     // fidelity mechanics hooks (Originals.cpp)
     void hashOriginals(Simulation& sim, Hasher& h);

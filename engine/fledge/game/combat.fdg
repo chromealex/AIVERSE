@@ -94,10 +94,6 @@ struct SysWeaponsOnHit {
 	at: vec.V3
 }
 
-struct CadenceBoundary {
-	combat: components.Combat
-}
-
 struct Seeker {
 	e: pools.Entity
 	combat: components.Combat?
@@ -392,7 +388,7 @@ fn sys_abilities(g: game.Game) {
 		for i in 0..len(g.buffs.owner) {
 			if i>=len(g.buffs.owner) { break }
 			let b = pools.at(g.buffs, i)
-			pairs.drop_where(b.list, x => x.until<=tick)
+			if len(b.list)>0 { pairs.drop_where(b.list, x => x.until<=tick) }
 		}
 		for i in 0..len(g.summon.owner) {
 			if i>=len(g.summon.owner) { break }
@@ -405,6 +401,8 @@ fn sys_abilities(g: game.Game) {
 			}
 		}
 	}
+	// Buffs and summons can outlive their caster. The remaining passes only visit casters.
+	if len(g.ability_state.owner)==0 { return }
 	// auras: refreshed buffs around their owner
 	if tick%10==0 {
 		let hits: [AuraHit] = []
@@ -824,7 +822,7 @@ fn _fire_at(g: game.Game, rules: game_data.Rules, o: int, e: pools.Entity, wd: g
 	}
 }
 
-fn _try_fire(g: game.Game, u: int, e: pools.Entity, rules: game_data.Rules, c: components.Combat, t: game_data.UnitType, tr: int, o: int, keep_windup: [bool], phase_time: [num.Num], dt: num.Num, atk_speed: num.Num, gs: game_state.GameState, extent_ready: [bool], max_target_extent: [num.Num], on_hits: [SysWeaponsOnHit], shots: [Shot]) {
+fn _try_fire(g: game.Game, u: int, e: pools.Entity, rules: game_data.Rules, c: components.Combat, t: game_data.UnitType, tr: int, o: int, keep_windup: [bool], phase_time: [num.Num], elapsed: num.Num, gs: game_state.GameState, extent_ready: [bool], max_target_extent: [num.Num], on_hits: [SysWeaponsOnHit], shots: [Shot]) {
 	if (g.unit.data[u].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED|components.UNIT_IN_HAND))!=0 {
 		return
 	}
@@ -962,7 +960,7 @@ fn _try_fire(g: game.Game, u: int, e: pools.Entity, rules: game_data.Rules, c: c
 						break
 					}
 				}
-				let progress = attack_timing.consume_attack_phase(phase, precise_phases ? phase_time[i3] : dt*atk_speed)
+				let progress = attack_timing.consume_attack_phase(phase, precise_phases ? phase_time[i3] : elapsed)
 				if precise_phases {
 					phase_time[i3] = progress.unused
 				}
@@ -1064,7 +1062,9 @@ fn _try_fire(g: game.Game, u: int, e: pools.Entity, rules: game_data.Rules, c: c
 fn sys_weapons(g: game.Game) {
 	let rules = pairs.the(g.core.rules)
 	let gs = pairs.the(g.state)
-	let dt = g.dt
+	// These four slots are scratch for one attacker at a time.
+	let keep_windup = array(4, false)
+	let phase_time = array(4, num.zero())
 	let shots: [Shot] = []
 	let on_hits: [SysWeaponsOnHit] = []
 	// Conservative extent of authored targets for contact-distance broadphase.
@@ -1083,28 +1083,27 @@ fn sys_weapons(g: game.Game) {
 		let tr = pools.row_at(g.transform, e.index)
 		if tr<0 { continue }
 		let t = rules.types[g.unit.data[u].type_]
-		let atk_speed = num.most(game_core.stat(g, e, game_data.Stat.AttackSpeed), num.ratio(1, 10))
-		// Scope guard also covers early returns and rejected shots: unused credit
-		// must never accumulate across idle, stunned or out-of-range ticks.
-		let boundary = CadenceBoundary { combat: c }
-		var i2 = 0
-		while i2<len(t.weapons)&&i2<4 {
-			if !t.weapons[i2].precise_cooldown {
-				c.cooldown[i2] = weapon_cadence.advance_weapon_cadence(c.cooldown[i2], dt*atk_speed, false)
-			}
-			i2 += 1
-		}
-		let keep_windup = array(4, false)
-		let phase_time = array(4, num.zero())
+		// Precise weapons already advanced before movement. Only a legacy
+		// timer or an unfinished non-precise phase needs a new speed sample.
+		var elapsed = num.zero()
+		var sampled = false
 		for i3 in 0..4 {
-			var phase = c.attack_timing[i3]
+			keep_windup[i3] = false
+			phase_time[i3] = num.zero()
+			let phase = c.attack_timing[i3]
 			if i3<len(t.weapons)&&t.weapons[i3].precise_cooldown&&game_data.has_attack_timing(t.weapons[i3])&&t.weapons[i3].charge_time<=num.zero() {
 				phase_time[i3] = num.most(num.zero(), -c.cooldown[i3])
 				c.cooldown[i3] = num.most(num.zero(), c.cooldown[i3])
 				continue
 				// rest already advanced by the shared pre-movement stage
 			}
-			if phase.phase==attack_timing.WeaponAttackPhase.Recovery&&attack_timing.advance_attack_phase(phase, dt*atk_speed) {
+			let legacy = i3<len(t.weapons)&&!t.weapons[i3].precise_cooldown
+			if !sampled&&(legacy&&c.cooldown[i3]>num.zero()||phase.phase!=attack_timing.WeaponAttackPhase.Idle) {
+				elapsed = g.dt*num.most(game_core.stat(g, e, game_data.Stat.AttackSpeed), num.ratio(1, 10))
+				sampled = true
+			}
+			if legacy { c.cooldown[i3] = weapon_cadence.advance_weapon_cadence(c.cooldown[i3], elapsed, false) }
+			if phase.phase==attack_timing.WeaponAttackPhase.Recovery&&attack_timing.advance_attack_phase(phase, elapsed) {
 				events.emit(g, simulation.sim_event_with(components.EV_ATTACK_RECOVERY_END, g.owner.data[o].player, e, phase.target_, i3, g.transform.data[tr].pos))
 				attack_timing.become_attack_timing_state(phase, attack_timing.new_attack_timing_state())
 			}
@@ -1131,7 +1130,7 @@ fn sys_weapons(g: game.Game) {
 		// extra bullets
 		// perk on-hit (burn, stun)
 		// fireCount: parallel bullets, a quarter cell apart across the line of fire
-		_try_fire(g, u, e, rules, c, t, tr, o, keep_windup, phase_time, dt, atk_speed, gs, extent_ready, max_target_extent, on_hits, shots)
+		_try_fire(g, u, e, rules, c, t, tr, o, keep_windup, phase_time, elapsed, gs, extent_ready, max_target_extent, on_hits, shots)
 		// Invalid range, target, status, movement, rejected release, etc.
 		// An interrupted windup is never allowed to survive an ineligible tick.
 		for i3 in 0..4 {
@@ -1142,7 +1141,10 @@ fn sys_weapons(g: game.Game) {
 				events.emit(g, simulation.sim_event_with(components.EV_ATTACK_CANCELLED, g.owner.data[o].player, e, previous, i3, g.transform.data[tr].pos))
 			}
 		}
-		drop_cadence_boundary(boundary)
+		// Also discard unused credit after an early return or rejected shot.
+		for k in 0..len(c.cooldown) {
+			c.cooldown[k] = weapon_cadence.finish_weapon_cadence(c.cooldown[k])
+		}
 	}
 	for s in shots {
 		// created after the loop: adding components may reallocate pools
@@ -1172,12 +1174,6 @@ fn sys_weapons(g: game.Game) {
 		ctx.point = h.at
 		ctx.origin = pools.alive(g.living, h.caster) ? g.transform.data[pools.row(g.transform, h.caster)].pos : h.at
 		effects.apply_payload(g, h.payload, ctx)
-	}
-}
-
-fn drop_cadence_boundary(me: CadenceBoundary) {
-	for at_remaining in 0..len(me.combat.cooldown) {
-		me.combat.cooldown[at_remaining] = weapon_cadence.finish_weapon_cadence(me.combat.cooldown[at_remaining])
 	}
 }
 

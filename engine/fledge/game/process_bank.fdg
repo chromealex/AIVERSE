@@ -1,0 +1,176 @@
+// NereidPlanetBankErosion.h. Plan only: no terrain edits on the live world.
+// GPU-TWIN and SIMD exempt for serial archives and one bounded bank plan.
+// shore and planet_tiles own erosion rates and discrete soil volume.
+use game/ai_policy_parts as parts
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/num
+use game/pairs
+use game/pools
+use game/process_water as water
+use game/surface
+use planet_steps as steps
+use planet_tiles as tiles
+use shore
+
+const CAPACITY: u64 = 1000000000000000
+const ID = "nereid.planet_bank_soil"
+
+struct Soil {
+	body_id: str
+	cell: int
+	water: pools.Entity
+	soil,cut,deposit,rate,bedrock,ceiling,roots: int
+	suspended: u64
+	erosion,deposition,demand: int
+	tick: long
+}
+
+fn fresh() -> Soil = Soil {
+	body_id:"",cell:-1,water:pools.nobody(),soil:shore.LOAM,cut:8,deposit:8,rate:1000,bedrock:-320,ceiling:320,
+	roots:0,suspended:0,erosion:0,deposition:0,demand:0,tick:4294967295
+}
+
+fn copy_soil(b: Soil) -> Soil = Soil {
+	body_id:b.body_id,cell:b.cell,water:b.water,soil:b.soil,cut:b.cut,deposit:b.deposit,rate:b.rate,
+	bedrock:b.bedrock,ceiling:b.ceiling,roots:b.roots,suspended:b.suspended,erosion:b.erosion,
+	deposition:b.deposition,demand:b.demand,tick:b.tick
+}
+
+fn valid(b: Soil) -> bool =
+	len(b.body_id)>0&&len(b.body_id)<=128&&b.cell>=0&&b.water.index!=pools.NONE&&b.soil>=0&&b.soil<=shore.ROCK&&
+	b.bedrock>=-32768&&b.ceiling<=32767&&b.bedrock<=b.ceiling&&b.roots>=0&&b.roots<=1000&&b.suspended<=CAPACITY&&
+	b.erosion>=0&&b.erosion<1000&&b.deposition>=0&&b.deposition<1000&&b.demand>=-3200&&b.demand<=3200&&
+	b.cut>=0&&b.cut<=100&&b.deposit>=0&&b.deposit<=100&&b.rate>=0&&b.rate<=10000&&b.tick>=0&&b.tick<=4294967295
+
+fn io(a: ar.Archive, x: Soil) -> Soil {
+	if a.writing&&!valid(x) { ar.fail(a); return x }
+	let body_id = ar.text(a,x.body_id)
+	let cell = ar.signed(a,x.cell,4)
+	let sea = ar.entity(a,x.water)
+	let soil = ar.small(a,x.soil,1)
+	// All valid settings and carries fit a positive int. Reject the sign bit.
+	let cut = ar.signed(a,x.cut,4)
+	let deposit = ar.signed(a,x.deposit,4)
+	let rate = ar.signed(a,x.rate,4)
+	let bedrock = ar.signed(a,x.bedrock,2)
+	let ceiling = ar.signed(a,x.ceiling,2)
+	let roots = ar.signed(a,x.roots,4)
+	let suspended = ar.unsigned(a,x.suspended)
+	let erosion = ar.signed(a,x.erosion,4)
+	let deposition = ar.signed(a,x.deposition,4)
+	let demand = ar.signed(a,x.demand,4)
+	let tick = ar.half(a,x.tick)
+	let b = Soil { body_id,cell,water:sea,soil,cut,deposit,rate,bedrock,ceiling,roots,suspended,erosion,deposition,demand,tick }
+	if !valid(b) { ar.fail(a) }
+	return b
+}
+
+fn install(r: run.Run) -> pools.Pool[Soil] {
+	let pool = pools.pool(fresh)
+	parts._component(r.g,r.parts,ID,pool,io)
+	return pool
+}
+
+fn body(g: game.Game, s: surface.Surface, b: Soil) -> int {
+	if !valid(b)||s.w<=0||s.tab==none||b.cell>=long(s.w)*s.h { return -1 }
+	let i = surface.find_body(s,b.body_id)
+	if i<0||!surface.has_surface(s.bodies[i])||!pools.alive(g.living,b.water) { return -1 }
+	let owner = [-1]
+	if !surface.cell_face(s,b.cell,owner,[0],[0],[0])||owner[0]!=i { return -1 }
+	if let sea = pools.find(g.water_sphere_component,b.water) {
+		if sea.center==surface.anchor(i) { return i }
+	}
+	return -1
+}
+
+struct Geometry { next:surface.Surface, cells:[long], moved:u64, delta:int }
+struct Plan { bank:Soil, geometry:Geometry?, revision:u64 }
+
+fn footprint(s: surface.Surface, i,cell: int) -> [long] {
+	if s.w<=0||s.tab==none||i<0||i>=len(s.bodies)||cell<0||cell>=long(s.w)*s.h { return [] }
+	let def = s.bodies[i]
+	let side = def.face_size
+	if side<1||def.id==""||surface.body_of_cell(s,cell)!=i { return [] }
+	let count = 6*(side+1)*(side+1)
+	let base = def.corner_base
+	if i>=len(pairs.the(s.tab).cs)||surface.cube_of(s,i).n!=side||base<0||base>len(s.corners)-count { return [] }
+	let face = [0]
+	let x = [0]
+	let y = [0]
+	if !surface.cell_face(s,cell,[0],face,x,y)||x[0]>=side||y[0]>=side||face[0]<0||face[0]>=6 { return [] }
+	return tiles.touched(s.corners[base..base+count],long(def.row_base)*s.w,s.w,side,face[0],x[0],y[0])
+}
+
+fn heights(footprint: [long]) -> [int] {
+	if len(footprint)<4*tiles.CORNER { return [] }
+	var low = 32767
+	var high = -32768
+	for k in 0..4 {
+		let height = int(footprint[k*tiles.CORNER+5])
+		low = min(low,height)
+		high = max(high,height)
+	}
+	return [low,high]
+}
+
+fn _preview(s: surface.Surface, i: int, footprint: [long], b: Soil, quanta: int) -> Geometry? {
+	let budget = b.demand>0 ? b.suspended : CAPACITY-b.suspended
+	if budget==0||quanta<=0 { return none }
+	let def = s.bodies[i]
+	let base = def.corner_base
+	let count = 6*(def.face_size+1)*(def.face_size+1)
+	let corners: [int] = []
+	for k in 0..4 {
+		let row = tiles.CORNER*k
+		for j in 0..int(footprint[row+4]) { push(corners,int(footprint[row+1+j])) }
+	}
+	let cells = footprint[4*tiles.CORNER..]
+	// dig may change scratch heights even when the budget rejects a step.
+	for k in 0..quanta {
+		let delta = b.demand>0 ? quanta-k : k-quanta
+		let heights = s.corners[base..base+count]
+		let moved = tiles.dig(heights,long(def.row_base)*s.w,s.w,def.face_size,def.radius,cells,corners,
+			delta,b.bedrock,b.ceiling,long(budget))
+		if moved==0 { continue }
+		let next = surface.clone_surface(s)
+		for c in corners { next.corners[base+c] = heights[c] }
+		return Geometry { next,cells,moved:u64(moved),delta }
+	}
+	return none
+}
+
+fn plan(g: game.Game, s: surface.Surface, b: Soil, revision: u64, tick,dt: long, seconds: num.Num, wave,slope,shield: long) -> Plan? {
+	if tick<0||tick>=4294967295||dt<=0||dt>1000||b.tick!=4294967295&&tick<=b.tick { return none }
+	let i = body(g,s,b)
+	if i<0 { return none }
+	let touched = footprint(s,i,b.cell)
+	if len(touched)==0 { return none }
+	let at = water.shore(g,s,surface.cell_center(s,b.cell),seconds,wave,slope,shield)
+	if at==none { return none }
+	let sample = pairs.the(at)
+	let next = copy_soil(b)
+	next.tick = tick
+	let result = Plan { bank:next,geometry:none,revision }
+	if sample.wet==0||sample.water.body!=b.water||b.soil==shore.ROCK { return result }
+	let range_ = heights(touched)
+	let low = range_[0]
+	let high = range_[1]
+	if low<b.bedrock||high>b.ceiling { return none }
+	// The virtual cm column is only a demand probe. Never persist its mass.
+	let place = [b.soil,int(steps.cm(low)),int(steps.cm(b.bedrock)),b.suspended!=0 ? 1000 : 0,b.erosion,b.deposition,b.roots]
+	let force = shore.ShoreForce { waves:int(sample.wave),wet:int(sample.wet),slope:int(sample.slope),shield:int(sample.shield),
+		most_cut:b.cut,most_laid:b.deposit,rate:b.rate,ms:int(dt) }
+	let change = shore.erode(place,force,num.steps(sample.flow.x),num.steps(sample.flow.z))
+	next.erosion = place[shore.WEARS]
+	next.deposition = place[shore.LAYS]
+	next.demand = int(steps.bank_wish(b.demand,max(0,-change),max(0,change)))
+	let quanta = int(steps.bank_steps(next.demand,low,high,b.bedrock,b.ceiling))
+	if let edit = _preview(s,i,touched,next,quanta) {
+		next.suspended = next.demand>0 ? b.suspended-edit.moved : b.suspended+edit.moved
+		next.demand -= edit.delta*100
+		result.geometry = edit
+	}
+	return result
+}

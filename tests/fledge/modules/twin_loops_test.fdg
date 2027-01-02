@@ -1,0 +1,110 @@
+use game/command
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin loops pretest while and posttest repeat in the body's scope" {
+	let h = _hook(@"function tick(s)
+		local done=77 local n=0
+		while nil do error('unreachable') end
+		repeat
+			n=n+1
+			local done=n>=3
+		until done
+		s.v.n=n s.v.outer=done
+		repeat n=n+1 until 0
+		while n>0 do n=n-1 end
+		s.v.finished=n
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["n"]==3&&h.fields["outer"]==77&&h.fields["finished"]==0
+}
+
+test "twin loops nested breaks skip until and keep outer locals" {
+	let h = _hook(@"function command(s,c)
+		local i=0 local a={}
+		while i<#c.args do
+			i=i+1
+			repeat
+				local n=c.args[i]
+				while true do
+					local i=99
+					if i==99 then break end
+				end
+				a[#a+1]=n+i
+				if n>=0 then break end
+			until error('must skip')
+			if c.args[i]==3 then break end
+		end
+		s.a.result=a s.v.count=i
+	end")?
+	let c=command.new_command()
+	c.args_=[4,3,7]
+	twin.invoke(h,game.new_game(),"command","",c)
+	assert h.errors==0&&len(h.locals)==0&&h.fields["count"]==2
+	let a=h.arrays["result"]
+	assert len(a)==2&&a[0]==5&&a[1]==5
+}
+
+test "twin loops shadowed locals are fresh across iterations and visible until the condition" {
+	let h = _hook(@"function tick(s)
+		local n=5 local pass=0
+		repeat
+			local n=n+1
+			pass=pass+1
+			for i=1,3 do
+				if i>1 then break end
+				s.v.sum=(s.v.sum or 0)+n
+			end
+			local finished=pass>=3
+		until finished
+		s.v.outer=n
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["sum"]==18&&h.fields["outer"]==5
+}
+
+test "twin loops return exits the hook across repeat while and ipairs" {
+	let h = _hook(@"function filter_command(s,c)
+		for _,v in ipairs(c.args) do
+			repeat
+				while v>0 do
+					if v==3 then return false end
+					break
+				end
+			until true
+		end
+		return true
+	end")?
+	let g=game.new_game()
+	let c=command.new_command()
+	c.args_=[2,3]
+	assert !twin.invoke(h,g,"filter_command","",c)
+	c.args_=[0,5]
+	assert twin.invoke(h,g,"filter_command","",c)&&h.errors==0&&len(h.locals)==0
+	let bare=_hook("function tick(s) repeat return until error('unreachable') end")?
+	twin.tick(bare,g)
+	assert bare.errors==0
+}
+
+test "twin loops share the instruction budget even for empty bodies" {
+	for body in ["while true do end","repeat until false","repeat while 0 do end until true","while true do repeat break until false end"] {
+		let h=_hook("function tick(s) "+body+" end")?
+		h.budget=40
+		if let _=twin._block(h,game.new_game(),h.bodies["tick"]) { assert false } else why {
+			assert why=="tick instruction limit exceeded"&&h.budget==0
+		}
+	}
+}
+
+test "twin loops reject invalid nesting and inaccessible iteration locals" {
+	for body in ["until true","repeat end","repeat until","while true until false","while true do until true end",
+		"repeat local n=3 until n==3 s.v.n=n","repeat if true then local n=2 end until n==2",
+		"while x do local x=1 end","repeat break until true break","while false do end break",
+		join(array(40,"repeat "),"")+join(array(40,"until true "),"")] {
+		if let _=_hook("function tick(s) "+body+" end") { assert false } else _ {}
+	}
+	if let _=syntax.parse("function tick(s) repeat until true end") { assert false } else _ {}
+}

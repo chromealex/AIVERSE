@@ -1,0 +1,2146 @@
+// NativeLua.cpp tick import. Only the syntax accepted by twin_syntax
+// reaches this evaluator. No host eval, library loading or ambient globals.
+// GPU-TWIN and SIMD exempt for serial scripted game updates.
+use api_version
+use game/command
+use game_data
+use real
+use game/num
+use script_numbers as numbers
+use game/pools
+use game/game
+use game/project_state
+use game/project_budget
+use game/project_calls
+use game/twin_api as api
+use game/twin_encounters
+use game/twin_raid
+use game/twin_grid
+use game/twin_core
+use game/twin_units
+use game/twin_spatial
+use game/twin_services
+use game/twin_prompts
+use game/twin_commerce
+use game/twin_career
+use game/twin_progression
+use game/twin_map as map_queries
+use game/twin_actions as unit_actions
+use game/twin_orders as player_orders
+use game/twin_descriptors as descriptors
+use game/twin_traffic as traffic_hooks
+use game/twin_modifiers as modifiers
+use game/twin_sandbox as sandbox
+use game/twin_ieee as ieee
+use game/twin_syntax as syntax
+use game/twin_profile as profile
+use game/triggers as triggers
+use game/twin_base as base
+use game/twin_pairs
+use game/twin_sequence
+use game/twin_sort
+use game/twin_format
+use game/twin_fields
+
+const NIL = 0
+const INTEGER = 1
+const BOOLEAN = 2
+const STRING = 3
+const FIXED = 4
+const LIST = 5
+const FUNCTION = 6
+const STATE = 7
+const COMMAND = 8
+const RECORD = 9
+const USERDATA = 10
+const MAX_CALLS = 24
+const TWIN_MEMORY = 64*1024*1024
+// NativeLua::Scope binds a fresh Vm allowance on every hook call.
+const TWIN_LIMIT = 1000000
+
+// NativeLua caps a VM at 64 MiB. Bound allocations from concatenation
+// before joining, including the case where a loop doubles a string.
+struct Strings { left:int }
+struct Initializers { hook:Hook, shadowed:{str:bool}, aliases:{str:str}, file:[syntax.Node], parameters:{str:Value} }
+
+// A Lua table has identity independently of its backing row. A local
+// assignment aliases this object. Each state read wraps the row afresh.
+struct Row { items:[long], shared:bool, named:int }
+struct Record { fields:{str:Value}, sequence:{long:Value}, flags:{int:Value}?, border:int, frozen:bool }
+struct Value { kind:int, n:long, text:str, items:Row? }
+struct Local { name:str, value:Value }
+// Function values carry an index into this invocation's table. Captured
+// cells can refer to the function itself without an ownership cycle.
+struct Closure { declaration:syntax.Node, captured:[Local] }
+struct Hook {
+	// Integer values are immutable and have no identity in Lua. Unlike
+	// tables and fx userdata, small literals can be shared across calls.
+	digits:[Value]
+	session:project_state.Session
+	project_args:[Value]
+	project:bool
+	compiled:(fn(game.Game,{str:long})->!)?
+	module_id:str
+	profiler:profile.Profile?
+	remaining:int
+	stderr:(fn(str))?
+	seed:u64
+	records:[Record]
+	meta:{int:Value}
+	logged:{str:bool}
+	bodies:{str:syntax.Node}
+	cmd:command.Command?
+	units, args, copy:Value?
+	results, extra:[Value]
+	fields:{str:long}
+	arrays:{str:[long]}
+	locals:[Local]
+	closures:[Closure]
+	walks:[twin_pairs.Walk]
+	closing:[Value]
+	constants:{str:Value}
+	depth,line:int
+	budget:long
+	exhausted:bool
+	strings:Strings
+	available:int
+	errors:long
+	last:str
+}
+
+fn _number(n:long) -> Value = Value {kind:INTEGER,n,text:"",items:none}
+fn _bool(b:bool) -> Value = Value {kind:BOOLEAN,n:b ? 1 : 0,text:"",items:none}
+fn _nil() -> Value = Value {kind:NIL,n:0,text:"",items:none}
+fn _text(s:str) -> Value = Value {kind:STRING,n:0,text:s,items:none}
+
+fn _integer(x:Value) -> long! {
+	if x.kind!=INTEGER { fail("integer expected") }
+	return x.n
+}
+
+fn _truth(x:Value) -> bool = x.kind!=NIL&&(x.kind!=BOOLEAN||x.n!=0)
+
+fn _global(f:syntax.Node) -> bool = f.op=="global"||f.op=="global_constant"
+fn _constant(f:syntax.Node) -> bool = f.op=="constant"||f.op=="global_constant"||f.op=="file_close"
+
+// '#' cannot occur in an identifier. Keep a constant distinct
+// from a parameter or an ordinary local that shadows it.
+fn _binding(f:syntax.Node) -> str = _constant(f)||f.op=="reuse"||f.op=="const"||f.op=="close" ? "#"+f.text : f.text
+fn _resolve(names:[str],name:str) -> str {
+	let key = "#"+name
+	var i = len(names)
+	while i>0 {
+		i--
+		if names[i]==name||names[i]==key { return names[i] }
+	}
+	return ""
+}
+
+fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
+	if depth>64 { fail("tick expression too deep") }
+	if node.op=="factory" { return } // already checked in the factory declaration
+	if node.op=="int"&&!is_long(node.text) { fail("integer out of range") }
+	if contains(["field","set","array","size","item","store"],node.op) {
+		let tail = node.op=="item"||node.op=="set"||node.op=="store" ? 1 : 0
+		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
+	}
+	if node.op=="var"&&node.text!="select"&&node.text!="tostring"&&node.text!="print"&&node.text!="assert"&&!syntax.builtin(node.text)&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
+	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text {
+		if id!=""&&node.line>0 { fail(syntax.source_name(id)+":"+str(node.line)+": attempt to assign to const variable '"+node.text+"'") }
+		fail("cannot reassign constant "+node.text)
+	}
+	let mark = len(names)
+	// Locally shadowed libraries remain ordinary Lua table calls.
+	var library=""
+	if node.op=="query" {
+		if starts_with(node.text,"raid.") { library="raid" }
+		else if starts_with(node.text,"encounters.") { library="encounters" }
+		else if starts_with(node.text,"driving.") { library="driving" }
+		else if starts_with(node.text,"services.") { library="services" }
+		else if starts_with(node.text,"prompt.") { library="prompt" }
+		else if starts_with(node.text,"commerce.") { library="commerce" }
+		else if starts_with(node.text,"career.") { library="career" }
+		else if starts_with(node.text,"progression.") { library="progression" }
+	}
+	if library!=""&&_resolve(names,library)!="" {
+		let owner=syntax.Node {line:node.line,op:"var",text:library,args:[]}
+		let key=syntax.Node {line:node.line,op:"string",text:node.text[len(library)+1..],args:[]}
+		let args=[syntax.Node {line:node.line,op:"index",text:"",args:[owner,key]}]
+		for v in node.args { push(args,v) }
+		node.op="apply"
+		node.text=""
+		node.args=args
+	}
+	if node.op=="export_table" {
+		if len(node.args)%2!=0 { fail("missing export value") }
+		push(names,node.text)
+		for i in 0..len(node.args)/2 {
+			if node.args[2*i].op!="string" { fail("expected string export key") }
+			_check(node.args[2*i+1],names,depth+1,id)?
+		}
+		pop(names)
+		return
+	}
+	if node.op=="targets" {
+		for place in node.args {
+			let target = place.op=="proxy" ? place.args[1] : place
+			if place.op=="proxy" { _check(place.args[0],names,depth+1,id)? }
+			if target.op=="store"||target.op=="set" {
+				// A destination has the same key as a read without a RHS.
+				_check(syntax.Node {line:0,op:"field",text:target.text,args:target.args},names,depth+1,id)?
+			} else { _check(target,names,depth+1,id)? }
+		}
+		return
+	}
+	if node.op=="file"||node.op=="project_file" {
+		// Declarations see no hook arguments, including script_command's id.
+		let file:[str] = []
+		for f in node.args { if _global(f) { push(file,_binding(f)) } }
+		let before = int(node.text)
+		for i in 0..len(node.args) {
+			let f = node.args[i]
+			_check(f,file,depth+1,id)?
+			if !_global(f) { push(file,_binding(f)) }
+			if _global(f)||i<before { push(names,_binding(f)) }
+		}
+		return
+	}
+	if node.op=="function"||node.op=="global"||node.op=="lambda"||node.op=="anonymous" {
+		if node.op!="lambda"&&node.op!="anonymous" { push(names,node.text) }
+		let end = len(node.args)-1
+		for i in 0..end { push(names,node.args[i].text) }
+		_check(node.args[end],names,depth+1,id)?
+		while len(names)>mark { pop(names) }
+		return
+	}
+	if node.op=="apply"&&node.text=="string.format"&&node.args[0].op=="var" {
+		let callee=node.args[0]
+		if _resolve(names,"string")!="" {
+			callee.op="index"
+			callee.text=""
+			callee.args=[syntax.Node {line:0,op:"var",text:"string",args:[]},syntax.Node {line:0,op:"string",text:"format",args:[]}]
+		} else {
+			if len(node.args)<2||node.args[1].op!="string" { fail("string.format needs a literal format") }
+			callee.op="format"
+			callee.args=twin_format.compile(node.args[1].text)?
+		}
+	}
+	if node.op=="var"&&(syntax.table_call(node.text)||syntax.field_call(node.text))&&_resolve(names,node.text[..5])!="" {
+		// An ordinary local named table or field still owns its members.
+		let owner=node.text[..5]
+		let field = node.text[6..]
+		node.op = "index"
+		node.text = ""
+		node.args = [syntax.Node {line:node.line,op:"var",text:owner,args:[]},
+			syntax.Node {line:node.line,op:"string",text:field,args:[]}]
+	}
+	if node.op=="each"||node.op=="ordered"||node.op=="generic"||node.op=="range" {
+		let each = node.op!="range"
+		let count = each ? 1 : 3
+		for i in 0..count { _check(node.args[i],names,depth+1,id)? }
+		// Lower direct, unshadowed calls once. In particular a local
+		// named pairs must still be looked up at the point of use.
+		if node.op=="generic"&&len(node.args[1].args)==0&&len(node.args[0].args)==1 {
+			let call = node.args[0].args[0]
+			if call.op=="apply"&&syntax.iterator(call.text)&&_resolve(names,call.text)=="" {
+				if call.text!="ipairs" {
+					node.op = "ordered"
+					node.args[0].args = call.args[1..]
+				} else if len(call.args)==2 {
+					node.op = "each"
+					node.args[0] = call.args[1]
+				}
+			}
+		}
+		push(names,node.text)
+		if each&&node.args[1].text!="" {
+			push(names,node.args[1].text)
+			for extra in node.args[1].args { push(names,extra.text) }
+		}
+		_check(node.args[len(node.args)-1],names,depth+1,id)?
+		while len(names)>mark { pop(names) }
+		return
+	}
+	if node.op=="for" { push(names,node.text) }
+	for child in node.args {
+		_check(child,names,depth+1,id)?
+		if child.op=="close" {
+			node.op = "cleanup"
+			push(names,_binding(child))
+		}
+		if child.op=="local"||child.op=="const"||child.op=="function"||child.op=="lambda" { push(names,_binding(child)) }
+		if child.op=="declare" {
+			for target in child.args[0].args {
+				if target.op=="close" { node.op = "cleanup" }
+				push(names,_binding(target))
+			}
+		}
+	}
+	while len(names)>mark { pop(names) }
+}
+
+fn prepare_project(body:syntax.Node) -> Hook! {
+	let h=prepare(body,{})?
+	h.project=true
+	return h
+}
+
+fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
+	return prepare_all({"tick":tree},fields)?
+}
+
+fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
+	let names = keys(bodies)
+	if len(names)>0 {
+		let body = bodies[names[0]]
+		if len(body.args)>0&&body.args[0].op=="file" {
+			return _prepare(bodies,fields,body.args[0].args,"")?
+		}
+	}
+	return _prepare(bodies,fields,[],"")?
+}
+
+fn _frame(bodies:{str:syntax.Node},fields:{str:long},id:str,constants:{str:Value},strings:Strings) -> Hook {
+	return Hook {digits:[_number(0),_number(1),_number(2),_number(3),_number(4),
+		_number(5),_number(6),_number(7),_number(8),_number(9)],project_args:[],session:project_state.session(),project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,exhausted:false,strings,available:strings.left,errors:0,last:""}
+}
+
+// A named trigger may synchronously enter the very same Lua function.
+// Its parameters, locals and return values belong to the invocation.
+fn nested_project(h:Hook) -> Hook {
+	let frame=_frame(h.bodies,h.fields,h.module_id,h.constants,Strings {left:h.available})
+	frame.session=h.session
+	frame.project=true
+	frame.profiler=h.profiler
+	return frame
+}
+
+fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
+	let constants:{str:Value} = {}
+	let strings = Strings {left:TWIN_MEMORY}
+	let hook=_frame(bodies,fields,id,constants,strings)
+	for name in keys(bodies) {
+		let names:[str] = []
+		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
+		_check(bodies[name],names,0,id)?
+	}
+	if len(bodies)==0&&len(declarations)>0 {
+		_check(syntax.Node {line:0,op:"file",text:"0",args:declarations},[],0,id)?
+	}
+	let scope = Initializers {hook,shadowed:{},aliases:{},file:declarations,parameters:{}}
+	for i in 0..len(declarations) {
+		let f = declarations[i]
+		if !_constant(f) {
+			scope.shadowed[f.text] = true
+			if f.op=="reuse" {
+				let origin = declarations[int(f.args[0].text)]
+				scope.aliases[f.text] = origin.text
+			} else if has(scope.aliases,f.text) { remove(scope.aliases,f.text) }
+			continue
+		}
+		if has(constants,f.text) { continue }
+		// Lua evaluates even discarded expressions in the old scope.
+		let init = f.args[0]
+		let values = match _initial_values(init.args,0,scope,false) {
+			ok(v) => v
+			err(why) => {
+				if id!=""&&hook.line>0 { fail("top level: "+_source(hook)+":"+str(hook.line)+": "+why) }
+				fail(why)
+			}
+		}
+		hook.records = []
+		for j in 0..int(init.text) {
+			let decl = declarations[i+j]
+			let value = _at(values,j)
+			if decl.op=="file_close"&&_truth(value) {
+				let prefix = id=="" ? "" : "top level: "+syntax.source_name(id)+":"+str(decl.line)+": "
+				fail(prefix+"variable '"+decl.text+"' got a non-closable value")
+			}
+			constants[decl.text] = value
+		}
+	}
+	hook.available = strings.left
+	return hook
+}
+
+// Only visible bindings should cost frame slots on each invocation.
+// Discard overwritten globals once, after validation and evaluation.
+fn _compact(h:Hook,declarations:[syntax.Node]) {
+	if !any(declarations,d=>starts_with(d.text,"@")) { return }
+	let live:[syntax.Node] = []
+	let offsets = [0]
+	for d in declarations {
+		if !starts_with(d.text,"@") { push(live,d) }
+		else if has(h.constants,d.text) { remove(h.constants,d.text) }
+		push(offsets,len(live))
+	}
+	// Rebase helper references once, alongside the lexical offsets.
+	for d in live {
+		if d.op=="reuse" { for slot in d.args { slot.text = str(offsets[int(slot.text)]) } }
+	}
+	for name in keys(h.bodies) {
+		let body = h.bodies[name]
+		if len(live)==0 {
+			body.args = body.args[1..]
+		} else {
+			let frame = body.args[0]
+			frame.args = live
+			frame.text = str(offsets[int(frame.text)])
+		}
+	}
+}
+
+// A function-valued initializer has already chosen the original slot.
+// Lower it to a regular immutable alias once, before frame compaction.
+fn _choices(file:syntax.Chunk,h:Hook) {
+	for d in file.declarations {
+		if !_constant(d)||starts_with(d.text,"@") { continue }
+		let value = h.constants[d.text]
+		if value.kind!=FUNCTION||value.n<0 { continue }
+		let slot = int(value.n)
+		let name = d.text
+		if _global(d)&&(syntax._hook_name(name)||syntax._retired(name)!="") {
+			let f = file.declarations[slot]
+			let factory = f.op=="factory"
+			let body = syntax._alias(name,factory ? f.args[1] : f)
+			let origin = factory ? int(f.args[0].text) : slot
+			let before = file.declarations[origin].op=="lambda" ? origin : origin+1
+			if factory {
+				let prefix = [f.args[0]]
+				for n in body.args { push(prefix,n) }
+				body.args = prefix
+			}
+			file.bodies[name] = syntax._framed(body,before,file.declarations)
+		}
+		d.op = "reuse"
+		d.args = [syntax.Node {line:0,op:"slot",text:str(slot),args:[]}]
+		remove(h.constants,name)
+	}
+	// The named binding can be reassigned before another alias invokes
+	// the factory. Keep the original closure index, independent of the cell.
+	if any(file.declarations,d=>d.op=="factory") {
+		let indices:[int] = []
+		var next = 0
+		for d in file.declarations {
+			push(indices,next)
+			if starts_with(d.text,"@")||_constant(d)||d.op=="reuse" { continue }
+			if d.op=="factory" { d.args[0].text = str(indices[int(d.args[0].text)]) }
+			next++
+		}
+	}
+}
+
+// NativeLua performs the retired and current hook checks after running
+// the top level, using kRetiredFns and kFns order rather than source order.
+fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
+	let file = syntax.module_chunk(source,id)?
+	// Replaced callbacks never execute, but still have to be valid at
+	// their declaration sites. Share one advancing lexical scope so a
+	// sequence of rewrites does not recheck the file for every body.
+	if len(file.previous)>0 {
+		let names:[str] = []
+		for f in file.declarations { if _global(f) { push(names,_binding(f)) } }
+		var i = 0
+		for d in file.previous {
+			while i<d.before {
+				let f = file.declarations[i]
+				if !_global(f) { push(names,_binding(f)) }
+				i++
+			}
+			if d.name=="script_command"&&d.body.text!="unnamed_id" { push(names,"id") }
+			_check(d.body,names,0,id)?
+			if d.name=="script_command"&&d.body.text!="unnamed_id" { pop(names) }
+		}
+	}
+	let hook = _prepare(file.bodies,fields,file.declarations,id)?
+	_choices(file,hook)
+	let retired = syntax.retired(file.declarations,file.bodies)
+	if retired!="" { fail(retired) }
+	for name in ["tick","command","script_command","filter_command"] {
+		if any(file.declarations,d=>d.op=="global_constant"&&d.text==name)&&hook.constants[name].kind!=NIL { fail(name+": must be a function") }
+	}
+	_compact(hook,file.declarations)
+	return hook
+}
+
+fn _exhausted(h:Hook) -> ! {
+	h.exhausted=true
+	if h.session.meter!=none { h.budget = -1 }
+	fail("tick instruction limit exceeded")
+}
+
+fn _spend(h:Hook) -> ! {
+	if h.budget<=0 { _exhausted(h)? }
+	h.budget--
+	if let p = h.profiler {
+		h.remaining--
+		if h.remaining==0 {
+			h.remaining = profile.STEP
+			profile.sample(p,_source(h),h.line)
+		}
+	}
+}
+
+fn _op(op:str,a,b:Value) -> Value! {
+	if op=="=="||op=="~=" {
+		let equal = a.kind==b.kind&&a.n==b.n&&a.text==b.text
+		return _bool(op=="==" ? equal : !equal)
+	}
+	if a.kind==STRING&&b.kind==STRING {
+		if op=="<" { return _bool(twin_sort.less_string(a.text,b.text)) }
+		if op==">" { return _bool(twin_sort.less_string(b.text,a.text)) }
+		if op=="<=" { return _bool(!twin_sort.less_string(b.text,a.text)) }
+		if op==">=" { return _bool(!twin_sort.less_string(a.text,b.text)) }
+	}
+	if a.kind==FIXED||b.kind==FIXED { return _fx_op(op,_amount(a)?,_amount(b)?)? }
+	if op=="/" { fail("float arithmetic is not allowed in simulation scripts") }
+	let x = _integer(a)?
+	let y = _integer(b)?
+	if op=="+" { return _number(unchecked(x+y)) }
+	if op=="-" { return _number(unchecked(x-y)) }
+	if op=="*" { return _number(unchecked(x*y)) }
+	if op=="&" { return _number(x&y) }
+	if op=="|" { return _number(x|y) }
+	if op=="~" { return _number(x^y) }
+	if op=="<<"||op==">>" {
+		// luaV_shiftl uses unsigned operands and reverses negative counts.
+		if y<= -64||y>=64 { return _number(0) }
+		let shift = int(op=="<<" ? y : -y)
+		let bits = unchecked(u64(x))
+		if shift<0 { return _number(unchecked(long(bits>>(-shift)))) }
+		return _number(unchecked(long(bits<<shift)))
+	}
+	if op=="//" {
+		if y==0 { fail("attempt to divide by zero") }
+		if y== -1 { return _number(unchecked(-x)) }
+		let q = x/y
+		return _number((x<0)!=(y<0)&&x%y!=0 ? q-1 : q)
+	}
+	if op=="%" {
+		if y==0 { fail("attempt to perform modulo by zero") }
+		if y== -1 { return _number(0) }
+		let r = x%y
+		return _number(r!=0&&(r<0)!=(y<0) ? r+y : r)
+	}
+	if op=="<" { return _bool(x<y) }
+	if op==">" { return _bool(x>y) }
+	if op=="<=" { return _bool(x<=y) }
+	if op==">=" { return _bool(x>=y) }
+	fail("unsupported operator "+op)
+}
+
+// Lua fx userdata carries Real. Converting to Q16 after every operation
+// would also round intermediate results in the float build.
+fn _fx(value:num.Num) -> Value = Value {kind:FIXED,n:unchecked(long(num.bits(value))),text:"",items:none}
+fn _fixed(raw:long) -> Value = _fx(num.from_steps(raw))
+
+fn _amount(x:Value) -> num.Num! {
+	if x.kind==FIXED { return num.of_bits(unchecked(u64(x.n))) }
+	let n = _integer(x)?
+	if n< -(long(1)<<46)||n>(long(1)<<46) { fail("number out of range") }
+	return num.of(n)
+}
+
+extern fn fmod(x:f64,y:f64) -> f64
+
+fn _fx_op(op:str,a,b:num.Num) -> Value! {
+	if op=="+" { return _fx(a+b) }
+	if op=="-" { return _fx(a-b) }
+	if op=="*" { return _fx(a*b) }
+	if op=="/"||op=="//" {
+		if b==num.zero() { fail("fx division by zero") }
+		let q = a/b
+		return _fx(op=="/" ? q : num.of(num.floored(q)))
+	}
+	if op=="%" {
+		if b==num.zero() { fail("fx modulo by zero") }
+		if num.FLOAT {
+			let m = fmod(num.float(a),num.float(b))
+			return _fx(num.from_float(m!=0.0&&(m<0.0)!=(b<num.zero()) ? m+num.float(b) : m))
+		}
+		let y = num.steps(b)
+		let m = y== -1 ? long(0) : num.steps(a)%y
+		return _fixed(m!=0&&(m<0)!=(y<0) ? m+y : m)
+	}
+	if op=="<" { return _bool(a<b) }
+	if op==">" { return _bool(a>b) }
+	if op=="<=" { return _bool(a<=b) }
+	if op==">=" { return _bool(a>=b) }
+	fail("integer expected")
+}
+
+fn _unary(op:str,x:Value) -> Value! {
+	if op=="not" { return _bool(!_truth(x)) }
+	if op=="invert" { return _number(_integer(x)?^long(-1)) }
+	return _op("-",_number(0),x)?
+}
+
+// Script.cpp fxNew passes lua_tostring to Real::parse. An embedded NUL
+// terminates that C string even if more bytes follow in the Lua string.
+fn _decimal(text:str) -> Value! {
+	let bytes = game_data.bytes_of(text)
+	var end = 0
+	while end<len(bytes)&&bytes[end]!=0 { end++ }
+	if let value = real.read(num.zero(),bytes,0,end) { return _fx(value) }
+	fail("fx: not a decimal number: '"+text+"'")
+}
+
+fn _fx_call(name:str,args:[Value]) -> Value! {
+	let first = _at(args,0)
+	if name=="fx.is" { return _bool(first.kind==FIXED) }
+	if name=="fx.num" { fail("fx.num: floats are only available in view scripts") }
+	if name=="fx.new"&&first.kind==STRING { return _decimal(first.text)? }
+	if name=="fx.raw" {
+		if first.kind==FIXED { return _fixed(num.floored(_amount(first)?)) }
+		return _fixed(_integer(first)?)
+	}
+	let a = _amount(first)?
+	if name=="fx.rawof" { return _number(num.steps(a)) }
+	if name=="fx.int" { return _number(num.cut(a)) }
+	if name=="fx.floor" { return _number(num.floored(a)) }
+	if name=="fx.ceil" { return _number(num.ceiled(a)) }
+	if name=="fx.round" { return _number(num.floored(a+num.ratio(1,2))) }
+	if name=="fx.sqrt" { return _fx(num.root(a)) }
+	if name=="fx.abs" { return _fx(num.size(a)) }
+	let second = _at(args,1)
+	if name=="fx.new"&&second.kind==NIL { return _fx(a) }
+	let b = _amount(second)?
+	if name=="fx.new" {
+		if b==num.zero() { fail("fx: division by zero") }
+		return _fx(a/b)
+	}
+	if name=="fx.min" { return _fx(num.least(a,b)) }
+	if name=="fx.max" { return _fx(num.most(a,b)) }
+	if name=="fx.lerp" { return _fx(a+(b-a)*(_amount(_at(args,2))?)) }
+	fail("unsupported fx call "+name)
+}
+
+// Script.cpp fxText rounds the magnitude of q16(v) to four decimals.
+// Unsigned subtraction also covers the minimum signed Q16 value.
+fn _fx_text(v:num.Num) -> str {
+	let out:[u8] = array(24,0)
+	let at = numbers.fx_text(num.steps(v),out)
+	return str(out[at..])
+}
+
+// safe_tostring never prints a pointer. fxConcat uses Lua type names
+// for values that cannot be converted by lua_isstring.
+fn _display(v:Value,concat:bool) -> str {
+	if v.kind==FIXED { return _fx_text(num.of_bits(unchecked(u64(v.n)))) }
+	if v.kind==STRING { return v.text }
+	if v.kind==INTEGER { return str(v.n) }
+	if v.kind==BOOLEAN { return concat ? "boolean" : (v.n==0 ? "false" : "true") }
+	if v.kind==NIL { return "nil" }
+	if v.kind==FUNCTION { return "function" }
+	if v.kind==USERDATA { return "userdata" }
+	return "table"
+}
+
+fn _concat(strings:Strings,a,b:Value) -> Value! {
+	if a.kind!=FIXED&&b.kind!=FIXED {
+		if a.kind!=STRING&&a.kind!=INTEGER||b.kind!=STRING&&b.kind!=INTEGER { fail("cannot concatenate these values") }
+	}
+	let left = _display(a,true)
+	let right = _display(b,true)
+	let size = len(left)+len(right)
+	if size>strings.left { fail("twin string budget exceeded") }
+	strings.left-=size
+	return _text(left+right)
+}
+
+// Lua adjusts all calls except the final unparenthesized call to
+// one result. Preserve the full tail both in assignments and arguments.
+fn _initial_values(nodes:[syntax.Node],start:int,scope:Initializers,tables:bool) -> [Value]! {
+	let values:[Value] = []
+	for i in start..len(nodes) {
+		let n = nodes[i]
+		if i==len(nodes)-1&&n.op=="query"&&syntax.ieee(n.text) {
+			for v in _initial_ieee(n,scope)? { push(values,v) }
+		} else if tables { push(values,_initial_arg(n,scope)?) }
+		else { push(values,_initializer(n,scope)?) }
+	}
+	return values
+}
+
+// Lua 5.4 lparser.c emits each record write immediately. OP_SETLIST
+// writes pending positional values after 50 fields or at constructor
+// end. A collision with an explicit integer key depends on that timing.
+fn _mixed(h:Hook,fields:[syntax.Node],evaluate:fn(syntax.Node)->Value!,tail:fn(syntax.Node)->[Value]!) -> Value! {
+	let table = _record(h,{})
+	let pending:[Value] = []
+	var index = 0
+	var i = 0
+	while i<len(fields) {
+		let key = fields[i]
+		let expr = fields[i+1]
+		i+=2
+		if key.op!="implicit" {
+			let k = evaluate(key)?
+			let v = evaluate(expr)?
+			_put(h,table,k,v)?
+		} else if i==len(fields) {
+			// Only the final positional expression can expand.
+			for v in tail(expr)? { push(pending,v) }
+		} else { push(pending,evaluate(expr)?) }
+		if len(pending)==50||i==len(fields) {
+			let start = index
+			index+=len(pending)
+			while len(pending)>0 {
+				let at = start+len(pending)
+				_put(h,table,_number(at),pop(pending))?
+			}
+		}
+	}
+	h.records[int(table.n)].border = index
+	return table
+}
+
+// ScriptIeee's point and segment operations accept raw Lua tables.
+// Only literals passed to the pure API may allocate these scratch records.
+fn _initial_arg(n:syntax.Node,scope:Initializers) -> Value! {
+	if n.op=="mixed" {
+		return _mixed(scope.hook,n.args,v=>_initial_arg(v,scope)?,v=>_initial_values([v],0,scope,true)?)?
+	}
+	if n.op!="record"&&n.op!="list" { return _initializer(n,scope)? }
+	let table = _record(scope.hook,{})
+	if n.op=="record" {
+		var i = 0
+		while i<len(n.args) {
+			let key = _initializer(n.args[i],scope)?
+			let value = _initial_arg(n.args[i+1],scope)?
+			_put(scope.hook,table,key,value)?
+			i+=2
+		}
+	} else {
+		let values = _initial_values(n.args,0,scope,true)?
+		for i in 0..len(values) { _put(scope.hook,table,_number(i+1),values[i])? }
+	}
+	return table
+}
+
+fn _initial_ieee(n:syntax.Node,scope:Initializers) -> [Value]! {
+	let args = _initial_values(n.args,0,scope,true)?
+	return ieee.call(scope.hook,n.text,args)?
+}
+
+// NativeLua hides the world during chunk loading. Evaluate only pure
+// scalar expressions in declaration order, without binding a Game or invoking a hook.
+fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
+	let previous = scope.hook.line
+	if node.line>0 { scope.hook.line = node.line }
+	let v = _initial_scalar(node,scope)?
+	scope.hook.line = previous
+	return v
+}
+
+// The only executable part of a factory is scalar initialization. Reuse
+// load-time evaluation, which has no Game, RNG or mutable VM environment.
+fn _capture(scope:Initializers,output:syntax.Node,name:str,v:Value) -> ! {
+	if v.kind==FUNCTION||v.kind==RECORD||v.items!=none { fail("twin: expected a scalar factory argument") }
+	let cells = output.args[0].args
+	let key = output.text+"."+str(len(cells))
+	scope.hook.constants[key] = v
+	scope.parameters[name] = v
+	let slot = syntax.Node {line:0,op:"slot",text:key,args:[]}
+	push(cells,syntax.Node {line:0,op:"capture",text:name,args:[slot]})
+}
+
+fn _factory_call(scope:Initializers,n:syntax.Node) -> Value! {
+	let out = scope.file[int(n.text)]
+	let fn_ = scope.file[int(out.args[0].text)]
+	let args = _initial_values(n.args,1,scope,false)?
+	let last = len(fn_.args)-1
+	let body = fn_.args[last].args
+	let cost = 64*(last+len(body))
+	if cost>scope.hook.strings.left { fail("twin string budget exceeded") }
+	scope.hook.strings.left-=cost
+	out.text = "~"+n.text
+	let frame = Initializers {hook:scope.hook,shadowed:scope.shadowed,aliases:scope.aliases,file:scope.file,parameters:{}}
+	for i in 0..last { _capture(frame,out,fn_.args[i].text,_at(args,i))? }
+	for i in 0..len(body)-1 {
+		let step = body[i]
+		if step.op=="call" { _initializer(step,frame)? }
+		else { _capture(frame,out,step.text,_initializer(step.args[0],frame)?)? }
+	}
+	return Value {kind:FUNCTION,n:long(n.text),text:"",items:none}
+}
+
+fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
+	let op = node.op
+	let name = node.text
+	if op=="factory_call" { return _factory_call(scope,node)? }
+	if op=="file_function" { return Value {kind:FUNCTION,n:long(name),text:"",items:none} }
+	// Project file constants keep the original Real bits in both modes.
+	if op=="project_real" { return _fx(num.of_bits(unchecked(u64(long(name))))) }
+	if op=="int" { return _number(long(name)) }
+	if op=="bool" { return _bool(name=="true") }
+	if op=="nil" { return _nil() }
+	if op=="string" { return _text(name) }
+	if op=="single" { return _initializer(node.args[0],scope)? }
+	if op=="hidden_direct" {
+		_initial_values(node.args,0,scope,true)?
+		fail("attempt to call a nil value (global '"+name+"')")
+	}
+	if op=="hidden"||op=="hidden_call" {
+		if name=="math" {
+			if op=="hidden" { return _nil() }
+			_initial_values(node.args,0,scope,true)?
+			fail("attempt to call a nil value (field 'random')")
+		}
+		if has(scope.hook.constants,name)||has(scope.shadowed,name) {
+			if op=="hidden"&&len(node.args)==0&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
+			fail("twin: expected a scalar constant")
+		}
+		if len(node.args)>0 {
+			_initializer(node.args[0],scope)?
+			fail("attempt to index a nil value (global '"+name+"')")
+		}
+		return _nil()
+	}
+	if op=="call"&&name=="error" {
+		let message = _initializer(node.args[0],scope)?
+		fail(message.kind==STRING ? message.text : "twin error")
+	}
+	if (op=="call"||op=="query")&&starts_with(name,"game.") {
+		fail("attempt to index a nil value (global 'game')")
+	}
+	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
+	if op=="var" {
+		if has(scope.parameters,name) { return scope.parameters[name] }
+		let slot = get(scope.aliases,name,name)
+		if has(scope.hook.constants,slot) { return scope.hook.constants[slot] }
+	}
+	// NativeLua installs these pure queries before loading the chunk.
+	// References may be captured then, but no simulation is bound yet.
+	if op=="var"&&syntax.rule_lookup(name)&&!has(scope.hook.constants,"twin")&&!has(scope.shadowed,"twin") {
+		return Value {kind:FUNCTION,n:-5,text:name,items:none}
+	}
+	if op=="call"&&syntax.rule_lookup(name) {
+		_unbound_lookup(name,_initial_values(node.args,0,scope,true)?)?
+	}
+	if op=="apply"&&has(scope.hook.constants,name) {
+		let callee = scope.hook.constants[name]
+		if callee.kind==FUNCTION&&syntax.rule_lookup(callee.text) {
+			_unbound_lookup(callee.text,_initial_values(node.args,1,scope,true)?)?
+		}
+	}
+	if op=="var"&&syntax.table_call(name)&&!has(scope.hook.constants,"table")&&!has(scope.shadowed,"table") {
+		return Value {kind:FUNCTION,n:-5,text:name,items:none}
+	}
+	if op=="var"&&syntax.iterator(name)&&!has(scope.shadowed,name) { return twin_pairs.factory(name) }
+	if op=="apply"&&name=="table.count"&&!has(scope.shadowed,"table")&&!has(scope.hook.constants,"table") {
+		return twin_pairs.count(scope.hook,_initial_values(node.args,1,scope,true)?)?
+	}
+	if op=="apply"&&(name=="tostring"||syntax.numeric(name))&&!has(scope.shadowed,name)&&!has(scope.hook.constants,name) {
+		if name!="tostring" { return base.scalar(name,_initial_values(node.args,1,scope,true)?)? }
+		let args = _initial_values(node.args,1,scope,false)?
+		return _text(_display(_at(args,0),false))
+	}
+	if op=="method"||op=="call"&&starts_with(name,"fx.") {
+		let args = _initial_values(node.args,0,scope,false)?
+		if op=="method"&&args[0].kind!=FIXED { fail("expected fx receiver") }
+		return _fx_call(name,args)?
+	}
+	if op=="not"||op=="invert"||op=="neg" { return _unary(op,_initializer(node.args[0],scope)?)? }
+	if syntax._power(op)==0 { fail("twin: expected a scalar constant") }
+	let left = _initializer(node.args[0],scope)?
+	if op=="and"||op=="or" {
+		if _truth(left)==(op=="or") { return left }
+		return _initializer(node.args[1],scope)?
+	}
+	let right = _initializer(node.args[1],scope)?
+	if op==".." { return _concat(scope.hook.strings,left,right)? }
+	return _op(op,left,right)?
+}
+
+fn _list(items:[long],id:long,shared:bool) -> Value {
+	return Value {kind:LIST,n:id,text:"",items:Row {items,shared,named:-1}}
+}
+
+fn _row(v:Value) -> Row! {
+	if let r = v.items { return r }
+	fail("integer array expected")
+}
+
+// Dense integer rows stay compact. A mixed or sparse edit changes
+// this table in place so every alias sees the same sequence and fields.
+// The original NativeState and earlier snapshots keep the integer row.
+fn _expand(h:Hook,table:Value,row:Row) -> ! {
+	_slots(h,len(row.items))?
+	if row.named<0 { row.named = int(_record(h,{}).n) }
+	let record = h.records[row.named]
+	record.border = len(row.items)
+	for i in 0..len(row.items) { record.sequence[long(i)+1] = _number(row.items[i]) }
+	table.kind = RECORD
+	table.n = row.named
+	table.items = none
+}
+
+fn _edit(row:Row,index:long,value:Value) -> ! {
+	let n = len(row.items)
+	if value.kind==NIL&&index>n { return }
+	if index>1048576 { fail("more than 1048576 values") }
+	if row.shared {
+		row.items = row.items[..]
+		row.shared = false
+	}
+	if value.kind==NIL { pop(row.items) }
+	else if index>n { push(row.items,value.n) }
+	else { row.items[int(index)-1] = value.n }
+}
+
+// NativeLua.cpp pushCommand builds a private table for this call.
+// Entity bits are preserved even when the generation sets the sign bit.
+// NativeLua::pushCommand creates a fresh mutable table. Materialize it
+// on escape or first write, retaining any previously read array aliases.
+fn _copy(h:Hook,g:game.Game) -> Value! {
+	if let copy = h.copy { return copy }
+	if let c = h.cmd {
+		let fields:{str:Value} = {}
+		for key in ["type","player","param","flags","tick","seq","target","x","y","z","units","args"] {
+			fields[key] = _command(h,g,syntax.Node {line:0,op:"cmd",text:key,args:[]},c)?
+		}
+		let copy = _record(h,fields)
+		h.copy = copy
+		return copy
+	}
+	fail("command unavailable")
+}
+
+fn _member(h:Hook,g:game.Game,node:syntax.Node,table:Value) -> Value! {
+	let value = get(_fields(h,table)?,node.text,_nil())
+	if node.op=="cmd" { return value }
+	if node.op=="cmd_size" { return _number(_length(h,value)?) }
+	let key = _expr(h,g,node.args[0])?
+	return _index(h,value,key)?
+}
+
+fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
+	if let copy = h.copy { return _member(h,g,node,copy)? }
+	let name = node.text
+	if name=="type" { return _number(c.type_) }
+	if name=="player" { return _number(c.player) }
+	if name=="param" { return _number(c.param) }
+	if name=="flags" { return _number(c.flags) }
+	if name=="tick" { return _number(c.tick) }
+	if name=="seq" { return _number(c.seq) }
+	if name=="target" { return _number(unchecked(long(pools.packed(c.target_)))) }
+	if name=="x" { return _fx(c.point.x) }
+	if name=="y" { return _fx(c.point.y) }
+	if name=="z" { return _fx(c.point.z) }
+	if name!="args"&&name!="units" { return _nil() }
+	let units = name=="units"
+	let cached = units ? h.units : h.args
+	if let table = cached {
+		if node.op=="cmd_size" { return _number(_length(h,table)?) }
+		if node.op=="cmd_item" { return _index(h,table,_expr(h,g,node.args[0])?)? }
+		return table
+	}
+	let n = units ? len(c.units) : len(c.args_)
+	if node.op=="cmd_size" { return _number(n) }
+	if node.op=="cmd_item" {
+		let key = _expr(h,g,node.args[0])?
+		// The key can edit or replace c.args/c.units. The expression
+		// indexes the original row, including any edits made to it.
+		if let original = units ? h.units : h.args { return _index(h,original,key)? }
+		if key.kind!=INTEGER||key.n<1||key.n>n { return _nil() }
+		let at = int(key.n-1)
+		return _number(units ? unchecked(long(pools.packed(c.units[at]))) : c.args_[at])
+	}
+	// The command table holds one list for each field throughout the call.
+	let items = units ? map(c.units,e=>unchecked(long(pools.packed(e)))) : c.args_[..]
+	let table = _list(items,units ? -1 : -2,false)
+	if units { h.units = table } else { h.args = table }
+	return table
+}
+
+// Lua evaluates the index expression before the right side. The proxy
+// checks the actual key when the read or write reaches its metamethod.
+fn _key(value:Value,where:str) -> str! {
+	if value.kind!=STRING { fail(where+": key must be a string") }
+	if len(value.text)==0||len(value.text)>128 { fail(where+": key must have 1..128 characters") }
+	return value.text
+}
+
+// Copies of lexical frames are proportional to the bindings they retain.
+// Charge these slots against the hook budget before allocating them.
+fn _slots(h:Hook,n:int) -> ! {
+	if h.budget<n { _exhausted(h)? }
+	h.budget -= n
+}
+
+fn _define(h:Hook,node:syntax.Node) -> ! {
+	_slots(h,len(h.locals)+1)?
+	let value = Value {kind:FUNCTION,n:long(len(h.closures)),text:"",items:none}
+	let cell = Local {name:node.text,value}
+	if node.op!="lambda" { push(h.locals,cell) }
+	push(h.closures,Closure {declaration:node,captured:h.locals[..]})
+	if node.op=="lambda" { push(h.locals,cell) }
+}
+
+// Project modules have no global declarations in the lexical frame.
+// Bind in source order. Each import sees only its own locals. Reusing the
+// exported cell value preserves Lua function identity across aliases.
+fn _module(h:Hook,g:game.Game,f:syntax.Node) -> Value! {
+	if f.op=="constant" { return _initial_scalar(f.args[0].args[0],Initializers {hook:h,shadowed:{},aliases:{},file:[],parameters:{}})? }
+	let path=f.args[0].text
+	let loaded=h.session.loaded
+	if !has(loaded,path) {
+		let outer=h.locals
+		h.locals=[]
+		if let _=_project_file(h,g,f.args[1]) {
+			loaded[path]=h.locals[int(f.args[2].text)].value
+		} else why {
+			h.locals=outer
+			fail(why)
+		}
+		h.locals=outer
+	}
+	return loaded[path]
+}
+
+fn _project_file(h:Hook,g:game.Game,node:syntax.Node) -> ! {
+	for f in node.args {
+		if f.op=="function" { _define(h,f)?; continue }
+		_slots(h,1)?
+		if f.op=="project_list" {
+			let list=_record(h,{})
+			for i in 0..len(f.args) { _put(h,list,_number(i+1),_expr(h,g,f.args[i])?)? }
+			h.records[int(list.n)].frozen=true
+			push(h.locals,Local {name:f.text,value:list})
+			continue
+		}
+		if f.op=="export_table" {
+			// Bind before evaluating fields. An anonymous function captures
+			// this exact record, including fields declared later in the file.
+			let table=_record(h,{})
+			push(h.locals,Local {name:f.text,value:table})
+			for i in 0..len(f.args)/2 {
+				let value=_expr(h,g,f.args[2*i+1])?
+				if f.args[2*i+1].op=="list" {
+					// Project admission only allows nonempty lists of literal records.
+					let rows=h.records[int(value.n)]
+					for j in 1..rows.border+1 { h.records[int(rows.sequence[long(j)].n)].frozen=true }
+					rows.frozen=true
+				}
+				_put(h,table,_text(f.args[2*i].text),value)?
+			}
+			h.records[int(table.n)].frozen=true
+			continue
+		}
+		let value=_module(h,g,f)?
+		push(h.locals,Local {name:f.text,value})
+	}
+}
+
+fn _captures(h:Hook,cells:syntax.Node,locals:[Local]) -> ! {
+	_slots(h,len(cells.args))?
+	for cell in cells.args {
+		push(locals,Local {name:cell.text,value:h.constants[cell.args[0].text]})
+	}
+}
+
+// File helpers have immutable bindings and no persistent environment.
+// Allocate their indices first so global references can point forward.
+fn _file(h:Hook,node:syntax.Node) -> ! {
+	let file:[Local] = []
+	let all:[Local] = []
+	let before = int(node.text)
+	let base_index = len(h.closures)
+	var index = base_index
+	for i in 0..len(node.args) {
+		let f = node.args[i]
+		let value = _constant(f) ? h.constants[f.text] : (f.op=="reuse" ? all[int(f.args[0].text)].value :
+			Value {kind:FUNCTION,n:long(index),text:"",items:none})
+		if !_constant(f)&&f.op!="reuse" { index++ }
+		let cell = Local {name:f.text,value}
+		push(all,cell)
+		if _global(f) { push(file,cell) }
+		if _global(f)||i<before&&!(f.op=="reuse"&&len(f.args)==2) { push(h.locals,cell) }
+	}
+	for i in 0..len(node.args) {
+		let f = node.args[i]
+		// Resolve aliases before applying writes, including swaps. A
+		// callback may have captured the cell before the assignment.
+		if f.op=="reuse"&&len(f.args)==2 {
+			all[int(f.args[1].text)].value = all[i].value
+			continue
+		}
+		if f.op=="factory" {
+			let env = h.closures[base_index+int(f.args[0].text)].captured
+			_slots(h,len(env)+1)?
+			let captured = env[..]
+			_captures(h,f.args[0],captured)?
+			push(h.closures,Closure {declaration:f.args[1],captured})
+			continue
+		}
+		if !_global(f)&&f.op!="lambda" { push(file,all[i]) }
+		if _constant(f)||f.op=="reuse" { continue }
+		_slots(h,len(file)+1)?
+		push(h.closures,Closure {declaration:f,captured:file[..]})
+		if f.op=="lambda" { push(file,all[i]) }
+	}
+}
+
+fn _proxy(h:Hook,g:game.Game,node:syntax.Node) -> syntax.Node! {
+	let value = _expr(h,g,node.args[0])?
+	let kind = node.text=="state" ? STATE : COMMAND
+	if value.kind!=kind { fail("expected hook "+node.text+" table") }
+	return node.args[1]
+}
+
+fn _at(values:[Value],i:int) -> Value = i<len(values) ? values[i] : _nil()
+
+fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
+	let line = sandbox.line(h,args,tabs)?
+	if let write = h.stderr { write(line) }
+	return []
+}
+
+fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
+	if h.project {
+		if name=="game.grid_path"||name=="game.grid_sample_segment" { return [twin_grid.call(h,name,args)?] }
+		if starts_with(name,"driving.") { return [twin_units.driving_query(g,name,args)?] }
+		if starts_with(name,"services.") { return twin_services.call(g,name,args)? }
+		if starts_with(name,"prompt.") { return twin_prompts.call(h,g,name,args)? }
+		if starts_with(name,"commerce.") { return twin_commerce.call(h,g,name,args)? }
+		if starts_with(name,"career.") { return [twin_career.call(h,g,name,args)?] }
+		if starts_with(name,"progression.") { return twin_progression.call(h,g,name,args)? }
+		if starts_with(name,"raid.") { return [twin_raid.call(h,g,name,args)?] }
+		if starts_with(name,"encounters.") { return [twin_encounters.call(h,g,name,args)?] }
+		if syntax.spatial(name) { return twin_spatial.call(h,g,name,args)? }
+		if name=="game.after" { return project_calls.after(h,g,args)? }
+		if name=="game.data" { return [project_state.data(h,g,_at(args,0))?] }
+		if name=="game.has_data" { return [project_state.has_data(h,g,args)?] }
+		if name=="game.units"||name=="game.count"||name=="game.nearest" {
+			project_state.before_filter(h,g,_at(args,name=="game.nearest" ? 2 : 0))?
+		}
+		if starts_with(name,"core.") { return twin_core.call(h,g,name,args)? }
+		if name=="std.triggers" {
+			triggers.run_at(g,_lookup_index(name,_at(args,0))?)
+			return []
+		}
+	}
+	if syntax.ieee(name) { return ieee.call(h,name,args)? }
+	if name=="game.log" { return _emit(h,args,false)? }
+	if name=="game.random"||name=="math.random" { return [sandbox.draw(g,args)?] }
+	if syntax.traffic(name) { return traffic_hooks.call(h,g,name,args)? }
+	if syntax.modifier(name) { return modifiers.call(h,g,name,args)? }
+	if syntax.descriptor(name) { return [descriptors.read(h,g,name,args)?] }
+	if syntax.player_order(name) { return player_orders.call(h,g,name,args)? }
+	if syntax.unit_control(name) { return unit_actions.call(h,g,name,args)? }
+	return map_queries.query(h,g,name,args)?
+}
+
+// Lua 5.4 explist expands only the final unparenthesized call.
+// The expression after the last comma can supply zero or several values.
+fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
+	// Only the final argument can expand. A scalar tail fixes the
+	// length up front and avoids growing the array one slot at a time.
+	if len(nodes)-start>=3 {
+		let tail=nodes[len(nodes)-1]
+		if tail.op!="rest"&&tail.op!="apply"&&tail.op!="query"&&!(tail.op=="call"&&tail.text=="game.give") {
+			// A slice makes a fresh array without allocating an index range.
+			// Fill every slot before returning it, including on nested calls.
+			let count=len(nodes)-start
+			let fixed=count<=len(h.digits) ? h.digits[..count] : map(range(start,len(nodes)),i=>h.digits[0])
+			for i in start..len(nodes) {
+				let n=nodes[i]
+				if n.op=="int" {
+					let previous=h.line
+					if n.line>0 { h.line=n.line }
+					_spend(h)?
+					fixed[i-start]=_literal_integer(h,n.text)
+					h.line=previous
+				} else { fixed[i-start]=_expr(h,g,n)? }
+			}
+			return fixed
+		}
+	}
+	let values:[Value] = []
+	for i in start..len(nodes) {
+		let n = nodes[i]
+		let previous = h.line
+		if n.line>0 { h.line = n.line }
+		// Literal arguments have exactly one result. Preserve the same
+		// instruction charge and active source line without re-entering
+		// the full expression dispatcher for each coordinate.
+		if n.op=="int" {
+			_spend(h)?
+			push(values,_literal_integer(h,n.text))
+		} else if i==len(nodes)-1&&n.op=="rest" {
+			_slots(h,1+len(h.extra))?
+			for v in h.extra { push(values,v) }
+		} else if i==len(nodes)-1&&n.op=="query" {
+			_spend(h)?
+			for v in _query(h,g,n.text,_values(h,g,n.args,0)?)? { push(values,v) }
+		} else if i==len(nodes)-1&&n.op=="apply" {
+			_spend(h)?
+			for v in _apply(h,g,n)? { push(values,v) }
+		} else {
+			let v = _expr(h,g,n)?
+			if !(i==len(nodes)-1&&n.op=="call"&&n.text=="game.give") { push(values,v) }
+		}
+		h.line = previous
+	}
+	return values
+}
+
+// The sandbox keeps Lua's base select. Its indexes count only values
+// following the selector, including nils and any trailing nils.
+fn _select(values:[Value]) -> [Value]! {
+	let key = _at(values,0)
+	if key.kind==STRING&&starts_with(key.text,"#") { return [_number(len(values)-1)] }
+	var i = _integer(key)?
+	if i<0 { i+=len(values) }
+	if i<1 { fail("select: index out of range") }
+	if i>=len(values) { return [] }
+	return values[int(i)..]
+}
+
+fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
+	if h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
+	if node.args[0].op=="format" {
+		return [twin_format.render(h,g,node.args[0].args,_values(h,g,node.args,2)?)?]
+	}
+	let callee = _expr(h,g,node.args[0])?
+	let arguments = _values(h,g,node.args,1)?
+	return _call_value(h,g,callee,arguments,node.text)?
+}
+
+// Script.cpp safe_tostring tests the public metatable first. Lua's
+// luaL_tolstring then calls the raw method on the actual metatable.
+// sbPrint and fxConcat deliberately keep using type names for tables.
+fn _tostring(h:Hook,g:game.Game,v:Value) -> Value! = _string_value(h,g,v,false)?
+
+// PromptApi.cpp calls luaL_tolstring directly, bypassing the Lua
+// prelude's visible-metatable guard and its error framing.
+fn _string_value(h:Hook,g:game.Game,v:Value,raw:bool) -> Value! {
+	if !base._table(v) { return _text(_display(v,false)) }
+	let meta = base._meta(h,v)
+	if meta.kind==NIL { return _text("table") }
+	let key = _text("__tostring")
+	if !raw {
+		let visible = base.metatable(h,"getmetatable",[v])?
+		if !base._table(visible)||_index(h,base.access(h,visible,key,false)?,key)?.kind==NIL {
+			return _text("table")
+		}
+	}
+	let method = _index(h,meta,key)?
+	// A proxy can advertise a missing method. Never expose an address.
+	if method.kind==NIL { return _text("table") }
+	if method.kind!=FUNCTION {
+		h.line = 0
+		fail("attempt to call a "+base.kind(method)+" value")
+	}
+	// The built-in tostring alias would immediately redispatch itself
+	// without going through the closure call-depth check.
+	if method.n== -2||h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
+	let line = h.line
+	let first = _at(_call_value(h,g,method,[v],"__tostring")?,0)
+	h.line = line
+	if first.kind==STRING { return first }
+	if first.kind==INTEGER { return _text(str(first.n)) }
+	if raw { fail("'__tostring' must return a string") }
+	h.line = 0
+	fail("prelude:20: '__tostring' must return a string")
+}
+
+fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [Value]! {
+	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+name) }
+	if callee.n<= -6 { return twin_pairs.call(h,callee,arguments,name)? }
+	if callee.n== -5 {
+		if starts_with(callee.text,"field.") { return twin_fields.call(h,g,callee.text,arguments)? }
+		if syntax.rule_lookup(callee.text) { return [_lookup(g,callee.text,_at(arguments,0))?] }
+		if callee.text=="table.count" { return [twin_pairs.count(h,arguments)?] }
+		if callee.text=="table.sort" { return twin_sort.run(h,g,name,arguments)? }
+		if starts_with(callee.text,"table.") { return twin_sequence.call(h,callee.text,name,arguments)? }
+		if callee.text=="math.random" { return [sandbox.draw(g,arguments)?] }
+		if callee.text=="setmetatable"||callee.text=="getmetatable" {
+			if callee.text=="setmetatable"&&len(arguments)>0 { _writable(h,arguments[0])? }
+			return [base.metatable(h,callee.text,arguments)?]
+		}
+		return [base.scalar(callee.text,arguments)?]
+	}
+	if callee.n== -4 {
+		if len(arguments)==0 { fail("bad argument #1 to 'assert' (value expected)") }
+		if !_truth(arguments[0]) {
+			if len(arguments)>1 { fail(_display(arguments[1],false)) }
+			fail("assertion failed!")
+		}
+		return arguments
+	}
+	if callee.n== -3 { return _emit(h,arguments,true)? }
+	if callee.n== -1 { return _select(arguments)? }
+	if callee.n== -2 { return [_tostring(h,g,_at(arguments,0))?] }
+	if callee.n>=len(h.closures) { fail("expired callback function") }
+	let closure = h.closures[int(callee.n)]
+	let args = closure.declaration.args
+	let body = len(args)-1
+	let variadic = body>0&&args[body-1].op=="rest"
+	let count = variadic ? body-1 : body
+	let size = variadic&&len(arguments)>count ? len(arguments)-count : 0
+	_slots(h,len(closure.captured)+count+size)?
+	let previous = h.locals
+	let saved = h.extra
+	h.extra = []
+	if size>0 { h.extra = arguments[count..] }
+	let outer = h.results
+	h.locals = closure.captured[..]
+	for i in 0..count {
+		push(h.locals,Local {name:args[i].text,value:i<len(arguments) ? arguments[i] : _nil()})
+	}
+	h.results = []
+	h.depth++
+	var error:str? = none
+	if let p = h.profiler { profile.enter(p,name,closure.declaration.line,h.line) }
+	if let _ = _block(h,g,args[body]) {} else why { error = why }
+	if let p = h.profiler { profile.leave(p) }
+	let result = h.results
+	h.depth--
+	h.locals = previous
+	h.extra = saved
+	h.results = outer
+	if let why = error { fail(why) }
+	return result
+}
+
+// Game queries return new Lua tables per call. Keep their string fields
+// inside the invocation, so aliases share edits but the ECS never sees them.
+fn _record(h:Hook,fields:{str:Value}) -> Value {
+	let n = len(h.records)
+	push(h.records,Record {fields,sequence:{},flags:none,border:0,frozen:false})
+	return Value {kind:RECORD,n,text:"",items:none}
+}
+
+fn _fields(h:Hook,table:Value) -> {str:Value}! {
+	if table.kind==RECORD { return h.records[int(table.n)].fields }
+	if let row = table.items {
+		if row.named>=0 { return h.records[row.named].fields }
+		return {}
+	}
+	fail("filter table expected")
+}
+
+fn _length(h:Hook,table:Value) -> long! {
+	if table.kind==STATE { return 0 }
+	if table.kind==RECORD {
+		let seq = h.records[int(table.n)].sequence
+		// ltable.c luaH_getn: a constructor preallocates positional
+		// slots including nils. Search that interval before the hash tail.
+		let limit = long(h.records[int(table.n)].border)
+		var lo = long(0)
+		var hi = limit
+		if limit>0&&!has(seq,limit) {
+			if limit>=2&&has(seq,limit-1) { return limit-1 }
+		} else {
+			if !has(seq,limit+1) { return limit }
+			hi = limit>0 ? limit : long(1)
+			while true {
+				_spend(h)?
+				lo = hi
+				hi = lo>4611686018427387903 ? 9223372036854775807 : lo*2
+				if !has(seq,hi) { break }
+				if hi==9223372036854775807 { return hi }
+			}
+		}
+		while hi-lo>1 {
+			_spend(h)?
+			let middle = lo+(hi-lo)/2
+			if has(seq,middle) { lo = middle } else { hi = middle }
+		}
+		return lo
+	}
+	if table.kind==STRING { return long(len(table.text)) }
+	return long(len(_row(table)?.items))
+}
+
+fn _index(h:Hook,table,key:Value) -> Value! {
+	if table.kind==STATE {
+		// NativeLua's root is a Lua table. The proxy userdata have
+		// internal names "v" and "a", but they are not string keys.
+		if key.kind!=STRING { return _nil() }
+		if key.text=="id" { return _text(h.module_id) }
+		if key.text=="a"||key.text=="v" { return Value {kind:USERDATA,n:0,text:key.text,items:none} }
+		return _nil()
+	}
+	if table.kind==USERDATA {
+		let name = _key(key,"s."+table.text)?
+		if table.text=="v" { return has(h.fields,name) ? _number(h.fields[name]) : _nil() }
+		return has(h.arrays,name) ? _list(h.arrays[name],h.budget,true) : _nil()
+	}
+	if key.kind==BOOLEAN&&table.kind==RECORD {
+		if let flags = h.records[int(table.n)].flags { return get(flags,int(key.n),_nil()) }
+		return _nil()
+	}
+	if key.kind==STRING { return get(_fields(h,table)?,key.text,_nil()) }
+	if table.kind==RECORD {
+		let seq = h.records[int(table.n)].sequence
+		return key.kind==INTEGER ? get(seq,key.n,_nil()) : _nil()
+	}
+	let row = _row(table)?
+	if key.kind!=INTEGER { return _nil() }
+	let i = key.n
+	return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
+}
+
+// Shared by assignment (including __newindex), sequence writes and
+// setmetatable. Protect the record, not the name used to reach it.
+fn _writable(h:Hook,table:Value) -> ! {
+	if table.kind==RECORD&&h.records[int(table.n)].frozen { fail("read-only module export") }
+}
+
+fn _put(h:Hook,table,key,value:Value) -> ! {
+	_writable(h,table)?
+	if key.kind==NIL&&table.kind!=USERDATA { fail("table index is nil") }
+	if table.kind==USERDATA {
+		_store(h,syntax.Node {line:0,op:table.text=="a" ? "store" : "set",text:"",args:[]},key,value)?
+		return
+	}
+	if key.kind==BOOLEAN {
+		if let list = table.items { _expand(h,table,list)? }
+		if table.kind!=RECORD { fail("expected table") }
+		let row = h.records[int(table.n)]
+		let index = int(key.n)
+		if let flags = row.flags {
+			if value.kind!=NIL { flags[index] = value }
+			else if has(flags,index) { remove(flags,index) }
+		} else if value.kind!=NIL {
+			let flags:{int:Value} = {}
+			flags[index] = value
+			row.flags = flags
+		}
+		return
+	}
+	if table.kind!=RECORD {
+		let row = _row(table)?
+		if key.kind==INTEGER {
+			let n = len(row.items)
+			if key.n>=1&&(value.kind==INTEGER&&key.n<=long(n)+1||value.kind==NIL&&key.n>=n) {
+				_edit(row,key.n,value)?
+				return
+			}
+			_expand(h,table,row)?
+		} else if row.named<0 { row.named = int(_record(h,{}).n) }
+	}
+	if key.kind==INTEGER {
+		let sequence = h.records[int(table.n)].sequence
+		if value.kind==NIL {
+			if has(sequence,key.n) { remove(sequence,key.n) }
+		} else { sequence[key.n] = value }
+		return
+	}
+	if key.kind!=STRING { fail("expected string field") }
+	let fields = _fields(h,table)?
+	if value.kind==NIL {
+		if has(fields,key.text) { remove(fields,key.text) }
+	} else { fields[key.text] = value }
+}
+
+fn _arg_int(v:Value) -> long! {
+	if v.kind==FIXED { return num.floored(_amount(v)?) }
+	return _integer(v)?
+}
+
+fn _coord(args:[Value],i:int,key:str) -> num.Num! {
+	if i>=len(args) { fail(key+": number expected, got no value") }
+	let value=args[i]
+	if value.kind!=INTEGER&&value.kind!=FIXED {
+		let kind=value.kind==STRING ? "string" : _display(value,true)
+		fail(key+": number expected, got "+kind)
+	}
+	if let x=_amount(value) { return x } else why { fail(key+": "+why) }
+}
+
+fn _lookup_index(name:str,arg:Value) -> long! {
+	if arg.kind!=INTEGER&&arg.kind!=FIXED { fail(name+": integer expected") }
+	return _arg_int(arg)?
+}
+
+fn _unbound_lookup(name:str,args:[Value]) -> ! {
+	_lookup_index(name,_at(args,0))?
+	fail(name+": only inside a hook")
+}
+
+fn _lookup(g:game.Game,name:str,arg:Value) -> Value! {
+	let n = _lookup_index(name,arg)?
+	if name=="twin.type_name" {
+		if let id = api.type_name(g,n) { return _text(id) }
+	} else {
+		if let id = api.resource_name(g,n) { return _text(id) }
+	}
+	return _nil()
+}
+
+fn _game(h:Hook,g:game.Game,name:str,args:[Value]) -> Value! {
+	if name=="game.api_version" { return _text(api_version.TEXT) }
+	if name=="game.seed" { return _number(unchecked(long(h.seed))) }
+	if name=="game.time" { return _fx(num.ratio(g.tick,g.tick_rate)) }
+	let slot = _arg_int(_at(args,0))?
+	if name=="game.player_alive" { return _bool(api.player_alive(g,slot)?) }
+	if name=="game.hostile" { return _bool(api.hostile(g,slot,_arg_int(_at(args,1))?)?) }
+	if name=="game.team" { return _number(api.team(g,slot)?) }
+	if name=="game.player" {
+		if let p = api.player(g,slot) {
+			_slots(h,8)?
+			let fields = {"controller":_text(command.controller_name(p.controller)),"name":_text(p.name),
+				"slot":_number(p.slot),"team":_number(p.team),"alive":_bool(p.alive)}
+			if let side = api.economy(g,slot) {
+				fields["faction"] = _text(side.faction)
+				fields["supply"] = _fx(side.supply_used)
+				fields["supply_cap"] = _fx(side.supply_cap)
+			}
+			return _record(h,fields)
+		}
+		return _nil()
+	}
+	if api.player(g,slot)==none { fail($"unknown player {slot}") }
+	if name=="game.resources" {
+		let n = api.resource_count(g)
+		_slots(h,n+1)?
+		let fields:{str:Value} = {}
+		for i in 0..n { fields[api.resource_name(g,i)?] = _fx(api.stock(g,slot,i)) }
+		return _record(h,fields)
+	}
+	let resource = _at(args,1)
+	if resource.kind!=STRING { fail("resource: string expected") }
+	let id = split(resource.text,"\0")[0]
+	let index = api.resource_index(g,slot,id)?
+	if name=="game.resource" { return _fx(api.stock(g,slot,index)) }
+	let amount = _amount(_at(args,2))?
+	if name=="game.take" { return _fx(api.take(g,slot,index,amount)) }
+	if name=="game.give" {
+		api.deposit(g,slot,index,amount)
+		return _nil()
+	}
+	fail("unsupported game call "+name)
+}
+
+// Keep the innermost source position on failure. A successful child
+// restores its caller, including a helper returning into an assignment.
+fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
+	let previous = h.line
+	if node.line>0 { h.line = node.line }
+	let result = _evaluate(h,g,node)?
+	h.line = previous
+	return result
+}
+
+fn _literal_integer(h:Hook,s:str) -> Value {
+	if len(s)==1&&s[0]>='0'&&s[0]<='9' { return h.digits[s[0]-'0'] }
+	return _number(long(s))
+}
+
+fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
+	_spend(h)?
+	let name = node.text
+	let op = node.op
+	if op=="int" { return _literal_integer(h,name) }
+	if op=="string" { return _text(name) }
+	if op=="nil" { return _nil() }
+	if op=="project_state" { return project_state.state(h,g)? }
+	// Frequent binary expressions have two eager operands. Keep the
+	// same left-to-right evaluation, instruction charges and error lines.
+	if op=="=="||op=="~="||op=="%"||op=="<="||op=="+"||op=="-" {
+		let lhs=_expr(h,g,node.args[0])?
+		return _op(op,lhs,_expr(h,g,node.args[1])?)?
+	}
+	if op=="query" {
+		let args=_values(h,g,node.args,0)?
+		// In scalar context no result array escapes to a Lua caller.
+		if h.project&&(name=="game.grid_path"||name=="game.grid_sample_segment") {
+			return twin_grid.call(h,name,args)?
+		}
+		return _at(_query(h,g,name,args)?,0)
+	}
+	if op=="project_require" {
+		if !h.project||!has(h.session.modules,name) { fail("missing project module "+name) }
+		return _module(h,g,h.session.modules[name])?
+	}
+	if op=="anonymous" {
+		_slots(h,len(h.locals)+1)?
+		let id = long(len(h.closures))
+		push(h.closures,Closure {declaration:node,captured:h.locals[..]})
+		return Value {kind:FUNCTION,n:id,text:"",items:none}
+	}
+	if op=="reference" {
+		if name=="command" { return _copy(h,g)? }
+		if name=="definition" { return h.locals[0].value }
+		return Value {kind:STATE,n:0,text:"",items:none}
+	}
+	if op=="proxy" {
+		let owner = _expr(h,g,node.args[0])?
+		let operation = node.args[1]
+		if owner.kind==RECORD||owner.kind==LIST {
+			if name=="command" { return _member(h,g,operation,owner)? }
+			if operation.op=="module" { return get(_fields(h,owner)?,"id",_nil()) }
+			if operation.op=="userdata" { return get(_fields(h,owner)?,operation.text,_nil()) }
+		}
+		if owner.kind!=(name=="state" ? STATE : COMMAND) { fail("expected hook "+name+" table") }
+		return _expr(h,g,operation)?
+	}
+	if op=="userdata" { return Value {kind:USERDATA,n:0,text:name,items:none} }
+	if op=="module" { return _text(h.module_id) }
+	if op=="bool" { return _bool(name=="true") }
+	if op=="cmd"||op=="cmd_size"||op=="cmd_item" {
+		if let c = h.cmd { return _command(h,g,node,c)? }
+		fail("command unavailable")
+	}
+	if op=="length"||op=="index" {
+		let table = _expr(h,g,node.args[0])?
+		if op=="length" { return _number(_length(h,table)?) }
+		let key = _expr(h,g,node.args[1])?
+		let owner = len(h.meta)>0 ? (base.access(h,table,key,false)?) : table
+		return _index(h,owner,key)?
+	}
+	if op=="mixed" {
+		return _mixed(h,node.args,v=>_expr(h,g,v)?,v=>_values(h,g,[v],0)?)?
+	}
+	if op=="record" {
+		let result = _record(h,{})
+		var i = 0
+		while i<len(node.args) {
+			let key = _expr(h,g,node.args[i])?
+			let value = _expr(h,g,node.args[i+1])?
+			_put(h,result,key,value)?
+			i+=2
+		}
+		return result
+	}
+	if op=="project_arg" {
+		return _at(h.project_args,name=="" ? 0 : int(name))
+	}
+	if op=="list" {
+		let values = _values(h,g,node.args,0)?
+		// Nested tables (e.g. control points) retain their identities. The
+		// NativeState array path below still accepts only dense integers.
+		if len(values)==0||any(values,v=>v.kind!=INTEGER) {
+			let list = _record(h,{})
+			for i in 0..len(values) {
+				if values[i].kind!=NIL {
+					h.records[int(list.n)].sequence[long(i)+1] = values[i]
+				}
+			}
+			h.records[int(list.n)].border = len(values)
+			return list
+		}
+		let items:[long] = []
+		for value in values { push(items,_integer(value)?) }
+		return _list(items,h.budget,false)
+	}
+	if op=="array"||op=="size"||op=="item" {
+		let key = node.text!="" ? node.text : (_key(_expr(h,g,node.args[0])?,"s.a")?)
+		if !has(h.arrays,key) {
+			if op=="array" { return _nil() }
+			if op=="item" { _expr(h,g,node.args[len(node.args)-1])? }
+			let action = op=="size" ? "get length of" : "index"
+			let label = node.text=="" ? "?" : key
+			fail("attempt to "+action+" a nil value (field '"+label+"')")
+		}
+		let items = h.arrays[key]
+		if op=="size" { return _number(len(items)) }
+		if op=="item" {
+			let index = _expr(h,g,node.args[len(node.args)-1])?
+			return index.kind==INTEGER&&index.n>=1&&index.n<=len(items) ? _number(items[int(index.n-1)]) : _nil()
+		}
+		// A fresh identity per read. Detach the contents only on mutation.
+		return _list(items,h.budget,true)
+	}
+	if op=="field" {
+		let key = node.text!="" ? node.text : (_key(_expr(h,g,node.args[0])?,"s.v")?)
+		if !has(h.fields,key) { return _nil() }
+		return _number(h.fields[key])
+	}
+	if op=="var" {
+		var i = len(h.locals)
+		while i>0 {
+			i--
+			if h.locals[i].name==name { return h.locals[i].value }
+		}
+		if name=="assert" { return Value {kind:FUNCTION,n:-4,text:"",items:none} }
+		if name=="print" { return Value {kind:FUNCTION,n:-3,text:"",items:none} }
+		if name=="select" { return Value {kind:FUNCTION,n:-1,text:"",items:none} }
+		if name=="tostring" { return Value {kind:FUNCTION,n:-2,text:"",items:none} }
+		if syntax.iterator(name) { return twin_pairs.factory(name) }
+		if syntax.builtin(name) { return Value {kind:FUNCTION,n:-5,text:name,items:none} }
+		fail("unknown local "+name)
+	}
+	if op=="rest" { return _at(h.extra,0) }
+	if op=="single" { return _expr(h,g,node.args[0])? }
+	if op=="apply" { return _at(_apply(h,g,node)?,0) }
+	if op=="method" {
+		// Lua evaluates the receiver once and looks up the method before
+		// evaluating arguments. Only the argument tail can expand.
+		let receiver = _expr(h,g,node.args[0])?
+		if receiver.kind!=FIXED { fail("expected fx receiver") }
+		let args = [receiver]
+		for v in _values(h,g,node.args,1)? { push(args,v) }
+		return _fx_call(name,args)?
+	}
+	if op=="call" {
+		if starts_with(name,"fx.") { return _fx_call(name,_values(h,g,node.args,0)?)? }
+		if name=="game.players" { return _players(h,g) }
+		if name=="game.tick" { return _number(g.tick) }
+		if name=="game.tick_rate" { return _number(g.tick_rate) }
+		if starts_with(name,"game.") { return _game(h,g,name,_values(h,g,node.args,0)?)? }
+		if syntax.rule_lookup(name) {
+			// A direct single argument already adjusts to one result.
+			// Evaluate all other argument lists for side effects before argInt.
+			let arg = len(node.args)==1 ? (_expr(h,g,node.args[0])?) : _at(_values(h,g,node.args,0)?,0)
+			return _lookup(g,name,arg)?
+		}
+		if name=="error" {
+			let arg = _expr(h,g,node.args[0])?
+			fail(arg.kind==STRING ? arg.text : "twin error")
+		}
+		fail("unsupported call "+name)
+	}
+	let left = _expr(h,g,node.args[0])?
+	if op=="not"||op=="invert"||op=="neg" { return _unary(op,left)? }
+	// Lua returns the selected operand, including zero and empty strings.
+	if op=="and"||op=="or" {
+		if _truth(left)==(op=="or") { return left }
+		return _expr(h,g,node.args[1])?
+	}
+	let right = _expr(h,g,node.args[1])?
+	if op==".." { return _concat(h.strings,left,right)? }
+	return _op(op,left,right)?
+}
+
+fn _players(h:Hook,g:game.Game) -> Value = _list(map(api.players(g),p=>long(p)),h.budget,false)
+
+enum Flow { Next, Broke, Returned }
+
+// A single local integer reduction has no calls, captured loop variable
+// or intermediate side effects. Sum the progression modulo 2^64. Retain
+// the interpreter for profiling and partial execution on budget failure.
+fn _reduce_range(h:Hook,node:syntax.Node,first,last,step:long) -> bool {
+	let body=node.args[3]
+	if h.profiler!=none||body.op!="block"||len(body.args)!=1 { return false }
+	let stmt=body.args[0]
+	if stmt.op!="assign"||stmt.text==node.text { return false }
+	let expr=stmt.args[0]
+	if expr.op!="+"&&expr.op!="-" { return false }
+	let a=expr.args[0]
+	let b=expr.args[1]
+	if a.op!="var"||b.op!="var" { return false }
+	if !(a.text==stmt.text&&b.text==node.text||expr.op=="+"&&b.text==stmt.text&&a.text==node.text) { return false }
+	var i=len(h.locals)-1
+	while i>=0&&h.locals[i].name!=stmt.text { i-- }
+	if i<0||h.locals[i].value.kind!=INTEGER { return false }
+	if step>0 ? first>last : first<last { return true }
+	let span=step>0 ? unchecked(u64(last)-u64(first)) : unchecked(u64(first)-u64(last))
+	let stride=step>0 ? u64(step) : unchecked(u64(0)-u64(step))
+	let extra=span/stride
+	// Loop step, assignment, arithmetic operator and both reads.
+	if h.budget<5||extra>=u64(h.budget/5) { return false }
+	let n=long(extra)+1
+	let pairs_=n%2==0 ? unchecked((n/2)*(n-1)) : unchecked(n*((n-1)/2))
+	let delta=unchecked(first*n+step*pairs_)
+	let value=h.locals[i].value.n
+	h.locals[i].value=_number(expr.op=="+" ? unchecked(value+delta) : unchecked(value-delta))
+	h.budget-=5*n
+	h.line=stmt.line
+	return true
+}
+
+// lvm.c forprep and OP_FORLOOP evaluate the header once and keep
+// the visible variable separate from the internal control index.
+fn _range(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
+	let first = _expr(h,g,node.args[0])?
+	let limit = _expr(h,g,node.args[1])?
+	let stride = _expr(h,g,node.args[2])?
+	var index = _integer(first)?
+	let step = _integer(stride)?
+	if step==0 { fail("'for' step is zero") }
+	let last = _integer(limit)?
+	if _reduce_range(h,node,index,last,step) { return false }
+	let mark = len(h.locals)
+	while step>0 ? index<=last : index>=last {
+		_spend(h)?
+		push(h.locals,Local {name:node.text,value:_number(index)})
+		let flow = _block(h,g,node.args[3])?
+		while len(h.locals)>mark { pop(h.locals) }
+		if flow!=Flow.Next { return flow==Flow.Returned }
+		// Once the next mathematical value is outside int64, it cannot
+		// reach a valid bound. Never negate the minimum signed step.
+		let next = unchecked(index+step)
+		if step>0 ? next<index : next>index { break }
+		index = next
+	}
+	return false
+}
+
+// Lua's ipairsaux reads the next element from the original table on
+// every iteration. Mutations of that table affect even the exit test.
+fn _each(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
+	let strict = node.op=="for"
+	let source = strict ? _players(h,g) : (_expr(h,g,node.args[0])?)
+	var records = source.kind==RECORD
+	var seq:{long:Value} = records ? h.records[int(source.n)].sequence : {}
+	let row = records ? Row {items:[],shared:false,named:-1} : (_row(source)?)
+	let body = strict ? node.args[0] : node.args[2]
+	let value = strict ? node.text : node.args[1].text
+	let mark = len(h.locals)
+	var i = 0
+	while true {
+		// A dense list may have become mixed during the last iteration.
+		if !records&&source.kind==RECORD {
+			records = true
+			seq = h.records[int(source.n)].sequence
+		}
+		if records ? !has(seq,long(i)+1) : i>=len(row.items) { break }
+		_spend(h)?
+		if !strict { push(h.locals,Local {name:node.text,value:_number(long(i)+1)}) }
+		if value!="" { push(h.locals,Local {name:value,value:records ? seq[long(i)+1] : _number(row.items[i])}) }
+		let done = _block(h,g,body)?
+		while len(h.locals)>mark { pop(h.locals) }
+		if done!=Flow.Next { return done==Flow.Returned }
+		i++
+	}
+	return false
+}
+
+// End each iteration's scope even if a nested branch exits the body.
+// A repeat loop evaluates its condition as the final statement.
+fn _conditional(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
+	let mark = len(h.locals)
+	let body = node.args[len(node.args)-1]
+	// With no profiler or side effects, a literal true empty loop cannot
+	// leave the block except by spending the rest of this invocation.
+	if h.profiler==none&&node.op=="while"&&len(body.args)==0&&node.args[0].op=="bool"&&node.args[0].text=="true" {
+		h.budget=0
+		_exhausted(h)?
+	}
+	while node.op=="repeat"||_truth(_expr(h,g,node.args[0])?) {
+		_spend(h)?
+		let flow = _block(h,g,body)?
+		while len(h.locals)>mark { pop(h.locals) }
+		if flow!=Flow.Next { return flow==Flow.Returned }
+	}
+	return false
+}
+
+fn _assign(h:Hook,name:str,value:Value) -> ! {
+	var at = len(h.locals)-1
+	while at>=0&&h.locals[at].name!=name { at-- }
+	if at<0 { fail("global '"+name+"': a Lua twin keeps no state of its own, store it in s.v / s.a") }
+	h.locals[at].value = value
+}
+
+fn _store(h:Hook,node:syntax.Node,index:Value?,value:Value) -> ! {
+	var key = node.text
+	if let dynamic = index { key = _key(dynamic,node.op=="store" ? "s.a" : "s.v")? }
+	if node.op=="set" {
+		if value.kind==NIL { if has(h.fields,key) { remove(h.fields,key) } }
+		else if value.kind==INTEGER { h.fields[key] = value.n }
+		else { fail("s.v."+key+": integer expected (store fx values raw: fx.rawof(x))") }
+	} else if value.kind==NIL {
+		if has(h.arrays,key) { remove(h.arrays,key) }
+	} else if value.kind==STATE {
+		// LuaTwin::load creates a table with three named fields and no
+		// positional entries. arraysNewIndex copies only the raw sequence.
+		h.arrays[key]=[]
+	} else if value.kind==RECORD {
+		// NativeLua::arraysNewIndex commits only after validating the whole sequence.
+		let size = _length(h,value)?
+		if size>1048576 { fail("s.a."+key+": more than 1048576 values") }
+		_slots(h,int(size))?
+		let items:[long] = []
+		let seq = h.records[int(value.n)].sequence
+		for i in 0..int(size) {
+			let v = get(seq,long(i)+1,_nil())
+			if v.kind!=INTEGER { fail("s.a."+key+"["+str(i+1)+"]: integer expected (fx values raw: fx.rawof(x))") }
+			push(items,v.n)
+		}
+		h.arrays[key] = items
+	} else if let row = value.items {
+		if len(row.items)>1048576 { fail("s.a."+key+": more than 1048576 values") }
+		h.arrays[key] = row.items
+		row.shared = true
+	} else { fail("s.a."+key+": table of integers expected") }
+}
+
+struct Place { target:syntax.Node, row:Value?, index:Value? }
+
+// lparser.c restassign saves indexed destinations before the RHS, then
+// stores from the right. Earlier successful stores survive a later error.
+fn _multiple(h:Hook,g:game.Game,node:syntax.Node) -> ! {
+	let targets = node.args[0].args
+	_slots(h,len(targets))?
+	if node.op=="declare" {
+		let values = _values(h,g,node.args[1].args,0)?
+		for i in 0..len(targets) {
+			let value = _at(values,i)
+			if targets[i].op=="close" { _guard(h,targets[i].text,value)? }
+			push(h.locals,Local {name:targets[i].text,value})
+		}
+		return
+	}
+	let places:[Place] = []
+	for raw in targets {
+		let target = raw.op=="proxy" ? (_proxy(h,g,raw)?) : raw
+		let place = Place {target,row:none,index:none}
+		if target.op=="edit" {
+			place.row = _expr(h,g,target.args[0])?
+			place.index = _expr(h,g,target.args[1])?
+		} else if target.text=="" {
+			place.index = _expr(h,g,target.args[0])?
+		}
+		push(places,place)
+	}
+	let values = _values(h,g,node.args[1].args,0)?
+	var i = len(places)
+	while i>0 {
+		i--
+		let place = places[i]
+		let value = _at(values,i)
+		if place.target.op=="assign" { _assign(h,place.target.text,value)? }
+		else if let row = place.row {
+			let key = place.index??_nil()
+			if row.kind==NIL&&place.target.text!="" { fail("attempt to index a nil value (field '"+place.target.text+"')") }
+			let owner = len(h.meta)>0 ? (base.access(h,row,key,true)?) : row
+			_put(h,owner,key,value)?
+		} else { _store(h,place.target,place.index,value)? }
+	}
+}
+
+fn _guard(h:Hook,name:str,value:Value) -> ! {
+	if !_truth(value) { return }
+	twin_pairs.check_close(h,value,name)?
+	push(h.closing,value)
+}
+
+// Only blocks declaring guards need protected execution. Each new error
+// replaces the pending reason while older guards still run in reverse.
+fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
+	if body.op!="cleanup" { return _statements(h,g,body)? }
+	let start = len(h.closing)
+	let mark = len(h.locals)
+	var error:str? = none
+	var flow = Flow.Next
+	if let result = _statements(h,g,body) { flow = result } else why { error = why }
+	while len(h.locals)>mark { pop(h.locals) }
+	while len(h.closing)>start {
+		let guard = pop(h.closing)
+		if let _ = twin_pairs.close_value(h,g,guard,error) {} else why { error = why }
+	}
+	if let why = error { fail(why) }
+	return flow
+}
+
+fn _statements(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
+	let mark = len(h.locals)
+	for statement in body.args {
+		if statement.line>0 { h.line = statement.line }
+		_spend(h)?
+		if statement.op=="file" { _file(h,statement)?; continue }
+		if statement.op=="captures" { _captures(h,statement,h.locals)?; continue }
+		if statement.op=="project_file" { _project_file(h,g,statement)?; continue }
+		if statement.op=="hook_tail" {
+			for arg in statement.args { push(h.extra,_expr(h,g,arg)?) }
+			continue
+		}
+		let node = statement.op=="proxy" ? (_proxy(h,g,statement)?) : statement
+		if node.op=="break" { return Flow.Broke }
+		if node.op=="until" {
+			if _truth(_expr(h,g,node.args[0])?) { return Flow.Broke }
+			continue
+		}
+		if node.op=="return" {
+			h.results = _values(h,g,node.args,0)?
+			return Flow.Returned
+		}
+		if node.op=="block"||node.op=="cleanup" {
+			let flow = _block(h,g,node)?
+			if flow!=Flow.Next { return flow }
+		} else if node.op=="if" {
+			let branch = _truth(_expr(h,g,node.args[0])?) ? 1 : 2
+			if branch<len(node.args) {
+				let flow = _block(h,g,node.args[branch])?
+				if flow!=Flow.Next { return flow }
+			}
+		} else if node.op=="while"||node.op=="repeat" {
+			if _conditional(h,g,node)? { return Flow.Returned }
+		} else if node.op=="range" {
+			if _range(h,g,node)? { return Flow.Returned }
+		} else if node.op=="generic" {
+			if twin_pairs.generic_loop(h,g,node)? { return Flow.Returned }
+		} else if node.op=="ordered" {
+			if twin_pairs.ordered(h,g,node)? { return Flow.Returned }
+		} else if node.op=="for"||node.op=="each" {
+			if _each(h,g,node)? { return Flow.Returned }
+		} else if node.op=="function"||node.op=="lambda" {
+			_define(h,node)?
+		} else if node.op=="parallel"||node.op=="declare" {
+			_multiple(h,g,node)?
+		} else if node.op=="local"||node.op=="const"||node.op=="close" {
+			let value = _expr(h,g,node.args[0])?
+			if node.op=="close" { _guard(h,node.text,value)? }
+			push(h.locals,Local {name:node.text,value})
+		} else if node.op=="assign" {
+			let value = _expr(h,g,node.args[0])?
+			_assign(h,node.text,value)?
+		} else if node.op=="edit" {
+			let table = _expr(h,g,node.args[0])?
+			let key = _expr(h,g,node.args[1])?
+			let value = _expr(h,g,node.args[2])?
+			if table.kind==NIL&&node.text!="" { fail("attempt to index a nil value (field '"+node.text+"')") }
+			let owner = len(h.meta)>0 ? (base.access(h,table,key,true)?) : table
+			_put(h,owner,key,value)?
+		} else if node.op=="store"||node.op=="set" {
+			let index:Value? = node.text=="" ? (_expr(h,g,node.args[0])?) : none
+			let value = _expr(h,g,node.args[len(node.args)-1])?
+			_store(h,node,index,value)?
+		} else if node.op=="call"||node.op=="apply"||node.op=="method"||node.op=="query"||node.op=="project_require" {
+			_expr(h,g,node)?
+		} else { fail("unsupported tick statement") }
+	}
+	while len(h.locals)>mark { pop(h.locals) }
+	return Flow.Next
+}
+
+fn has_tick(h:Hook) -> bool = h.compiled!=none||has(h.bodies,"tick")
+
+fn _source(h:Hook) -> str = h.project ? h.module_id : syntax.source_name(h.module_id)
+
+fn located(h:Hook,why:str) -> str {
+	if h.module_id!=""&&h.line>0 { return _source(h)+":"+str(h.line)+": "+why }
+	return why
+}
+
+// A failed script_command refuses payment. A failed filter permits
+// the command. Neither error discards earlier state writes by the hook.
+fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool =
+	_invoke(h,g,name,id,c,none,100000)
+
+// Live modules use the native VM limit independently of the project and
+// player meters. Keep small, unbound expression evaluators on their own cap.
+fn invoke_twin(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool =
+	_invoke(h,g,name,id,c,none,TWIN_LIMIT)
+
+// ScriptEngine hookCall collects at most two scalar results. Keep their
+// Lua types so nil, false, zero and a fixed-point value stay distinct.
+fn project_results(h:Hook,g:game.Game,args:[Value]) -> [Value] = _results(h,g,args,none)
+
+fn project_results_limited(h:Hook,g:game.Game,args:[Value],b:project_budget.Budget) -> [Value] =
+	_results(h,g,args,b)
+
+fn _results(h:Hook,g:game.Game,args:[Value],b:project_budget.Budget?) -> [Value] {
+	let out:[Value]=[]
+	h.project_args=args
+	if let meter=b { _limited(h,g,out,meter) }
+	else { _invoke(h,g,"tick","",none,out,100000) }
+	return out
+}
+
+fn invoke_limited(h:Hook,g:game.Game,b:project_budget.Budget) -> bool = _limited(h,g,none,b)
+
+// A command may call into a guard on the script meter, which may call
+// another hook. Publish the caller balance before reading the callee's
+// meter, then reload the caller after settling the inner cost.
+fn _limited(h:Hook,g:game.Game,reply:[Value]?,b:project_budget.Budget) -> bool {
+	let s=h.session
+	let caller=s.running
+	let previous=s.meter
+	if let outer=caller { if let meter=previous { meter.remaining=outer.budget } }
+	if b.remaining<0 {
+		h.project_args=[]
+		h.records=[]
+		h.meta={}
+		return false
+	}
+	s.running=h
+	s.meter=b
+	let result=_invoke(h,g,"tick","",none,reply,b.remaining)
+	b.remaining=h.budget
+	s.running=caller
+	s.meter=previous
+	if let outer=caller { if let meter=previous { outer.budget=meter.remaining } }
+	return result
+}
+
+fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?,remaining:long) -> bool {
+	let outer=h.project&&!h.session.active
+	if outer {
+		h.session.active=true
+		h.session.records=h.records
+		h.session.meta=h.meta
+		h.session.closures=h.closures
+	} else if h.project {
+		// Nested hooks may exchange functions through the same records.
+		// Keep every captured cell live until the outer hook has flushed.
+		h.closures=h.session.closures
+	}
+	h.line = 0
+	let default_ = name=="filter_command"
+	h.budget = remaining
+	h.exhausted=false
+	h.strings.left = h.available
+	h.cmd = c
+	h.results = []
+	if name=="script_command" {
+		let key = h.bodies[name].text=="unnamed_id" ? "@id" : "id"
+		push(h.locals,Local {name:key,value:_text(id)})
+	}
+	var accepted = default_
+	if let p = h.profiler {
+		if has(h.bodies,name) { profile.enter(p,"?",h.bodies[name].line,0) }
+	}
+	if name=="tick"&&h.compiled!=none {
+		if let apply = h.compiled {
+			if let _ = apply(g,h.fields) {} else why {
+				h.errors++
+				h.last = name+": "+why
+			}
+		}
+	} else if let _ = _block(h,g,h.bodies[name]) {
+		let answer = _at(h.results,0)
+		if let out=reply {
+			for i in 0..min(len(h.results),2) {
+				let v=h.results[i]
+				push(out,v.kind<=FIXED ? v : _nil())
+			}
+		}
+		if answer.kind!=NIL { accepted = _truth(answer) }
+	} else why {
+		h.errors++
+		if h.exhausted&&!h.project&&remaining==TWIN_LIMIT {
+			h.last = name+$": instruction budget exceeded ({TWIN_LIMIT} per tick): endless loop?"
+		} else { h.last = (h.project ? "" : name+": ")+located(h,why) }
+	}
+	if let p = h.profiler {
+		if has(h.bodies,name) { profile.leave(p) }
+	}
+	// Even an errored Lua handler retains edits made before the error.
+	if outer {
+		if let cache=h.session.cache {
+			if let _=project_state.finish(h,g,cache) {} else why {
+				h.errors++
+				h.last=name+": "+why
+			}
+			h.session.cache=none
+		}
+		h.session.active=false
+		h.session.records=[]
+		h.session.closures=[]
+		if len(h.session.loaded)>0 { h.session.loaded={} }
+		h.session.meta={}
+	}
+	while len(h.locals)>0 { pop(h.locals) }
+	if h.project&&!outer { h.closures=[] }
+	else { while len(h.closures)>0 { pop(h.closures) } }
+	if len(h.walks)>0 { h.walks = [] }
+	h.cmd = none
+	if len(h.extra)>0 { h.extra = [] }
+	h.copy = none
+	if len(h.project_args)>0 { h.project_args=[] }
+	h.records = []
+	h.meta = {}
+	h.units = none
+	h.args = none
+	h.results = []
+	return accepted
+}
+
+fn tick(h:Hook,g:game.Game) { invoke(h,g,"tick","",none) }

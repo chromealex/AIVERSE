@@ -1,0 +1,5 @@
+// A project can supply its controller registrations when staging the game.
+// The engine alone provides builtin and scripted through ai_controllers.
+use game/ai_controllers
+
+fn policies() -> [ai_controllers.Policy] = []

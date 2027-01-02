@@ -1,0 +1,192 @@
+use game/archive as ar
+use game/building_agents as agent
+use game/building_agent_systems as systems
+use game/common_components as common
+use game/digest as hash
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools as ecs
+use game/system_access as access
+use game/vec
+use house_rider as ride
+use house_walker as walk
+use ecs_world as world
+
+fn _digest(bytes:[u8]) -> u64 {
+	let h = hash.Hasher {at:1469598103934665603,by_parts:false,said:[]}
+	hash.raw(h,bytes)
+	hash.raw(h,[255])
+	return unchecked(u64(h.at))
+}
+
+test "building agents restore exact native route archives and reject corrupt fields" {
+	let x = agent.blank()
+	x.scene = 4
+	x.room = "A"
+	x.goal = "B"
+	x.entrance = "door"
+	x.next_room = "C"
+	x.phase = walk.CLIMBS
+	x.path = array(2,vec.new_v3())
+	x.waypoint = 1
+	x.sequence = 4294967295
+	x.next_request = 123
+	x.revision = 78
+	x.feature = 91
+	x.from_floor = 1
+	x.to_floor = 2
+	x.error = "x"
+	let a = ar.writer()
+	systems.route_io(a,x)
+	assert a.ok&&len(a.data)==193&&_digest(a.data)==0xd42f1dc1d2024754
+	let input = ar.reader(a.data)
+	let copy_ = systems.route_io(input,agent.blank())
+	assert input.ok&&ar.left(input)==0&&copy_.sequence==4294967295&&copy_.feature==91
+	let b = agent.trip()
+	b.scene = 9
+	b.from_floor = 2
+	b.to_floor = 1
+	b.path = [vec.new_v3()]
+	b.waypoint = 1
+	b.revision = 57
+	b.epoch = 42
+	b.crossing = true
+	b.error = "test"
+	let out = ar.writer()
+	systems.trip_io(out,b)
+	assert out.ok&&len(out.data)==242&&_digest(out.data)==0x78bc0d2cad1990ec
+	let saved = ar.reader(out.data)
+	let loaded = systems.trip_io(saved,agent.trip())
+	assert saved.ok&&ar.left(saved)==0&&loaded.crossing&&loaded.epoch==42
+	for n in 0..len(out.data) {
+		let partial = ar.reader(out.data[..n])
+		systems.trip_io(partial,agent.trip())
+		assert !partial.ok
+	}
+	for n in 0..len(a.data) {
+		let partial = ar.reader(a.data[..n])
+		systems.route_io(partial,agent.blank())
+		assert !partial.ok
+	}
+	for index in [31,32,84] {
+		let invalid = ar.reader(a.data[..])
+		invalid.data[index] = 255
+		systems.route_io(invalid,agent.blank())
+		assert !invalid.ok
+	}
+	b.from_floor = b.to_floor
+	let bad = ar.writer()
+	systems.trip_io(bad,b)
+	assert !bad.ok
+	x.path = array(4097,vec.new_v3())
+	let large = ar.writer()
+	systems.route_io(large,x)
+	assert !large.ok
+}
+
+struct Hooks { awake,attached,cancelled:bool, stops:[long] }
+fn _empty() {}
+fn _world(f:Hooks) -> agent.World = agent.World {
+	ready:()=>true,active:s=>f.awake,revision:s=>9,path:(s,p,q,out)=>false
+}
+fn _host(f:Hooks) -> agent.House = agent.House {
+	world:_world(f),entrance:(s,id)=>none,traverse:(s,id)=>false,
+	open:(s,id,e,p)=>none,lift_order:(s,k,l,e,p,a)=>none,deliver:c=>_empty(),
+	passenger:(e,s,k)=>f.attached,boardable:(s,k,l)=>false,
+	plan:(s,x,y)=>agent.Plan {first:none,revision:0,error:"refused"},lift:(s,leg)=>none
+}
+fn _lift(f:Hooks) -> systems.Lift {
+	let host = agent.Authored {
+		world:_world(f),epoch:()=>42,riding:(s,e)=>f.attached,ready:(s,l)=>false,
+		phase:(s,e)=>0,enqueue:(s,e,x,y)=>_empty(),bounds:(s,e)=>none,
+		fits:(s,l,x,y,b)=>false,board:(s,e)=>false,request:(s,e,l)=>_empty(),
+		exit:(s,e,l,b,k)=>false
+	}
+	return systems.Lift {
+		host,plan:(s,x,y,from,to,outside,goal)=>agent.Path {points:[to],revision:9},
+		queued:(s,e)=>true,cancel:(s,e)=>f.cancelled
+	}
+}
+fn _actor(m:run.Run) -> ecs.Entity {
+	let e = ecs.born(m.g.living)
+	ecs.put(m.g.owner,e,common.Owner {player:1})
+	ecs.put(m.g.transform,e,common.new_transform())
+	return e
+}
+fn _install_trip(actors:systems.Agents,lift:systems.Lift,e:ecs.Entity) -> bool {
+	let z = vec.new_v3()
+	return systems.assign_trip(actors,lift,e,9,1,2,z,z,z,z)
+}
+
+test "building agents use packed order, bounded turns, ECS storage and safe cancellation" {
+	let played = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[]}"))?
+	let m = run.run_of(played.g,1,2,false,run.Role.Offline)
+	let f = Hooks {awake:false,attached:false,cancelled:false,stops:[]}
+	let p = systems.agents(m,e=>f.attached)
+	let host = _host(f)
+	let lift = _lift(f)
+	let motor = systems.Motor {move:(e,x,k)=>walk.REACHED,stop:e=>push(f.stops,e.index)}
+	let callbacks = access.write(access.named("motor"),["Movement"])
+	assert !systems.install(p,()=>none,motor,1,callbacks)
+	assert !systems.install(p,()=>host,motor,0,callbacks)
+	assert systems.install(p,()=>host,motor,2,callbacks)
+	assert !systems.install(p,()=>host,motor,2,callbacks)
+	assert !systems.install_trips(p,()=>lift.host,motor,e=>none,4097,callbacks)
+	assert systems.install_trips(p,()=>lift.host,motor,e=>none,256,callbacks)
+	let a = pairs.the(m.systems[0].access)
+	let b = pairs.the(m.systems[1].access)
+	assert a.ordered&&access.may_read(a,"Owner")&&access.may_write(a,"Movement")
+	assert b.structural&&b.ordered&&access.may_write_world(b,"BuildingAuthoredLiftWorldCheckpoints")
+	let first = _actor(m)
+	let middle = _actor(m)
+	let last = _actor(m)
+	let passenger = _actor(m)
+	assert !systems.assign(p,first,1,"","home","")
+	assert systems.assign(p,last,1,"B","B","")&&systems.assign(p,first,1,"A","B","front")
+	assert systems.assign(p,middle,1,"B","B","")
+	ecs.get(p.routes,first).sequence = 44
+	assert systems.assign(p,first,1,"A","B","")&&ecs.get(p.routes,first).sequence==44
+	f.attached = true
+	assert !systems.assign(p,first,1,"A","B","")&&!_install_trip(p,lift,passenger)
+	f.attached = false
+	assert !_install_trip(p,lift,first)&&_install_trip(p,lift,passenger)
+	assert !systems.assign(p,passenger,1,"A","B","")
+	run.finish_setup(m)
+	assert len(m.moment_parts.all)==2
+	m.g.tick = 0
+	m.systems[0].run(m.g)
+	m.g.tick = 1
+	m.systems[0].run(m.g)
+	m.systems[1].run(m.g)
+	assert len(f.stops)==5&&f.stops[0]==first.index&&f.stops[1]==middle.index
+	assert f.stops[2]==last.index&&f.stops[3]==first.index&&f.stops[4]==passenger.index
+	let snap = ar.writer()
+	assert kept.through(m.moment_parts,snap,none)==""
+	let x = ecs.get(p.trips,passenger)
+	x.crossing = true
+	f.cancelled = true
+	assert !systems.clear_trip(p,lift,passenger)
+	x.crossing = false
+	f.attached = true
+	assert !systems.clear_trip(p,lift,passenger)
+	f.attached = false
+	f.cancelled = false
+	assert !systems.clear_trip(p,lift,passenger)
+	f.cancelled = true
+	assert systems.clear_trip(p,lift,passenger)
+	assert kept.through(m.moment_parts,ar.reader(snap.data),none)==""
+	assert ecs.get(p.trips,passenger).epoch==42&&ecs.get(p.routes,first).sequence==44
+	f.awake = true
+	m.systems[0].run(m.g)
+	assert ecs.get(p.routes,last).phase==walk.ARRIVED&&ecs.get(p.routes,first).error=="refused"
+	let before = run.moment(m)
+	ecs.get(p.trips,passenger).crossing = true
+	ecs.get(p.routes,first).sequence = 91
+	world.destroy(m.g.world,ecs.in_world(last))
+	assert !ecs.has(p.routes,last)&&!systems.assign(p,last,1,"B","B","")
+	run.go_back(m,before)
+	assert ecs.get(p.routes,last).phase==walk.ARRIVED&&ecs.get(p.routes,first).sequence==44
+	assert !ecs.get(p.trips,passenger).crossing
+}

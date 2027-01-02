@@ -1,0 +1,42 @@
+// ProjectMultiplayer.h. A project can be checked in either build.
+// GPU-TWIN and SIMD exempt for manifest validation.
+use game_data as data
+
+enum Mode { None, Lockstep, Authoritative }
+struct Project { mode:Mode, numeric_set:bool, numeric:str, error:str }
+
+fn name(mode:Mode) -> str = mode==Mode.Lockstep ? "lockstep" : mode==Mode.Authoritative ? "authoritative" : "none"
+fn ok(p:Project) -> bool = p.error==""
+
+fn check(game:data.Node) -> Project {
+	let p=Project {mode:Mode.None,numeric_set:false,numeric:"float",error:""}
+	let numeric=data.text_in(data.member(game,"simulation"),"numericMode","")
+	if numeric!="" {
+		p.numeric_set=true
+		if numeric!="deterministic"&&numeric!="float" {
+			p.error="simulation.numericMode must be \"deterministic\" or \"float\", not \""+numeric+"\""
+			return p
+		}
+		p.numeric=numeric
+	}
+	let mp=data.member(game,"multiplayer")
+	if mp.kind==data.NOTHING { return p }
+	if mp.kind!=data.OBJECT {
+		p.error="multiplayer must be an object: {\"mode\": \"lockstep\" | \"authoritative\"}"
+		return p
+	}
+	let mode=data.text_in(mp,"mode","")
+	if mode==""||mode=="none" { return p }
+	if mode=="authoritative" { p.mode=Mode.Authoritative; return p }
+	if mode!="lockstep" {
+		p.error="multiplayer.mode must be \"lockstep\" or \"authoritative\", not \""+mode+"\""
+		return p
+	}
+	p.mode=Mode.Lockstep
+	if !p.numeric_set {
+		p.error="multiplayer.mode \"lockstep\" needs simulation.numericMode \"deterministic\" set explicitly (the project default is float)"
+	} else if p.numeric!="deterministic" {
+		p.error="multiplayer.mode \"lockstep\" needs simulation.numericMode \"deterministic\"; float results differ between machines"
+	}
+	return p
+}

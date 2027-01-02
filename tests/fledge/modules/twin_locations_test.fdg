@@ -1,0 +1,69 @@
+use game/headless_twins as twins
+use game/lua_tokens
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use game/game
+use game_data as data
+use headless_options as cli
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+// Same source, map, rules and seed as the native five-tick comparison.
+const SOURCE = @"--[=[initial
+text]=]
+local function bad()
+  error(
+   'broken')
+end
+function tick(s)
+  local t=game.tick()+1
+  if t==1 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+    bad()
+  elseif t==2 then
+    s.v.x =
+       fx.raw(5)
+  elseif t==3 then
+    error(
+      'broken')
+  elseif t==4 then
+    local x =
+       math.random(0)
+  elseif t==5 then
+    assert(false,'nope')
+  end
+end"
+
+fn _read(path:str) -> str! {
+	if path=="p/game.json" { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if path=="p/rules.json" { return RULES }
+	if path=="p/a.json" { return MAP }
+	if path=="income.lua" { return SOURCE }
+	fail("unknown input "+path)
+}
+
+test "twin locations distinguish duplicate messages at different sites in the parity report" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--quiet","--seed","37","--twin-ticks","5"],"p")?
+	let lines:[str]=[]
+	let reply=twins.compare_logging(a,_read,{"income":"income.lua"},line=>push(lines,line))?
+	let report=data.parse(reply.out[len("LUA TWIN PARITY ")..])?
+	let err=data.member(data.member(report,"errors"),"income")
+	assert reply.code==1&&data.member(report,"firstDivergence").text=="-1"
+	assert data.member(err,"count").text=="5"&&data.member(err,"last").text=="tick: income.twin.lua:21: nope"
+	let expected=["4: broken","13: s.v.x: integer expected (store fx values raw: fx.rawof(x))",
+		"15: broken","19: math.random: interval is empty","21: nope"]
+	if len(lines)!=5 { fail(reply.out) }
+	for i in 0..5 {
+		if lines[i]!="[lua:income] tick: income.twin.lua:"+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin locations track physical newlines through comments, strings and escaped text" {
+	let lines:[int]=[]
+	let tokens=lua_tokens.located("-- a\r\n--[[b\nc]]\n\r'a\\nb' [=[\r\nd\re]=] x\r\n-- ignored\n",true,lines)?
+	assert len(tokens)==4&&lines[0]==4&&lines[1]==4&&lines[2]==6&&lines[3]==8
+	let h=twin.prepare_all(syntax.hooks("function tick(s)\r\nlocal x=1\rerror('bad')\nend")?,{})?
+	h.module_id=join(array(70,"m"),"")
+	twin.tick(h,game.new_game())
+	assert h.last=="tick: ..."+join(array(47,"m"),"")+".twin.lua:3: bad"
+}

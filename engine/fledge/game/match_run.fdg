@@ -3,10 +3,17 @@
 use ecs
 use ecs_world
 use game/archive
+use game/avoidance
+use game/ai_controllers
+use game/computer_player_host as bot_host
+use match_bytes
 use game/chance
 use game/clones
 use game/combat
 use game/command
+use game/core_access
+use game/system_access
+use time
 use game/commerce
 use game/crossing
 use game/digest
@@ -19,6 +26,7 @@ use game/execution_trace
 use game/fidelity
 use game/field_ops
 use game/game
+use game/system_registration as registration
 use game/game_core
 use game/grid_fields
 use game/lanes
@@ -26,6 +34,7 @@ use game/live_command
 use game/live_edits
 use game/mech
 use game/modes
+use game/native
 use game/num
 use game/originals
 use game/outside
@@ -37,6 +46,8 @@ use game/progression
 use game/raid
 use game/raid_queries
 use game/save
+use game/script_moment
+use game/rule_scripts
 use game/settlers
 use game/simulation
 use game/traffic
@@ -60,7 +71,7 @@ fn routes_input(r: Role) -> bool = r==Role.LockstepPeer||r==Role.ReplicaClient||
 fn runs(r: Role) -> bool = r!=Role.ReplicaClient&&r!=Role.Mirror
 
 // `always`: runs in steps in which the clock of the game stands still, too.
-struct System { name: str, run: fn(game.Game), always: bool }
+struct System { name: str, run: fn(game.Game), always: bool, access: system_access.Access? }
 
 // An owner of data that may be replaced while the match runs. `fold` gives the state after a payload, `install` takes it on.
 struct Owner {
@@ -75,19 +86,102 @@ struct Reloaded { base: str, current: str, sum: long }
 
 enum EditResult { Ok, NotReady, Hosted, Busy, Malformed, UnknownField, StaleEntity, Refused }
 
+// A match module without the grid rules. It owns its component pools. The
+// usual seats, entity allocator, clocks and command history stay with Run.
+// A module supports rollback alone until it also supplies a ModuleArchive.
+struct MatchModule {
+	hash: fn(digest.Hasher)
+	result: fn() -> int
+	keep: fn([long])
+	restore: fn(crossing.Row)
+}
+
+// An additional owner of in-memory World state. Only MatchModule
+// replaces the grid command, hash and result paths.
+struct SnapshotPart {
+	keep: fn([long])
+	restore: fn(crossing.Row)
+}
+
+struct ModuleArchive {
+	minimum: fn() -> long
+	through: fn(archive.Archive) -> bool
+}
+
+// SystemRegistration<false>. The installer supplies operations bound to a
+// single module instance. Like the gate list, these stay outside snapshots.
+struct ModuleCallbacks {
+	name: fn()->str
+	binding:registration.Binding?
+	apply: fn(command.Command)
+	archived: (fn(digest.Hasher,long))?
+	prepare: (fn())?
+	speed: (fn()->f64)?
+	damage: (fn(pools.Entity,num.Num,pools.Entity))?
+	depth: (fn(num.Num,num.Num)->num.Num)?
+}
+
+fn module_callbacks(apply:fn(command.Command)) -> ModuleCallbacks =
+	ModuleCallbacks {name:()=>"game",binding:none,apply,archived:none,prepare:none,speed:none,damage:none,depth:none}
+
+impl registration.Owner for game.Game {}
+
+fn as_game(value:registration.Owner) -> game.Game? {
+	match value {
+		Game(g) => { return g }
+		_ => { return none }
+	}
+}
+
+// A nested host never grants its service to a top-level module lookup.
+fn module_binding(r:Run) -> registration.Binding? {
+	if r.g.core.grid||r.hosted!=none { return registration.bind(r.g) }
+	if let callbacks=r.callbacks { return callbacks.binding }
+	return none
+}
+
+// GameCore is the outer module even for standalone nested systems.
+fn module_name(r:Run) -> str {
+	if let callbacks=r.callbacks { return callbacks.name() }
+	return "game"
+}
+
+fn nested_binding(r:Run) -> registration.Binding? {
+	if let host=r.g.core.systems { return host.binding }
+	return r.hosted
+}
+
+fn register_module(r:Run,module:MatchModule,files:ModuleArchive?,callbacks:ModuleCallbacks) -> ! {
+	if r.ready||r.module!=none||r.module_archive!=none||r.g.core.grid||r.g.core.systems!=none { fail("simulation already has a host") }
+	r.module = module
+	r.module_archive = files
+	r.callbacks = callbacks
+}
+
 struct Run {
+	hosted:registration.Binding? // GameCore with a non-grid HostSystems
+	callbacks: ModuleCallbacks?
+	module: MatchModule?
+	module_archive: ModuleArchive?
+	snapshots: [SnapshotPart]
+	sharing: [long]? // pending tick-boundary world shared by one or more snapshots
 	g: game.Game
 	seed: u64
 	delay: long // steps between a command and its step
 	record: bool // keep the commands that were done
 	role: Role
+	single_authority_physics: bool // Explicit host capability. Never read from map data.
 	session: bool // commands go to a host
 	sink: fn(command.Command) -> long
 	session_edits: bool // the session agreed on edits
 	edits_held: bool
 	systems: [System]
+	command_access: system_access.Access?
+	audit: system_access.Audit?
 	shared: {int: fn(command.Command)} // commands of parts that every game may have
 	parts: persistent_ecs.Registry
+	project_parts: persistent_ecs.Registry
+	moment_parts: persistent_ecs.Registry
 	gates: [fn() -> bool]
 	on_ready: [fn()]
 	on_restored: [fn()]
@@ -97,12 +191,15 @@ struct Run {
 	sequence: {int: long} // the last number of each player's commands
 	behind: f64 // seconds that have no step yet
 	owners: [Owner]
+	owner_titles: {str:str}
 	reloaded: {str: Reloaded}
 	pieces: live_command.Assembler
 	refusals: long // payloads of a record that could not be taken on
 	why: str // the last edit was refused
 	pause_asked: bool
 	trace: execution_trace.Trace?
+	timing: StepTiming?
+	scope: TimingScope?
 	clock: [fn() -> long] // one, when the systems are measured
 	times: [long] // of each system, together
 	step_times: [long]
@@ -111,11 +208,21 @@ struct Run {
 
 // A moment of a match, to come back to.
 struct Moment {
+	// Controller closures are local inputs and never cross into the native ABI.
+	controllers: [ai_controllers.Seat?]
+	shared: bool // never reuse a buffer that another holder may still read
 	words: [long]
+	staged: [command.Command] // low-level producers awaiting the host's next drain
 	pending: {long: [command.Command]}
 	executed: int
 	sequence: {int: long}
 	reloaded: {str: str}
+}
+
+// WorkerPool caps explicit requests at 63. The simulation asks for up to
+// 15 by default. Fledge shares the available cores across parallel loops.
+fn set_path_workers(r: Run, workers: int) {
+	game_core.set_path_workers(r.g.core.path_batch, workers)
 }
 
 fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
@@ -127,18 +234,20 @@ fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
 }
 
 fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run = Run {
+	hosted:none, callbacks: none, module: none, module_archive: none, snapshots: [], sharing: none,
 	g: g,
 	seed: seed,
 	delay: delay,
 	record: record,
 	role: role,
-	session: false,
+	single_authority_physics: false, session: false,
 	sink: c => 0,
 	session_edits: false,
 	edits_held: false,
 	systems: [],
+	command_access: none, audit: none,
 	shared: {},
-	parts: persistent_ecs.registry(),
+	parts: persistent_ecs.registry(), project_parts: persistent_ecs.registry(), moment_parts: persistent_ecs.registry(),
 	gates: [],
 	on_ready: [],
 	on_restored: [],
@@ -147,13 +256,14 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 	executed: [],
 	sequence: {},
 	behind: 0.0,
-	owners: [],
+	owners: [], owner_titles: {},
 	reloaded: {},
 	pieces: live_command.assembler(),
 	refusals: 0,
 	why: "",
 	pause_asked: false,
 	trace: none,
+	timing: none, scope: none,
 	clock: [],
 	times: [],
 	step_times: [],
@@ -161,18 +271,21 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 }
 
 fn has_authority(r: Run) -> bool = owns_world(r.role)&&!r.session
+fn can_use_single_authority_physics(r: Run) -> bool = r.single_authority_physics&&has_authority(r)
 
 // Sides.
 
-fn seats(r: Run) -> [simulation.PlayerInfo] {
+fn seats(r: Run) -> [simulation.PlayerInfo] = seats_of(r.g)
+
+fn seats_of(g: game.Game) -> [simulation.PlayerInfo] {
 	let o: [simulation.PlayerInfo] = []
-	if let all = r.g.player_roster {
-		for e in all.by_slot { push(o, pools.get(r.g.player_info, e)) }
+	if let all = g.player_roster {
+		for e in all.by_slot { push(o, pools.get(g.player_info, e)) }
 	}
 	return o
 }
 
-fn usual_controller(slot: int) -> command.SeatController = slot==1 ? command.SeatController.Human : command.SeatController.Computer
+fn usual_controller(slot: int) -> command.SeatController = command.default_controller(slot)
 
 fn _fill_seat(to, from: simulation.PlayerInfo) {
 	to.slot = from.slot
@@ -190,6 +303,7 @@ fn _new_seat(from: simulation.PlayerInfo) -> simulation.PlayerInfo {
 
 // The sides are entities; those that are there stay the same ones.
 fn set_seats(r: Run, all: [simulation.PlayerInfo]) {
+	before_write(r)
 	let g = r.g
 	let roster = simulation.PlayerRoster { by_slot: [] }
 	if let old = g.player_roster { roster.by_slot = old.by_slot[..] }
@@ -226,9 +340,10 @@ fn _restore_seats(r: Run, all: [simulation.PlayerInfo]) -> bool {
 
 // Systems. Setup adds them; what a map brings of its own comes before or after those of every match.
 
-fn add(r: Run, name: str, always: bool, run: fn(game.Game)) { push(r.systems, System { name: name, run: run, always: always }) }
+fn add(r: Run, name: str, always: bool, run: fn(game.Game)) { push(r.systems, System { name: name, run: run, always: always, access: none }) }
 
-fn add_core(r: Run) {
+fn add_core(r: Run) -> ! {
+	let first = len(r.systems)
 	let g = r.g
 	let rules = pairs.the(g.core.rules)
 	let modes_ = pairs.the(g.core.modes)
@@ -273,21 +388,44 @@ fn add_core(r: Run) {
 	add(r, "triggers", true, g => game_core.sys_script_triggers(g)) // sees all that happened in the step
 	if g.core.script!=none&&pairs.the(g.core.script).user {
 		add(r, "scripts", true, g => game_core.sys_scripts(g))
-		add(r, "scripts.flush", true, g => game_core.sys_scripts_flush(g))
+		add(r, "scripts.flush", true, g => _flush_scripts(g))
 	}
 	if modes_.any_&&modes_.stats {
 		let points = g.core.ai_kind!=none&&pairs.the(g.core.ai_kind).point_stats
 		add(r, "matchstats", true, g => modes.sys_match_stats(g, points))
 	}
 	if traffic.traffic_data(g)!=none { add(r, "traffic", false, g => traffic.tick_traffic_collect(g)) }
+	let outcome = len(r.systems)
 	add(r, "outcome", true, g => game_core.freeze_outcome(g))
-	insert(r.systems, 0, System { name: "gameplayClock", run: g => game_core.gameplay_clock(g), always: true })
+	// Keep project systems independent even if a project reuses a core label.
+	for i in first..len(r.systems) { r.systems[i].access = core_access.declared(r.systems[i].name)? }
+	if let host = g.core.systems {
+		if let declare = host.declare_result { declare(pairs.the(r.systems[outcome].access)) }
+	}
+	let commands = core_access.declared("commands")?
+	if g.core.systems!=none { if let host = r.command_access { system_access.include(commands,host) } }
+	r.command_access = commands
+	insert(r.systems, 0, System { name: "gameplayClock", run: g => game_core.gameplay_clock(g), always: true, access: core_access.declared("gameplayClock")? })
 }
 
 fn _has_fog(d: environment.EnvDef) -> bool = !d.fog.memory||d.fog.start_time>num.zero()
 
+// crossing.save knows the built-in pools. Project installers can extend the
+// registry with more pools and resources. Keep only their schema references,
+// in the same order used for saves, without another copy of live state.
+fn keep_project_parts(r: Run, built_in: [persistent_ecs.Schema]) {
+	let known: {str: bool} = {}
+	for s in built_in { known[s.id] = true }
+	r.project_parts.all = filter(r.parts.all, s => !has(known, s.id))
+	persistent_ecs.seal(r.project_parts)
+}
+
 fn finish_setup(r: Run) {
 	persistent_ecs.seal(r.parts)
+	// crossing saves the game pools. World systems own additional state
+	// outside those pools. Keep each such schema once, even for projects.
+	r.moment_parts.all = filter(r.parts.all, s => has(r.parts.world_parts, s.id)||persistent_ecs._find(r.project_parts, s.id)>=0)
+	persistent_ecs.seal(r.moment_parts)
 	r.ready = true
 	let all = r.on_ready
 	r.on_ready = []
@@ -334,24 +472,120 @@ fn inject_session(r: Run, c: command.Command) -> bool {
 	return true
 }
 
+// A registered bot needs the actual delivery tick (including transport delay).
+fn update_bot(r:Run,player:int,seed:long) {
+	// A bot changes the AI seat before step's write barrier. In the native
+	// host thinkInMatch submits its commands before returning to the caller.
+	before_write(r)
+	if r.g.core.ai_kind==none {
+		bot_host.computer_player_update(r.g,player,seed)
+		if len(r.g.sent)>0 { _take_sent(r) }
+		return
+	}
+	let turn = ai_controllers.Turn {executed:r.executed,submit:c=>submit(r,c)}
+	bot_host.update_with(r.g,player,seed,turn)
+}
+
 // What the computer players and the systems have given.
 fn _take_sent(r: Run) {
 	let all = r.g.sent
+	if len(all)==0 { return }
 	r.g.sent = []
 	for c in all { submit(r, c) }
 }
 
 fn is_ready_to_step(r: Run) -> bool {
 	if !runs(r.role)||r.role==Role.LockstepPeer&&!r.session { return false }
+	if len(r.gates)>0 { before_write(r) }
 	for gate in r.gates {
 		if !gate() { return false }
 	}
 	return true
 }
 
+// SimulationStepTiming. The caller supplies the simulations running on its
+// thread. Keep this sink out of snapshots and the bounded profiler.
+struct StepTiming { milliseconds: f64, now: fn() -> long }
+
+// A caller that creates runs during a frame shares its own scope with them.
+// Its current sink follows nested calls even for runs first acquired in the
+// inner callback. No mutable global is shared across simulation threads.
+struct TimingScope { current:StepTiming? }
+
+fn with_timing_scope(scope:TimingScope,sink:StepTiming,work:fn()->!) -> ! {
+	let previous = scope.current
+	scope.current = sink
+	if let _ = work() {
+		scope.current = previous
+	} else why {
+		scope.current = previous
+		fail(why)
+	}
+}
+
+// The standalone main thread can opt into automatic frame coverage.
+// Fledge forbids mutable globals in library builds and in parallel tasks.
+if feature("studio_timing") {
+	var _frame_scope=TimingScope {current:none}
+	fn with_frame_timing(sink:StepTiming,work:fn()->!) -> ! {
+		with_timing_scope(_frame_scope,sink,work)?
+	}
+}
+
+fn _timing(r:Run) -> StepTiming? {
+	if let t = r.timing { return t }
+	if let scope = r.scope { return scope.current }
+	if feature("studio_timing") { return _frame_scope.current }
+	return none
+}
+
+fn step_timing() -> StepTiming = StepTiming { milliseconds: 0.0, now: () => time.monotonic() }
+
+fn with_step_timing(matches: [Run], sink: StepTiming, work: fn() -> !) -> ! {
+	let runs_ = matches[..]
+	let previous: [StepTiming?] = []
+	for r in runs_ {
+		push(previous,r.timing)
+		r.timing = sink
+	}
+	if let _ = work() {
+		_restore_timing(runs_,previous)
+	} else why {
+		_restore_timing(runs_,previous)
+		fail(why)
+	}
+}
+
+fn _restore_timing(runs_: [Run], previous: [StepTiming?]) {
+	var i = len(previous)
+	while i>0 {
+		i--
+		runs_[i].timing = previous[i]
+	}
+}
+
 // One step; false when it has to wait.
 fn step(r: Run) -> bool {
 	if !is_ready_to_step(r) { return false }
+	return _after_input(r,_before_input(r))
+}
+
+fn step_with_input(r:Run,prepare:fn()) -> bool {
+	if !is_ready_to_step(r) { return false }
+	let began = _before_input(r)
+	prepare()
+	return _after_input(r,began)
+}
+
+// Simulation::stepWithInput. Both rollback and the timeline prepare their
+// input after admission. Avoid allocating a closure or testing gates twice.
+fn _before_input(r: Run) -> long {
+	if let t = _timing(r) { return t.now() }
+	return 0
+}
+
+fn _after_input(r: Run, began: long) -> bool {
+	before_write(r)
 	let g = r.g
 	_take_sent(r)
 	let start = len(r.clock)>0 ? _now(r) : long(0)
@@ -360,7 +594,9 @@ fn step(r: Run) -> bool {
 	if has(r.pending, g.tick) {
 		let all = r.pending[g.tick]
 		remove(r.pending, g.tick)
+		if let a = r.audit { system_access.begin_check(a,r.command_access) }
 		_run_commands(r, all)
+		if let a = r.audit { system_access.end_check(a,"commands",g.tick) }
 		game.flush(g)
 	}
 	while len(r.times)<len(r.systems) { push(r.times, 0) }
@@ -369,15 +605,21 @@ fn step(r: Run) -> bool {
 		let before = len(r.clock)>0 ? _now(r) : long(0)
 		if let t = r.trace { execution_trace.begin_system(t, g.tick, s.name) }
 		if s.always||g.core.gameplay_run {
+			if let a = r.audit { system_access.begin_check(a,s.access) }
 			let run = s.run
 			run(g)
+			if let a = r.audit { system_access.end_check(a,s.name,g.tick) }
 		}
 		_take_sent(r)
 		game.flush(g)
 		if let t = r.trace { execution_trace.end(t, g.events) }
 		if len(r.clock)>0 { r.times[i] += _now(r)-before }
 	}
+	if feature("interpreter") {
+		if g.core.native.script_error!="" { r.why = g.core.native.script_error; return false }
+	}
 	g.tick += 1
+	if let t = _timing(r) { t.milliseconds += f64(t.now()-began)/1000000.0 }
 	if len(r.clock)>0&&r.measured>0 {
 		push(r.step_times, _now(r)-start)
 		if len(r.step_times)>=r.measured { r.clock = [] }
@@ -437,7 +679,9 @@ fn _run_command(r: Run, c: command.Command) {
 	} else if has(r.shared, c.type_) {
 		let run = r.shared[c.type_]
 		run(c)
-	} else {
+	} else if let callbacks = r.callbacks {
+		callbacks.apply(c)
+	} else if r.module==none {
 		game_core.apply_command(r.g, c)
 	}
 	live_command.reset(r.pieces) // the pieces of a payload come one after another
@@ -445,10 +689,34 @@ fn _run_command(r: Run, c: command.Command) {
 
 fn _forget_events(r: Run, n: int) { while len(r.g.events)>n { pop(r.g.events) } }
 
+fn speed_scale(r:Run) -> f64 {
+	if r.module==none { return modes.speed_scale(r.g) }
+	if let h = r.callbacks { if let scale = h.speed { return scale() } }
+	return 1.0
+}
+
+fn environment_water_depth(r:Run,x,z:num.Num) -> num.Num {
+	if r.module==none { return combat.environment_water_depth(r.g,x,z) }
+	if let h = r.callbacks { if let depth = h.depth { return depth(x,z) } }
+	return num.zero()
+}
+
+fn environment_damage(r:Run,e:pools.Entity,amount:num.Num,by:pools.Entity) {
+	if r.module==none {
+		before_write(r)
+		combat.environment_damage(r.g,e,amount,by)
+	} else if let h = r.callbacks {
+		if let hurt = h.damage {
+			before_write(r)
+			hurt(e,amount,by)
+		}
+	}
+}
+
 // Steps for the time that has gone by, at most `most`; how many there were.
 fn advance(r: Run, seconds: f64, most: int, stop_on_pause: bool) -> int {
 	let long_ = 1.0/f64(r.g.tick_rate)
-	r.behind += seconds*modes.speed_scale(r.g)
+	r.behind += seconds*speed_scale(r)
 	if stop_on_pause&&r.pause_asked {
 		r.behind = 0.0
 		return 0
@@ -482,7 +750,7 @@ fn take_pause(r: Run) -> bool {
 // Watches one value from now on; false when there is no such value.
 fn trace_field(r: Run, e: pools.Entity, component, field: str) -> bool {
 	if !r.ready||r.session||!pools.alive(r.g.living, e) { return false }
-	let found = filter(live_edits.fields(), f => f.component==component&&f.name==field)
+	let found = filter(live_edits.fields_for(r.g), f => f.component==component&&f.name==field)
 	if len(found)==0 { return false }
 	let t = execution_trace.new_trace(e, found[0], () => pools.alive(r.g.living, e) ? live_edits.value(r.g, e, component, field) : none, r.g.tick, len(r.g.events))
 	if !execution_trace.is_recording(t) { return false }
@@ -492,6 +760,7 @@ fn trace_field(r: Run, e: pools.Entity, component, field: str) -> bool {
 
 // Something listens to event `i` of the step.
 fn deliver(r: Run, i: int, listen: fn()) {
+	before_write(r)
 	if let t = r.trace { execution_trace.begin_delivery(t, r.g.events, i) }
 	listen()
 	if let t = r.trace { execution_trace.end(t, r.g.events) }
@@ -517,23 +786,13 @@ fn boundary_edits(r: Run) -> [command.Command] {
 	return o
 }
 
-fn _same_edit(a, b: command.Command) -> bool {
-	if a.player!=b.player||a.flags!=b.flags||a.type_!=b.type_||a.target_!=b.target_||a.param!=b.param||len(a.units)!=len(b.units)||len(a.args_)!=len(b.args_) { return false }
-	if a.point.x!=b.point.x||a.point.y!=b.point.y||a.point.z!=b.point.z { return false }
-	for i in 0..len(a.units) {
-		if a.units[i]!=b.units[i] { return false }
-	}
-	for i in 0..len(a.args_) {
-		if a.args_[i]!=b.args_[i] { return false }
-	}
-	return true
-}
+fn _same_edit(a, b: command.Command) -> bool = command.same_live_command(a,b)
 
 fn _check_edit(r: Run, e: live_command.LiveEdit) -> EditResult {
 	let g = r.g
 	let lives = pools.alive(g.living, e.entity)
 	if e.op==live_command.SET_FIELD {
-		let found = filter(live_edits.fields(), f => f.component==e.component&&f.name==e.field)
+		let found = filter(live_edits.fields_for(r.g), f => f.component==e.component&&f.name==e.field)
 		if len(found)==0 { return EditResult.UnknownField }
 		if len(e.value)!=(found[0].kind==live_edits.ValueKind.Three ? 3 : 1) { return EditResult.Malformed }
 		return lives ? EditResult.Ok : EditResult.StaleEntity
@@ -567,6 +826,7 @@ fn _do_edit(r: Run, c: command.Command, made: [pools.Entity]) -> bool {
 }
 
 fn apply_edit(r: Run, edit: live_command.LiveEdit, made: [pools.Entity]) -> EditResult {
+	before_write(r)
 	r.why = ""
 	if !r.ready { return EditResult.NotReady }
 	if !_may_edit(r) { return EditResult.Hosted }
@@ -594,6 +854,7 @@ fn apply_edit(r: Run, edit: live_command.LiveEdit, made: [pools.Entity]) -> Edit
 
 // The edits that a session agreed on, between two steps, as the step would do them.
 fn apply_agreed(r: Run, all: [command.Command]) -> EditResult {
+	before_write(r)
 	if !r.ready { return EditResult.NotReady }
 	if r.role==Role.Replay||!_agreed_edits(r) { return EditResult.Hosted }
 	if !r.record { return EditResult.NotReady }
@@ -627,8 +888,17 @@ fn apply_agreed(r: Run, all: [command.Command]) -> EditResult {
 // Data that owners take on while the match runs.
 
 fn own(r: Run, o: Owner) -> bool {
+	let id = o.target
+	if starts_with(id,"native:") { return own_titled(r,o,"Native module "+id[7..]+" configuration") }
+	if starts_with(id,native.TWIN_PREFIX) { return own_titled(r,o,"Native module "+id[len(native.TWIN_PREFIX)..]+" "+native.TWIN_LANGUAGE+" twin") }
+	if starts_with(id,"code:") { return own_titled(r,o,"Native module "+id[5..]+" code") }
+	return own_titled(r,o,"")
+}
+
+fn own_titled(r: Run, o: Owner, title: str) -> bool {
 	if r.ready||!live_command.is_name(o.target)||o.most<1||o.most>live_command.LONGEST_PAYLOAD||_owner(r, o.target)>=0 { return false }
 	push(r.owners, o)
+	r.owner_titles[o.target] = title
 	return true
 }
 
@@ -671,11 +941,25 @@ fn data_state(r: Run, target: str) -> str {
 
 fn is_reloaded(r: Run, target: str) -> bool = has(r.reloaded, target)&&r.reloaded[target].current!=r.reloaded[target].base
 
+// A legacy module must release its twin overlay before a code edit.
+// Save preflight checks this against the prefix of the recorded log.
+fn _twin_for_code(r: Run, target: str) -> str {
+	if !starts_with(target,"code:") { return "" }
+	let twin = native.twin_target(target[5..])
+	return has(r.g.core.native.setup,twin) ? twin : ""
+}
+
 // What is wrong with a payload; it is not taken on.
 fn check_data(r: Run, target, payload: str) -> str {
 	let at = _owner(r, target)
 	if at<0 { return "unknown target" }
 	if payload==""||len(payload)>r.owners[at].most { return "payload size" }
+	let twin = _twin_for_code(r,target)
+	if twin!=""&&data_state(r,twin)!="static" { return "the "+native.TWIN_LANGUAGE+" twin is active: send "+twin+" static first" }
+	if starts_with(target,native.TWIN_PREFIX)&&payload!="static"&&has(r.g.core.native.code,target[len(native.TWIN_PREFIX)..]) {
+		let code = "code:"+target[len(native.TWIN_PREFIX)..]
+		if data_state(r,code)!="static" { return "a desktop code version is active: send "+code+" static first" }
+	}
 	return match _folded(r.owners[at], data_state(r, target), payload) {
 		ok(_) => ""
 		err(e) => e
@@ -711,6 +995,7 @@ fn _fold_in(r: Run, target, payload: str) -> bool {
 }
 
 fn apply_data(r: Run, target: str, payload: [u8]) -> EditResult {
+	before_write(r)
 	if !r.ready { return EditResult.NotReady }
 	if !_may_edit(r) { return EditResult.Hosted }
 	if !r.record { return EditResult.NotReady } // the record carries the payload
@@ -746,12 +1031,12 @@ fn _run_piece(r: Run, c: command.Command) {
 	game.flush(r.g)
 }
 
-// After a save was read: what owners keep outside of the match is made again from the record.
-fn _install_record(r: Run) -> bool {
-	live_command.reset(r.pieces)
-	let states: {str: str} = {}
+// Native configs and twin sources fold before any world data is read.
+// Other owners fold against the restored world.
+fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, history: {str:bool}?) -> bool {
+	let early = history!=none
 	let pieces = live_command.assembler()
-	for c in r.executed {
+	for c in commands {
 		if !live_command.is_data(c) {
 			live_command.reset(pieces)
 			continue
@@ -759,22 +1044,56 @@ fn _install_record(r: Run) -> bool {
 		let whole = live_command.feed(pieces, c)
 		if whole==none { continue }
 		let p = pairs.the(whole)
+		let twin = has(r.g.core.native.setup,p.target)
+		let overlay = _twin_for_code(r,p.target)
+		if (twin||overlay!=""||has(r.g.core.native.reload,p.target))!=early { continue }
+		if overlay!=""&&get(states,overlay,"static")!="static" { return false }
+		if twin&&str(p.data)!="static"&&get(states,"code:"+p.target[len(native.TWIN_PREFIX)..],"static")!="static" { return false }
 		let at = _owner(r, p.target)
-		if at<0 { return false }
+		if at<0||early&&len(p.data)>r.owners[at].most { return false }
 		if !has(states, p.target) { states[p.target] = has(r.reloaded, p.target) ? r.reloaded[p.target].base : _saved(r.owners[at]) }
-		let next = _after(r.owners[at], states[p.target], str(p.data))
+		// The recipient may be running a different linked version. Select
+		// the owner at this point in the record without changing the match.
+		var owner = r.owners[at]
+		if early&&starts_with(p.target,"native:") {
+			let id = p.target[7..]
+			let linked = r.g.core.native.code
+			if has(linked,id) {
+				let key = get(states,"code:"+id,"static")
+				if !has(linked[id].linked,key) { return false }
+				if let o = linked[id].linked[key].config { owner = o } else { return false }
+			}
+		}
+		let next = _after(owner, states[p.target], str(p.data))
 		if next==none { return false }
 		states[p.target] = pairs.the(next)
+		// Reverting to static changes the code, not the maps it inherits.
+		if twin&&states[p.target]!="static" { pairs.the(history)[p.target] = true }
+		if overlay!=""&&states[p.target]!="static" { pairs.the(history)[overlay] = true }
 	}
+	return true
+}
+
+// After a save was read: what owners keep outside of the match is made again from the record.
+fn _install_record(r: Run, states: {str:str}) -> bool {
+	live_command.reset(r.pieces)
+	if !_fold_record(r,r.executed,states,none) { return false }
 	for target in pairs.in_order_of_keys(r.reloaded) {
 		if !has(states, target)&&!_install(r, target, r.reloaded[target].base) { return false }
 	}
 	for target in pairs.in_order_of_keys(states) {
 		if !has(r.reloaded, target) {
 			let base = _saved(r.owners[_owner(r, target)])
+			// Preflight includes the setup config even if no reload was recorded.
+			if has(r.g.core.native.reload,target)&&states[target]==base { continue }
 			r.reloaded[target] = Reloaded { base: base, current: base, sum: _sum(base) }
 		}
-		if !_install(r, target, states[target]) { return false }
+		// The same source can now see different fields. In particular a
+		// twin that switched back to static may have removed required keys.
+		if has(r.g.core.native.setup,target)&&r.reloaded[target].current==states[target] {
+			let install = r.owners[_owner(r,target)].install
+			if !install(states[target], false) { return false }
+		} else if !_install(r, target, states[target]) { return false }
 	}
 	return true
 }
@@ -815,9 +1134,14 @@ fn _header(r: Run, h: digest.Hasher, with_data: bool) {
 fn hash(r: Run, h: digest.Hasher, with_data: bool) {
 	_header(r, h, with_data)
 	digest.section(h, "module", 0, 0)
-	game_core.hash_state(r.g, h)
+	if let m = r.module { m.hash(h) } else { game_core.hash_state(r.g, h) }
 	digest.section(h, "ecs.persistent", 0, 0)
 	persistent_ecs.hash(r.parts, h)
+}
+
+fn result(r: Run) -> int {
+	if let m = r.module { return m.result() }
+	return game_core.result(r.g)
 }
 
 fn checksum(r: Run) -> long {
@@ -835,7 +1159,30 @@ fn state_checksum(r: Run) -> long {
 
 // Moments.
 
-fn new_moment() -> Moment = Moment { words: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
+// Register during setup, before the first snapshot. Each owner appends
+// its section once and reads it back in the same order, after the pools.
+fn add_snapshot(r: Run, keep: fn([long]), restore: fn(crossing.Row)) {
+	push(r.snapshots, SnapshotPart { keep, restore })
+}
+
+fn new_moment() -> Moment = Moment { controllers:[], shared: false, words: [], staged: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
+
+// The compatibility engine also calls its flush hook from hash().
+// Keep typed script diagnostics at explicit publication boundaries.
+fn _flush_scripts(g:game.Game) {
+	game_core.sys_scripts_flush(g)
+	rule_scripts.flush(g)
+}
+
+fn _prepare_capture(r:Run) {
+	if let h = r.callbacks {
+		if let prepare = h.prepare {
+			before_write(r)
+			prepare()
+		}
+	}
+	rule_scripts.flush(r.g)
+}
 
 fn moment(r: Run) -> Moment {
 	let m = new_moment()
@@ -845,8 +1192,106 @@ fn moment(r: Run) -> Moment {
 
 // The moment that is now, in the place of the one that m was. Its memory is used again: who keeps a moment of each step would fill gigabytes else.
 fn take_moment(r: Run, m: Moment) {
-	while len(m.words)>0 { pop(m.words) }
-	crossing.save(r.g, m.words, [])
+	_prepare_capture(r)
+	_capture(r,m)
+}
+
+fn _capture(r:Run,m:Moment) {
+	if m.shared {
+		m.shared = false
+		m.words = []
+	} else { while len(m.words)>0 { pop(m.words) } }
+	_keep_world(r, m.words)
+	_keep_commands(r, m)
+}
+
+// Share the live world until the first writer. Command queues can change
+// independently of the world, so each holder has its own queue and counters.
+// A host that writes directly to r.g must call before_write before doing so.
+// No writable reference may outlive the tick boundary.
+fn share_moment(r: Run) -> Moment {
+	_prepare_capture(r)
+	// GameCore::prepareSnapshot settles the batch at publication. Only
+	// copying the world is deferred. The eager path does this in _keep_world.
+	avoidance.collect_avoidance(r.g)
+	return _share(r)
+}
+
+fn _share(r:Run) -> Moment {
+	let m = new_moment()
+	m.shared = true
+	if let live = r.sharing { m.words = live } else { r.sharing = m.words }
+	_keep_commands(r, m)
+	return m
+}
+
+fn before_write(r: Run) {
+	if let words = r.sharing {
+		r.sharing = none
+		_keep_world(r, words)
+	}
+}
+
+// NativeStore copies both named maps. Only legacy entries can add or
+// remove keys between steps. Typed entries retain their fixed projection.
+fn _keep_legacy(words: [long], fields: {str:long}, arrays: {str:[long]}) {
+	push(words,len(fields))
+	for key in pairs.in_order_of_keys(fields) {
+		crossing.give_str(words,key)
+		push(words,fields[key])
+	}
+	push(words,len(arrays))
+	for key in pairs.in_order_of_keys(arrays) {
+		crossing.give_str(words,key)
+		crossing.give_list_long(words,arrays[key])
+	}
+}
+
+fn _restore_legacy(row: crossing.Row, fields: {str:long}, arrays: {str:[long]}) {
+	// Tick callbacks retain the two maps. Rebuild the contents in place
+	// and give each vector its own storage as in the copied C++ World.
+	pairs.clear_map(fields)
+	pairs.clear_map(arrays)
+	for _ in 0..int(crossing.next(row)) {
+		let key = crossing.take_str(row)
+		fields[key] = crossing.next(row)
+	}
+	for _ in 0..int(crossing.next(row)) {
+		let key = crossing.take_str(row)
+		arrays[key] = crossing.take_list_long(row)
+	}
+}
+
+fn _keep_world(r: Run, words: [long]) {
+	// GameCore::prepareSnapshot records the pending ORCA velocities in
+	// Mobile.plan. The transient job cannot follow a restored world.
+	avoidance.collect_avoidance(r.g)
+	crossing.save(r.g, words, [])
+	script_moment.keep(r.g,words)
+	for e in r.g.core.native.entries {
+		if has(r.g.core.native.legacy,e.id) {
+			_keep_legacy(words,e.fields,r.g.core.native.legacy[e.id])
+			continue
+		}
+		for key in pairs.in_order_of_keys(e.fields) { push(words, e.fields[key]) }
+	}
+	if !persistent_ecs.is_empty(r.moment_parts) {
+		let a = archive.writer()
+		let why = persistent_ecs.through(r.moment_parts, a, none)
+		if why!="" { pairs.stop(why) }
+		crossing.give_str(words, str(a.data))
+	}
+	if let part = r.module { part.keep(words) }
+	for extra in r.snapshots { extra.keep(words) }
+}
+
+fn _keep_commands(r: Run, m: Moment) {
+	while len(m.controllers)>0 { pop(m.controllers) }
+	if r.g.core.ai_factory!=none {
+		for state in r.g.computer_player_state.data { push(m.controllers,ai_controllers.clone_seat(state.ctl)) }
+	}
+	pairs.clear(m.staged)
+	for c in r.g.sent { push(m.staged,command.clone_command(c)) }
 	_drop_pending(m.pending)
 	_copy_pending(r.pending, m.pending)
 	for p in keys(r.sequence) { m.sequence[p] = r.sequence[p] }
@@ -862,19 +1307,44 @@ fn _copy_pending(from, to: {long: [command.Command]}) { for t in keys(from) { to
 fn _drop_pending(p: {long: [command.Command]}) { for t in keys(p) { remove(p, t) } }
 
 fn _put_back(r: Run, m: Moment) {
-	crossing.refresh(r.g, crossing.Row { w: m.words, at: 0 }) // in place, in the same memory
+	before_write(r)
+	let row = crossing.Row { w: m.words, at: 0 }
+	crossing.refresh(r.g, row) // in place, in the same memory
+	script_moment.restore(r.g,row)
+	for i in 0..len(m.controllers) {
+		r.g.computer_player_state.data[i].ctl = ai_controllers.clone_seat(m.controllers[i])
+	}
+	for e in r.g.core.native.entries {
+		if has(r.g.core.native.legacy,e.id) {
+			_restore_legacy(row,e.fields,r.g.core.native.legacy[e.id])
+			continue
+		}
+		for key in pairs.in_order_of_keys(e.fields) {
+			e.fields[key] = row.w[row.at]
+			row.at += 1
+		}
+	}
+	if !persistent_ecs.is_empty(r.moment_parts) {
+		let a = archive.reader(match_bytes.letters(crossing.take_str(row)))
+		let why = persistent_ecs.through(r.moment_parts, a, none)
+		if why!="" { pairs.stop(why) }
+	}
+	if let part = r.module { part.restore(row) }
+	for extra in r.snapshots { extra.restore(row) }
 	_drop_pending(r.pending)
 	_copy_pending(m.pending, r.pending)
 	r.sequence = {}
 	for p in keys(m.sequence) { r.sequence[p] = m.sequence[p] }
 	r.g.events = []
-	r.g.sent = []
+	r.g.sent = map(m.staged,c=>command.clone_command(c))
 	r.behind = 0.0
 	live_command.reset(r.pieces)
-	for t in keys(r.reloaded) { _install(r, t, has(m.reloaded, t) ? m.reloaded[t] : r.reloaded[t].base) }
+	// Relink code before restoring native configuration callbacks.
+	for t in pairs.in_order_of_keys(r.reloaded) { _install(r, t, has(m.reloaded, t) ? m.reloaded[t] : r.reloaded[t].base) }
 }
 
 fn _restored(r: Run, serial: long) {
+	rule_scripts.restored(r.g)
 	r.g.restored = serial+1
 	r.pause_asked = false
 	r.trace = none
@@ -1006,14 +1476,21 @@ fn _is_sound(w: ecs_world.Entities) -> bool {
 	return true
 }
 
+fn _state(r: Run, a: archive.Archive) -> bool {
+	if let part = r.module_archive { return part.through(a) }
+	return save.serialize_state(r.g, a)
+}
+
 // Empty when the match cannot be written.
 fn write(r: Run) -> [u8] {
+	if r.module!=none&&r.module_archive==none { return [] }
+	rule_scripts.flush(r.g)
 	let g = r.g
 	let nothing: [u8] = []
 	_take_sent(r)
 	let all = seats(r)
 	var version: long = any(all, p => p.controller!=usual_controller(p.slot)) ? 11 : persistent_ecs.is_empty(r.parts) ? 9 : 10
-	version = max(version, planets.minimum_save_version(g))
+	if let part = r.module_archive { version = max(version, part.minimum()) } else { version = max(version, planets.minimum_save_version(g)) }
 	if num.FLOAT { version = max(version, 15) }
 	if version>SAVE_VERSION { return nothing }
 	let a = archive.writer()
@@ -1031,7 +1508,7 @@ fn write(r: Run) -> [u8] {
 	_commands(a, r.executed)
 	_numbers(a, r.sequence)
 	_living(a, g.living)
-	if !save.serialize_state(g, a) { return nothing }
+	if !_state(r, a) { return nothing }
 	if version>=10&&persistent_ecs.through(r.parts, a, none)!="" { return nothing }
 	archive.wide(a, checksum(r), 8)
 	return a.data
@@ -1039,6 +1516,7 @@ fn write(r: Run) -> [u8] {
 
 // What is wrong with a save, "" when the match now is what it says; else the match is as before.
 fn read(r: Run, bytes: [u8]) -> str {
+	if r.module!=none&&r.module_archive==none { return "match module does not support saves" }
 	let a = archive.reader(bytes)
 	let magic = archive.half(a, 0)
 	let version = archive.half(a, 0)
@@ -1087,7 +1565,25 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	if !_is_sound(living) { return "invalid entity allocator state" }
 	if len(players)!=len(seats(r)) { return "player count differs (load into simulation set up from same map)" }
 	let g = r.g
-	let before = moment(r)
+	let configs: {str:str} = {}
+	let targets = keys(g.core.native.reload)
+	// A mod present at setup may rely on the static tick even if no live
+	// edit was recorded. Recheck that owner against the restored maps.
+	for target in keys(g.core.native.setup) {
+		if g.core.native.setup[target].modded { push(targets,target) }
+	}
+	for target in targets {
+		let at = _owner(r,target)
+		if at<0 { return "unknown configuration owner" }
+		configs[target] = has(r.reloaded,target) ? r.reloaded[target].base : _saved(r.owners[at])
+	}
+	let history: {str:bool} = {}
+	if (len(configs)>0||len(g.core.native.setup)>0)&&!_fold_record(r,executed,configs,history) { return "invalid native configuration record" }
+	// deserializeArchive takes a copy for failure recovery. It does not
+	// run the host's preparation hook for a user-requested snapshot.
+	let before = r.sharing!=none ? _share(r) : new_moment()
+	if !before.shared { _capture(r,before) }
+	before_write(r)
 	let old_executed = r.executed
 	let old_events = g.events
 	let old_behind = r.behind
@@ -1104,7 +1600,7 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	g.events = []
 	g.sent = []
 	r.behind = 0.0
-	let why = _read_rest(r, a, version, mode, players)
+	let why = _read_rest(r, a, version, mode, players, configs, history)
 	if why!="" {
 		_put_back(r, before)
 		r.executed = old_executed
@@ -1115,11 +1611,16 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	return why
 }
 
-fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [simulation.PlayerInfo]) -> str {
+fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [simulation.PlayerInfo], configs: {str:str}, history: {str:bool}) -> str {
 	let g = r.g
 	if !_restore_seats(r, players) { return "player entities differ from the save state" }
-	if !save.serialize_state(g, a)||!a.ok { return "corrupt module state" }
-	if !_install_record(r) { return "live data reload in the save state does not apply to this game" }
+	g.core.native.expected = configs
+	g.core.native.twin_history = history
+	let ok = _state(r, a)
+	g.core.native.expected = {}
+	g.core.native.twin_history = {}
+	if !ok||!a.ok { return "corrupt module state" }
+	if !_install_record(r,configs) { return "live data reload in the save state does not apply to this game" }
 	if a.legacy_planet_v11&&planets.minimum_save_version(g)!=12 { return "missing legacy planetary terrain payload" }
 	let loaded = persistent_ecs.new_loaded()
 	if version>=10 {
@@ -1131,7 +1632,11 @@ fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [si
 	if (mode==1)!=num.FLOAT { return "" } // the same match has another checksum with the other numbers
 	let h = digest.new_hasher()
 	_header(r, h, true)
-	game_core.hash_archived_state(g, h, a.module_hash_version)
+	if let m = r.module {
+		if let callbacks = r.callbacks {
+			if let archived = callbacks.archived { archived(h,a.module_hash_version) } else { m.hash(h) }
+		} else { m.hash(h) }
+	} else { game_core.hash_archived_state(g, h, a.module_hash_version) }
 	if loaded.migrated { persistent_ecs.hash_chunks(loaded.chunks, h) } else { persistent_ecs.hash(r.parts, h) }
 	if digest.value_of(h)==sum { return "" }
 	return loaded.migrated ? "original checksum mismatch during native ECS migration" : "state checksum mismatch after loading (different rules or map?)"

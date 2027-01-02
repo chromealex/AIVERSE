@@ -1,0 +1,44 @@
+// apps/netbot/main.cpp uses std::mt19937_64 only for rating identities
+// and seat seeds. Match PCG and transport randomness remain separate.
+// GPU-TWIN and SIMD exempt: one serial generator for CLI setup.
+use encoding
+
+const _N = 312
+const _M = 156
+const _UPPER:u64 = 0xffffffff80000000
+const _LOWER:u64 = 0x7fffffff
+const _TWIST:u64 = 0xb5026f5aa96619e9
+const _FACTOR:u64 = 6364136223846793005
+
+struct _Engine { words:[u64], index:int }
+
+fn _next(e:_Engine) -> u64 {
+	let i = e.index
+	let j = (i+1)%_N
+	let x = (e.words[i]&_UPPER)|(e.words[j]&_LOWER)
+	var y = e.words[(i+_M)%_N]^(x>>1)
+	if x&1!=0 { y = y^_TWIST }
+	e.words[i] = y
+	e.index = j
+	y = y^((y>>29)&0x5555555555555555)
+	y = y^((y<<17)&0x71d67fffeda60000)
+	y = y^((y<<37)&0xfff7eee000000000)
+	return y^(y>>43)
+}
+
+fn seeded(seed:u64) -> fn()->u64 {
+	let e = _Engine {words:array(_N,u64(0)),index:0}
+	e.words[0] = seed
+	for i in 1.._N {
+		let x = e.words[i-1]
+		e.words[i] = unchecked(_FACTOR*(x^(x>>62))+u64(i))
+	}
+	return ()=>_next(e)
+}
+
+// One unsigned random_device result seeds the whole CLI process.
+fn stream(fill:fn([u8])) -> fn()->u64 {
+	let bytes:[u8] = array(4,0)
+	fill(bytes)
+	return seeded(encoding.get_le(bytes,0,4))
+}

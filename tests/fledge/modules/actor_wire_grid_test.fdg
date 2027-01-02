@@ -1,0 +1,162 @@
+// tests/shared_match_test.cpp::screenObjects and overTheNetwork.
+use game/actor_authority as auth
+use game/actor_wire as wire
+use game/archive
+use game/game_core
+use game/game_data as kinds
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/shared_match as shared
+use game/vec
+use game_data as data
+use hashes
+use net_conn as net
+use snapshot_delta as delta
+
+fn _server() -> auth.Server! {
+	let rules = @"{""fogOfWar"":{""enabled"":true},""victory"":{""mode"":""survive"",""seconds"":3000},""resources"":{""gold"":{""kind"":""stock""}},
+		""armorTypes"":[""flesh"",""stone""],""damageTable"":{""bullet"":{""stone"":0.5},""arrow"":{""flesh"":1}},
+		""types"":{
+			""guard"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8,
+				""weapons"":[{""id"":""bow"",""range"":6,""damage"":10,""cooldown"":1,""damageType"":""arrow""}]},
+			""porter"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8},
+			""keep"":{""health"":{""max"":200,""armorType"":""stone""},""structure"":{""footprint"":[4,2]}}},
+		""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128,""roundTicks"":1000000,""respawnTicks"":40,
+			""weapon"":{""damage"":25,""intervalTicks"":4,""damageType"":""bullet""}}}"
+	let map_ = @"{""size"":[32,32],""players"":[{""team"":1},{""team"":2}],""spawns"":[[8.5,0.01,4.5],[28.5,0.01,28.5]],
+		""colliders"":[{""id"":1,""min"":[-64,-2,-64],""max"":[96,0,96]}]}"
+	let w = setup.Wish {rules,map_,seed:7,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+	let doc = data.parse(map_)?
+	let game = arena.mixed(w,doc,name=>"")?
+	return auth.server(game.r,game.h,wire.content(data.parse(rules)?,doc))
+}
+
+fn _v(x,y,z:int) -> vec.V3 = vec.V3 {x:num.of(x),y:num.of(y),z:num.of(z)}
+
+fn _place(s:auth.Server,id:str,owner,x,z:int) -> pools.Entity {
+	let g = s.m.g
+	return game_core.spawn_(g,kinds.find_type(pairs.the(g.core.rules),id),owner,_v(x,0,z),false)
+}
+
+fn _records(s:auth.Server,k:int) -> delta.Records = pairs.the(wire.records(s.h,k,run.result(s.m)))
+
+fn _native(s:auth.Server,k:int,expected:[int]) -> [shared.GridObject] {
+	let before = run.checksum(s.m)
+	let r = _records(s,k)
+	assert run.checksum(s.m)==before
+	let v = pairs.the(wire.snapshot(r))
+	assert len(v.grid)==len(expected)
+	let sums:[u64] = [6407690436346696612,12589517822442249219,5787229746990656583]
+	for i in 0..len(expected) {
+		let entity = expected[i]
+		assert v.grid[i].entity.index==entity
+		let row = delta.place(r,wire.GRID+entity)
+		let start = delta.start(r,row)
+		assert r.ids[row]==wire.GRID+entity&&r.ends[row]-start==121
+		if !num.FLOAT { assert hashes.fnv64_bytes(hashes.FNV64,r.bytes[start..r.ends[row]])==sums[entity-4] }
+	}
+	return v.grid
+}
+
+test "actor grid records apply fog and omit both characters as in the original authority" {
+	let s = _server()?
+	let own = _place(s,"porter",1,30,30)
+	let close = _place(s,"keep",2,8,9)
+	let far = _place(s,"keep",2,28,28)
+	for _ in 0..3 { assert auth.step(s) }
+	let all_ = _native(s,1,[4,5,6])
+	assert all_[0].entity==own&&!all_[0].body.structure&&all_[0].flags&shared.SOLID!=0
+	assert all_[1].entity==close&&all_[1].body.structure&&all_[1].owner==2&&all_[1].hp==255
+	assert all_[2].entity==far
+	_native(s,2,[4,5,6])
+	var unit = pools.get(s.m.g.unit,own)
+	unit.hp = num.zero()
+	pools.put(s.m.g.unit,own,unit)
+	for _ in 0..40 { assert auth.step(s) }
+	_native(s,1,[5])
+	_native(s,2,[5,6])
+	let eye = vec.V3 {x:num.ratio(17,2),y:num.zero(),z:num.ratio(9,2)}
+	assert len(shared.grid_objects(s.m.g,1,eye+_v(100,0,0),num.of(10),2048))==0
+	let one = shared.grid_objects(s.m.g,1,eye,num.of(200),1)
+	assert len(one)==1&&one[0].entity==close
+	assert len(shared.grid_objects(s.m.g,0,eye,num.of(200),2048))==0
+}
+
+fn _projectile() -> shared.GridObject {
+	let o = shared.new_grid_object()
+	o.entity = pools.Entity {index:121,gen:7}
+	o.owner = 2
+	o.flags = shared.PROJECTILE
+	o.pos = _v(1,2,3)
+	o.facing = _v(0,0,1)
+	return o
+}
+
+fn _add(r:delta.Records,o:shared.GridObject) {
+	let a = archive.writer()
+	wire._grid_object(a,o)
+	delta.add(r,wire.GRID|(o.entity.index&wire.MASK),a.data,0,len(a.data))
+}
+
+test "actor grid records preserve signed weapon and reject malformed solids and IDs" {
+	let s = _server()?
+	assert auth.step(s)
+	let r = _records(s,1)
+	let o = _projectile()
+	let start = len(r.bytes)
+	_add(r,o)
+	assert len(r.bytes)-start==63
+	if !num.FLOAT { assert hashes.fnv64_bytes(hashes.FNV64,r.bytes[start..])==7201066876503496274 }
+	let p = pairs.the(wire.snapshot(r)).grid[0]
+	assert p.entity.gen==7&&p.type_==65535&&p.weapon== -1
+	r.ids[len(r.ids)-1] = wire.GRID+120
+	assert wire.snapshot(r)==none
+	for i in 0..7 {
+		let bad = _projectile()
+		if i==0 { bad.flags = 128 }
+		if i==1 { bad.entity = pools.Entity {index:0x7fffffff,gen:1} }
+		if i==2 { bad.pos = _v(2000000,0,0) }
+		if i==3 { bad.facing = _v(0,0,3) }
+		if i>=4 {
+			bad.flags = i==4 ? shared.SOLID|shared.PROJECTILE : shared.SOLID
+			if i!=5 { bad.body.max_ = _v(1,1,1) }
+			if i==6 { bad.body.radius = num.of(1001) }
+		}
+		let rows = _records(s,1)
+		_add(rows,bad)
+		assert wire.snapshot(rows)==none
+	}
+	let too_many = _records(s,1)
+	for i in 0..513 { o.entity = pools.Entity {index:i,gen:1}; _add(too_many,o) }
+	assert wire.snapshot(too_many)==none
+}
+
+test "actor grid records cap nearest objects and fit the channel on loopback" {
+	let s = _server()?
+	let pair = net.pair(net.usual_pair())
+	assert auth.attach(s,1,pair[1])
+	let c = auth.client(pair[0],s.content)
+	auth.update(c,0)
+	auth.poll(s,0)
+	for i in 0..900 { _place(s,"porter",1,2+i%28,14+(i/28)%16) }
+	for i in 0..4 {
+		assert auth.step(s)
+		auth.update(c,i+1)
+	}
+	let v = pairs.the(c.latest)
+	assert len(v.grid)==512
+	for i in 1..len(v.grid) { assert v.grid[i-1].entity.index<v.grid[i].entity.index }
+	let r = _records(s,1)
+	assert len(r.bytes)+5*len(r.ids)<wire.MAX_BYTES
+	let narrow = delta.no_records()
+	narrow.bytes = array(wire.MAX_BYTES-1024-160,0)
+	assert wire.grid_limit(narrow)==1
+	push(narrow.ids,0)
+	assert wire.grid_limit(narrow)==0
+	c.conn.close()
+	auth.poll(s,5)
+}

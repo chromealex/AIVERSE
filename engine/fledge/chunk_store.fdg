@@ -1,0 +1,253 @@
+// Split content packs (engine/pack/Chunks.cpp). The manager runs on the
+// owner thread. A transfer reports its current state on demand, so network
+// hosts can keep their existing asynchronous platform implementations.
+// GPU-TWIN and SIMD exempt for file I/O and serial transfer state.
+use chunk_loads as loads
+use digests
+use encoding
+use fs
+use pack_cache as files
+use pack_file as pack
+
+struct Part { name:str, size:long, sha:[u8] }
+struct Mount { content:long, parts:[Part], paths:{int:str} }
+
+fn mount(content:long,parts:[Part]) -> Mount = Mount {content,parts,paths:{}}
+
+// The directory was validated by pack_file.read_entries.
+fn directory(content:long,table:[u8],offset:long) -> Mount {
+	let parts:[Part] = []
+	for row in pack.read_chunks(table,offset) {
+		let name = str(table[row.name_at..row.name_at+row.name_size])
+		push(parts,Part {name,size:row.size,sha:table[row.digest_at..row.digest_at+32]})
+	}
+	return mount(content,parts)
+}
+
+fn check(m:Mount,index:int,size:long,head:[u8]) -> str {
+	if index<1||index>len(m.parts) { return "invalid chunk index" }
+	let p = m.parts[index-1]
+	if !pack.safe_chunk_name(p.name) { return "world: invalid chunk path" }
+	return pack.check_chunk(head,size,p.size,index,m.content,p.name)
+}
+
+fn attach(m:Mount,index:int,path:str) -> ! {
+	let info = fs.info(path)?
+	if !info.is_file { fail("cannot open "+path) }
+	let head = encoding.bytes(fs.read(path,0,pack.CHUNK_HEAD)?)
+	let why = check(m,index,info.size,head)
+	if why!="" { fail(why) }
+	m.paths[index] = path
+}
+
+struct Transfer { done,ok:bool, bytes:long, error:str }
+// false only samples received bytes. Only poll may advance a transfer.
+struct Download { state:fn(bool)->Transfer }
+struct Fetcher { start:fn(str,str)->Download! }
+
+fn fetch_file(url,dest:str) -> Download! {
+	var path = starts_with(url,"file://") ? url[7..] : url
+	if target.os=="windows"&&len(path)>2&&path[0]=='/'&&path[2]==':' { path = path[1..] }
+	if !files.file(path) { fail("not found: "+path) }
+	let result = Transfer {done:true,ok:false,bytes:0,error:""}
+	if let _ = files.replace_file(path,dest) {
+		result.bytes = fs.info(dest)?.size
+		result.ok = true
+	} else why { result.error = "copy "+path+": "+why }
+	return Download {state:advance=>result}
+}
+
+struct Check { state:[u32], kept:[u8], count:long }
+fn _begin() -> Check = Check {state:digests.sha_start(),kept:array(64,0),count:0}
+
+fn _piece(c:Check,path:str,n:long) -> long! {
+	let bytes = encoding.bytes(fs.read(path,c.count,n)?)
+	if len(bytes)>0 {
+		digests.sha_add(c.state,c.kept,c.count,bytes)
+		c.count+=len(bytes)
+	}
+	return len(bytes)
+}
+
+fn _matches(c:Check,p:Part) -> bool = digests.equal(digests.sha_end(c.state,c.kept,c.count),p.sha)
+
+struct Item {
+	mount_id,index:int, pkg:Mount, part:Part
+	tmp,error:str, transfer:Download?, hash:Check?
+}
+struct Manager {
+	cache:str, sources:[str], schemes:{str:Fetcher}
+	limit:int, step:long
+	items:[Item], names:[str], rows:[loads.ChunkLoad]
+	mounts:int
+}
+
+fn manager(cache:str,sources:[str],http:Fetcher?) -> Manager {
+	let schemes:{str:Fetcher} = {"file":Fetcher {start:fetch_file}}
+	if let f = http { schemes["http"] = f; schemes["https"] = f }
+	return Manager {cache,sources,schemes,limit:2,step:8<<20,items:[],names:[],rows:[],mounts:0}
+}
+
+fn cache_path(cache:str,m:Mount,index:int) -> str {
+	return fs.join(fs.join(cache,loads.content_name(m.content)),m.parts[index-1].name)
+}
+
+fn _discard(path:str) {
+	if path!=""&&!fs.is_link(fs.dir(path))&&!fs.is_link(path)&&files.file(path) {
+		if let _ = fs.remove(path) {} else _ {}
+	}
+}
+
+fn add(m:Manager,pkg:Mount) -> int {
+	m.mounts++
+	for i in 0..len(pkg.parts) {
+		let part = pkg.parts[i]
+		let it = Item {mount_id:m.mounts,index:i+1,pkg,part,tmp:"",error:"",transfer:none,hash:none}
+		push(m.items,it)
+		push(m.names,part.name)
+		var state = loads.LoadState.ABSENT
+		if m.cache!=""&&pack.safe_chunk_name(part.name) {
+			let path = cache_path(m.cache,pkg,i+1)
+			if !fs.is_link(fs.dir(path))&&files.file(path)&&!fs.is_link(path) {
+				if let _ = attach(pkg,i+1,path) { state = loads.LoadState.READY }
+				else _ { _discard(path) }
+			}
+		}
+		push(m.rows,loads.ChunkLoad {state,source:0,got:0,size:part.size})
+	}
+	return m.mounts
+}
+
+fn reset(m:Manager) {
+	m.items = []
+	m.names = []
+	m.rows = []
+}
+
+fn request(m:Manager,id,index:int) {
+	for i in 0..len(m.items) {
+		let it = m.items[i]
+		if it.mount_id==id&&it.index==index&&loads.wish(m.rows,i) { it.error = "" }
+	}
+}
+
+fn request_all(m:Manager) {
+	for i in 0..len(m.items) {
+		if loads.wish(m.rows,i) { m.items[i].error = "" }
+	}
+}
+
+fn status(m:Manager,id,index:int) -> loads.LoadState {
+	for i in 0..len(m.items) {
+		if m.items[i].mount_id==id&&m.items[i].index==index { return m.rows[i].state }
+	}
+	return loads.LoadState.ABSENT
+}
+
+fn _start(m:Manager,it:Item,source:int) -> ! {
+	if m.cache=="" { fail("no cache folder for downloads") }
+	if !pack.safe_chunk_name(it.part.name) { fail("invalid chunk name") }
+	let path = cache_path(m.cache,it.pkg,it.index)
+	if fs.is_link(fs.dir(path)) { fail("linked chunk cache") }
+	fs.make_dir(fs.dir(path))?
+	it.tmp = path+".part"
+	if fs.is_link(it.tmp)||fs.is_dir(it.tmp) { fail("invalid chunk destination") }
+	let url = loads.address(m.sources[source],loads.content_name(it.pkg.content),it.part.name)
+	let scheme = loads.scheme(url)
+	if !has(m.schemes,scheme) { fail(it.part.name+": no fetcher for "+url) }
+	if let transfer = m.schemes[scheme].start(url,it.tmp) { it.transfer = transfer }
+	else why { fail(it.part.name+": "+why) }
+}
+
+fn _save(m:Manager,it:Item) -> long {
+	if fs.is_link(fs.dir(it.tmp))||fs.is_link(it.tmp)||!files.file(it.tmp) { it.error = "invalid chunk destination"; return 2 }
+	let path = cache_path(m.cache,it.pkg,it.index)
+	if let _ = fs.rename(it.tmp,path) {} else _ {
+		_discard(path)
+		if let _ = fs.rename(it.tmp,path) {} else _ { it.error = "cannot store "+path; return 2 }
+	}
+	if let _ = attach(it.pkg,it.index,path) { return 1 }
+	else why { it.error = why; return 0 }
+}
+
+fn _answer(m:Manager,op:loads.LoadAsk,i:int,n:long) -> long {
+	let it = m.items[i]
+	if op==loads.LoadAsk.START {
+		if let _ = _start(m,it,int(n)) { return 1 }
+		else why { it.error = why; return 0 }
+	}
+	if op==loads.LoadAsk.LOADED {
+		if let dl = it.transfer {
+			let value = dl.state(true)
+			if !value.done { return 0 }
+			it.transfer = none
+			if value.ok { return 1 }
+			it.error = it.part.name+": "+value.error
+		}
+		return 2
+	}
+	if op==loads.LoadAsk.OPEN {
+		if fs.is_link(it.tmp)||!files.file(it.tmp) { return 0 }
+		it.hash = _begin()
+		return 1
+	}
+	if op==loads.LoadAsk.DROP {
+		it.hash = none
+		_discard(it.tmp)
+		return 0
+	}
+	if op==loads.LoadAsk.STORE { return _save(m,it) }
+	if let c = it.hash {
+		if op==loads.LoadAsk.READ {
+			if let size = _piece(c,it.tmp,n) { return size }
+			else _ { it.hash = none; return 0 }
+		}
+		if op==loads.LoadAsk.MATCHES {
+			it.hash = none
+			return _matches(c,it.part) ? 1 : 0
+		}
+	}
+	return 0
+}
+
+fn poll(m:Manager) {
+	if !any(m.rows,row=>row.state==loads.LoadState.QUEUED||row.state==loads.LoadState.LOADING||row.state==loads.LoadState.CHECKING) { return }
+	loads.round(m.rows,m.names,m.cache=="" ? 1 : len(m.sources),max(1,m.limit),max(loads.PIECE,m.step),
+		(op,i,n)=>_answer(m,op,i,n),(i,why)=>_error(m.items[i],why))
+}
+fn _error(it:Item,why:str) { it.error = why }
+
+fn standing(m:Manager) -> [loads.ChunkLoad] {
+	let rows = m.rows[..]
+	for i in 0..len(rows) {
+		if rows[i].state==loads.LoadState.READY { rows[i].got = rows[i].size }
+		else if rows[i].state!=loads.LoadState.CHECKING {
+			rows[i].got = 0
+			if let dl = m.items[i].transfer { rows[i].got = dl.state(false).bytes }
+		}
+	}
+	return rows
+}
+fn progress(m:Manager) -> loads.LoadTotals = loads.totals(standing(m))
+
+fn next_to(pkg:Mount,base:str,problems:[str]) -> int {
+	let dir = fs.dir(base)
+	var count = 0
+	for i in 0..len(pkg.parts) {
+		let p = pkg.parts[i]
+		if !pack.safe_chunk_name(p.name) { push(problems,"invalid chunk name"); continue }
+		var path = fs.join(fs.join(dir,"chunks"),p.name)
+		if !fs.exists(path) { path = fs.join(dir,p.name) }
+		if !fs.exists(path) { push(problems,p.name+": not found next to the pack"); continue }
+		let c = _begin()
+		var failed = false
+		while true {
+			if let n = _piece(c,path,loads.PIECE) { if n==0 { break } }
+			else _ { failed = true; break }
+		}
+		if failed { push(problems,p.name+": cannot open"); continue }
+		if !_matches(c,p) { push(problems,p.name+": SHA-256 mismatch"); continue }
+		if let _ = attach(pkg,i+1,path) { count++ } else why { push(problems,why) }
+	}
+	return count
+}

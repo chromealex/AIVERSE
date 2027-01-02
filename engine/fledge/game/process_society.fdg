@@ -1,0 +1,135 @@
+// WorldProcessesSuite.h, SocietyEcs.h and SocietyNpcTriggers.h. A project
+// may consume the transition counter. The suite never dispatches a quest.
+// GPU-TWIN and SIMD exempt for map registration and archive IO.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/gather_society as knowledge
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools
+use game/process_map as doc
+use game_data as data
+use processes
+use society
+use world_saves as saves
+
+struct Runtime {
+	network: knowledge.Runtime
+	triggers: world.Pool[society.SocietyTrigger]
+}
+
+fn _empty() -> society.SocietyTrigger = society.SocietyTrigger {
+	person:ecs.nobody(),topics:0,action:0,mode:0,on:true,once:true,
+	active:false,fired:false,tick:processes.NEVER,changed:processes.NEVER,turns:0
+}
+
+fn _trigger(a: ar.Archive, x: society.SocietyTrigger) -> society.SocietyTrigger {
+	let person = ar.entity(a,x.person)
+	let topics = ar.unsigned(a,x.topics)
+	let action = ar.wide(a,x.action,4)
+	let mode = ar.wide(a,x.mode,1)
+	let on = ar.flag(a,x.on)
+	let once = ar.flag(a,x.once)
+	let active = ar.flag(a,x.active)
+	let fired = ar.flag(a,x.fired)
+	let tick = ar.wide(a,x.tick,4)
+	let changed = ar.wide(a,x.changed,4)
+	let turns = ar.wide(a,x.turns,4)
+	let t = society.SocietyTrigger { person,topics,action,mode:int(mode),on,once,active,fired,tick,changed,turns }
+	if !a.writing&&!society.sound_trigger(t) { a.ok = false }
+	return t
+}
+
+fn react(s: Runtime, tick: long) -> bool {
+	let triggers = s.triggers
+	if len(triggers.data)>16384 { return false }
+	let people = saves.column(s.network.people)
+	let change = society.may_react(triggers.data,people,tick)
+	if change!=processes.CHANGED { return change!=processes.REFUSED }
+	for i in 0..len(triggers.data) { world.changes(triggers,i) }
+	society.react(triggers.data,people,tick)
+	return true
+}
+
+// Read the validated 16 hex digits directly, preserving the top bit.
+fn _topics(cfg: data.Node, key: str) -> u64! {
+	let text = data.text_in(cfg,key,"")
+	if len(text)!=16 { fail("Unexpected SOCIETY topic width") }
+	var value:u64 = 0
+	for c in text {
+		let digit = data._hex(c)
+		if digit<0 { fail("Invalid SOCIETY topic mask") }
+		value = (value<<4)|u64(digit)
+	}
+	return value
+}
+
+fn _person(s: Runtime, item: doc.Item, key: str) -> ecs.Entity! {
+	if !has(item.links,key)&&!doc.flag(item.config,"enabled") { return ecs.nobody() }
+	let e = pools.in_world(get(item.links,key,pools.nobody()))
+	if !world.has(s.network.people,e) { fail("SOCIETY requires a live person") }
+	return e
+}
+
+fn _populate(s: Runtime, w: world.World, items: [doc.Item]) -> ! {
+	let n = s.network
+	for item in items {
+		if item.kind!="SocietyPerson" { continue }
+		let e = pools.in_world(item.entity)
+		if !world.alive(w.entities,e)||world.has(n.people,e) { fail("Invalid SocietyPerson owner") }
+		let cfg = item.config
+		world.put(n.people,e,society.SocietyPerson {
+			knowledge:_topics(cfg,"knowledgeHex")?,credibility:doc.integer(cfg,"credibility"),
+			acceptance:doc.integer(cfg,"acceptance"),on:doc.flag(cfg,"enabled"),tick:processes.NEVER
+		})
+	}
+	for item in items {
+		if item.kind!="SocietyContact"&&item.kind!="SocietyMessage"&&item.kind!="SocietyNpcTrigger" { continue }
+		let e = pools.in_world(item.entity)
+		if !world.alive(w.entities,e) { fail("Invalid SOCIETY owner") }
+		let cfg = item.config
+		let on = doc.flag(cfg,"enabled")
+		if item.kind=="SocietyContact" {
+			if world.has(n.contacts,e) { fail("Duplicate SocietyContact") }
+			world.put(n.contacts,e,society.SocietyContact {
+				source:_person(s,item,"source")?,target:_person(s,item,"target")?,trust:doc.integer(cfg,"trust"),on
+			})
+		} else if item.kind=="SocietyMessage" {
+			if world.has(n.messages,e) { fail("Duplicate SocietyMessage") }
+			world.put(n.messages,e,society.SocietyMessage { source:_person(s,item,"source")?,topics:_topics(cfg,"topicsHex")?,on })
+		} else {
+			if world.has(s.triggers,e) { fail("Duplicate SocietyNpcTrigger") }
+			var t = _empty()
+			t.person = _person(s,item,"person")?
+			t.topics = _topics(cfg,"topicsHex")?
+			t.action = doc.integer(cfg,"actionId")
+			t.mode = int(doc.integer(cfg,"mode"))
+			t.once = doc.flag(cfg,"once")
+			t.on = on
+			if !society.sound_trigger(t) { fail("Invalid SocietyNpcTrigger") }
+			world.put(s.triggers,e,t)
+		}
+	}
+}
+
+fn _share(s: Runtime, tick: long) { knowledge.advance(s.network,tick) }
+fn _update(s: Runtime, tick: long) { react(s,tick) }
+
+// The caller has opted into the suite and resolved all authored links via
+// process_map.prepare. An empty map still installs both systems.
+fn attach(r: run.Run, items: [doc.Item]) -> Runtime! {
+	for id in ["society.npc_trigger","society.person","society.contact","society.message"] {
+		if kept._find(r.parts,id)>=0 { fail("SOCIETY already installed") }
+	}
+	let w = r.g.world
+	let s = Runtime { network:knowledge.empty(w),triggers:world.member(w) }
+	_populate(s,w,items)?
+	knowledge._register(r.parts,w,s.triggers,"society.npc_trigger",_empty(),_trigger)
+	knowledge.register(w,r.parts,s.network)
+	run.add(r,"society.knowledge",false,g=>_share(s,g.tick))
+	run.add(r,"society.npc_reactions",false,g=>_update(s,g.tick))
+	return s
+}
+
+fn install(r: run.Run, items: [doc.Item]) -> ! { attach(r,items)? }

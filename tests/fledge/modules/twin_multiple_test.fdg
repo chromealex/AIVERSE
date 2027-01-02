@@ -1,0 +1,135 @@
+use game/command
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/sides
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin multiple results expand in final position only" {
+	let h=_hook(@"local function pair(n) return n,n+1 end
+		function tick(s)
+			local function forward(n) return n-1,pair(n) end
+			local function sum(a,b,c) return a+b+c end
+			local x,y,z=forward(4)
+			s.a.forward={forward(4)}
+			s.a.first={pair(1),pair(4)}
+			s.a.collapsed={(pair(9))}
+			s.v.sum=sum(forward(4))
+			s.v.x,s.v.y,s.v.z=z,y,x
+		end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["sum"]==12
+	assert h.fields["x"]==5&&h.fields["y"]==4&&h.fields["z"]==3
+	let a=h.arrays["forward"]
+	let b=h.arrays["first"]
+	let c=h.arrays["collapsed"]
+	assert len(a)==3&&a[0]==3&&a[1]==4&&a[2]==5
+	assert len(b)==3&&b[0]==1&&b[1]==4&&b[2]==5
+	assert len(c)==1&&c[0]==9
+}
+
+test "twin multiple swaps freeze targets and write right to left" {
+	let h=_hook(@"function tick(s)
+		local i,a=1,{10,20}
+		a[i],i=30,2
+		s.v.i,s.v.first=i,a[1]
+		local k='left'
+		s.v[k],k=7,'right'
+		s.v.next=s.v[k]
+		s.v.duplicate,s.v.duplicate=1,2
+		s.a.a,s.a.b={1,2},{3,4}
+		s.a.a,s.a.b=s.a.b,s.a.a
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["i"]==2&&h.fields["first"]==30
+	assert h.fields["left"]==7&&!has(h.fields,"next")&&h.fields["duplicate"]==1
+	assert h.arrays["a"][0]==3&&h.arrays["b"][1]==2
+}
+
+test "twin multiple nil padding extra expressions and shadows" {
+	let h=_hook(@"function tick(s)
+		local function none() return end
+		local function extra() s.v.ran=1 return 99 end
+		local a,b=1,2
+		a,b=b,a
+		local a,b=b,a
+		local _,x,y=a,b
+		local blank
+		s.v.x,s.v.y,s.v.blank=x,y,blank
+		s.v.gone,s.v.clear=10,11
+		s.v.gone,s.v.clear=none()
+		s.a.empty={none()}
+		s.v.kept=4,extra()
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&len(h.fields)==3&&h.fields["x"]==2
+	assert h.fields["ran"]==1&&h.fields["kept"]==4&&len(h.arrays["empty"])==0
+}
+
+test "twin multiple command hooks consume the first result" {
+	let h=_hook(@"function filter_command(s,c) return nil,false end
+		function script_command(s,key,c) return false,true end")?
+	let c=command.new_command()
+	let g=game.new_game()
+	assert twin.invoke(h,g,"filter_command","",c)
+	assert !twin.invoke(h,g,"script_command","ping",c)
+	assert h.errors==0
+}
+
+test "twin multiple writes stop at failed proxy or RHS" {
+	let h=_hook(@"function tick(s) s.v.bad,s.v.good=false,7 end
+		function command(s,c) s.v.bad,s.v.good=1,error('bad') end")?
+	let g=game.new_game()
+	twin.tick(h,g)
+	assert h.errors==1&&len(h.fields)==1&&h.fields["good"]==7
+	twin.invoke(h,g,"command","",command.new_command())
+	assert h.errors==2&&len(h.fields)==1&&h.fields["good"]==7
+}
+
+// NativeLua::valuesNewIndex checks the key at write time. Lua assigns
+// from right to left, so the valid destination may already have changed.
+// Compare tests/fledge/compare/old_sums/twin_state_proxy.cpp.
+test "twin multiple assignments stop at an oversized state key in write order" {
+	let key="k"+join(array(128,"x"),"")
+	let g=game.new_game()
+	for left in [true,false] {
+		let targets=left ? "s.v."+key+",s.v.other" : "s.v.other,s.v."+key
+		let source="function tick(s) "+targets+"=1,2 end"
+		for h in [_hook(source)?,twin.prepare_module(source,"meter",{})?] {
+			twin.tick(h,g)
+			assert h.errors==1
+			let prefix=h.module_id=="" ? "tick: " : "tick: meter.twin.lua:1: "
+			assert h.last==prefix+"s.v: key must have 1..128 characters"
+			if left { assert len(h.fields)==1&&h.fields["other"]==2 }
+			else { assert len(h.fields)==0 }
+		}
+	}
+	// The separate single-tick parser still enforces the lexical bound.
+	if let _=syntax.parse("function tick(s) s.v."+key+"=1 end") { assert false }
+}
+
+test "twin multiple declarations check scope and preserve strict syntax" {
+	for source in ["function tick(s) local x,y=1,y end","function tick(s) s.v[missing],s.v.y=2,3 end",
+		"local X=1 function tick(s) X,s.v.y=2,3 end","function tick(s) local x,=2 end"] {
+		if let _=_hook(source) { assert false } else _ {}
+	}
+	if let _=syntax.parse("function tick(s) local x,y=1,2 end") { assert false } else _ {}
+}
+
+test "twin multiple arguments feed game.give with no results" {
+	let m = setup.begin(setup.Wish {
+		rules: "{\"types\":{\"pawn\":{\"move\":{\"speed\":1}}},\"resources\":{\"gold\":{\"kind\":\"stock\",\"start\":17},\"wood\":{\"kind\":\"stock\",\"start\":0,\"capped\":true,\"storage\":5}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}"
+		map_: "{\"size\":[8,8],\"players\":[{\"team\":3},{\"team\":4}],\"entities\":[{\"type\":\"pawn\",\"owner\":1,\"pos\":[1,1]}]}"
+		seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+	})?
+	let g=m.run.g
+	let h=_hook(@"local function payment() return 1,'gold',2 end
+		function tick(s) s.a.empty={game.give(payment())} end")?
+	twin.tick(h,g)
+	assert h.errors==0&&len(h.arrays["empty"])==0
+	assert sides.of(g,g.player_economy,1).stock[0]==num.of(19)
+}

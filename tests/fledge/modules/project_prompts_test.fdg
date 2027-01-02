@@ -1,0 +1,129 @@
+use game/headless_cli as cli
+use game/num
+use match_bytes as bytes
+
+// Adapted from tests/tests_career.inc, prompts_show_pick_and_interact.
+const MAP=@"{""size"":[32,16],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""dummy"",""owner"":1,""pos"":[3,3]},{""type"":""dummy"",""owner"":2,""pos"":[28,12]}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""types"":{""dummy"":{""health"":{""max"":100},""move"":{""speed"":0,""radius"":0.4},""sight"":2}},""victory"":""noUnits"",""resources"":{""cash"":{""start"":100}},""prompts"":true}"
+const SOURCE=@"function on_interact(player,arg)
+  assert(player==1 and arg=="""")
+  game.log(""interact"",player)
+  assert(prompt.show(player,""hello"",""Stranger"",{""Nice day."",false,fx(3,2),nil,""ignored""},{""Ask about work"",""Bye""}))
+end
+function on_prompt(player,what)
+  assert(prompt.get(player)==nil)
+  game.log(""pick"",player,what)
+  if what==""hello:1"" then
+    assert(prompt.show(player,""work"",""Stranger"",{""They hire at the docks.""},{""Thanks""}))
+  end
+end
+function on_start()
+  assert(prompt.get(1)==nil)
+  assert(not prompt.show(1,""bad:id"",""t"",{},{""x""}) and not prompt.show(1,""none"",""t"",{},{}))
+  assert(not prompt.show(257,""bad"","""",nil,{""x""}))
+  assert(prompt.show(2,""other"",7,nil,{1,2}))
+  assert(prompt.get(2).title=="""" and prompt.get(2).options[2]==""2"")
+end
+on(""tick"",function(t)
+  if t==1 then
+    game.command(1,{type=""prompt"",param=0})
+    game.command(1,{type=""prompt"",param=-1})
+    local p=prompt.get(1)
+    game.log(p.id,p.title,#p.lines,p.lines[2],p.lines[3],p.options[1])
+    p.options[1]=""forged""
+    assert(prompt.get(1).options[1]==""Ask about work"")
+  elseif t==2 then
+    game.command(1,{type=""prompt"",param=-1})
+    game.command(1,{type=""prompt"",param=2})
+    assert(prompt.get(1).id==""hello"")
+    game.command(1,{type=""prompt"",param=0})
+    game.log(prompt.get(1).lines[1])
+  elseif t==3 then
+    game.command(1,{type=""prompt"",param=0})
+    assert(prompt.get(1)==nil and prompt.get(2).id==""other"")
+    prompt.close(2)
+    assert(prompt.get(2)==nil)
+  end
+end)"
+const BAD=@"on(""start"",function() prompt.show(1,""a"",""b"",42,{""x""}) end)
+on(""start"",function() prompt.show(1,""a"",""b"",nil,true) end)
+on(""start"",function() prompt.get(""1"") end)
+on(""start"",function() prompt.close(nil) end)
+function on_interact(p)
+  error(""interact failed"")
+end
+on(""tick"",function(t)
+  if t<3 then game.command(1,{type=""prompt"",param=-1}) end
+end)"
+const CLIP=@"function on_start()
+  local s=""aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaпривіт""
+  local p=setmetatable({},{__metatable=false,__tostring=function() return ""message"" end})
+  assert(prompt.show(1,""limit"",""title"",{s,p},{""A""}))
+  local v=prompt.get(1)
+  game.log(#v.lines[1],v.lines[2])
+  assert(not prompt.show(1,""long"","""",{}, {1,2,3,4,5,6,7,8,9,10}))
+  assert(not prompt.show(1,""long"","""",{1,2,3,4,5,6,7,8,9},{1}))
+  assert(prompt.get(1).id==""limit"")
+end"
+
+fn _run(rules,source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(rules),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(source)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "interaction opens prompts and choices close before Lua handles them" {
+	let out=_run(RULES,SOURCE)?
+	for line in ["[script t=1] interact 1","[script t=1] hello Stranger 3 false 1.5 Ask about work",
+		"[script t=2] pick 1 hello:1","[script t=2] They hire at the docks.","[script t=3] pick 1 work:1"] {
+		if !contains(out,line) { fail(out[..min(len(out),700)]) }
+	}
+	assert !contains(out,"[script error")&&!contains(out,"[script t=2] interact")
+	assert contains(out,num.FLOAT ? "8fae5f7693729054" : "a23f893cee2e8543")
+}
+
+test "prompt handlers fail independently and a broken global is disabled once" {
+	let out=_run(RULES,BAD)?
+	for message in ["1: prompt.show: lines and options are lists of strings","2: prompt.show: lines and options are lists of strings",
+		"3: player: integer expected","4: player: integer expected","6: interact failed [function on_interact disabled]"] {
+		if !contains(out,"scripts/custom.lua:"+message) { fail(out[..min(len(out),950)]) }
+	}
+	assert len(split(out,"[function on_interact disabled]"))==2
+	assert contains(out,num.FLOAT ? "52f65252542a2904" : "1fcbc00c8dc5c4d9")
+}
+
+test "prompt strings preserve raw list order and the native byte limit" {
+	let out=_run(RULES,CLIP)?
+	if !contains(out,"[script t=0] 200 message") { fail(out[..min(len(out),700)]) }
+	assert !contains(out,"[script error")
+	assert contains(out,num.FLOAT ? "e8e2c69e5406995b" : "fa921c5f90be1190")
+}
+
+test "prompt availability and local shadowing" {
+	let rules=split(RULES,",\"prompts\"")[0]+"}"
+	let out=_run(rules,@"on('start',function()
+		assert(prompt.get(1)==nil and select('#',prompt.close(1))==0)
+		local prompt={get=function() return 'disabled' end}
+		game.log(prompt.get())
+	end)
+	on('start',function() prompt.show() end)")?
+	assert contains(out,"[script t=0] disabled")
+	assert contains(out,"the game has no prompts (rules \"prompts\": true)")
+}
+
+const META=@"on(""start"",function()
+  prompt.show(1,""x"",""t"",{setmetatable({},{__tostring=function() return false end})},{""X""})
+end)
+on(""start"",function()
+  prompt.show(1,""y"",""t"",{setmetatable({},{__tostring=false})},{""Y""})
+end)"
+
+test "bad prompt conversion reports native argument or metamethod failure" {
+	let out=_run(RULES,META)?
+	for line in ["scripts/custom.lua:2: '__tostring' must return a string","[script error t=0] attempt to call a boolean value"] {
+		if !contains(out,line) { fail(out[..min(len(out),700)]) }
+	}
+	assert contains(out,num.FLOAT ? "3cb7f5b90e0ad10e" : "5c910171f83084d1")
+}
