@@ -183,6 +183,17 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                 or installer.is_symlink() or installer.is_file() != (planet or sample in BUILTIN_COPIES)
                 or (installer.exists() and not installer.is_file())):
             raise ValueError("sample factory changed")
+        if interpreter and sample == "income":
+            # Only the two pinned flat Income layouts supply a live twin.
+            # Leave static and typed factories to their existing CMake pins.
+            files = {path.name: path for path in native.iterdir()}
+            if any(name.lower().endswith(".twin.fdg") or name.lower() == "income" for name in files):
+                required = {"CMakeLists.txt", "Income.cpp", "income.twin.fdg"}
+                if (set(files) not in (required, required | {"income.twin.lua"})
+                        or any(p.is_symlink() or not p.is_file() or p.stat().st_nlink != 1
+                               for p in files.values())):
+                    raise ValueError("unexpected Income twin inputs")
+                twins.append(files["income.twin.fdg"])
     elif native.exists():
         entries = list(native.iterdir())
         if not entries:
@@ -233,7 +244,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             if (not isinstance(world, dict) or not isinstance(world.get("bodies"), list)
                     or not world["bodies"] or not isinstance(doc.get("physis"), dict)):
                 raise ValueError("planet map requires world bodies and PHYSIS")
-        if (twins or parts) and "nativeModules" in doc:
+        if not sample and (twins or parts) and "nativeModules" in doc:
             if not rules:
                 raise ValueError("only rules can declare Fledge twin modules")
         elif sample and "nativeModules" in doc:

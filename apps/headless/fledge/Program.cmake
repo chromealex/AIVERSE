@@ -193,6 +193,8 @@ if(NEMI_BUILD_TESTS)
         else()
             add_test(NAME fledge_module_generator COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_module_generator.py")
+            add_test(NAME fledge_income_interpreter_auto COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_income_interpreter_auto.py" "${NEMI_FLEDGE_SOURCE}")
             add_test(NAME fledge_project_twins COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_project_twins.py" "${NEMI_FLEDGE_SOURCE}")
             add_test(NAME fledge_project_interpreter COMMAND "${CMAKE_COMMAND}" -E env

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,16 +31,77 @@ def exercise(base, source):
     shutil.copyfile(SCRIPT, script)
     lua = native / "income.twin.lua"
     build = base / "selection"
+    fixture = ROOT / "tests/tools/fledge_headless_targets"
+    runtime = source / "target/release/libfledge.a"
+    arch = []
+    if sys.platform == "darwin" and runtime.is_file():
+        slices = subprocess.check_output(["lipo", "-archs", runtime], text=True, timeout=10).split()
+        arch = [f"-DCMAKE_OSX_ARCHITECTURES={slices[0]}"]
 
     def select(expected, mode="deterministic", explicit=False, enabled=True):
-        fixture = ROOT / "tests/tools/fledge_headless_targets"
-        cmd = ["cmake", "-S", fixture, "-B", build, "-DEXPECT=TRACK",
+        cmd = ["cmake", "-S", fixture, "-B", build, *arch, "-DEXPECT=TRACK",
                f"-DNEMI_FLEDGE_SOURCE={source}", f"-DNEMI_CONTENT_DIR={project}",
                f"-DNEMI_NATIVE_DIR={native if explicit else ''}", f"-DNEMI_NUMERIC_MODE={mode}",
                f"-DNEMI_FLEDGE_INTERPRETER={'ON' if enabled else 'OFF'}"]
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=90)
         actual = (build / "selection.txt").read_text().strip()
         assert actual == expected, (actual, expected, mode, explicit, enabled)
+
+    def inventory():
+        def check(ok):
+            cmd = [sys.executable, "-B", "-m", "tools.fledge.headless_data", project,
+                   "--sample=income", "--interpreter"]
+            result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=30)
+            assert result.returncode == (0 if ok else 1), result.stderr[:200]
+            if ok:
+                assert result.stdout.split(";").count("native/income.twin.fdg") == 1
+
+        check(True)
+        original = config.read_bytes()
+        duplicate = original.replace(b'"id": "income"', b'"id": "other", "id": "income"')
+        assert duplicate != original
+        config.write_bytes(duplicate)
+        check(False)
+        config.write_bytes(original)
+        alias = base / "alias.fdg"
+        os.link(script, alias)
+        check(False)
+        alias.unlink()
+        check(True)
+
+    def automatic(with_lua):
+        if (sys.platform not in ("darwin", "linux") or not runtime.is_file()
+                or not (source / "include/fledge.h").is_file()):
+            return
+        folder = base / "script-selection"
+        saved = base / "held.twin.fdg"
+
+        def configure(expected, *extra, cached=None):
+            cmd = ["cmake", "-S", fixture, "-B", folder, *arch, "-DEXPECT=ON",
+                   "-DNEMI_FLEDGE_HEADLESS=AUTO", f"-DEXPECT_SCRIPT={expected}",
+                   f"-DNEMI_FLEDGE_SOURCE:PATH={source}", f"-DNEMI_CONTENT_DIR:PATH={project}",
+                   f"-DNEMI_NATIVE_DIR:PATH={native if with_lua else ''}",
+                   f"-DNEMI_NUMERIC_MODE={mode}", *extra]
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=90)
+            entries = (folder / "CMakeCache.txt").read_text().splitlines()
+            values = [line.split("=", 1)[1] for line in entries if line.startswith("NEMI_FLEDGE_INTERPRETER:")]
+            assert values == ([] if cached is None else [cached]), (values, cached, mode, with_lua)
+
+        for mode in ("deterministic", "float"):
+            # Only the user's explicit preference may survive reconfiguration.
+            configure("ON")
+            script.rename(saved)
+            configure("OFF")
+            saved.rename(script)
+            configure("ON")
+            configure("OFF", "-DNEMI_FLEDGE_INTERPRETER:BOOL=OFF", cached="OFF")
+            configure("OFF", cached="OFF")
+            configure("ON", "-DNEMI_FLEDGE_INTERPRETER:BOOL=ON", cached="ON")
+            script.rename(saved)
+            configure("ON", cached="ON")
+            configure("OFF", "-UNEMI_FLEDGE_INTERPRETER")
+            saved.rename(script)
+            configure("ON")
 
     def verify(changed=False):
         targets = ["nemi_headless_factory_check"]
@@ -60,6 +122,8 @@ def exercise(base, source):
     for with_lua in (False, True):
         if with_lua:
             shutil.copyfile(ROOT / "tests/livepatch/twins" / lua.name, lua)
+        inventory()
+        automatic(with_lua)
         # A pinned .fdg may sit beside the compiled Income owner even in
         # ordinary builds. The pin must be enforced independently of the VM.
         raw = script.read_bytes()

@@ -173,9 +173,8 @@ function(nemi_headless_sample_factory result directory)
         list(REMOVE_ITEM files view)
         list(APPEND files ${views})
     endif()
-    # The compiled Income tick needs no interpreter. The optional Fledge
-    # source is still part of the complete factory pin for AUTO and kits.
-    # Only an explicit interpreter build can activate it at runtime.
+    # The compiled Income tick needs no interpreter. Pin both local layouts
+    # so AUTO can offer the Fledge twin even when the legacy Lua file remains.
     set(fledge_income OFF)
     if(NOT expected
        AND (files STREQUAL "CMakeLists.txt;Income.cpp;income.twin.fdg"
@@ -941,8 +940,9 @@ function(nemi_headless_kit result)
     set(_nemi_kit_verify "${verify}" PARENT_SCOPE)
 endfunction()
 
-# A filename only requests the interpreter. The normal project data check
-# still validates module IDs, every input and the complete native directory.
+# A filename only requests the interpreter. A project with a C++ registry
+# also needs a verified Income factory. Normal data and build-time checks
+# still validate the module IDs and the complete native directory.
 function(nemi_headless_local_twins result runtime)
     set(${result} OFF PARENT_SCOPE)
     if(CMAKE_SCRIPT_MODE_FILE OR CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|Linux)$"
@@ -960,10 +960,20 @@ function(nemi_headless_local_twins result runtime)
         return()
     endif()
     file(GLOB registry CONFIGURE_DEPENDS "${_native_dir}/CMakeLists.txt")
-    if(registry OR IS_SYMLINK "${_native_dir}/CMakeLists.txt")
+    if(IS_SYMLINK "${_native_dir}/CMakeLists.txt")
         return()
     endif()
     file(GLOB entries CONFIGURE_DEPENDS "${_native_dir}/*")
+    if(registry)
+        if((NEMI_NATIVE_DIR AND NOT NEMI_NATIVE_DIR STREQUAL _native_dir)
+           OR NOT "${_native_dir}/income.twin.fdg" IN_LIST entries)
+            return()
+        endif()
+        nemi_headless_sample_factory(candidate "${_native_dir}")
+        if(NOT candidate MATCHES "^copy_income_fledge(_lua)?$")
+            return()
+        endif()
+    endif()
     foreach(entry IN LISTS entries)
         if(IS_SYMLINK "${entry}")
             continue()
