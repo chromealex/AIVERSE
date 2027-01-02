@@ -73,8 +73,8 @@ static void attachScriptLog(Simulation& sim, bool quiet) {
 }
 
 struct Args : HeadlessFlags {
-    std::string project, map, replay, record, desyncReport, desyncDiffA, desyncDiffB;
-    std::string generate, symmetry, genOut, genParams, saveFile, loadFile, checksumLog, tickTimes, playtest, playtestReport, softlock;
+    std::string project, map, replay, record, desyncReport;
+    std::string generate, symmetry, genOut, genParams, saveFile, loadFile, checksumLog, tickTimes, playtest, softlock;
     Real benchRatio;
 };
 
@@ -547,19 +547,22 @@ static int luaTwinParity(const Args& a, const std::string& module, const std::st
 
 int main(int argc, char** argv) {
     std::vector<fl_str> words;
+    if (argc > 1) words.reserve(size_t(argc - 1));
     for (int i = 1; i < argc; ++i) words.push_back(fl_cstr(argv[i]));
     const auto project = nemi::platform::templatesDir(".") + "/skirmish";
     HeadlessFlags flags{};
-    const auto strings = nemi_game_fdg_options({words.data(), int64_t(words.size())}, fl_cstr(project.c_str()), {&flags, 1});
-    auto text = [&](int i) { return std::string(strings.ptr[i].ptr, size_t(strings.ptr[i].len)); };
+    int64_t route = 2;
+    const auto strings = nemi_game_fdg_dispatch({words.data(), int64_t(words.size())}, rawText(project),
+                                                fs::path::preferred_separator == '/', {&flags, 1}, {&route, 1});
     if (strings.len == 2) {
-        if (strings.ptr[0].len) std::puts(text(0).c_str());
-        if (strings.ptr[1].len) std::fprintf(stderr, "%s\n", text(1).c_str());
-        return 2;
+        if (strings.ptr[0].len) std::fprintf(stdout, "%.*s\n", int(strings.ptr[0].len), strings.ptr[0].ptr);
+        if (strings.ptr[1].len) std::fprintf(stderr, "%.*s\n", int(strings.ptr[1].len), strings.ptr[1].ptr);
+        return int(route);
     }
-    if (strings.len != 18) return 2;
-    const Args a{flags, text(0), text(1), text(2), text(3), text(4), text(5), text(6), text(7), text(8),
-                 text(9), text(10), text(11), text(12), text(13), text(14), text(15), text(16), text(17),
+    if (strings.len != 18 || route < 3 || route > 6) return 2;
+    auto text = [&](int i) { return copyText(strings.ptr[i]); };
+    const Args a{flags, text(0), text(1), text(2), text(3), text(4), text(7), text(8), text(9),
+                 text(10), text(11), text(12), text(13), text(14), text(15), text(17),
                  std::bit_cast<Real>(flags.ratioBits)};
     if (a.planetHpa >= 0) {
 #if defined(_WIN32)
@@ -568,25 +571,11 @@ int main(int argc, char** argv) {
         setenv("NEMI_PLANET_HPA", a.planetHpa ? "1" : "0", 1);
 #endif
     }
-    if (!a.desyncDiffA.empty() || !a.playtestReport.empty()) {
-        int64_t code = 2;
-        const auto text = nemi_game_fdg_offline_report(fl_cstr(a.desyncDiffA.c_str()), fl_cstr(a.desyncDiffB.c_str()),
-                                                       fl_cstr(a.playtestReport.c_str()), {&code, 1});
-        if (text.len != 2) return 2;
-        if (text.ptr[0].len) std::fprintf(stdout, "%.*s\n", int(text.ptr[0].len), text.ptr[0].ptr);
-        if (text.ptr[1].len) std::fprintf(stderr, "%.*s\n", int(text.ptr[1].len), text.ptr[1].ptr);
-        return int(code);
-    }
     try {
-        if (!a.replay.empty() && !a.luaTwinParity) return replay(a);
-        const auto manifest = Json::parseFile(a.project + "/game.json").dump(-1);
-        const auto plan = nemi_game_fdg_twin_plan(fl_cstr(a.project.c_str()), fl_cstr(a.map.c_str()), fl_cstr(manifest.c_str()));
-        if (!plan.len) throw std::runtime_error(nemi_game_fdg_error());
-        if (plan.len != 3) throw std::runtime_error(copyText(plan.ptr[0]));
-        // Own the strings before map composition can enter the game library again.
-        const auto module = copyText(plan.ptr[0]);
-        if (a.replay.empty() && module == "actor") return playFps(a);
-        return (a.luaTwinParity ? luaTwinParity : play)(a, module, copyText(plan.ptr[1]), copyText(plan.ptr[2]));
+        if (route == 3) return replay(a);
+        if (route == 4) return playFps(a);
+        // Own the plan before map composition can re-enter the Fledge library.
+        return (route == 5 ? luaTwinParity : play)(a, text(5), text(6), text(16));
     }
     catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
 }

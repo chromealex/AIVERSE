@@ -56,6 +56,8 @@ use game/vec
 use game/vision
 use game/world
 use headless_files as files
+use game/headless_json
+use fs
 use game/headless_replay as recording_files
 use headless_desync_report
 use headless_options as cli
@@ -232,18 +234,60 @@ fn _run_at(g: game.Game, i: int) {
 }
 
 @export(nemi_game_fdg_options) fn headless_args(argv:[str], project:str, flags:[HeadlessFlags]) -> [str] {
+	if let a = cli.parse(argv,project) { return _host_args(a,flags) }
+	else why { return cli.diagnostic(why) }
+}
+
+fn _host_args(a:cli.Args,flags:[HeadlessFlags]) -> [str] {
+	flags[0] = HeadlessFlags {
+		seed:a.seed, twinTicks:a.twin_ticks, ratioBits:num.bits(a.bench_ratio)
+		stuckSeconds:a.stuck_seconds, deadEndSeconds:a.dead_end_seconds, idleSeconds:a.idle_seconds, frozenSeconds:a.frozen_seconds
+		desyncAt:u32(a.desync_at), maxSeconds:u32(a.max_seconds), saveAt:u32(a.save_at), restoreAt:u32(a.restore_at), restoreTicks:u32(a.restore_ticks)
+		desyncDetail:a.desync_detail, players:a.players, benchPaths:a.bench_paths, benchClear:a.bench_clear, benchNav:a.bench_nav
+		benchBody:a.bench_body, benchGroup:a.bench_group, benchFlow:a.bench_flow, planetHpa:a.planet_hpa, workers:a.workers, difficulty:a.difficulty
+		desyncState:a.desync_state, verifyRestore:a.verify_restore, cowSnapshots:a.cow_snapshots, profile:a.profile, quiet:a.quiet
+		dump:a.dump, luaTwinParity:a.lua_twin_parity, requireTwins:a.require_twins, playtestFrames:a.playtest_frames, playtestTwin:a.playtest_twin
+	}
+	return [a.project,a.map_file,a.replay,a.record,a.desync_report,a.desync_diff_a,a.desync_diff_b,
+		a.generate,a.symmetry,a.gen_out,a.gen_params,a.save_file,a.load_file,a.checksum_log,a.tick_times,a.playtest,a.playtest_report,a.softlock]
+}
+
+// On POSIX the native input stream opens a directory, then returns no
+// bytes. Preserve the resulting empty JSON diagnostic on those hosts.
+fn _host_manifest(path:str,posix:bool) -> str! {
+	if let text = files.read(path) { return text }
+	else why {
+		if posix&&fs.is_dir(path) { return "" }
+		fail(why)
+	}
+}
+
+// Two strings carry stdout/stderr and an exit status. Live hosts reuse the
+// three offline-only slots for module, rules and map. The mode policy is
+// shared with the standalone runner. Only the native ABI uses route numbers.
+@export(nemi_game_fdg_dispatch) fn headless_dispatch(argv:[str],project:str,posix:bool,flags:[HeadlessFlags],route:[long]) -> [str] {
+	if len(route)==0 { return ["","error: missing headless route"] }
+	route[0] = 2
+	if len(flags)==0 { return ["","error: missing headless flags"] }
 	if let a = cli.parse(argv,project) {
-		flags[0] = HeadlessFlags {
-			seed:a.seed, twinTicks:a.twin_ticks, ratioBits:num.bits(a.bench_ratio)
-			stuckSeconds:a.stuck_seconds, deadEndSeconds:a.dead_end_seconds, idleSeconds:a.idle_seconds, frozenSeconds:a.frozen_seconds
-			desyncAt:u32(a.desync_at), maxSeconds:u32(a.max_seconds), saveAt:u32(a.save_at), restoreAt:u32(a.restore_at), restoreTicks:u32(a.restore_ticks)
-			desyncDetail:a.desync_detail, players:a.players, benchPaths:a.bench_paths, benchClear:a.bench_clear, benchNav:a.bench_nav
-			benchBody:a.bench_body, benchGroup:a.bench_group, benchFlow:a.bench_flow, planetHpa:a.planet_hpa, workers:a.workers, difficulty:a.difficulty
-			desyncState:a.desync_state, verifyRestore:a.verify_restore, cowSnapshots:a.cow_snapshots, profile:a.profile, quiet:a.quiet
-			dump:a.dump, luaTwinParity:a.lua_twin_parity, requireTwins:a.require_twins, playtestFrames:a.playtest_frames, playtestTwin:a.playtest_twin
+		let mode = cli.mode(a,false)
+		if mode=="desync-diff"||mode=="playtest-report" {
+			return offline_report(a.desync_diff_a,a.desync_diff_b,a.playtest_report,route)
 		}
-		return [a.project,a.map_file,a.replay,a.record,a.desync_report,a.desync_diff_a,a.desync_diff_b,
-			a.generate,a.symmetry,a.gen_out,a.gen_params,a.save_file,a.load_file,a.checksum_log,a.tick_times,a.playtest,a.playtest_report,a.softlock]
+		let args = _host_args(a,flags)
+		if mode=="replay" {
+			route[0] = 3
+			return args
+		}
+		if let manifest = headless_json.parse_text_file(a.project+"/game.json",path=>_host_manifest(path,posix)) {
+			let plan = twin_parity.plan(a.project,a.map_file,manifest)
+			args[5] = plan.module
+			args[6] = plan.rules_path
+			args[16] = plan.map_path
+			let action = cli.mode(a,plan.module=="actor")
+			route[0] = action=="actor" ? 4 : (action=="lua-twin-parity" ? 5 : 6)
+			return args
+		} else why { return ["","error: "+why] }
 	} else why { return cli.diagnostic(why) }
 }
 
@@ -471,7 +515,7 @@ fn _write_report(file:str,bytes:[u8]) -> bool {
 	data_hash,seed:u64,detail,count:int,state:[u8],entry:fn(int,[u64])->str,code:[long]) -> str =
 	headless_desync_report.report(path,replay_path,build,mark,data_hash,seed,detail,count,state,entry,code)
 
-@export(nemi_game_fdg_offline_report) fn offline_report(first,second,dir:str,code:[long]) -> [str] {
+fn offline_report(first,second,dir:str,code:[long]) -> [str] {
 	if first!="" {
 		let r = offline.compare(first,second,_read_report)
 		code[0] = r.code

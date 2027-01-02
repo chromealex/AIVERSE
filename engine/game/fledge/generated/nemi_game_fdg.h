@@ -111,15 +111,15 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_ptr_long__long) == FL_ALIGNOF(void *));
 typedef struct { HeadlessFlags *ptr; int64_t len; } fl_arr_HeadlessFlags;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_HeadlessFlags) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_fn_void__GroupFrame
-#define FL_TYPE_fl_fn_void__GroupFrame
-typedef struct { GroupFrame (*fn)(void *ctx); void *ctx; } fl_fn_void__GroupFrame;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__GroupFrame) == FL_ALIGNOF(void *));
-#endif
 #ifndef FL_TYPE_fl_arr_long
 #define FL_TYPE_fl_arr_long
 typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_void__GroupFrame
+#define FL_TYPE_fl_fn_void__GroupFrame
+typedef struct { GroupFrame (*fn)(void *ctx); void *ctx; } fl_fn_void__GroupFrame;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__GroupFrame) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_fn_bool__arr_long
 #define FL_TYPE_fl_fn_bool__arr_long
@@ -272,6 +272,8 @@ fl_arr_str nemi_game_fdg_host_rules(fl_str rules, fl_str map_);
 fl_fn_int_long_ptr_long__long nemi_game_fdg_match(int32_t hooks, int32_t standard, int32_t modules, fl_fn_int_ptr_long__long host);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_arr_str nemi_game_fdg_options(fl_arr_str argv, fl_str project, fl_arr_HeadlessFlags flags);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_dispatch(fl_arr_str argv, fl_str project, bool posix, fl_arr_HeadlessFlags flags, fl_arr_long route);
 int32_t nemi_game_fdg_group_clock(HeadlessFlags flags, fl_str kind, bool planet, int32_t w, int32_t h, int64_t rate, int64_t initial, bool histogram, fl_fn_void__GroupFrame step, fl_fn_bool__arr_long positions, fl_fn_void__bool profile, fl_fn_void__u64 checksum, fl_fn_str__bool emit);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_match_clock(HeadlessFlags flags, int64_t tick, int64_t rate, int64_t interval, bool finished, bool save, fl_fn_void__bool begin, fl_fn_void__bool capture, fl_fn_void__ReplayMark step, fl_fn_bool__bool sample, fl_fn_void__bool checkpoint, fl_fn_void__bool report, fl_fn_void__bool write, fl_fn_void__bool errors, fl_arr_long code);
@@ -328,8 +330,6 @@ bool nemi_game_fdg_parse_base(fl_arr_u8 text, int32_t base, fl_arr_long a2);
 uint64_t nemi_game_fdg_recording_sum(fl_str rules, fl_str map_file);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_desync_report(fl_str path, fl_str replay_path, fl_str build, ReplayMark mark, uint64_t data_hash, uint64_t seed, int32_t detail, int32_t count, fl_arr_u8 state, fl_fn_int_arr_u64__str entry, fl_arr_long code);
-/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
-fl_arr_str nemi_game_fdg_offline_report(fl_str first, fl_str second, fl_str dir, fl_arr_long code);
 
 #ifdef __cplusplus
 }
