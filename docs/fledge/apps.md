@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Run the full opening and restore catalogs through migrated template copies for interpreter builds, retaining the native hashes and all three restoration checks. See [checks](../agent-handoffs/fledge-apps-interpreter-rules.md).
+
 Remove legacy project source execution from standalone interpreter builds. Accept direct Fledge registrations, Fledge views and Wizard JSON and verify admission, restores, extensions and speed. See [checks](../agent-handoffs/fledge-apps-interpreter-rules.md).
 
 Restore the documented fixed-point type query in the reference view host so the unmodified stock script can supply numeric ground vertices. See [checks](../agent-handoffs/fledge-apps-perk-view.md).
