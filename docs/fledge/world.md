@@ -1,6 +1,6 @@
 # Fledge in the engine: world
 
-Retire the unused C++ vision cache and test wrapper. Remove the six unused C exports for planetary vision and flat cache maintenance while retaining the GPU viewer API. Verify direct Fledge match dispatch, five-tick cadence and ordered visibility against the historical flat and planetary digests See [checks](../agent-handoffs/fledge-world-vision-dispatch.md).
+Retire the unused C++ vision cache and test wrapper. Remove the six unused C exports for planetary vision and flat cache maintenance while retaining the GPU viewer API. Verify direct Fledge match dispatch, five-tick cadence and ordered visibility against the historical flat and planetary digests. Reuse planetary visibility rows and avoid redundant copies in the pass. Measure both full matches and standalone system calls. See [checks](../agent-handoffs/fledge-world-vision-dispatch.md).
 
 Retire the test-only generator symmetry bridge after checking layout selection, folded cell and corner coordinates against the native fixture. Keep the public generator, noise and GPU twins intact. See [checks](../agent-handoffs/fledge-world-generator-symmetry.md).
 
