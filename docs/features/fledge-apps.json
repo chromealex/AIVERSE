@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/community_session.fdg",
+    "tests/fledge/modules/community_session_test.fdg",
+    "docs/agent-handoffs/fledge-apps-gather-independent-kit.md",
     "docs/agent-handoffs/fledge-apps-actor-loose-inputs.md",
     "tests/tools/fledge_headless_dispatch.py",
     "docs/agent-handoffs/fledge-apps-native-dispatch.md",

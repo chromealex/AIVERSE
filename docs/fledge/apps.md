@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Run the standalone Gather host from an independently verified engine distribution when the project still needs a native headless executable. Limit the Fledge host registry to its Gather factory and compare replay and live performance. See [checks](../agent-handoffs/fledge-apps-gather-independent-kit.md).
+
 Use the standalone Fledge runner for shared actor grids whose loose script files never enter the match. Preserve rejection of embedded handlers, native factories and unsupported maps. Check build time validation, cross-loading and timings against the native host. See [checks](../agent-handoffs/fledge-apps-actor-loose-inputs.md).
 
 Move native headless command selection, offline reports and manifest planning to Fledge. Check command precedence, diagnostics, project loading and timing against the prior executable. See [checks](../agent-handoffs/fledge-apps-native-dispatch.md).
