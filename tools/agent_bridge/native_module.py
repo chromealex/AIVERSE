@@ -4,6 +4,8 @@
 Use new --fledge for standalone counters with compiled installers and matching editable ticks.
 The first two parameters supply second and third (zero if absent). The state word starts at zero.
 Use --twin-tick with a self-contained function body. Regenerate after accepting an interpreted edit.
+With --compiled-tick-symbol the installer calls a trusted C ABI tick instead. Supply --twin-tick
+for the editable Fledge equivalent. Regeneration retains the original external symbol.
 Use --twin-script-command or --twin-filter with a boolean body. Both read now, second, third,
 the tick state, word(i) and name (the script command id or an empty string for a filter).
 Without --fledge, generate a native C++ extension (docs/native-modules.md).
@@ -482,7 +484,7 @@ def _layout(project, module_id, renderer):
 
 
 def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, command, twin_command,
-               twin_script_command, twin_filter, layout, renderer):
+               twin_script_command, twin_filter, layout, renderer, compiled_tick_symbol):
     render_direct, render_predicate = renderer.render_direct, renderer.render_predicate
     installer = "native/project_native.fdg"
     old, modules = layout
@@ -507,7 +509,8 @@ def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, 
     if direct is None and command is not None:
         raise GenError("--command requires --twin-command")
     new_rules = register_fledge(old_rules, module_id, params, direct=direct is not None, command=command)
-    source = _signed(renderer.render_installer(module_id, params, body, direct, script, filter_body))
+    source = _signed(renderer.render_installer(module_id, params, body, direct, script, filter_body,
+                                              compiled_tick_symbol=compiled_tick_symbol))
     changes = []
     if modules and (len(modules) > 1 or module_id not in modules):
         # On the first split move the complete signed installer, including
@@ -523,7 +526,7 @@ def standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, 
 
 
 def generate(project, module_id, params, title=None, logic=None, twin_tick=None, *, fledge=False, command=None,
-             twin_command=None, twin_script_command=None, twin_filter=None):
+             twin_command=None, twin_script_command=None, twin_filter=None, compiled_tick_symbol=None):
     """Returns [(relpath, old_text_or_None, new_text)] without writing."""
     if not ID.fullmatch(module_id or ""):
         raise GenError("module id: lowercase letters, digits and _ (letter first, <= 48)")
@@ -533,6 +536,8 @@ def generate(project, module_id, params, title=None, logic=None, twin_tick=None,
         raise GenError("--command and --twin-command require --fledge")
     if not fledge and (twin_script_command is not None or twin_filter is not None):
         raise GenError("--twin-script-command and --twin-filter require --fledge")
+    if not fledge and compiled_tick_symbol is not None:
+        raise GenError("--compiled-tick-symbol requires --fledge")
     if fledge and logic:
         raise GenError("--logic-setup and --logic-tick are C++ only, use --twin-tick for Fledge")
     names = [p["name"] for p in params]
@@ -548,6 +553,18 @@ def generate(project, module_id, params, title=None, logic=None, twin_tick=None,
         else:
             import fledge_module as renderer
         layout = _layout(project, module_id, renderer)
+        # A split project stores the declaration in the per-module installer.
+        # The editable twin has no extern and cannot recover that binding.
+        previous = renderer.bound_tick(layout[1].get(module_id, ""))
+        if previous is not None:
+            if compiled_tick_symbol is not None and compiled_tick_symbol != previous:
+                raise GenError("cannot replace an existing compiled tick symbol")
+            compiled_tick_symbol = previous
+        if compiled_tick_symbol is not None:
+            if not isinstance(compiled_tick_symbol, str) or not renderer.TICK_SYMBOL.fullmatch(compiled_tick_symbol):
+                raise GenError("--compiled-tick-symbol must match nemi_project_[a-z][a-z0-9_]*")
+            if module_id not in layout[1] and twin_tick is None:
+                raise GenError("--compiled-tick-symbol requires --twin-tick for a new module")
     name = camel(module_id)
     twin_rel = f"native/{module_id}/{module_id}.twin.fdg"
     if (project / "native" / f"{module_id}.twin.fdg").exists():
@@ -575,7 +592,7 @@ def generate(project, module_id, params, title=None, logic=None, twin_tick=None,
     old_rules = rules_path.read_text(encoding="utf-8")
     if fledge:
         return standalone(project, module_id, params, twin_rel, old_twin, twin, old_rules, command,
-                          twin_command, twin_script_command, twin_filter, layout, renderer)
+                          twin_command, twin_script_command, twin_filter, layout, renderer, compiled_tick_symbol)
     new_rules = add_to_rules(old_rules, module_id, {p["name"]: config_value(p) for p in params})
     installer = project / "native/project_native.fdg"
     if installer.is_file() and installer.read_text(encoding="utf-8").startswith(
@@ -618,6 +635,7 @@ def main(argv=None):
     n.add_argument("--logic-setup")
     n.add_argument("--logic-tick")
     n.add_argument("--twin-tick", help="Fledge tick body including return, with now, second, third and state as long")
+    n.add_argument("--compiled-tick-symbol", help="trusted nemi_project_ C ABI tick for --fledge (four int64_t inputs and int64_t return)")
     n.add_argument("--command", type=int, help="native command number for a Fledge module")
     n.add_argument("--twin-command", help="direct command body returning the new order state, with word(i) inputs")
     n.add_argument("--twin-script-command", help="boolean script command body using name, word(i) and tick state")
@@ -637,7 +655,7 @@ def main(argv=None):
         filter_body = pathlib.Path(a.twin_filter).read_text(encoding="utf-8") if a.twin_filter else None
         changes = generate(a.project, a.id, [parse_param(p) for p in a.param], a.title, logic, twin_tick,
                            fledge=a.fledge, command=a.command, twin_command=direct,
-                           twin_script_command=script, twin_filter=filter_body)
+                           twin_script_command=script, twin_filter=filter_body, compiled_tick_symbol=a.compiled_tick_symbol)
         if a.bundle:
             pathlib.Path(a.bundle).write_text(json.dumps(bundle(changes), indent=1) + "\n", encoding="utf-8")
         if not a.dry_run:

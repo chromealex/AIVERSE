@@ -594,7 +594,14 @@ function(nemi_headless_default result)
             AND (explicit_income OR EXISTS "${_native_dir}/project_native.fdg" OR EXISTS "${_native_dir}/project_ai.fdg")))
        AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json")
         file(GLOB native_inputs CONFIGURE_DEPENDS "${_native_dir}" "${_native_dir}/*")
-        if(NEMI_FLEDGE_INTERPRETER AND NOT sample AND NOT IS_SYMLINK "${_native_dir}")
+        # A compiled installer may keep its checked twin as source even
+        # when this executable deliberately omits the interpreter.
+        set(check_twins "${NEMI_FLEDGE_INTERPRETER}")
+        if(NOT "${NEMI_FLEDGE_COMPILED_BINDINGS}" STREQUAL "" AND NOT sample
+           AND NOT _kit_candidate AND EXISTS "${_native_dir}/project_native.fdg")
+            set(check_twins ON)
+        endif()
+        if(check_twins AND NOT sample AND NOT IS_SYMLINK "${_native_dir}")
             # A new or removed nested twin changes eligibility even when
             # its module directory and every top-level entry stay in place.
             foreach(entry IN LISTS native_inputs)
@@ -671,7 +678,7 @@ function(nemi_headless_default result)
         if(binding OR (NOT NEMI_FLEDGE_RULES AND NOT extensions))
             # Keep the same interpreter policy in the build-time --check.
             # It must never make an otherwise invalid rules binding eligible.
-            if(NEMI_FLEDGE_INTERPRETER)
+            if(check_twins)
                 list(APPEND binding --interpreter)
             endif()
             execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" ${binding}
@@ -1053,6 +1060,10 @@ function(nemi_select_headless result)
     endif()
     set(${result} OFF PARENT_SCOPE)
     string(TOUPPER "${NEMI_FLEDGE_HEADLESS}" mode)
+    if(NOT "${NEMI_FLEDGE_COMPILED_BINDINGS}" STREQUAL "" AND
+       (NOT "${NEMI_FLEDGE_HEADLESS_KIT}" STREQUAL "" OR NEMI_FLEDGE_INTERPRETER_RUNTIME))
+        message(FATAL_ERROR "NEMI_FLEDGE_COMPILED_BINDINGS requires compilation from source, not a kit")
+    endif()
     if(mode MATCHES "^(OFF|FALSE|NO|0)$")
         return()
     elseif(NOT mode MATCHES "^(AUTO|ON|TRUE|YES|1)$")
@@ -1110,6 +1121,9 @@ function(nemi_select_headless result)
         return()
     endif()
     if(NOT checkout)
+        if(NOT "${NEMI_FLEDGE_COMPILED_BINDINGS}" STREQUAL "")
+            message(FATAL_ERROR "NEMI_FLEDGE_COMPILED_BINDINGS requires the pinned Fledge compiler")
+        endif()
         nemi_headless_kit(kit)
         if(kit)
             if(_auto_interpreter)

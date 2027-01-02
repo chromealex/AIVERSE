@@ -185,6 +185,50 @@ to compare against compiled handlers, or `--fledge-twin ID` to activate a script
 in a new match. A flat `native/<id>.twin.fdg` also works. Keep one location per id.
 For generated bundles use the Fledge parity command with `carry_over.py --parity-cmd`.
 
+### Calling a compiled project function from Fledge
+
+Use a compiled tick when an existing extension already implements the numeric
+operation. Fledge owns registration, parameter validation, the state word, live
+configuration and the save format. The extension receives four signed 64-bit
+values and returns the next state. There is no engine pointer. Keep the function
+deterministic and store all state in the result. A C++ provider must use C linkage
+and keep exceptions inside the provider.
+
+For Pulse, put the Fledge body above in `tick.inc`. The first two declared
+parameters become `second` and `third` in order. The amount is raw Q16.
+Supply the trusted source outside the project's native registry.
+
+```sh
+python3 tools/agent_bridge/native_module.py new --fledge --project "$GAME" --id pulse \
+    --param period:int=20:1 --param amount:fixed=1.5:0 --param unit:type=mushroom \
+    --compiled-tick-symbol nemi_project_pulse --twin-tick tick.inc
+cmake -S . -B "$BUILD" -DNEMI_HEADLESS_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+    -DNEMI_CONTENT_DIR="$GAME" -DNEMI_FLEDGE_SOURCE="$FLEDGE_SOURCE" \
+    -DNEMI_FLEDGE_COMPILED_BINDINGS="$PROVIDER" -DNEMI_FLEDGE_INTERPRETER=ON
+cmake --build "$BUILD" --target nemi_headless
+"$BUILD/nemi_headless" --project "$GAME" --fledge-twin-parity --twin-ticks 600 --require-twins
+```
+
+`PROVIDER` must be the absolute path of one regular `.c` or `.cpp` file.
+Only use trusted code. The compiler loads a temporary shared library to
+link its host program. Static initializers can run during the build with
+the build user's privileges. CMake compiles the source into the final
+runner, which does not need the temporary library at runtime.
+The declaration for the example is
+`int64_t nemi_project_pulse(int64_t now, int64_t period, int64_t amount, int64_t state)`.
+See `tests/tools/fledge_compiled_extension.py` for both language variants.
+Choose a symbol matching `nemi_project_[a-z][a-z0-9_]*`. Regeneration keeps
+that binding even when other modules are added. Update the provider separately
+when changing the editable tick. One provider may implement several functions.
+
+Use `NEMI_FLEDGE_INTERPRETER=OFF` for compiled execution alone. With the
+interpreter enabled, `--fledge-twin pulse` runs the editable Fledge tick.
+The declared compiled function is private to the compiled installer.
+`NEMI_FLEDGE_SCRIPT_BINDINGS` separately registers functions for interpreted
+scripts. Use a native desktop build from the pinned checkout.
+Cross-compilation of this provider is unsupported. A prebuilt
+headless kit cannot acquire a new installer by adding a provider.
+
 ### Lua twins (LivePatch, Debug builds)
 
 `native/<module>/<id>.twin.lua` duplicates the module's gameplay hooks in deterministic simulation Lua. A running

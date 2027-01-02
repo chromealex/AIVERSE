@@ -163,6 +163,64 @@ class NativeModuleTests(unittest.TestCase):
                     if mask & 2:
                         self.assertIn("return state+word(2)", source)
 
+    def test_compiled_tick_binding_survives_twin_edits_and_dispatcher(self):
+        params = [native_module.parse_param(x) for x in PARAMS]
+        symbol = "nemi_project_pulse"
+        declaration = 'extern fn tick(now,second,third,state:long) -> long = "nemi_project_pulse"'
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp, '{}\n')
+
+            def pulse(**options):
+                return native_module.generate(p, "pulse", params, fledge=True, **options)
+
+            write(p, pulse(compiled_tick_symbol=symbol, twin_tick=TWIN_TICK))
+            installer = p / "native/project_native.fdg"
+            source = installer.read_text()
+            twin = p / "native/pulse/pulse.twin.fdg"
+            self.assertEqual(source.splitlines().count(declaration), 1)
+            self.assertNotIn("state+third", source)
+            self.assertNotIn("extern", twin.read_text())
+            self.assertIn("state+third", twin.read_text())
+            self.assertEqual(pulse(), [])
+            self.assertEqual(pulse(compiled_tick_symbol=symbol), [])
+            write(p, pulse(twin_tick=TWIN_TICK.replace("+third", "+2*third")))
+            self.assertIn("state+2*third", twin.read_text())
+            self.assertEqual(installer.read_text(), source)
+            write(p, native_module.generate(p, "other", [], fledge=True))
+            split = p / "fledge/nemi_install_pulse_module.fdg"
+            self.assertEqual(split.read_text(), source)
+            self.assertNotIn(symbol, installer.read_text())
+            self.assertNotIn(symbol, (p / "fledge/nemi_install_other_module.fdg").read_text())
+            self.assertEqual(pulse(), [])
+            with self.assertRaisesRegex(native_module.GenError, "cannot replace"):
+                pulse(compiled_tick_symbol="nemi_project_other", twin_tick=TWIN_TICK)
+            write(p, pulse(twin_tick=TWIN_TICK))
+            self.assertEqual(split.read_text(), source)
+            self.assertIn("state+third", twin.read_text())
+
+    def test_compiled_tick_requires_a_trusted_symbol_and_real_twin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp, '{}\n')
+            symbol = "nemi_project_pulse"
+            with self.assertRaisesRegex(native_module.GenError, "requires --fledge"):
+                native_module.generate(p, "pulse", [], compiled_tick_symbol=symbol, twin_tick=TWIN_TICK)
+            for body in (None, "", "  "):
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p, "pulse", [], fledge=True, compiled_tick_symbol=symbol,
+                                           twin_tick=body)
+            for bad in ("", "tick", "nemi_script_tick", "nemi_project_", "nemi_project_2",
+                        "nemi_project_Pulse", "nemi_project_pulse\n", 'nemi_project_pulse"'):
+                with self.subTest(symbol=bad), self.assertRaisesRegex(native_module.GenError, "must match"):
+                    native_module.generate(p, "pulse", [], fledge=True, compiled_tick_symbol=bad,
+                                           twin_tick=TWIN_TICK)
+            self.assertFalse((p / "native").exists())
+            write(p, native_module.generate(p, "pulse", [], fledge=True, twin_tick=TWIN_TICK))
+            twin = p / "native/pulse/pulse.twin.fdg"
+            old = twin.read_bytes()
+            write(p, native_module.generate(p, "pulse", [], fledge=True, compiled_tick_symbol=symbol))
+            self.assertEqual(twin.read_bytes(), old)
+            self.assertIn('= "nemi_project_pulse"', (p / "native/project_native.fdg").read_text())
+
     def test_predicates_reject_invalid_bodies_and_native_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = project(tmp)

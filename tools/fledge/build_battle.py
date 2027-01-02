@@ -349,6 +349,7 @@ def main():
     parser.add_argument("--target-arch", help="architecture of the CMake executable for replay compatibility")
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
     parser.add_argument("--rules", type=Path, help="Fledge register(s) module or JSON map-to-module index")
+    parser.add_argument("--compiled-project", type=Path, help="host library for compiled project imports")
     parser.add_argument("--interpreter", type=Path, help="shared libnemi_script for native headless")
     parser.add_argument("--pulse-v2", action="store_true", help="use the second Pulse test installer")
     parser.add_argument("--native", type=Path, help="Fledge project installer, compiled into the headless runner")
@@ -365,6 +366,13 @@ def main():
         parser.error("--target-os requires standalone headless C without a host interpreter")
     if args.target_arch and not args.emit_c_only:
         parser.error("--target-arch requires --emit-c-only")
+    if args.compiled_project:
+        suffix = ".dll" if os.name == "nt" else ".dylib" if sys.platform == "darwin" else ".so"
+        library = args.compiled_project
+        if (args.app != "headless" or not args.emit_c_only or not args.native or args.target_os
+                or library.name != "libnemi_compiled_project" + suffix or not library.is_absolute()
+                or library.is_symlink() or not library.is_file()):
+            parser.error("--compiled-project requires the host library for a compiled headless installer")
     if args.interpreter:
         library = "libnemi_script.dylib" if sys.platform == "darwin" else "libnemi_script.so"
         if (args.app != "headless" or sys.platform not in ("darwin", "linux")
@@ -426,12 +434,19 @@ def main():
         stage(home / "pkg", folder / "packages")
         env["FLEDGE_HOME"] = "packages"
         flags = ["--release"] if args.release else []
+        if args.compiled_project:
+            # Only the staged copy imports the compiler-side library.
+            # The final CMake target embeds its own translation unit.
+            with (folder / "project_native.fdg").open("a", encoding="utf-8") as installer:
+                installer.write('\nlink "nemi_compiled_project"\n')
+            stage(args.compiled_project, folder)
         if args.interpreter:
             stage(args.interpreter.absolute(), folder)
-            loader = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
+            flags.extend(("--feature", "interpreter"))
+        if args.interpreter or args.compiled_project:
+            loader = "PATH" if os.name == "nt" else "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
             for key in ("LIBRARY_PATH", loader):
                 env[key] = str(folder) + (os.pathsep + env[key] if env.get(key) else "")
-            flags.extend(("--feature", "interpreter"))
         if args.numeric_mode == "float":
             flags.extend(("--feature", "float"))
         if args.pulse_v2:

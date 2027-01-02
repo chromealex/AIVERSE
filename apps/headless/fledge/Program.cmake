@@ -2,27 +2,30 @@
 # when the same build directory may next select a different project.
 # STRING preserves a relative -D value for rejection instead of making it absolute.
 set(NEMI_FLEDGE_SCRIPT_BINDINGS "" CACHE STRING "Absolute path to one trusted C or C++ script bindings source")
-if(NOT "${NEMI_FLEDGE_SCRIPT_BINDINGS}" STREQUAL "")
-    if(NOT NEMI_FLEDGE_INTERPRETER)
-        message(FATAL_ERROR "NEMI_FLEDGE_SCRIPT_BINDINGS requires NEMI_FLEDGE_INTERPRETER=ON")
+set(NEMI_FLEDGE_COMPILED_BINDINGS "" CACHE STRING "Absolute path to one trusted C or C++ project bindings source")
+if(NOT "${NEMI_FLEDGE_SCRIPT_BINDINGS}" STREQUAL "" AND NOT NEMI_FLEDGE_INTERPRETER)
+    message(FATAL_ERROR "NEMI_FLEDGE_SCRIPT_BINDINGS requires NEMI_FLEDGE_INTERPRETER=ON")
+endif()
+# Check the final entry again on incremental builds, including same-time symlink swaps.
+set(_check_binding "import os, sys; p=sys.argv[1]; sys.exit(os.path.islink(p) or not os.path.isfile(p))")
+foreach(_option IN ITEMS NEMI_FLEDGE_SCRIPT_BINDINGS NEMI_FLEDGE_COMPILED_BINDINGS)
+    set(_source "${${_option}}")
+    if("${_source}" STREQUAL "")
+        continue()
     endif()
-    cmake_path(IS_ABSOLUTE NEMI_FLEDGE_SCRIPT_BINDINGS _binding_absolute)
-    if(NOT _binding_absolute
-       OR "${NEMI_FLEDGE_SCRIPT_BINDINGS}" MATCHES "[;\r\n]|[$]<"
-       OR NOT "${NEMI_FLEDGE_SCRIPT_BINDINGS}" MATCHES "[.](c|cpp)$")
-        message(FATAL_ERROR "NEMI_FLEDGE_SCRIPT_BINDINGS must name one absolute .c or .cpp source")
+    cmake_path(IS_ABSOLUTE _source _binding_absolute)
+    if(NOT _binding_absolute OR "${_source}" MATCHES "[;\r\n]|[$]<" OR NOT "${_source}" MATCHES "[.](c|cpp)$")
+        message(FATAL_ERROR "${_option} must name one absolute .c or .cpp source")
     endif()
-    # Check the final entry again on incremental builds, including same-time symlink swaps.
-    set(_check_binding "import os, sys; p=sys.argv[1]; sys.exit(os.path.islink(p) or not os.path.isfile(p))")
-    execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B -c "${_check_binding}" "${NEMI_FLEDGE_SCRIPT_BINDINGS}"
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B -c "${_check_binding}" "${_source}"
         RESULT_VARIABLE _binding_status ERROR_QUIET)
     if(NOT _binding_status STREQUAL "0")
-        message(FATAL_ERROR "NEMI_FLEDGE_SCRIPT_BINDINGS requires a regular source file, not a link")
+        message(FATAL_ERROR "${_option} requires a regular source file, not a link")
     endif()
-    if(NEMI_FLEDGE_SCRIPT_BINDINGS MATCHES "[.]cpp$" AND NOT CMAKE_CXX_COMPILER_LOADED)
+    if(_source MATCHES "[.]cpp$" AND NOT CMAKE_CXX_COMPILER_LOADED)
         enable_language(CXX)
     endif()
-endif()
+endforeach()
 if(_nemi_headless_kit)
     nemi_fledge_target_arch(_headless_arch)
     set(_rules_args)
@@ -109,12 +112,53 @@ if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse/native")
         set(_pulse_version 2)
     endif()
 endif()
+if(NOT "${NEMI_FLEDGE_COMPILED_BINDINGS}" STREQUAL "")
+    if(_nemi_headless_kit OR CMAKE_CROSSCOMPILING OR NOT "${_native_dir}/project_native.fdg" IN_LIST _project_fledge)
+        message(FATAL_ERROR "NEMI_FLEDGE_COMPILED_BINDINGS requires a compiled project_native.fdg installer")
+    endif()
+    add_custom_target(nemi_compiled_binding_check
+        COMMAND "${Python3_EXECUTABLE}" -I -B -c "${_check_binding}" "${NEMI_FLEDGE_COMPILED_BINDINGS}" VERBATIM)
+    # Fledge also links a temporary reference program. Its linker loads
+    # each declared library on the host. Use the same trusted source with
+    # the correct C or C++ driver, even for an x86 target on an ARM host.
+    add_library(nemi_compiled_project SHARED "${NEMI_FLEDGE_COMPILED_BINDINGS}")
+    add_dependencies(nemi_compiled_project nemi_compiled_binding_check)
+    set_target_properties(nemi_compiled_project PROPERTIES PREFIX "lib"
+        C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    if(APPLE)
+        execute_process(COMMAND lipo -archs "${_compiler}" OUTPUT_VARIABLE _compiler_arches
+            OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+        string(REPLACE " " ";" _compiler_arches "${_compiler_arches}")
+        set_property(TARGET nemi_compiled_project PROPERTY OSX_ARCHITECTURES "${_compiler_arches}")
+    endif()
+    get_filename_component(_compiled_dir "${NEMI_FLEDGE_COMPILED_BINDINGS}" DIRECTORY)
+    set_property(SOURCE "${NEMI_FLEDGE_COMPILED_BINDINGS}" APPEND PROPERTY COMPILE_OPTIONS
+        "-ffile-prefix-map=${_compiled_dir}/=bindings/")
+    if(NEMI_FLEDGE_COMPILED_BINDINGS MATCHES "[.]cpp$")
+        target_compile_features(nemi_compiled_project PRIVATE cxx_std_20)
+    else()
+        target_compile_features(nemi_compiled_project PRIVATE c_std_11)
+    endif()
+    list(APPEND _rules_args --compiled-project "$<TARGET_FILE:nemi_compiled_project>")
+    list(APPEND _rules_inputs nemi_compiled_project)
+endif()
 if(NOT _nemi_headless_kit)
     # Make also needs a changed prerequisite when switching modules, removing a
     # script or returning to the generic build with an older source timestamp.
     string(SHA256 _rules_key "${_rules_args};${_rules_inputs};${NEMI_NUMERIC_MODE}")
     file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
     nemi_fledge_standalone_program(nemi_headless headless headless/main program)
+endif()
+if(TARGET nemi_compiled_project)
+    # The shipped executable owns the code. No dependency on the temporary
+    # compiler-side shared library or its location survives this link.
+    add_dependencies(nemi_headless nemi_compiled_binding_check)
+    target_sources(nemi_headless PRIVATE "${NEMI_FLEDGE_COMPILED_BINDINGS}")
+    target_compile_options(nemi_headless PRIVATE -fvisibility=hidden)
+    if(NEMI_FLEDGE_COMPILED_BINDINGS MATCHES "[.]cpp$")
+        target_compile_features(nemi_headless PRIVATE cxx_std_20)
+        set_target_properties(nemi_headless PROPERTIES VISIBILITY_INLINES_HIDDEN ON)
+    endif()
 endif()
 if(NEMI_FLEDGE_INTERPRETER)
     nemi_headless_link_script(nemi_headless)
@@ -276,6 +320,10 @@ elseif(NEMI_BUILD_TESTS)
         if(NOT NEMI_HEADLESS_ONLY)
             add_test(NAME fledge_headless_native_dir COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_native_dir.py" "${NEMI_FLEDGE_SOURCE}")
+        endif()
+        if(UNIX)
+            add_test(NAME fledge_compiled_selection COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_compiled_selection.py" --source "${NEMI_FLEDGE_SOURCE}")
         endif()
         add_test(NAME fledge_headless_copies COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_copies.py" "${NEMI_FLEDGE_SOURCE}")
