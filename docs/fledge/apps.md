@@ -718,7 +718,6 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - `engine/game/UnitVitals.h`: rule_api checks the unit type before HP and energy writes.
 - `engine/game/Helpers.h`: game/helpers, game_data.weapon_target_matches, num.one and num.times.
 
-- `engine/game/Vision.cpp`: game/vision.fdg dispatch, cache and reference mode per run.
 - `engine/game/VisionLos.h`: game/vision_los.fdg returns the same centered viewer square.
 
 - `engine/game/Localize.cpp`: `game/localize.fdg` uses game_texts and string_table on display rules.
