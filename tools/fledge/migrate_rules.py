@@ -1,4 +1,4 @@
-"""Copy a stock simulation to standalone headless with direct Fledge registrations."""
+"""Copy a stock game with direct Fledge simulation registrations and compiled Fledge views."""
 import argparse
 import hashlib
 import json
@@ -12,7 +12,6 @@ from tools.fledge.headless_lab import _catalog_pins, _check_sources, _registrati
 from tools.fledge.wizard_export import inventory_project
 
 # Only byte-verified stock views may be replaced or explicitly omitted.
-PORTS = {"scripts/view/notices.lua": "scripts/view/notices.fdg"}
 VIEWS = {
     "scripts/view/notices.lua": "3d9fe2fd3a23b02769442f9613a98016e4b966bdd560ecfd0eab2d265c7c158f",
     "scripts/view/levelup.lua": "75b82ed9bc3281d0541ad75fe00d83c15f0a5caef26e7578551ea1ada4ca4cdb",
@@ -77,9 +76,7 @@ def _copy(root, files, rules, maps, output, omit_stock_views):
             if hashlib.sha256(source).hexdigest() != VIEWS[view]:
                 raise ValueError("modified view")
             if not omit_stock_views:
-                if view not in PORTS:
-                    raise ValueError("stock Lua presentation requires --omit-stock-views for a headless copy")
-                target = PORTS[view]
+                target = view.removesuffix(".lua") + ".fdg"
                 if target.casefold() in occupied:
                     raise ValueError("view replacement already exists")
                 replacements[target] = Path(__file__).with_name("views") / Path(target).name
@@ -151,7 +148,7 @@ if __name__ == "__main__":
     parser.add_argument("project", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--omit-stock-views", action="store_true",
-                        help="exclude the pinned Lua notices and level-up views in this headless copy")
+                        help="omit the notices and level-up views instead of converting them for a simulation-only copy")
     args = parser.parse_args()
     try:
         migrate(args.project, args.destination, omit_stock_views=args.omit_stock_views)

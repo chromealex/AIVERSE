@@ -18,6 +18,11 @@ extern fn nemi_view_log(text: str)
 extern fn nemi_view_position(unit: long, out: [f64]) -> bool
 extern fn nemi_view_to_screen(x: f64, z: f64, y: f64, out: [f64]) -> bool
 extern fn nemi_view_draw(points: [f64], colors: [u32], n: int, layer: int)
+extern fn nemi_view_ground(points: [f64], colors: [u32], n: int, layer: int)
+extern fn nemi_view_progression(out: [f64]) -> bool
+extern fn nemi_view_progression_items(out: [f64], n: int)
+extern fn nemi_view_offer() -> str
+extern fn nemi_view_choose(card: int) -> bool
 extern fn nemi_view_send(command: str, args: [f64], n: int, units: [long], many: int) -> bool
 extern fn nemi_view_translate(key: str) -> str
 extern fn nemi_view_menu(action: str, args: str) -> str
@@ -147,6 +152,31 @@ fn draw(points: [f64], colors: [u32], layer: int) {
 	nemi_view_draw(points, colors, len(colors), layer)
 }
 
+// World triangles, xyz per vertex. Only the filled prefix of reusable buffers is drawn.
+fn draw_ground(points: [f64], colors: [u32], n, layer: int) {
+	assert(n>=0&&n<=len(colors)&&n<=len(points)/3&&n%3==0)
+	nemi_view_ground(points, colors, n, layer)
+}
+
+// Active match progression. The local player may be a spectator.
+// The five output words are playing, level, progress, orb count and point count.
+fn progression(out: [f64]) -> bool {
+	assert(len(out)>=5)
+	return nemi_view_progression(out)
+}
+
+// Orbs (x,z,ready) followed by summon points (x,z,radius,highlight,progress).
+fn progression_items(out: [f64], n: int) {
+	assert(n>=0&&n<=len(out))
+	nemi_view_progression_items(out, n)
+}
+
+// JSON with cards, level, revision and rerolls, or empty when no offer is open.
+fn offer() -> str = nemi_view_offer()
+
+// Submit a one-based card, or zero to reroll, against the open revision.
+fn choose(card: int) -> bool = nemi_view_choose(card)
+
 // A command of the "commands" in rules.json from the player at this device. args: its values in the order of the rules, a
 // point is x and z, an "enum" the number of its value from 0. false: no such command, or other values than it needs.
 fn send(command: str, args: [f64], units: [long]) -> bool {
@@ -158,6 +188,7 @@ fn send(command: str, args: [f64], units: [long]) -> bool {
 fn translate(key: str) -> str = nemi_view_translate(key)
 
 // What call('action', ..) of a menu does (docs/ui-scripting.md). args: a JSON list; gives JSON, "" when the action answers nothing
+// Prefix an optional action with ? to handle an absent menu function in the view.
 fn menu(action: str, args: str) -> str = nemi_view_menu(action, args)
 
 // A file with data of the game, only in start(): "wizard/hints" is scripts/wizard/hints.json as JSON. Until simulation scripts are in

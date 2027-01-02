@@ -86,10 +86,10 @@ def prepare(folder):
         inputs(game.resolve(), view_only=(game == direct))
 
 
-def scripted_view(source, direct):
+def stock_view(source, direct, stem):
     original = snapshot(source)
-    previous = source / "scripts/view/notices.lua"
-    new = Path("scripts/view/notices.fdg")
+    previous = source / f"scripts/view/{stem}.lua"
+    new = Path(f"scripts/view/{stem}.fdg")
     for path, contents in ((previous, previous.read_bytes() + b"\n-- custom\n"),
                            (source / new, b"existing view")):
         path.write_bytes(contents)
@@ -106,7 +106,7 @@ def scripted_view(source, direct):
                 path.unlink()
     migrate(source, direct)
     assert _document(direct / "rules.json")["viewScripts"] == [new.as_posix()]
-    assert (direct / new).read_text() == (ROOT / "tools/fledge/views/notices.fdg").read_text()
+    assert (direct / new).read_text() == (ROOT / f"tools/fledge/views/{stem}.fdg").read_text()
     assert snapshot(source) == original
     stripped = direct.with_name("simulation only")
     migrate(source, stripped, omit_stock_views=True)
@@ -237,17 +237,11 @@ if __name__ == "__main__":
                 case.mkdir()
                 source, direct = case / name, case / (name + " direct")
                 shutil.copytree(args.templates / name, source)
-                if name == "perk_arena":
-                    try:
-                        migrate(source, direct)
-                    except ValueError:
-                        assert not direct.exists()
-                    else:
-                        raise AssertionError("silently omitted a presentation script")
-                if name == "scripted":
-                    scripted_view(source, direct)
+                views = {"scripted": "notices", "perk_arena": "levelup"}
+                if name in views:
+                    stock_view(source, direct, views[name])
                 else:
-                    migrate(source, direct, omit_stock_views=True)
+                    migrate(source, direct)
                 assert not list(direct.rglob("*.lua"))
                 assert _document(direct / "rules.json")["fledgeRules"] == [name]
                 compare(case, runner, native, source, direct, _document(source / "game.json")["maps"][0]["file"])

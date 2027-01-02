@@ -166,6 +166,90 @@ void hostDraw(const double* points, const uint32_t* colors, int32_t n, int32_t l
     }
     if (!corners.empty()) im.draw({}, layer, corners);
 }
+void hostGround(const double* points, const uint32_t* colors, int32_t n, int32_t layer) {
+    if (n < 0 || n % 3 != 0) return running->logLine(true, "view.draw_ground: not a whole number of triangles");
+    if (n == 0) return;
+    if (const char* error = appendGround(*running, {}, layer, size_t(n), [&](size_t i) {
+        const double* v = points + 3 * i;
+        return ViewGroundVertex{float(v[0]), float(v[1]), float(v[2]), 0, 0, colors[i]};
+    })) running->logLine(true, error);
+}
+
+// Five words for the frame. Spectators see the same pickups and circles but have no player progress.
+bool hostProgression(double* out) {
+    auto& im = *running;
+    const auto* store = im.vm.sim ? progressionStore(*im.vm.sim) : nullptr;
+    if (!store) return false;
+    const auto& config = *progressionConfig(im.vm.sim->world());
+    const auto* p = lib::mechanics::progressOf(store->perks, im.player);
+    out[0] = p ? 1 : 0;
+    out[1] = p ? p->level : 0;
+    out[2] = p ? Real::fromRatio(lib::mechanics::levelProgressMilli(config.rules->defs, config.rules->perk, *p), 1000).toDouble() : 0;
+    out[3] = double(store->pickups.orbs.size());
+    out[4] = double(config.points.size());
+    return true;
+}
+void hostProgressionItems(double* out, int32_t n) {
+    auto& im = *running;
+    const auto* store = im.vm.sim ? progressionStore(*im.vm.sim) : nullptr;
+    if (!store || n < 0) return;
+    const auto& config = *progressionConfig(im.vm.sim->world());
+    const auto& orbs = store->pickups.orbs;
+    if (orbs.size() > size_t(n) / 3 || config.points.size() > (size_t(n) - orbs.size() * 3) / 5)
+        return im.logLine(true, "view.progression_items: buffer too small");
+    const uint32_t now = im.vm.sim->tick() + 1;
+    // Same truncation as fx.int(v * 1000) / 1000, including negative positions.
+    const auto number = [](Real v) { return double((v * 1000_fx).toInt()) / 1000; };
+    for (const auto& orb : orbs) {
+        *out++ = number(orb.position.x);
+        *out++ = number(orb.position.z);
+        *out++ = now >= orb.readyAt;
+    }
+    for (const auto& point : config.points) {
+        int64_t milli = 0;
+        const auto seen = lib::mechanics::summonPointView(config.summon, point, store->summons, im.player, now, &milli);
+        *out++ = number(point.position.x);
+        *out++ = number(point.position.z);
+        *out++ = number(point.radius);
+        *out++ = seen == lib::mechanics::SummonView::Ready || seen == lib::mechanics::SummonView::Progress;
+        *out++ = number(Real::fromRatio(milli, 1000));
+    }
+}
+const char* hostOffer() {
+    const auto* p = openOffer(*running);
+    if (!p) return "";
+    const auto& rules = *progressionConfig(running->vm.sim->world())->rules;
+    const auto& offer = p->offer;
+    Json data = Json::object(), cards = Json::array();
+    data.set("revision", Json::number(int64_t(offer.revision)));
+    data.set("level", Json::number(int64_t(offer.level)));
+    data.set("rerolls", Json::number(int64_t(offer.rerollsLeft)));
+    for (const auto& item : offer.items) {
+        Json card = Json::object();
+        const bool recruit = item.type == lib::mechanics::OfferVariant::Recruit;
+        card.set("kind", Json::string(recruit ? "recruit" : "perk"));
+        card.set("letter", Json::string(recruit ? "R" : item.slot < 0 ? "G" : item.slot == 0 ? "H" : "P"));
+        card.set("slot", Json::number(int64_t(item.slot)));
+        if (const auto* slot = lib::mechanics::deckSlot(*p, item.slot)) {
+            const auto type = rules.unitType.find(slot->unit);
+            card.set("unit", Json::string(type == rules.unitType.end() ? "" : running->vm.module->rules().types[type->second].id));
+        }
+        if (!recruit) {
+            const auto& def = rules.defs.perks.at(item.perk);
+            card.set("id", Json::number(item.perk));
+            card.set("perk", Json::string(def.key.empty() ? std::to_string(item.perk) : def.key));
+            card.set("hook", Json::string(def.hook));
+            card.set("scope", Json::string(def.scope == lib::mechanics::PerkScope::Slot ? "slot" : "player"));
+        }
+        cards.push(std::move(card));
+    }
+    data.set("cards", std::move(cards));
+    return give(data.dump(-1));
+}
+bool hostChoose(int32_t card) {
+    const auto* p = openOffer(*running);
+    return p && queueProgression(*running, p->offer, card == 0 ? kProgReroll : kProgChoose, card == 0 ? 1 : card);
+}
 bool hostSend(const char* id, const double* args, int32_t n, const int64_t* units, int32_t many) {
     auto& im = *running;
     const auto wrong = [&](const std::string& what) { im.logLine(true, "view.send '" + std::string(id) + "': " + what); return false; };
@@ -408,7 +492,9 @@ const nemi_script_host kScriptHost = {
     .native_snapshot = hostSnapshot, .native_field = hostField, .native_item = hostItem, .native_count = hostCount,
     .native_number = hostValueNumber, .native_whole = hostWhole, .native_text = hostValueText,
     .sound_say = hostSay, .sound_silence = hostSilence, .sound_speaker = hostSpeaker, .sound_queued = hostQueued,
-    .sound_speaking = hostSpeaking, .sound_caption = hostCaption};
+    .sound_speaking = hostSpeaking, .sound_caption = hostCaption,
+    .view_progression = hostProgression, .view_progression_items = hostProgressionItems,
+    .view_offer = hostOffer, .view_choose = hostChoose, .view_ground = hostGround};
 } // namespace
 
 bool ViewScripts::Impl::startCompiled(const std::string& file, const std::string& text) {

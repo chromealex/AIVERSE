@@ -65,7 +65,12 @@
     X(int32_t, sound_speaker, (int64_t speaker), (speaker)) \
     X(int32_t, sound_queued, (int64_t speaker), (speaker)) \
     X(bool, sound_speaking, (int32_t line, double *out), (line, out)) \
-    X(const char *, sound_caption, (int32_t line, int32_t part), (line, part))
+    X(const char *, sound_caption, (int32_t line, int32_t part), (line, part)) \
+    X(bool, view_progression, (double *out), (out)) \
+    V(view_progression_items, (double *out, int32_t n), (out, n)) \
+    X(const char *, view_offer, (void), ()) \
+    X(bool, view_choose, (int32_t card), (card)) \
+    V(view_ground, (const double *points, const uint32_t *colors, int32_t n, int32_t layer), (points, colors, n, layer))
 
 /* of documents.fdg */
 #define NEMI_DOCUMENT_HOST(X, V) \
