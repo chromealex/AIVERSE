@@ -2,6 +2,7 @@ use game/community_server as extension
 use game/gather_lab
 use game/server_data
 use game_data as data
+use match_bytes as bytes
 use match_host as relay
 use match_house as house
 use map_info
@@ -31,6 +32,40 @@ test "community server requires one game replay directory and private spool" {
 	if let _ = extension.configure(doc,cfg,_read,p=>true) { assert false }
 	else why { assert contains(why,"exclusive") }
 	e.close()
+	e.close()
+}
+
+fn _probe(reads:[str],name:str) -> str! {
+	push(reads,name)
+	fail("stop before opening a provider spool")
+}
+
+test "relay admits the Gather machine through the system input gate" {
+	let cfg = relay.usual(_random)
+	cfg.replays = "demos"
+	cfg.games[extension.GAME] = "gather"
+	let reads:[str] = []
+	let doc = data.parse(@"{""spoolParent"":""sandbox""}")?
+	let e = extension.configure(doc,cfg,name=>_probe(reads,name),p=>true)?
+	let s = relay.new_server(cfg)
+	let c = _room()
+	let m = bytes.mail()
+	bytes.wide(m.b,c.seed)
+	bytes.words(m.b,c.game)
+	map_info.put(m.b,c.map)
+	house.put_rules(m.b,c.rules)
+	bytes.word(m.b,len(c.players))
+	for p in c.players {
+		bytes.byte(m.b,p.slot)
+		bytes.byte(m.b,p.team)
+		bytes.byte(m.b,p.kind)
+		bytes.word(m.b,p.who)
+		bytes.words(m.b,p.name)
+	}
+	// A reserved type would stop before the factory saw the room.
+	assert relay._machine(s,c.room,m)==0
+	assert m.good&&m.at==m.b.n&&len(reads)==1&&reads[0]=="gather/game.json"
+	relay.close(s)
 	e.close()
 }
 

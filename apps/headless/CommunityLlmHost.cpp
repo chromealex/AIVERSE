@@ -33,11 +33,16 @@ int replay(const std::string& path){
         std::cerr<<"Replay input refused: "<<error<<"\n";return 2;
     }
     auto sim=make(rep.rulesPath,rep.mapPath,SimConfig{rep.seed,rep.tickRate,rep.inputDelay,true});
+    // Historical replies fell through to LiveEdit and had no effect. Validate
+    // their three-word form, but never inject them into the reserved channel.
+    const bool legacy=!rep.commands.empty()&&rep.commands.front().type==kLiveEditCommand;
+    const auto kind=legacy ? kLiveEditCommand : communityLlmReplyCommand;
     for(const auto& c:rep.commands){
-        if(c.player!=0||c.type!=communityLlmReplyCommand||c.tick>=rep.endTick||!c.seq){
+        if(c.player!=0||c.type!=kind||c.tick>=rep.endTick||!c.seq||
+           (legacy&&(!aiLlmReplyShape(c)||c.target!=kNullEntity))){
             std::cerr<<"Unexpected command in local LLM replay\n";return 2;
         }
-        sim->inject(c);
+        if(!legacy)sim->inject(c);
     }
     std::size_t checkpoint=0;
     while(sim->tick()<rep.endTick){

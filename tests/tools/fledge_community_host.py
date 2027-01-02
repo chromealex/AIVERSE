@@ -1,17 +1,18 @@
-"""Local authority and replay, using no inference provider or network."""
+"""Local authority, file-based strategy replies and offline replay."""
 import argparse
 import json
 import struct
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 
 PROJECT = Path(__file__).resolve().parents[2] / "examples/native/universal_ai_gather"
 
 
-def inspect_record(record, ticks):
-    # Replay.cpp encode. No provider means no commands before the checkpoints.
+def record_header(record, ticks, commands):
+    # Replay.cpp encode. Commands precede the checkpoint count.
     assert struct.unpack_from("<II", record) == (0x50525452, 3)
     offset = 8
     for name in (b"game", b"rules.json", b"map.json"):
@@ -19,12 +20,20 @@ def inspect_record(record, ticks):
         offset += 4
         assert record[offset:offset + size] == name
         offset += size
-    _, seed, rate, delay, end, _, interval, count, checkpoints = struct.unpack_from(
-        "<QQIIIQIII", record, offset
+    _, seed, rate, delay, end, _, interval, count = struct.unpack_from(
+        "<QQIIIQII", record, offset
     )
-    assert (seed, rate, delay, end, interval, count, checkpoints) == (29, 20, 2, ticks, 20, 0, ticks // 20)
+    assert (seed, rate, delay, end, interval, count) == (29, 20, 2, ticks, 20, commands)
     final = offset + struct.calcsize("<QQIII")
-    start = offset + struct.calcsize("<QQIIIQIII")
+    return final, offset + struct.calcsize("<QQIIIQII"), interval
+
+
+def inspect_record(record, ticks, command_bytes=0):
+    final, start, interval = record_header(record, ticks, int(bool(command_bytes)))
+    start += command_bytes
+    checkpoints, = struct.unpack_from("<I", record, start)
+    assert checkpoints == ticks // 20
+    start += 4
     for index in range(checkpoints):
         tick, = struct.unpack_from("<I", record, start + index * 12)
         assert tick == (index + 1) * interval
@@ -44,7 +53,112 @@ def mismatches(record):
         yield copy
 
 
+def answer(game, root, path):
+    spool = root / "jobs"
+    job = spool / "job-1"
+    ready = job / "request.json"
+    assert not spool.exists()
+    with subprocess.Popen([game, "--live", "rules.json", "map.json", "jobs", path, "180"],
+                          cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            # Both hosts publish a complete file atomically. Do not rely on
+            # pipe buffering or on a fixed delay between startup and tick 162.
+            deadline = time.monotonic() + 60
+            while not ready.is_file():
+                if proc.poll() is not None or time.monotonic() >= deadline:
+                    raise AssertionError("No strategy request")
+                time.sleep(0.002)
+            request = json.loads(ready.read_bytes())
+            assert request["schema"] == 1 and request["purpose"] == "strategy"
+            assert [o["id"] for o in request["options"]] == [1, 2]
+            for key in ("request", "fingerprint"):
+                value = request[key]
+                assert isinstance(value, str) and value.isascii() and value.isdecimal() and str(int(value)) == value
+            reply = dict(schema=1, request=request["request"], fingerprint=request["fingerprint"], choice=2)
+            temporary = job / "reply.tmp"
+            temporary.write_text(json.dumps(reply, separators=(",", ":")), encoding="utf-8")
+            temporary.replace(job / "reply.json")
+            out, err = proc.communicate(timeout=30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+    assert proc.returncode == 0 and not err
+    assert out.splitlines() == ['Spool ready: "jobs"', "LLM request queued at tick 162",
+                                "Recorded 1 commands, submitted 1; replay: " + path]
+    assert not spool.exists()
+    return request
+
+
+def answered(games, root, numeric_mode, legacy=None):
+    root.mkdir()
+    rules = json.loads((PROJECT / "rules.json").read_bytes())
+    rules["nativeModules"][0]["config"]["community"].update(llmReplyTicks=0, llmStrategyTicks=60)
+    (root / "rules.json").write_text(json.dumps(rules), encoding="utf-8")
+    (root / "map.json").write_bytes((PROJECT / "maps/gather.json").read_bytes())
+    # Command.h / replay.command_io: one actor, no target, zero position,
+    # request id, then three 64-bit args (fingerprint halves and choice).
+    command = struct.Struct("<IBBHIIQQqqqQIQQQ")
+    identities = {}
+    first = None
+    producers = dict(games)
+    if legacy:
+        producers["legacy"] = legacy
+    for name, game in producers.items():
+        path = name + ".rpl"
+        request = answer(game, root, path)
+        record = (root / path).read_bytes()
+        _, start, _ = record_header(record, 180, 1)
+        _, build, mode, _, _ = inspect_record(record, 180, command.size)
+        identities[name] = build
+        if numeric_mode is not None:
+            assert mode == int(numeric_mode == "float")
+        (tick, player, flags, kind, seq, units, actor, target, x, y, z,
+         req, count, low, high, choice) = command.unpack_from(record, start)
+        # Pump polls before enqueue and submits for the following tick.
+        # A busy provider may miss the first poll without changing the request.
+        assert 164 <= tick < 180
+        assert (player, flags, seq, units, x, y, z, count, choice) == (0, 2, 1, 1, 0, 0, 0, 3, 2)
+        assert kind == (0x7ffe if name == "legacy" else 0x7ffd)
+        assert target == 0xffffffff and actor & 0xffffffff != 0xffffffff
+        stamp = int(request["fingerprint"])
+        assert req == int(request["request"]) and (low, high) == (stamp & 0xffffffff, stamp >> 32)
+        if first is None:
+            first = (actor, request)
+        assert first == (actor, request)
+        changed = bytearray(record)
+        struct.pack_into("<Q", changed, start + command.size - 8, 1)
+        altered = name + "-changed.rpl"
+        (root / altered).write_bytes(changed)
+        readers = dict(games)
+        if name == "legacy":
+            readers[name] = legacy
+        for other, binary in readers.items():
+            if mode and other != name:
+                # The ordinary playback tests cover new float builds.
+                if name != "legacy":
+                    continue
+                if identities[other] != build:
+                    result = subprocess.run([binary, "--replay", path], cwd=root, capture_output=True,
+                                            text=True, timeout=30)
+                    assert result.returncode == 2 and "float replay from another build" in result.stderr
+                    continue
+            for file in (path, altered):
+                result = subprocess.run([binary, "--replay", file], cwd=root, capture_output=True,
+                                        text=True, timeout=30)
+                if file == altered and name != "legacy":
+                    assert (result.returncode, result.stdout, result.stderr) == (1, "", "Replay mismatch at 180\n")
+                else:
+                    # The former LiveEdit collision only recorded the choice.
+                    assert (result.returncode, result.stdout, result.stderr) == (0, "Replay OK: 180 ticks\n", "")
+                assert not (root / "jobs").exists()
+
+
 def check(games, root, numeric_mode=None):
+    _check(games, root, numeric_mode, None)
+
+
+def _check(games, root, numeric_mode, legacy):
     def run(game, *args, expected=0, error=""):
         proc = subprocess.run([game, *args], cwd=root, capture_output=True,
                               text=True, timeout=90)
@@ -129,15 +243,18 @@ def check(games, root, numeric_mode=None):
             playback(name, path, ticks, ticks)
             assert not spool.exists()
 
+    answered(games, root / "answered", numeric_mode, legacy)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fledge", type=Path)
     parser.add_argument("native", type=Path, nargs="?")
+    parser.add_argument("--legacy", type=Path, help="host that recorded strategy replies as LiveEdit")
     parser.add_argument("--numeric-mode", choices=("deterministic", "float"))
     args = parser.parse_args()
     binaries = {"fledge": args.fledge.resolve(strict=True)}
     if args.native:
         binaries["native"] = args.native.resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
-        check(binaries, Path(work), args.numeric_mode)
+        _check(binaries, Path(work), args.numeric_mode, args.legacy.resolve(strict=True) if args.legacy else None)

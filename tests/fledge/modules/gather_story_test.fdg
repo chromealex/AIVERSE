@@ -6,6 +6,7 @@ use game/archive
 use game/digest
 use game/game
 use game/gather_journal as journal
+use game/gather_lab
 use game/gather_story as story
 use game/match_run as run
 use game/pairs
@@ -44,7 +45,7 @@ fn _fixture(reply_ticks: long) -> Fixture! {
 		world.put(t.thinkers, e, turns.MindThinker { revision: 0, channels: long(1)<<turns.DIALOGUE, seen: turns.NEVER })
 	}
 	if reply_ticks>0 {
-		let bridge = llm.install(m,t,0x7ffe,"demo.ai.community.llm-expiry")?
+		let bridge = llm.install(m,t,gather_lab.REPLY,"demo.ai.community.llm-expiry")?
 		llm.attach(bridge,actors[0])
 		story.enable_advice(r,m,bridge,reply_ticks)
 	}
@@ -175,13 +176,28 @@ test "review exports only scoped firsthand successes and routes a preference thr
 	assert q.facts[2].key==4&&q.facts[2].value==1
 	x.m.g.tick = 6
 	let stamp = llm.fingerprint(q)
-	assert !llm.apply(a.bridge,pairs.the(llm.reply(0x7ffe,actor,q.id,stamp,2,6)))
-	assert llm.apply(a.bridge,pairs.the(llm.reply(0x7ffe,actor,q.id,stamp,1,6)))
+	assert !llm.apply(a.bridge,pairs.the(llm.reply(gather_lab.REPLY,actor,q.id,stamp,2,6)))
+	assert llm.apply(a.bridge,pairs.the(llm.reply(gather_lab.REPLY,actor,q.id,stamp,1,6)))
 	_tick(x,6,[])
 	assert pairs.the(llm.state(a.bridge,actor)).phase==llm.CONSUMED
 	let d = x.r.dialogues.data[0]
 	assert d.choice==1&&d.score==10000&&x.r.journals.data[0].scene.backlog[0].choice==1
 	assert turns.thought(x.r.planner.turns,pools.in_world(actor),6,turns.DIALOGUE)
+}
+
+test "Gather reply reaches the waiting speaker through the shared command phase" {
+	let x = _waiting()?
+	let b = pairs.the(x.r.advice).bridge
+	let actor = x.r.agents[0]
+	let q = pairs.the(llm.state(b,actor)).request
+	assert gather_lab.REPLY==0x7ffd&&x.m.g.tick==5
+	let c = pairs.the(llm.reply(gather_lab.REPLY,actor,q.id,llm.fingerprint(q),1,6))
+	assert run.submit(x.m,c)==6
+	assert run.step(x.m)&&pairs.the(llm.state(b,actor)).phase==llm.WAITING
+	assert run.step(x.m)
+	let result = pairs.the(llm.state(b,actor))
+	assert result.phase==llm.READY&&result.reply_tick==6&&result.choice==1
+	assert len(x.m.executed)==1&&x.m.executed[0].type_==gather_lab.REPLY
 }
 
 test "waiting saves its sole attempt and expiry falls back without a second request" {

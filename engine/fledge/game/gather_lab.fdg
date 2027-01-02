@@ -19,9 +19,8 @@ struct Lab {
 	advice: strategy.Strategy?
 }
 
-// Same project command as CommunityStory.h. Preserve the engine's
-// live-edit precedence when the two command codes coincide.
-const REPLY = 0x7ffe
+// Same project command as CommunityStory.h, below LiveEdit and seat control.
+const REPLY = 0x7ffd
 
 fn _install_advice(lab: Lab) -> ! {
 	let c = lab.c

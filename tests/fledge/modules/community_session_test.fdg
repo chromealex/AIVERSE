@@ -5,6 +5,7 @@ use game/headless_sums as sums
 use game/ai_llm_bridge as llm
 use game/community_session as session
 use game/gather_lab
+use game/live_command
 use game/match_run as run
 use game/match_setup as setup
 use game/pairs
@@ -39,6 +40,9 @@ test "local Gather host keeps the game checkpoint and filters future commands by
 	cmd.units = [s.played.placed[3]]
 	assert !session.submit(lab,cmd,10)
 	cmd.units = [speaker]
+	cmd.type_ = live_command.EDIT
+	assert !session.submit(lab,cmd,10)
+	cmd.type_ = gather_lab.REPLY
 	m.session = true
 	assert !session.submit(lab,cmd,10)
 	m.session = false

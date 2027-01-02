@@ -3,11 +3,14 @@
 // GPU-TWIN and SIMD exempt for serial file IO and checkpoint comparison.
 use encoding
 use fs
+use game/ai_llm_bridge as bridge
 use game/community_session as session
 use game/gather_lab
 use game/headless_replay as files
 use game/headless_sums as sums
+use game/live_command
 use game/match_run as run
+use game/pools
 use game/replay
 
 struct Reply { code: int, out, error: str }
@@ -43,9 +46,14 @@ fn _play(rep: replay.Replay, build: str) -> Reply {
 	if rep.module!="game"||rep.end>100000||rep.data_sum!=files.data_sum(rep.rules_path,rep.map_path,_read) { return _refused("") }
 	if let s = session.make(rep.rules_path,rep.map_path,rep.seed,rep.tick_rate,rep.delay) {
 		let m = s.played.run
+		// Old Gather replies used the reserved live-edit type. They never
+		// reached the bridge. Do not execute edits or reinterpret old replies.
+		let legacy = len(rep.commands)>0&&rep.commands[0].type_==live_command.EDIT
+		let kind = legacy ? live_command.EDIT : gather_lab.REPLY
 		for c in rep.commands {
-			if c.player!=0||c.type_!=gather_lab.REPLY||c.tick>=rep.end||c.seq==0 { return _error("Unexpected command in local LLM replay") }
-			run.inject(m,c)
+			if c.player!=0||c.type_!=kind||c.tick>=rep.end||c.seq==0||
+				legacy&&(!bridge.reply_shape(c)||c.target_!=pools.nobody()) { return _error("Unexpected command in local LLM replay") }
+			if !legacy { run.inject(m,c) }
 		}
 		var at = 0
 		while m.g.tick<rep.end {

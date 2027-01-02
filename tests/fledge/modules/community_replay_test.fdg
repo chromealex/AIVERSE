@@ -1,11 +1,14 @@
 // CommunityLlmHost.cpp offline path. These tests use no provider or spool.
 use fs
 use game/ai_llm_bridge as bridge
+use game/command
 use game/community_replay as files
 use game/community_session as session
 use game/gather_lab
+use game/live_command as live
 use game/match_run as run
 use game/pairs
+use game/pools
 use game/replay
 use game_data as data
 use process
@@ -100,6 +103,46 @@ test "community replay refuses unrelated input and unsequenced or out of range c
 	rep.floats = !rep.floats
 	let mode = _play(file,rep)?
 	assert mode.code==2&&starts_with(mode.error,"Replay input refused: replay was recorded in the ")
+	fs.remove(root)?
+}
+
+test "community replay accepts only unmixed legacy replies and refuses actual LiveEdit" {
+	let root = fs.temp_dir()?
+	let file = root+"/legacy.rpl"
+	let rep = _record(file)?
+	let c = rep.commands[0]
+	let current = command.clone_command(c)
+	let message = "Unexpected command in local LLM replay"
+	c.type_ = live.EDIT
+	assert _play(file,rep)?.code==0
+	rep.last_sum = rep.last_sum^1
+	assert _play(file,rep)?.code==1
+	rep.last_sum = rep.last_sum^1
+	c.units[0] = pools.nobody()
+	assert _play(file,rep)?.error==message
+	c.units[0] = current.units[0]
+	c.target_ = pools.Entity {index:pools.NONE,gen:1}
+	assert _play(file,rep)?.error==message
+	c.target_ = pools.nobody()
+	c.flags = command.CMD_QUEUE
+	assert _play(file,rep)?.error==message
+	c.flags = 0
+	c.args_[1] = 4294967296
+	assert _play(file,rep)?.error==message
+	c.args_[1] = current.args_[1]
+	let remove_ = live.new_edit(live.REMOVE)
+	remove_.entity = c.units[0]
+	let edit = pairs.the(live.encode(remove_))
+	edit.tick = c.tick
+	edit.seq = c.seq
+	assert live.decode(edit)!=none
+	rep.commands = [edit]
+	assert _play(file,rep)?.error==message
+	current.seq = 2
+	rep.commands = [c,current]
+	assert _play(file,rep)?.error==message
+	rep.commands = [current,c]
+	assert _play(file,rep)?.error==message
 	fs.remove(root)?
 }
 

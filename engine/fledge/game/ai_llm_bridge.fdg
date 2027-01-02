@@ -223,10 +223,14 @@ fn reply(type_: int, actor: pools.Entity, id, stamp: u64, choice, tick: long) ->
 	c.args_ = [long(stamp&4294967295),long(stamp>>32),choice]
 	return c
 }
+fn reply_shape(c: command.Command) -> bool {
+	if c.player!=0||c.flags&~replay.HAS_ARGS!=0||len(c.units)!=1||c.units[0].index==pools.NONE||c.target_.index!=pools.NONE||c.point!=vec.new_v3()||c.param<=0||len(c.args_)!=3 { return false }
+	for n in c.args_ { if n<0||n>turns.NEVER { return false } }
+	return true
+}
 fn apply(r: Runtime, c: command.Command) -> bool {
 	let now = r.m.g.tick
-	if c.type_!=r.type_||c.player!=0||c.tick!=now||c.flags&~replay.HAS_ARGS!=0||len(c.units)!=1||c.target_.index!=pools.NONE||c.point!=vec.new_v3()||c.param<=0||len(c.args_)!=3 { return false }
-	for n in c.args_ { if n<0||n>turns.NEVER { return false } }
+	if c.type_!=r.type_||c.tick!=now||!reply_shape(c) { return false }
 	let actor = c.units[0]
 	if let s = state(r,actor) {
 		let q = s.request

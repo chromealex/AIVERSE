@@ -91,7 +91,7 @@ function(nemi_headless_sample_factory result directory)
         "examples/native/mechanics520:055e236dc9a97bd46692d94569b6226e97f7ab5dd40b82a47ac3bd6dbf1df1c9:2"
         "examples/native/universal_ai:818928b8c513657fb8edab4d36c1147474367807b5ebf602d164209efff0c0fd:7"
         "examples/native/universal_ai_director:81e09de17e9436890dbba3a99093b2de5868a0bb0174cea2a13c295657b85d68:3"
-        "examples/native/universal_ai_gather:c9b8763874d440d06c650ce7ba502af0ec97a909e7134c68f0ad6e39824ff618:13"
+        "examples/native/universal_ai_gather:ab7fb88d712c4d176ba8e69c519c66377726cd0a02c3b3bb180c8b4206b05fc8:13"
     )
     set(expected_count 2)
     set(world_processes_pin "41c3ad6c3f900e00166655eaba4a26e2197206296ca3e1df3bcc7372ac7d0795")
