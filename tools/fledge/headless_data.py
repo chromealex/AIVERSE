@@ -451,11 +451,15 @@ if __name__ == "__main__":
     parser.add_argument("--wizard-digest")
     parser.add_argument("--kit-catalog-digest")
     parser.add_argument("--wizard-float", action="store_true")
+    parser.add_argument("--require-income-twin", action="store_true")
     for flag in ("bound", "check", "installer", "ai", "view-only", "lab", "catalog", "interpreter"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     try:
         project = args.project
+        if args.require_income_twin and (not args.interpreter or not args.check or args.installer
+                                         or args.ai or args.sample is not None or args.external_sample):
+            raise ValueError("unexpected Income twin binding")
         if args.wizard_digest and not args.check:
             raise ValueError("unexpected wizard digest")
         if args.index_hash and (not args.index or hashlib.sha256(args.index.read_bytes()).hexdigest() != args.index_hash):
@@ -473,6 +477,11 @@ if __name__ == "__main__":
                        wizard=wizard, sample=args.sample, external_sample=args.external_sample,
                        interpreter=args.interpreter)
         if args.check:
+            # Removing both the registry and its declaration would otherwise
+            # pass as a valid data-only project after configuration.
+            if args.require_income_twin and len(set(names) & {
+                    "native/income.twin.fdg", "native/income/income.twin.fdg"}) != 1:
+                raise ValueError("missing verified Income twin")
             builtin = args.sample in BUILTIN_COPIES and not args.external_sample
             if builtin and args.installer:
                 raise ValueError("unexpected project override for a built-in installer")

@@ -575,6 +575,15 @@ function(nemi_headless_default result)
             set(detached ON)
         endif()
     endif()
+    # A script-only Income project uses the built-in registration. Its
+    # explicit directory still has to appear in the validated inventory.
+    set(explicit_income OFF)
+    if(NEMI_NATIVE_DIR AND NEMI_NATIVE_DIR STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND NEMI_FLEDGE_INTERPRETER AND NOT sample
+       AND NOT EXISTS "${_native_dir}/project_native.fdg" AND NOT EXISTS "${_native_dir}/project_ai.fdg"
+       AND (EXISTS "${_native_dir}/income.twin.fdg" OR EXISTS "${_native_dir}/income/income.twin.fdg"))
+        set(explicit_income ON)
+    endif()
     # A user project can supply its own Fledge installer if all its simulation
     # documents are self-contained. Track every map, not only the first.
     if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND Python3_EXECUTABLE
@@ -582,7 +591,7 @@ function(nemi_headless_default result)
        AND (detached OR _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
        AND (NOT NEMI_NATIVE_DIR OR sample MATCHES "^copy_" OR (NEMI_NATIVE_DIR STREQUAL _native_dir
             AND NOT EXISTS "${_native_dir}/CMakeLists.txt"
-            AND (EXISTS "${_native_dir}/project_native.fdg" OR EXISTS "${_native_dir}/project_ai.fdg")))
+            AND (explicit_income OR EXISTS "${_native_dir}/project_native.fdg" OR EXISTS "${_native_dir}/project_ai.fdg")))
        AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json")
         file(GLOB native_inputs CONFIGURE_DEPENDS "${_native_dir}" "${_native_dir}/*")
         if(NEMI_FLEDGE_INTERPRETER AND NOT sample AND NOT IS_SYMLINK "${_native_dir}")
@@ -675,6 +684,12 @@ function(nemi_headless_default result)
                 endif()
                 if(sample MATCHES "^copy_")
                     set(factory "${sample}")
+                endif()
+                if(explicit_income)
+                    if(NOT "native/income.twin.fdg" IN_LIST inputs AND NOT "native/income/income.twin.fdg" IN_LIST inputs)
+                        return()
+                    endif()
+                    list(APPEND binding --require-income-twin)
                 endif()
                 # Only a complete data check can authorize a local Fledge
                 # registry. Twin paths come from the validated inventory.
@@ -871,7 +886,9 @@ function(nemi_headless_kit result)
     set(_kit_candidate ON)
     nemi_headless_default(eligible factory)
     nemi_generic_skirmish(builtin "${factory}" "${installers}")
-    if(NOT eligible OR (pin AND installers AND NOT builtin AND NOT suffix) OR (NEMI_NATIVE_DIR AND NOT installers AND NOT factory))
+    get_property(checked_args DIRECTORY PROPERTY NEMI_HEADLESS_BOUND)
+    if(NOT eligible OR (pin AND installers AND NOT builtin AND NOT suffix)
+       OR (NEMI_NATIVE_DIR AND NOT installers AND NOT factory AND NOT "--require-income-twin" IN_LIST checked_args))
         return()
     endif()
     nemi_fledge_target_arch(arch)

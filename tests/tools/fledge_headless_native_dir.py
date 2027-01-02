@@ -1,7 +1,10 @@
 """Configure the actual native registry and AUTO selector in the same project."""
 import argparse
+import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from fledge_headless_data import fixture
@@ -44,7 +47,7 @@ file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/result.txt"
     CONTENT "${selected};$<TARGET_PROPERTY:nemi_headless,LINK_LIBRARIES>")
 """)
 
-    def configure(expected, *extra, directory=native, error="NEMI_NATIVE_DIR has no CMakeLists.txt"):
+    def configure(expected, *extra, directory=native, script=False, error="NEMI_NATIVE_DIR has no CMakeLists.txt"):
         result = subprocess.run([
             "cmake", "-S", src, "-B", build, f"-DENGINE_ROOT={REPO}", f"-DNEMI_CONTENT_DIR={game}",
             f"-DNEMI_FLEDGE_SOURCE:PATH={source}", f"-DNEMI_NATIVE_DIR:PATH={directory}",
@@ -58,6 +61,7 @@ file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/result.txt"
         selected, *links = (build / "result.txt").read_text().split(";")
         assert selected == expected, selected
         assert ("nemi_native_modules" in links) == (expected == "OFF"), links
+        assert ("nemi_script" in links) == script, links
         registry = build / "gen/NativeRegistry.cpp"
         if expected == "OFF":
             assert "create_local" in registry.read_text()
@@ -85,7 +89,9 @@ file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/result.txt"
     installer = native / "project_native.fdg"
     pulse = REPO / "tests/fledge/pulse"
     installer.write_bytes((pulse / "native/project_native.fdg").read_bytes())
-    (game / "my rules.json").write_bytes((pulse / "rules.json").read_bytes())
+    rules = game / "my rules.json"
+    config = json.loads(rules.read_bytes())
+    rules.write_bytes((pulse / "rules.json").read_bytes())
     configure("ON", "-DNEMI_NUMERIC_MODE=float")
     subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_data_check"],
                    check=True, capture_output=True, timeout=300)
@@ -100,6 +106,54 @@ file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/result.txt"
     (native / "local.cpp").rename(base / "local.cpp")
     (native / "CMakeLists.txt").rename(base / "local.cmake")
     configure("ON")
+
+    # The explicit directory has no CMake registry and no installer. Only
+    # a validated Income script may satisfy the deferred native registration.
+    runtime = source / "target/release/libfledge.a"
+    if (sys.platform not in ("darwin", "linux") or not runtime.is_file()
+            or not (source / "include/fledge.h").is_file()):
+        return
+    arch = []
+    if sys.platform == "darwin":
+        slices = subprocess.check_output(["lipo", "-archs", runtime], text=True, timeout=10).split()
+        arch = [f"-DCMAKE_OSX_ARCHITECTURES={slices[0]}"]
+    installer.rename(base / installer.name)
+    config["nativeModules"] = [{"id": "income"}]
+    config["resources"] = {"gold": {"kind": "stock", "start": 0}}
+    rules.write_text(json.dumps(config))
+    raw = (REPO / "examples/native/income/income.twin.fdg").read_bytes()
+    twin = native / "income.twin.fdg"
+    twin.write_bytes(raw)
+
+    def guard(ok):
+        result = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_data_check"],
+                                capture_output=True, timeout=300)
+        assert (result.returncode == 0) == ok, result.stderr
+        if not ok:
+            assert b"Project inputs changed" in result.stderr, result.stderr
+
+    configure("ON", *arch, script=True)
+    guard(True)
+    stamp = twin.stat()
+    twin.write_bytes(raw[:-1] + b"\0")
+    os.utime(twin, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    guard(False)
+    configure("reject")
+    twin.write_bytes(raw)
+    configure("reject", "-DNEMI_FLEDGE_INTERPRETER=OFF")
+    configure("reject", "-UNEMI_FLEDGE_INTERPRETER", "-DTEST_OTHER_FACTORY=ON",
+              error="conflicts with C++ modules")
+    configure("reject", "-DNEMI_FLEDGE_HEADLESS=OFF")
+    nested = native / "income"
+    nested.mkdir()
+    (nested / twin.name).write_bytes(raw)
+    configure("reject")
+    twin.rename(base / twin.name)
+    configure("ON", "-DNEMI_NUMERIC_MODE=float", script=True)
+    guard(True)
+    config["nativeModules"].append({"id": "income"})
+    rules.write_text(json.dumps(config))
+    configure("reject")
 
 
 if __name__ == "__main__":

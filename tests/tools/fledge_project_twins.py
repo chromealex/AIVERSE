@@ -13,7 +13,7 @@ FIXTURE = ROOT / "tests/tools/fledge_headless_targets"
 PULSE = ROOT / "tests/fledge/pulse"
 
 
-def exercise(base, source, kit, runtime):
+def exercise(base, source, kit, runtime, income_kit=None):
     project = base / "External game"
     native = project / "native"
     installer = native / "project_native.fdg"
@@ -60,25 +60,30 @@ def exercise(base, source, kit, runtime):
     if sys.platform == "darwin":
         slices = invoke(["lipo", "-archs", source / "target/release/libfledge.a"]).decode().split()
 
-    def automatic(*, offline=False, plain=False, expected=True, cpu=None):
+    def automatic(*, offline=None, plain=False, expected=True, cpu=None,
+                  native_dir="", mode="deterministic"):
         # Never pass the interpreter option. Reuse this cache across games.
         build = base / ("auto-kit" if offline else "auto")
         game = base / "plain" if plain else project
+        manifest = json.loads((offline / "manifest.json").read_bytes()) if offline else {}
         arch = []
         if slices:
-            target = json.loads((kit / "manifest.json").read_bytes())["arch"] if offline else slices[0]
+            target = manifest["arch"] if offline else slices[0]
             arch = [f"-DCMAKE_OSX_ARCHITECTURES={cpu or target}"]
         invoke(["cmake", "-S", FIXTURE, "-B", build, *arch, "-DNEMI_FLEDGE_HEADLESS=AUTO",
                 "-DEXPECT=" + ("ON" if expected else "OFF"), "-DEXPECT_SCRIPT=" + ("OFF" if plain else "ON"),
                 f"-DNEMI_CONTENT_DIR:PATH={game}", f"-DNEMI_FLEDGE_SOURCE:PATH={'' if offline else source}",
-                f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit if offline else ''}",
+                f"-DNEMI_NATIVE_DIR:PATH={native_dir}",
+                f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={offline or ''}",
                 f"-DNEMI_FLEDGE_INTERPRETER_RUNTIME:PATH={runtime if offline else ''}",
-                "-DNEMI_NUMERIC_MODE=" + (json.loads((kit / "manifest.json").read_bytes())["mode"]
-                                         if offline else "deterministic")])
+                "-DNEMI_NUMERIC_MODE=" + (manifest["mode"] if offline else mode)])
         return build
 
-    def guard(build, ok=True):
-        output = invoke(["cmake", "--build", build, "--target", "nemi_headless_data_check"], ok)
+    def guard(build, ok=True, *, require_income=False):
+        extra = ["--verbose"] if require_income else []
+        output = invoke(["cmake", "--build", build, "--target", "nemi_headless_data_check", *extra], ok)
+        if require_income:
+            assert b"--require-income-twin" in output and b"--check" in output, output[-400:]
         if not ok:
             assert b"Project inputs changed" in output, output[-400:]
 
@@ -186,7 +191,7 @@ def exercise(base, source, kit, runtime):
 
     if kit:
         mode = json.loads((kit / "manifest.json").read_bytes())["mode"]
-        guard(automatic(offline=True))
+        guard(automatic(offline=kit))
         select(False, offline=True, mode=mode, enabled=False)
         build = select(True, offline=True, mode=mode)
         guard(build)
@@ -201,6 +206,9 @@ def exercise(base, source, kit, runtime):
         select(False, offline=True, mode=mode)
         replace(installer, saved)
         select(True, offline=True, mode=mode)
+    if income_kit:
+        # A generic interpreter kit must not silently omit the Pulse installer.
+        automatic(offline=income_kit, native_dir=native, expected=False)
 
     raw = income.read_bytes()
     for bad in (b"", b"static", b"\xff", b"source\0tail", b"x" * 262145):
@@ -244,8 +252,44 @@ def exercise(base, source, kit, runtime):
     guard(select(True))
 
     # The built-in Income registration requires no project installer. Pulse does.
+    def local_income(path):
+        relative = path.relative_to(project).as_posix()
+        assert relative in verify_inputs()
+        verify_inputs("--check", "--require-income-twin")
+        verify_inputs("--require-income-twin", ok=False)
+        for mode in ("deterministic", "float"):
+            build = automatic(native_dir=native, mode=mode)
+            guard(build, require_income=True)
+            select(False, explicit=True, enabled=False, mode=mode)
+            guard(select(True, explicit=True, mode=mode))
+        if kit:
+            automatic(offline=kit, native_dir=native, expected=False)
+        if income_kit:
+            build = automatic(offline=income_kit, native_dir=native)
+            guard(build, require_income=True)
+            invoke(["cmake", "--build", build, "--target", "nemi_headless_kit_check"])
+        original_script = path.read_bytes()
+        replace(path, original_script[:-1] + b"\0")
+        guard(build, False)
+        automatic(native_dir=native, expected=False)
+        replace(path, original_script)
+        guard(automatic(native_dir=native))
+
+        # Losing both the directory and its declaration is a valid plain game,
+        # but cannot satisfy an already configured explicit interpreter binding.
+        saved = native.rename(base / "saved-native")
+        rules.write_text(json.dumps(ordinary), encoding="utf-8")
+        verify_inputs("--check")
+        verify_inputs("--check", "--require-income-twin", ok=False)
+        automatic(native_dir=native, expected=False)
+        automatic(native_dir=saved, expected=False)
+        saved.rename(native)
+        rules.write_text(json.dumps(config), encoding="utf-8")
+        guard(automatic(native_dir=native))
+
     installer.rename(base / installer.name)
     select(False)
+    automatic(native_dir=native, expected=False)
     pulse.rename(base / pulse.name)
     select(False)
     config["nativeModules"] = [{"id": "income"}]
@@ -255,11 +299,16 @@ def exercise(base, source, kit, runtime):
     guard(automatic())
     verify_inputs("--check")
     verify_inputs("--check", "--installer", ok=False)
+    local_income(income)
+    shutil.copyfile(income, native / income.name)
+    automatic(native_dir=native, expected=False)
+    (native / income.name).rename(base / "duplicate")
     income.rename(native / income.name)
     select(False)  # Empty nested directory left next to the flat script.
     income.parent.rename(base / "empty")
     guard(select(True))
     guard(automatic())
+    local_income(native / income.name)
     (native / income.name).rename(base / income.name)
     select(False)
 
@@ -267,12 +316,18 @@ def exercise(base, source, kit, runtime):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("--kit", type=Path)
+    parser.add_argument("--kit", type=Path, help="Pulse interpreter kit, or a single generic interpreter kit")
+    parser.add_argument("--income-kit", type=Path, help="generic interpreter kit without a project installer")
     parser.add_argument("--runtime", type=Path)
     args = parser.parse_args()
-    if bool(args.kit) != bool(args.runtime):
-        parser.error("--kit and --runtime must be supplied together")
+    if bool(args.kit or args.income_kit) != bool(args.runtime):
+        parser.error("supply --runtime with one or both interpreter kits")
+    if args.kit and "project" not in json.loads((args.kit / "manifest.json").read_bytes()):
+        if args.income_kit:
+            parser.error("--kit must be bound to Pulse when also supplying --income-kit")
+        args.income_kit, args.kit = args.kit, None
     with tempfile.TemporaryDirectory() as work:
         exercise(Path(work).resolve(), args.source.resolve(strict=True),
-                 args.kit and args.kit.resolve(strict=True), args.runtime and args.runtime.resolve(strict=True))
+                 args.kit and args.kit.resolve(strict=True), args.runtime and args.runtime.resolve(strict=True),
+                 args.income_kit and args.income_kit.resolve(strict=True))
     print("Interpreter project AUTO, module layouts, installer selection and rebuild guards passed.")
