@@ -4,6 +4,7 @@
   "owner": "engine",
   "changed_paths": [
     "tests/tools/fledge_compiled_extension.py",
+    "tests/tools/fledge_compiled_selection.py",
     "docs/agent-handoffs/fledge-apps-compiled-extension.md",
     "engine/fledge/game/gather_lab.fdg",
     "engine/fledge/game/community_replay.fdg",
