@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Retire the test-only generator symmetry bridge after checking layout selection, folded cell and corner coordinates against the native fixture. Keep the public generator, noise and GPU twins intact. See [checks](../agent-handoffs/fledge-world-generator-symmetry.md).
+
 Restore matching ECS rows in place and decode scalar lists in one allocation. Compare against native takeRows and the existing Fledge snapshot path. See [checks](../agent-handoffs/fledge-world-crossing-restore.md).
 
 Verify road rasterization and vehicle lanes against native rules and retire the unused map clearance entry point after comparing both map topologies. See [checks](../agent-handoffs/fledge-world-road-clearance.md).
