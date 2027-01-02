@@ -8,7 +8,8 @@ import tempfile
 from fledge_headless_float_catalog import catalog, RESTORES
 
 
-def check(program, templates):
+def check(program, templates, interpreter=False):
+    from fledge_headless_openings import catalog_project
     failures = []
     expected = [f"Restore OK ({mode}): 3 per-tick checks, from tick 0" for mode in RESTORES]
     names = catalog()
@@ -16,7 +17,7 @@ def check(program, templates):
         raise ValueError("incomplete installed template catalog")
     with tempfile.TemporaryDirectory(dir=program.parent) as work:
         for name in names:
-            args = [program, "--project", templates / name, "--seed", "7", "--quiet",
+            args = [program, "--project", catalog_project(templates / name, work, interpreter), "--seed", "7", "--quiet",
                     "--max-seconds", "1", "--cow-snapshots", "--verify-restore-at", "0",
                     "--verify-restore-ticks", "3"]
             try:
@@ -36,5 +37,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path)
     parser.add_argument("templates", type=Path)
+    parser.add_argument("--interpreter", action="store_true")
     args = parser.parse_args()
-    check(args.program.resolve(strict=True), args.templates.resolve(strict=True))
+    check(args.program.resolve(strict=True), args.templates.resolve(strict=True), args.interpreter)

@@ -374,6 +374,8 @@ def main():
                 or library.is_symlink() or not library.is_file()):
             parser.error("--compiled-project requires the host library for a compiled headless installer")
     if args.interpreter:
+        if args.rules or args.rules_project or args.rules_map:
+            parser.error("migrate legacy script bindings to fledgeRules before using --interpreter")
         library = "libnemi_script.dylib" if sys.platform == "darwin" else "libnemi_script.so"
         if (args.app != "headless" or sys.platform not in ("darwin", "linux")
                 or args.interpreter.name != library or not args.interpreter.is_file()):

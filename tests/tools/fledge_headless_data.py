@@ -54,9 +54,9 @@ def view_inputs(base, repo):
     manifest.write_text(json.dumps({"module": "game", "rules": "rules.json",
                                     "maps": [{"file": "maps/a.json"}, {"file": "maps/b.json"}]}))
 
-    def rejected():
+    def rejected(**options):
         try:
-            headless_data.inputs(demo, view_only=True)
+            headless_data.inputs(demo, view_only=True, **options)
         except ValueError:
             return
         raise AssertionError("accepted an unapproved demo or extension")
@@ -78,7 +78,16 @@ def view_inputs(base, repo):
         raise AssertionError("second map view missing from dependencies")
     (demo / extra).write_text('require("logic")')
     rejected()
+    # A Fledge view may mention Lua syntax without requesting another file.
+    (demo / extra).write_text('// require("missing")')
+    assert extra in headless_data.inputs(demo, view_only=True, interpreter=True)
     (demo / extra).write_text("// restored")
+    clean = rules.read_bytes()
+    for doc in ('{"scripts":["other.lua"],"scripts":[]}', '{"scripts":false}',
+                '{"viewScripts":null}', '{"viewScripts":[],"viewScripts":["scripts/view/speech.fdg"]}'):
+        rules.write_text(doc)
+        rejected(interpreter=True)
+    rules.write_bytes(clean)
     unlisted = demo / "maps/hidden.json"
     unlisted.write_text('{"scripts":["scripts/logic.lua"]}')
     rejected()
@@ -95,6 +104,7 @@ def view_inputs(base, repo):
     expected = {"scripts/view/ui/screen.lua", "scripts/view/ui/helper.lua"}
     if not expected.issubset(headless_data.inputs(demo, view_only=True)):
         raise AssertionError("missing nested view input")
+    rejected(interpreter=True)
     for required in ("view.ui.missing", "scripts/view/../logic.lua", "outside"):
         helper.write_text(f'return require("{required}")')
         rejected()

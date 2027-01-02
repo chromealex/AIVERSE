@@ -24,11 +24,28 @@ def catalog():
     return result
 
 
-def check(program, templates):
+def catalog_project(source, work, interpreter):
+    if not interpreter or source.name not in {"boss_arena", "extraction", "perk_arena", "scripted"}:
+        return source
+    if not any((source / "scripts").rglob("*.lua")):
+        return source
+    import sys
+    sys.path.insert(0, str(CHECKS.parents[1]))
+    try:
+        from tools.fledge.migrate_rules import migrate
+    finally:
+        sys.path.pop(0)
+    target = Path(work) / source.name
+    migrate(source, target)
+    return target
+
+
+def check(program, templates, interpreter=False):
     failures = []
     with tempfile.TemporaryDirectory(dir=program.parent) as work:
         for name, digest in catalog().items():
             project = (CHECKS / "games" if name in LOCAL else templates) / name
+            project = catalog_project(project, work, interpreter)
             log = Path(work) / (name + ".log")
             args = [program, "--project", project, "--seed", "1", "--quiet",
                     "--max-seconds", "1", "--checksum-log", log.name]
@@ -53,5 +70,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path)
     parser.add_argument("templates", type=Path)
+    parser.add_argument("--interpreter", action="store_true")
     args = parser.parse_args()
-    check(args.program.resolve(strict=True), args.templates.resolve(strict=True))
+    check(args.program.resolve(strict=True), args.templates.resolve(strict=True), args.interpreter)

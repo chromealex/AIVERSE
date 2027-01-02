@@ -236,6 +236,9 @@ fn _dynamic(initial:[str],sources:data.Node,host:str) -> Binding! {
 }
 
 fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! {
+	if feature("interpreter") {
+		if sources.kind!=data.NOTHING { battle_project.check_embedded(sources)? }
+	}
 	wizard.check_order(names)?
 	let n = _prefix(names,binding)
 	let initial = names[..n]
@@ -245,9 +248,11 @@ fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! 
 		if binding!=none { fail(host+": cannot combine fledgeRules with a compiled binding") }
 		base = Binding {alternatives:[],names:initial,hashes:{},register:s=>direct_rules.install(group,s)}
 	} else if n>0 {
-		base = select_binding(initial,binding)
-		if let b=base { _verify(b,initial[..],sources)? }
-		else { base=_dynamic(initial,sources,host)? }
+		if feature("interpreter") { fail(wizard.NO_LUA) } else {
+			base = select_binding(initial,binding)
+			if let b=base { _verify(b,initial[..],sources)? }
+			else { base=_dynamic(initial,sources,host)? }
+		}
 	}
 	let layers:[wizard.Layer] = []
 	for i in n..len(names) { push(layers,wizard.read(names[i],sources)?) }
@@ -273,13 +278,23 @@ fn load_for(rules,map_:data.Node,read:fn(str)->str!,binding:Binding?,offline_gam
 	let n = _prefix(scripts,binding)
 	if n>0&&direct_rules.tagged(scripts[0]) {
 		if binding!=none { fail("headless: cannot combine fledgeRules with a compiled binding") }
-	} else if n>0&&select_binding(scripts[..n],binding)==none&&(binding!=none||!project_hooks.candidate(scripts[..n])) { fail("headless: the project needs compiled rule scripts") }
+	} else if n>0 {
+		if feature("interpreter") { fail(wizard.NO_LUA) } else {
+			if select_binding(scripts[..n],binding)==none&&(binding!=none||!project_hooks.candidate(scripts[..n])) {
+				fail("headless: the project needs compiled rule scripts")
+			}
+		}
+	}
 	if let _ = battle_project.embed_entries(rules,map_,scripts,read) {} else why { fail("scripts: "+why) }
 	if offline_game&&n>0&&direct_rules.tagged(scripts[0]) { _check_sources(rules)? }
 	return _bound(rules,scripts,binding)
 }
 
 fn offline_entries(rules,map_:data.Node,offline_game:bool) -> [str]! {
+	if feature("interpreter") {
+		battle_project.check_declarations(rules,true)?
+		battle_project.check_declarations(map_,true)?
+	}
 	let names = battle_project.entries_for(rules,map_,offline_game)?
 	if offline_game&&direct_rules.requested(rules,map_) { _check_sources(rules)? }
 	return names
@@ -290,6 +305,7 @@ fn bind(rules, map_: data.Node, binding: Binding?) -> Selection! {
 }
 
 fn _bound(rules:data.Node,scripts:[str],binding:Binding?) -> Selection! {
+	if feature("interpreter") { battle_project.check_declarations(rules,false)? }
 	if len(scripts)==0 { return Selection {script:none} }
 	let f = factory(scripts,binding,data.member(rules,"$scriptSources"),"headless")?
 	return Selection {script:make(f)}
