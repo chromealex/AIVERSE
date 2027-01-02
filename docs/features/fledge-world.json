@@ -3,6 +3,7 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-territory-checkpoints.md",
     "engine/fledge/game/computer_player_tactics.fdg",
     "tests/fledge/modules/planet_footprint_test.fdg",
     "engine/fledge/game/planet_sight.fdg",
