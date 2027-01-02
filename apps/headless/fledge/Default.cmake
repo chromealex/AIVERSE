@@ -482,6 +482,7 @@ function(nemi_headless_default result)
     endforeach()
     set(supported OFF)
     set(sample OFF)
+    set(verified_registry OFF)
     if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/voxel-sandbox/native")
         # The built-in host is an engine subdirectory, not a project installer.
         if(NEMI_GAME_WITH_VOXEL_SYSTEMS AND NEMI_NATIVE_DIR STREQUAL _native_dir
@@ -676,6 +677,18 @@ function(nemi_headless_default result)
                 if(sample MATCHES "^copy_")
                     set(factory "${sample}")
                 endif()
+                # Only a complete data check can authorize a local Fledge
+                # registry. Twin paths come from the validated inventory.
+                if(NEMI_NATIVE_HOT_RELOAD AND NOT sample AND NOT detached
+                   AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+                   AND (NOT NEMI_NATIVE_DIR OR NEMI_NATIVE_DIR STREQUAL _native_dir)
+                   AND NOT (name IN_LIST templates AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
+                   AND IS_DIRECTORY "${_native_dir}" AND NOT IS_SYMLINK "${NEMI_CONTENT_DIR}"
+                   AND NOT EXISTS "${_native_dir}/CMakeLists.txt" AND NOT IS_SYMLINK "${_native_dir}/CMakeLists.txt"
+                   AND (EXISTS "${_native_dir}/project_native.fdg" OR EXISTS "${_native_dir}/project_ai.fdg"
+                        OR (NEMI_FLEDGE_INTERPRETER AND inputs MATCHES "(^|;)native/[^;]+[.]twin[.]fdg(;|$)")))
+                    set(verified_registry ON)
+                endif()
                 set_property(DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT TRUE)
                 set_property(DIRECTORY PROPERTY NEMI_HEADLESS_BOUND "${binding}")
                 if(_kit_candidate AND _kit_catalog_digest)
@@ -695,10 +708,13 @@ function(nemi_headless_default result)
        AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$" AND arch_supported
        AND supported)
         if(NEMI_NATIVE_HOT_RELOAD AND NOT factory)
-            if(NEMI_NATIVE_DIR OR native_reload_inputs OR EXISTS "${_native_dir}")
+            if(verified_registry)
+                set_property(DIRECTORY PROPERTY NEMI_HEADLESS_CHECK_NO_FACTORY REGISTRY)
+            elseif(NEMI_NATIVE_DIR OR native_reload_inputs OR EXISTS "${_native_dir}")
                 return()
+            else()
+                set_property(DIRECTORY PROPERTY NEMI_HEADLESS_CHECK_NO_FACTORY TRUE)
             endif()
-            set_property(DIRECTORY PROPERTY NEMI_HEADLESS_CHECK_NO_FACTORY TRUE)
         endif()
         if(ARGC GREATER 1)
             set(${ARGV1} "${factory}" PARENT_SCOPE)

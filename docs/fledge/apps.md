@@ -985,6 +985,13 @@ The state word starts at zero and is saved under the module ID. The first two pa
 supply `second` and `third` in declaration order. Missing slots are zero. Fixed values
 use Q16, flags use 0 or 1, and types and resources use rules indices. Additional parameters
 are validated and stored. Existing config in rules.json is preserved during regeneration.
+When the desktop client enables `NEMI_NATIVE_HOT_RELOAD`, AUTO can still
+select standalone headless for a local project with validated Fledge modules.
+The client keeps its native loader. The build rechecks the project and rejects
+new C++ registries under the project or the exported engine. Reconfigure after
+adding native sources. An explicit `NEMI_NATIVE_DIR` without CMakeLists.txt
+must point at the local directory with a project installer or AI policy.
+
 To add another independent counter, repeat the command with a different ID.
 The second invocation moves both compiled installers to
 `fledge/nemi_install_<id>_module.fdg` and makes `native/project_native.fdg`

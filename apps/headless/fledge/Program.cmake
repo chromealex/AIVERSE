@@ -153,6 +153,11 @@ get_property(_guard_reload DIRECTORY PROPERTY NEMI_HEADLESS_CHECK_NO_FACTORY)
 if(_guard_reload)
     # A glob change can share the timestamp of the last configuration.
     get_filename_component(_reload_dir "${_native_dir}" ABSOLUTE)
+    if(_guard_reload STREQUAL "REGISTRY")
+        # A Fledge-only directory must exist. The data check below verifies
+        # its contents, while this guard rejects either C++ registry path.
+        string(APPEND _reload_dir "/CMakeLists.txt")
+    endif()
     add_custom_target(nemi_headless_reload_check
         COMMAND "${CMAKE_COMMAND}" "-DCHECK_NO_PROJECT_NATIVE=${_reload_dir}"
             "-DCHECK_EXPORTED_FACTORY=${PROJECT_SOURCE_DIR}/native/CMakeLists.txt"

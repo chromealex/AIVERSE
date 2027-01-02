@@ -82,6 +82,53 @@ def exercise(base, source, kit, runtime):
         if not ok:
             assert b"Project inputs changed" in output, output[-400:]
 
+    def hot_loader(mode, explicit):
+        # Reconfigure one cache. The desktop client may hot-load C++ modules,
+        # but the headless target must use only the verified project installer.
+        build = base / "hot-loader"
+        arch = [f"-DCMAKE_OSX_ARCHITECTURES={slices[0]}"] if slices else []
+
+        def configure(expected=True, *, loader=True, sources="", frameworks=""):
+            invoke(["cmake", "-S", FIXTURE, "-B", build, *arch,
+                    "-DNEMI_FLEDGE_HEADLESS=AUTO", "-DNEMI_NATIVE_HOT_RELOAD=ON",
+                    "-DEXPECT_SCRIPT=ON", "-DEXPECT=" + ("ON" if expected else "OFF"),
+                    "-DTEST_CLIENT_LOADER=" + ("ON" if loader else "OFF"),
+                    f"-DNEMI_PLUGIN_SOURCES:STRING={sources}", f"-DNEMI_PLUGIN_FRAMEWORKS:STRING={frameworks}",
+                    f"-DNEMI_NUMERIC_MODE={mode}", f"-DNEMI_FLEDGE_SOURCE:PATH={source}",
+                    f"-DNEMI_CONTENT_DIR:PATH={project}", f"-DNEMI_NATIVE_DIR:PATH={native if explicit else ''}"])
+
+        reload_check = ["cmake", "--build", build, "--target", "nemi_headless_reload_check"]
+        configure()
+        invoke(reload_check)
+        guard(build)
+        raw = income.read_bytes()
+        replace(income, raw[:-1] + b"\0")
+        guard(build, False)
+        replace(income, raw)
+        guard(build)
+
+        registry = native / "CMakeLists.txt"
+        registry.write_text("# Unverified project factory\n", encoding="utf-8")
+        # Check the precise guard before the generator can refresh its globs.
+        output = invoke(["cmake", f"-DCHECK_NO_PROJECT_NATIVE={registry}",
+                         f"-DCHECK_EXPORTED_FACTORY={ROOT / 'native/CMakeLists.txt'}",
+                         "-P", ROOT / "apps/headless/fledge/Default.cmake"], False)
+        assert b"Native inputs appeared" in output, output[-400:]
+        # The fixture still expects ON. A normal rebuild must either trip the
+        # guard or re-run selection and see the newly required native runner.
+        output = invoke(reload_check, False)
+        assert b"Native inputs appeared" in output or b"Headless selection OFF" in output, output[-400:]
+        configure(False)
+        registry.rename(base / f"registry-{mode}-{explicit}")
+        configure()
+        invoke(reload_check)
+        configure(False, loader=False)
+        configure(False, sources="extension.cpp")
+        configure(False, frameworks="Foundation")
+        configure()
+        guard(build)
+        invoke(reload_check)
+
     def replace(path, raw):
         stamp = path.stat()
         path.write_bytes(raw)
@@ -118,6 +165,8 @@ def exercise(base, source, kit, runtime):
         guard(automatic())
     original = rules.read_bytes()
     for mode in ("deterministic", "float"):
+        for explicit in (False, True):
+            hot_loader(mode, explicit)
         select(False, enabled=False, mode=mode)
         build = select(True, explicit=mode == "float", mode=mode)
         guard(build)
