@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Admit verified interpreter-only Income projects with an explicit local native directory in headless AUTO, including offline kits. Recheck the script inventory at build time. See [checks](../agent-handoffs/fledge-apps-explicit-income-twin.md).
+
 Move headless prefab validation into Fledge. Check native catalog fingerprints, static domain preflight, read-only inspector snapshots and rollback of references in registered ECS pools. See [checks](../agent-handoffs/fledge-apps-prefab-configs.md).
 
 Enable the local Fledge interpreter automatically for verified Income registries with the shipped twin. Enforce the factory pin and project inventory on reconfiguration and rebuild and retain explicit overrides. See [checks](../agent-handoffs/fledge-apps-income-auto-vm.md).

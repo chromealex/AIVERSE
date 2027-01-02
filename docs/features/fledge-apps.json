@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-explicit-income-twin.md",
     "engine/fledge/ecs_world.fdg",
     "engine/fledge/config_inspectors.fdg",
     "tests/fledge/modules/prefab_catalog_test.fdg",
