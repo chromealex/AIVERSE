@@ -131,18 +131,25 @@ set(_dist_arches "${_headless_arch}")
 if(_headless_arch STREQUAL "universal")
     set(_dist_arches arm64 x86_64)
 endif()
-if(_distribution_kind STREQUAL "generic")
+if(_distribution_kind STREQUAL "generic" AND NOT CMAKE_CROSSCOMPILING)
     # Advertise only the slices produced by this configuration. No local
     # compiler paths or stale directories from previous builds are needed.
     set(NEMI_HEADLESS_DISTRIBUTION_ARCHES "${_dist_arches}" CACHE INTERNAL "SDK source kit targets")
 endif()
-foreach(_dist_app IN ITEMS headless planet bw)
+set(_dist_apps headless planet bw)
+set(_dist_target "")
+if(_nemi_mingw_checkout)
+    # A cross kit is usable directly, but is not a native SDK producer.
+    set(_dist_apps headless)
+    set(_dist_target win32)
+endif()
+foreach(_dist_app IN LISTS _dist_apps)
     set(_dist_commands)
     foreach(cpu IN LISTS _dist_arches)
         list(APPEND _dist_commands
             COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
                 "${CMAKE_COMMAND}" "-DKIND=${_distribution_kind}" "-DPYTHON=${Python3_EXECUTABLE}"
-                "-DAPP=${_dist_app}" "-DARCH=${cpu}" "-DMODE=${NEMI_NUMERIC_MODE}"
+                "-DAPP=${_dist_app}" "-DTARGET_PLATFORM=${_dist_target}" "-DARCH=${cpu}" "-DMODE=${NEMI_NUMERIC_MODE}"
                 "-DDESTINATION=${CMAKE_BINARY_DIR}/headless-distribution"
                 -P "${CMAKE_CURRENT_LIST_DIR}/Distribution.cmake")
     endforeach()
@@ -188,11 +195,16 @@ endif()
 if(NEMI_BUILD_TESTS AND CMAKE_CROSSCOMPILING)
     # Pass the full emulator command to the replay check. The other tests
     # run entirely on the build host.
-    add_test(NAME fledge_headless_kit_verify COMMAND ${_nemi_kit_verify})
+    if(_nemi_headless_kit)
+        add_test(NAME fledge_headless_kit_verify COMMAND ${_nemi_kit_verify})
+        set(_mingw_input --kit "${_nemi_headless_kit}")
+    else()
+        set(_mingw_input --source "${NEMI_FLEDGE_SOURCE}")
+    endif()
     if(EXISTS "${NEMI_TEMPLATES_DIR}/skirmish/game.json")
         add_test(NAME fledge_headless_mingw COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_mingw.py"
-            --kit "${_nemi_headless_kit}" --templates "${NEMI_TEMPLATES_DIR}")
+            ${_mingw_input} --templates "${NEMI_TEMPLATES_DIR}")
     endif()
     if(CMAKE_CROSSCOMPILING_EMULATOR AND EXISTS "${PROJECT_SOURCE_DIR}/examples/projectiles/game.json")
         add_test(NAME fledge_headless_mingw_projectiles COMMAND "${Python3_EXECUTABLE}" -B

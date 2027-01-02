@@ -82,6 +82,86 @@ def exercise(base, source, templates):
     guard(True)
 
 
+def checkout_graph(base, source, templates):
+    """Configure the production C-only entry without generating or compiling the runner."""
+    assert (templates / "skirmish/game.json").is_file(), "expected installed Skirmish template"
+    compiler = source / "target/release/fledge"
+    assert compiler.is_file(), "expected the pinned host checkout"
+    build = base / "checkout-build"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("FLEDGE", "NEMI_"))}
+    env["CXX"] = str(base / "missing-cxx")
+    missing = base / "missing"
+    # Never substitute an ambient compiler for an explicit cross-build input.
+    env["NEMI_FLEDGE_SOURCE"] = str(missing)
+    env["FLEDGE"] = str(missing / "fledge")
+
+    def configure(label, *, checkout=source, mode="deterministic", headless="AUTO", interpreter="OFF",
+                  project=templates / "skirmish", native="", kit="", ambient=False):
+        opts = ["cmake", "-S", ROOT, "-B", build, "-G", "Unix Makefiles",
+                f"-DCMAKE_TOOLCHAIN_FILE:FILEPATH={TOOLCHAIN}", "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DNEMI_HEADLESS_ONLY=ON", "-DNEMI_PORTABLE_PATHS=ON",
+                "-DNEMI_FETCH_TEMPLATES=OFF", f"-DNEMI_TEMPLATES_DIR:PATH={templates}",
+                "-DNEMI_BUILD_TESTS=OFF", f"-DNEMI_FLEDGE_HEADLESS={headless}", f"-DNEMI_NUMERIC_MODE={mode}",
+                f"-DNEMI_FLEDGE_INTERPRETER={interpreter}", f"-DNEMI_FLEDGE_SOURCE:PATH={checkout}",
+                f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}", f"-DNEMI_CONTENT_DIR:PATH={project}",
+                f"-DNEMI_NATIVE_DIR:PATH={native}"]
+        settings = dict(env, NEMI_FLEDGE_SOURCE=str(source), FLEDGE=str(compiler)) if ambient else env
+        result = subprocess.run(opts, cwd=ROOT, env=settings, text=True, capture_output=True, timeout=180)
+        if label:
+            assert result.returncode and "NEMI_HEADLESS_ONLY" in result.stderr, f"unexpected selection for {label}"
+            return
+        assert result.returncode == 0, "root MinGW checkout AUTO configure failed"
+        assert "CMAKE_CXX_COMPILER:" not in (build / "CMakeCache.txt").read_text()
+        program = build / "headless-fledge/deterministic/x86_64/program.c"
+        commands = json.loads((build / "compile_commands.json").read_bytes())
+        expected = {program, ROOT / "engine/fledge/gpu.c", *(source / "std/lib" / codec for codec in CODECS)}
+        assert len(commands) == len(expected) and {Path(c["file"]) for c in commands} == expected
+        assert all("x86_64-w64-mingw32-gcc" in c["command"] for c in commands)
+        assert all(f"-ffile-prefix-map={source}/=fledge/" in c["command"] for c in commands)
+        graph = (build / "CMakeFiles/nemi_headless.dir/build.make").read_text()
+        lines = [line for line in graph.splitlines() if "build_battle.py" in line and "--emit-c-only" in line]
+        assert len(lines) == 1, "expected one compiler invocation for the Windows target"
+        line = lines[0]
+        for flag in ("--app headless", "--release", "--numeric-mode deterministic", "--target-os windows",
+                     "--target-arch x86_64", "program.pending.c"):
+            assert flag in line, f"missing {flag} in Windows generator"
+        assert f"FLEDGE={compiler}" in line and "fledge.exe" not in line
+        assert "--interpreter" not in line and "--native " not in line and "--ai " not in line
+        assert not program.exists(), "configuration unexpectedly compiled headless"
+        dist = (build / "CMakeFiles/nemi_headless_distribution.dir/build.make").read_text()
+        assert "-DTARGET_PLATFORM=win32" in dist
+        assert "NEMI_HEADLESS_DISTRIBUTION_ARCHES:" not in (build / "CMakeCache.txt").read_text()
+
+    configure(None)
+    configure("missing checkout", checkout=missing, ambient=True)
+    configure("environment only", checkout="", ambient=True)
+    configure("wrong checkout root", checkout=compiler.parent)
+    partial = base / "partial"
+    release = partial / "target/release"
+    release.mkdir(parents=True)
+    (partial / "vendor").symlink_to(source / "vendor", target_is_directory=True)
+    (partial / "std/lib").mkdir(parents=True)
+    for name in CODECS:
+        (partial / "std/lib" / name).symlink_to(source / "std/lib" / name)
+    # Even a runnable file under the target name is not the host compiler.
+    (release / "fledge.exe").symlink_to(compiler)
+    configure("target executable only", checkout=partial)
+    (release / "fledge.exe").rename(release / "fledge")
+    (partial / "std/lib/deflate_compress.c").rename(partial / "held.c")
+    configure("missing Windows codec", checkout=partial)
+    configure("float", mode="float")
+    configure("interpreter", interpreter="ON")
+    configure("explicit OFF", headless="OFF")
+    configure("unknown project", project=missing / "skirmish")
+    configure("unrelated registry", native=ROOT / "tests/fledge/pulse/native")
+    incompatible = base / "incompatible kit"
+    incompatible.mkdir()
+    (incompatible / "manifest.json").write_text(json.dumps({"platform": sys.platform, "arch": "x86_64",
+                                                            "mode": "deterministic"}), encoding="utf-8")
+    configure("explicit incompatible kit with valid checkout", kit=incompatible)
+    configure(None)
+
+
 def replay(base, command):
     # The C++ Projectiles oracle from fledge_headless_examples.py. Relative
     # paths let Windows resolve files inside the emulator working directory.
@@ -103,6 +183,7 @@ def replay(base, command):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kit", type=Path)
+    parser.add_argument("--source", type=Path)
     parser.add_argument("--templates", type=Path)
     parser.add_argument("--run", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -113,5 +194,8 @@ if __name__ == "__main__":
         elif args.kit and args.templates:
             exercise(Path(work).resolve(), args.kit.absolute(), args.templates.resolve(strict=True))
             print("MinGW x64 compiler-free headless kit selection and guard passed")
+        elif args.source and args.templates:
+            checkout_graph(Path(work).resolve(), args.source.resolve(strict=True), args.templates.resolve(strict=True))
+            print("MinGW x64 compiler checkout selection and C-only build graph passed")
         else:
-            parser.error("supply --kit and --templates or --run COMMAND")
+            parser.error("supply --kit or --source with --templates, or --run COMMAND")

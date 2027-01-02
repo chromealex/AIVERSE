@@ -3,17 +3,25 @@
 include_guard()
 # Build the same target for existing CTest, importers and packaging. The emitted
 # translation unit includes the Fledge runtime but not its native image codecs.
-if(CMAKE_CROSSCOMPILING OR MSVC)
+include("${CMAKE_CURRENT_LIST_DIR}/Runtime.cmake")
+nemi_fledge_target_arch(_headless_arch)
+if(MSVC)
     message(FATAL_ERROR "Standalone Fledge requires a native GCC or Clang build")
+elseif(CMAKE_CROSSCOMPILING)
+    if(NOT _nemi_mingw_checkout OR NOT MINGW OR NOT CMAKE_SYSTEM_NAME STREQUAL "Windows"
+       OR NOT _headless_arch STREQUAL "x86_64" OR NOT NEMI_NUMERIC_MODE STREQUAL "deterministic")
+        message(FATAL_ERROR "Standalone Fledge cross-compilation requires deterministic MinGW Windows x64 headless")
+    endif()
+    # CMAKE_EXECUTABLE_SUFFIX describes the target, not the host compiler.
+    nemi_host_fledge_compiler(_compiler "${NEMI_FLEDGE_SOURCE}")
+else()
+    set(_compiler "${NEMI_FLEDGE_SOURCE}/target/release/fledge${CMAKE_EXECUTABLE_SUFFIX}")
 endif()
-set(_compiler "${NEMI_FLEDGE_SOURCE}/target/release/fledge${CMAKE_EXECUTABLE_SUFFIX}")
 if(NOT EXISTS "${_compiler}")
     message(FATAL_ERROR "Set NEMI_FLEDGE_SOURCE to the pinned Fledge checkout after cargo build --release")
 endif()
 set(_engine "${PROJECT_SOURCE_DIR}/engine/fledge")
 set(_builder "${PROJECT_SOURCE_DIR}/tools/fledge/build_battle.py")
-include("${CMAKE_CURRENT_LIST_DIR}/Runtime.cmake")
-nemi_fledge_target_arch(_headless_arch)
 set(_work "${CMAKE_CURRENT_BINARY_DIR}/headless-fledge/${NEMI_NUMERIC_MODE}/${_headless_arch}")
 file(GLOB _modules CONFIGURE_DEPENDS "${_engine}/*.fdg" "${_engine}/game/*.fdg")
 # Module test runners can briefly link test cases into the import root.
@@ -49,6 +57,13 @@ if(NEMI_FLEDGE_RULES)
 endif()
 function(nemi_fledge_standalone_program name app entry stem)
     set(_extra)
+    set(_target_args)
+    if(CMAKE_CROSSCOMPILING)
+        if(NOT app STREQUAL "headless" OR NOT name STREQUAL "nemi_headless")
+            message(FATAL_ERROR "Only nemi_headless can use the MinGW host compiler path")
+        endif()
+        set(_target_args --target-os windows)
+    endif()
     if(app STREQUAL "headless")
         list(APPEND _rules_inputs "${_work}/binding.key")
     else()
@@ -92,10 +107,11 @@ function(nemi_fledge_standalone_program name app entry stem)
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${folder}"
             COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
                 "${Python3_EXECUTABLE}" -B "${_builder}" --app ${app} --release
-                --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${cpu}"
+                --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${cpu}" ${_target_args}
                 ${_rules_args} --emit-c-only "${folder}/${stem}.pending.c"
             COMMAND "${CMAKE_COMMAND}" -E rename "${folder}/${stem}.pending.c" "${folder}/${stem}.c"
             DEPENDS ${_rules_inputs} ${_modules} "${_compiler}" "${_builder}" "${_entry}"
+                "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
                 "${PROJECT_SOURCE_DIR}/CMakeLists.txt" "${PROJECT_SOURCE_DIR}/tools/release/release_assets.py"
                 "${_engine}/fledge.lock" "${_engine}/fledge.toml" "${_engine}/generated/VERSION"
             VERBATIM)

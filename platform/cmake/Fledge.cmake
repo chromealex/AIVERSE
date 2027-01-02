@@ -70,6 +70,11 @@ function(nemi_fledge_add_c target name file)
         target_link_libraries(${target} PUBLIC ${_import})
         return()
     endif()
+    # Static MinGW archives defer their system libraries to the executable.
+    # The DLL branch already links those dependencies above.
+    if(WIN32 AND ARGC GREATER 3)
+        target_link_libraries(${target} PUBLIC ${ARGN})
+    endif()
     target_sources(${target} PRIVATE ${file})
     set(_flags ${NEMI_FLEDGE_FLAGS})
     if(EMSCRIPTEN)
