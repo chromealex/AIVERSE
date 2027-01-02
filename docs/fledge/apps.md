@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Deliver new Gather replies outside the reserved LiveEdit channel, preserve local legacy replay checks and exercise an actual strategy answer through both hosts See [checks](../agent-handoffs/fledge-apps-gather-reply.md).
+
 Run the standalone Gather host from an independently verified engine distribution when the project still needs a native headless executable. Limit the Fledge host registry to its Gather factory and compare replay and live performance. See [checks](../agent-handoffs/fledge-apps-gather-independent-kit.md).
 
 Use the standalone Fledge runner for shared actor grids whose loose script files never enter the match. Preserve rejection of embedded handlers, native factories and unsupported maps. Check build time validation, cross-loading and timings against the native host. See [checks](../agent-handoffs/fledge-apps-actor-loose-inputs.md).
