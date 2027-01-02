@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Move the headless ECS scene residency fixture to scene_loading and retire the duplicate C++ pipeline once rollback, lease and publication checks agree. Keep the native backend worker tests. See [checks](../agent-handoffs/fledge-apps-scene-residency.md).
+
 Keep verified Fledge project installers on standalone headless when the desktop client builds its native hot loader. Reject any new native registry during the build. See [checks](../agent-handoffs/fledge-apps-reload-projects.md).
 
 Support multiple independent generated headless modules with separate saved counters, interpreter edits and one project dispatcher. See [checks](../agent-handoffs/fledge-apps-project-installers.md).

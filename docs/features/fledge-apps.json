@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/scene/SceneResourcePipeline.h",
+    "tests/ecs_scene_resource_pipeline_test.cpp",
+    "tests/fledge/modules/scene_residency_test.fdg",
+    "docs/agent-handoffs/fledge-apps-scene-residency.md",
     "docs/agent-handoffs/fledge-apps-reload-projects.md",
     "docs/agent-handoffs/fledge-apps-project-installers.md",
     "docs/agent-handoffs/fledge-apps-order-predicates.md",
