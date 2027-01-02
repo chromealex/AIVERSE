@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tools/fledge/game_translator/glue.py",
+    "tests/fledge/modules/match_crossing_test.fdg",
+    "docs/agent-handoffs/fledge-world-crossing-restore.md",
     "engine/fledge/MapWays.cpp",
     "engine/fledge/MapWays.h",
     "engine/fledge/exports/core.fdg",

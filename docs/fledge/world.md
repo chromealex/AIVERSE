@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Restore matching ECS rows in place and decode scalar lists in one allocation. Compare against native takeRows and the existing Fledge snapshot path. See [checks](../agent-handoffs/fledge-world-crossing-restore.md).
+
 Verify road rasterization and vehicle lanes against native rules and retire the unused map clearance entry point after comparing both map topologies. See [checks](../agent-handoffs/fledge-world-road-clearance.md).
 
 Compare native and Fledge placement queries and construction. Keep standalone placement in Fledge and defer the individual native calls until the match can stay in Fledge. See [checks](../agent-handoffs/fledge-world-placement-calls.md).
