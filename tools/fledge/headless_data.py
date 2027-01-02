@@ -132,7 +132,7 @@ def _view_dependencies(root, declared, files, names):
 
 
 def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False, wizard=None,
-           sample=None, external_sample=False, interpreter=False):
+           sample=None, external_sample=False, interpreter=False, generated_twins=False):
     if view_only and (bound or root.resolve(strict=True) != root):
         raise ValueError("unexpected view project")
     root = root.resolve(strict=True)
@@ -199,10 +199,19 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         if not entries:
             raise ValueError("unsupported native inputs")
         for path in entries:
-            if interpreter and path not in (installer, ai):
+            if (interpreter or generated_twins) and path not in (installer, ai):
                 twins.append(path)
             elif path not in (installer, ai) or path.is_symlink() or not path.is_file():
                 raise ValueError("unsupported native inputs")
+    if generated_twins:
+        if interpreter or sample or external_sample or not twins or not installer.is_file():
+            raise ValueError("expected a compiled Fledge project with editable twins")
+        # No script VM or C/C++ provider here. Only the generator's own
+        # complete layout may keep editable twins beside a compiled tick.
+        from tools.agent_bridge import fledge_module, native_module
+        _, modules = native_module._layout(root, None, fledge_module)
+        if not modules or any(fledge_module.bound_tick(text) is not None for text in modules.values()):
+            raise ValueError("expected generated Fledge tick implementations")
     parts = [] if sample else installer_modules(installer)
     if ai.is_file():
         # stage_ai_modules copies the project's sibling decision modules.
@@ -487,6 +496,7 @@ if __name__ == "__main__":
     parser.add_argument("--kit-catalog-digest")
     parser.add_argument("--wizard-float", action="store_true")
     parser.add_argument("--require-income-twin", action="store_true")
+    parser.add_argument("--generated-twins", action="store_true")
     for flag in ("bound", "check", "installer", "ai", "view-only", "lab", "catalog", "interpreter"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
@@ -510,7 +520,7 @@ if __name__ == "__main__":
         names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index,
                        view_only=args.view_only, lab=args.lab, catalog=args.catalog,
                        wizard=wizard, sample=args.sample, external_sample=args.external_sample,
-                       interpreter=args.interpreter)
+                       interpreter=args.interpreter, generated_twins=args.generated_twins)
         if args.check:
             # Removing both the registry and its declaration would otherwise
             # pass as a valid data-only project after configuration.

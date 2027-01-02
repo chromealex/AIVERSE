@@ -1,5 +1,7 @@
 """Exercise source selection and incremental guards with the pinned compiler."""
 import argparse
+import os
+import sys
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,6 +60,34 @@ def check(source):
         provider.unlink()
         saved.rename(provider)
         guard(True)
+        # A regular generated installer can keep its editable sources even
+        # in a compiled-only build. A provider import still needs its source.
+        rejected = "NEMI_HEADLESS_ONLY requires a supported Fledge project"
+        configure("", rejected)
+        generator = [sys.executable, "-B", ROOT / "tools/agent_bridge/native_module.py",
+                     "new", "--project", plain, "--id"]
+        for name in ("pulse", "relay"):
+            subprocess.run([*generator, name], check=True, stdout=subprocess.PIPE)
+            configure("", content=plain)
+        registry = plain / "native"
+        twin = registry / "pulse/pulse.twin.fdg"
+        backup = twin.rename(folder / twin.name)
+        configure("", rejected, content=plain)
+        backup.rename(twin)
+        configure("", content=plain)
+        original = twin.stat()
+        complete = twin.read_bytes()
+        twin.write_bytes(b"\0" * len(complete))
+        os.utime(twin, ns=(original.st_atime_ns, original.st_mtime_ns))
+        guard_data = ["cmake", "--build", build, "--target", "nemi_headless_data_check"]
+        result = subprocess.run(guard_data, capture_output=True, text=True, timeout=120)
+        assert result.returncode and "Project inputs changed" in result.stdout + result.stderr
+        twin.write_bytes(complete)
+        configure("", content=plain)
+        subprocess.run(guard_data, check=True, timeout=120)
+        original = registry / "project_native.fdg"
+        original.write_text(original.read_text() + "// stale\n")
+        configure("", rejected, content=plain)
         print("Compiled binding selection and incremental guards passed")
 
 

@@ -56,7 +56,13 @@ int main(){
  return 0;
 }'''
     (native/'test.cpp').write_text(code)
-    subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror','-pedantic','-I'+str(ROOT),'-I'+str(ROOT/'libraries/include'),str(native/'test.cpp'),'-o',str(tmp/'check')],check=True)
+    # The generated NativeSystem setup accesses Simulation::world(), which
+    # returns state borrowed by Fledge. Link the real takeStateBack method
+    # without pulling in unrelated game systems for this projection test.
+    strip = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
+    subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror','-pedantic','-I'+str(ROOT),
+                    '-I'+str(ROOT/'libraries/include'),str(native/'test.cpp'),str(ROOT/'engine/sim/Simulation.cpp'),
+                    '-ffunction-sections','-fdata-sections',strip,'-o',str(tmp/'check')],check=True)
     subprocess.run([str(tmp/'check')],check=True)
     subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror','-pedantic','-I'+str(ROOT),str(native/'Smoke.cpp'),'-o',str(tmp/'smoke')],check=True)
     subprocess.run([str(tmp/'smoke')],check=True)

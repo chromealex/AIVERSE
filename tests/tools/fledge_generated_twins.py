@@ -13,14 +13,17 @@ GOLDEN = ROOT / "tests/livepatch/generated"
 WORD = c.c_int64
 
 
-def generate(project, module, body=None, pulse=0):
+def generate(project, module, body=None, pulse=0, *, mode=None, logic=False):
     project.mkdir()
     (project / "rules.json").write_text('{"types":{}}\n')
     args = [sys.executable, "-B", str(GENERATOR), "new", "--project", ".", "--id", module]
+    if mode:
+        args.append(mode)
     if pulse:
         args += ["--title", "Pulse (LivePatch Stage 34 golden)"]
         for param in ("period:int=20:1", "amount:fixed=1.5:0", "unit:type=mushroom"):
             args += ["--param", param]
+    if logic:
         golden = GOLDEN / ("v2" if pulse == 2 else "") / "PulseModule.cpp"
         original = golden.read_text(encoding="utf-8")
         for stage in ("SETUP", "TICK"):
@@ -36,8 +39,14 @@ def generate(project, module, body=None, pulse=0):
     twin = f"native/{module}/{module}.twin.fdg"
     assert twin in json.loads(result.stdout)["files"]
     assert not list(project.rglob("*.lua"))
-    if pulse:
+    if logic:
         assert (project / "native/pulse/PulseModule.cpp").read_text(encoding="utf-8") == original
+    elif mode == "--cpp":
+        assert (project / f"native/{module}/CMakeLists.txt").is_file()
+        assert not (project / "native/project_native.fdg").exists()
+    else:
+        assert (project / "native/project_native.fdg").is_file()
+        assert not list(project.rglob("*.cpp")) and not list(project.rglob("CMakeLists.txt"))
     return (project / twin).read_bytes()
 
 
@@ -82,18 +91,27 @@ def verify(work, lib):
     for v in (1, 2):
         add = "third" if v == 1 else "2*third"
         body = "if now%second==0 { return state+" + add + " }\nreturn state\n"
-        source = generate(work / f"pulse{v}", "pulse", body, v)
+        source = generate(work / f"pulse{v}", "pulse", body, v, logic=True)
+        standalone = work / f"default{v}"
+        explicit = work / f"explicit{v}"
+        implicit = generate(standalone, "pulse", body, v)
+        assert implicit == generate(explicit, "pulse", body, v, mode="--fledge")
+        for path in ("native/project_native.fdg", "rules.json"):
+            assert (standalone / path).read_bytes() == (explicit / path).read_bytes()
         legacy = ROOT / "tests/livepatch/twins" / ("pulse.twin.fdg" if v == 1 else "pulse_v2.twin.fdg")
         # Generated PulseModule.cpp and its Lua twin accumulate at tick zero too.
         for period in (7, 20):
             rows = trace(lib, source, period, 98304, 0)
+            assert rows == trace(lib, implicit, period, 98304, 0)
             assert rows == trace(lib, legacy.read_bytes(), period, 98304, 0)
             assert rows == [((t // period + 1) * v * 98304, ()) for t in range(300)]
+    # Income calls interpreter host functions, unlike a standalone counter.
+    # Preserve the C++ module plus editable twin exercised by this fixture.
     income = generate(work / "income", "income", """if now%second==0 {
     for slot in live_players() { give(slot,third,state) }
 }
 return state
-""")
+""", mode="--cpp")
     rows = trace(lib, income, 20, 1, 163840, (2, 5))
     assert rows == trace(lib, (ROOT / "examples/native/income/income.twin.fdg").read_bytes(), 20, 1, 163840, (2, 5))
     assert rows == [(163840, (2, 163840, 5, 163840) if t % 20 == 0 else ()) for t in range(300)]

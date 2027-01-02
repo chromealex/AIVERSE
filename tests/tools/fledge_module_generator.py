@@ -62,14 +62,51 @@ def exercise(work):
         invoke(*check, "--interpreter", "--check", status=1)
         invoke(*check, status=1)
 
+    # New projects choose the same standalone installer and patch as --fledge.
+    def implicit(*args, target=project, status=0):
+        return invoke(TOOL, "new", "--project", target, "--id", "clockwork",
+                      "--param", "period:int=20:1", "--param", "amount:fixed=1.5:0", *args, status=status)
+
+    initial = snapshot(project)
+    implicit(*override, "--dry-run", "--bundle", bundle)
+    default_preview = json.loads(bundle.read_bytes())
+    assert snapshot(project) == initial
+    standalone = work / "default standalone"
+    shutil.copytree(project, standalone)
+    implicit(*override, target=standalone)
+    cpp_project = work / "explicit C++"
+    shutil.copytree(project, cpp_project)
+    implicit("--cpp", "--fledge", target=cpp_project, status=2)
+    assert snapshot(cpp_project) == initial
+    implicit("--cpp", *override, target=cpp_project)
+    assert (cpp_project / "native/clockwork/ClockworkModule.cpp").is_file()
+    assert (cpp_project / "native/clockwork/CMakeLists.txt").is_file()
+    assert not (cpp_project / INSTALLER).exists()
+    assert json.loads(implicit(target=cpp_project).stdout)["files"] == []
+    for option in ("--logic-setup", "--logic-tick"):
+        legacy = work / ("legacy" + option)
+        shutil.copytree(project, legacy)
+        body = work / (option + ".inc")
+        body.write_text('state.values["clockwork"] = 17;\n')
+        implicit(option, body, target=legacy)
+        cpp = legacy / "native/clockwork/ClockworkModule.cpp"
+        assert 'state.values["clockwork"] = 17;' in cpp.read_text()
+        assert not (legacy / INSTALLER).exists()
+        before = snapshot(legacy)
+        for flag in ((), ("--cpp",)):
+            assert json.loads(implicit(*flag, target=legacy).stdout)["files"] == []
+        implicit("--fledge", target=legacy, status=2)
+        assert snapshot(legacy) == before
     for option in ("--logic-setup", "--logic-tick"):
         generate(*override, option, tick, reject=True)
     expected = sorted((INSTALLER, TWIN, "rules.json"))
     assert generate(*override, "--dry-run", "--bundle", bundle) == expected
     preview = json.loads(bundle.read_bytes())
+    assert preview == default_preview
     assert generate(*override, "--bundle", bundle) == expected
     assert json.loads(bundle.read_bytes()) == preview
     first = snapshot(project)
+    assert first == snapshot(standalone)
     assert set(first) == {*expected, "game.json", "map.json", "native", "native/clockwork"}
     assert preview["files"] == [
         {"path": name, "bytes": len(first[name]), "sha256": hashlib.sha256(first[name]).hexdigest()}
@@ -169,7 +206,9 @@ def exercise(work):
     assert generate() == [] and snapshot(project) == second
     validate()
 
-    invoke(TOOL, "new", "--project", project, "--id", "clockwork", status=2)
+    assert json.loads(implicit().stdout)["files"] == []
+    implicit("--cpp", status=2)
+    implicit("--logic-tick", tick, status=2)
     assert snapshot(project) == second
     (project / INSTALLER).write_bytes(second[INSTALLER] + b"// local edit\n")
     generate(*override, reject=True)
@@ -178,6 +217,9 @@ def exercise(work):
     generate(*override, reject=True)
     (project / INSTALLER).write_text("// Hand-written installer\n", encoding="utf-8")
     generate(*override, reject=True)
+    foreign = snapshot(project)
+    implicit(*override, status=2)
+    assert snapshot(project) == foreign
     (project / INSTALLER).write_bytes(second[INSTALLER])
     command = work / "direct.inc"
     command.write_text("return state+word(2)\n", encoding="utf-8")

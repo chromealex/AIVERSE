@@ -146,12 +146,23 @@ rules.json change, carried over by the agent.
 ### Generated modules (LivePatch logic edits)
 
 `tools/agent_bridge/native_module.py new --project DIR --id ID --param NAME:KIND=DEFAULT[:MIN]` writes
-`native/<id>/` and the rules.json entry for a new module with validated, live-reloadable parameters
-(docs/livepatch.md, Stage 34). Write the logic between the LOGIC markers; regeneration keeps it.
+a Fledge installer in `native/project_native.fdg`, an editable tick under
+`native/<id>/` and the rules.json entry for a new standalone counter.
+Use `--twin-tick FILE` for the tick body. Regenerate after accepting an edit.
+A second counter moves the installers into the sibling `fledge/` folder
+and creates one dispatcher. Keep those files together.
+
+Use `--cpp` to generate a C++ extension. Existing native CMake registrations
+and the C++ inputs `--logic-setup` and `--logic-tick` also select that mode.
+Use `--fledge` to require standalone output. A C++ project may keep a hand-written Fledge projection. The generator
+refuses to add a C++ module to a generated standalone registry and preserves
+user logic between the markers on regeneration.
+The Python API uses `fledge=None` for detection, `True` for standalone
+and `False` for a C++ extension.
 
 ### Hot reload on desktop Debug builds
 
-With `-DNEMI_NATIVE_HOT_RELOAD=ON` each module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
+With `-DNEMI_NATIVE_HOT_RELOAD=ON` each C++ module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
 desktop Debug client swaps to a rebuilt version through the LivePatch Logic target `code:<id>` (docs/livepatch.md,
 Stage 35). State stays in NativeState; implement `adoptState` when a new version renames or adds state values.
 Generated modules already contain the `NEMI_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
@@ -163,8 +174,7 @@ The stock `examples/native/income` includes `income.twin.fdg`. Copy the director
 as the project’s `native/` and register `income` in `rules.json`. AUTO uses the
 compiled Fledge tick for the pinned example. Use an interpreter build for edits.
 
-`tools/agent_bridge/native_module.py new` writes `native/<id>/<id>.twin.fdg` alongside
-the C++ module. Pass a Fledge function body with `--twin-tick FILE`. For example,
+`tools/agent_bridge/native_module.py new` writes `native/<id>/<id>.twin.fdg` in both modes. Pass a Fledge function body with `--twin-tick FILE`. For example,
 the Pulse projection supplies the tick, period, Q16 amount and current counter.
 
 ```fdg
@@ -175,9 +185,12 @@ return state
 The generated function takes four `long` arguments named `now,second,third,state`.
 With no body a new template returns the state unchanged. Regeneration preserves
 the tick region and surrounding helpers. Port existing Lua logic explicitly.
-The project must register a matching projection in its Fledge installer
-(see `tests/fledge/pulse/native/project_native.fdg`). The generator does not
-translate C++ or register a projection.
+The standalone installer registers the matching projection. For a C++
+extension supply a matching projection separately, as in
+`tests/fledge/pulse/native/project_native.fdg`. The generator cannot infer
+a Fledge tick from arbitrary C++ code. A compiler-backed standalone build
+with `NEMI_FLEDGE_INTERPRETER=OFF` can retain the complete generated
+source set and runs the compiled tick only.
 
 Build headless with `NEMI_FLEDGE_INTERPRETER=ON`. Run
 `nemi_headless --project DIR --fledge-twin-parity --twin-ticks 600 --require-twins`

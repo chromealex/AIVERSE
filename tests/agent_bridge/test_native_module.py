@@ -41,7 +41,7 @@ class NativeModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=project(tmp)
             changes=native_module.generate(p,"pulse",[native_module.parse_param(x) for x in PARAMS],
-                                           "Pulse (LivePatch Stage 34 golden)",LOGIC)
+                                           "Pulse (LivePatch Stage 34 golden)",LOGIC,fledge=False)
             cpp={rel:new for rel,_,new in changes}["native/pulse/PulseModule.cpp"]
             self.assertEqual(cpp,(ROOT/"tests/livepatch/generated/PulseModule.cpp").read_text())
             self.assertIn("NEMI_NATIVE_MODULE_EXPORT(pulse, 1, createPulseModule)",cpp)   # Stage 35 hot library
@@ -55,6 +55,58 @@ class NativeModuleTests(unittest.TestCase):
                           {rel:new for rel,_,new in changes}["native/pulse/CMakeLists.txt"])
             rules={rel:new for rel,_,new in changes}["rules.json"]
             self.assertTrue(rules.startswith("// demo\n{\n  \"nativeModules\": [{\"id\": \"pulse\""))
+
+    def test_default_pulse_is_fledge_and_preserves_edited_twin(self):
+        params = [native_module.parse_param(x) for x in PARAMS]
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp)
+            changes = native_module.generate(p, "pulse", params, twin_tick=TWIN_TICK)
+            for mode in (None, True):
+                self.assertEqual(changes, native_module.generate(p, "pulse", params,
+                                                                 twin_tick=TWIN_TICK, fledge=mode))
+            self.assertEqual({name for name, _, _ in changes}, {
+                "native/project_native.fdg", "native/pulse/pulse.twin.fdg", "rules.json"})
+            write(p, changes)
+            self.assertEqual(native_module.generate(p, "pulse", params), [])
+            twin = p / "native/pulse/pulse.twin.fdg"
+            edited = twin.read_text().replace("state+third", "state+2*third")
+            twin.write_text(edited)
+            updated = native_module.generate(p, "pulse", params)
+            self.assertEqual([name for name, _, _ in updated], ["native/project_native.fdg"])
+            write(p, updated)
+            self.assertEqual(twin.read_text(), edited)
+            self.assertIn("state+2*third", (p / "native/project_native.fdg").read_text())
+            self.assertEqual(native_module.generate(p, "pulse", params), [])
+            for options in ({"fledge": False}, {"logic": LOGIC}):
+                with self.assertRaises(native_module.GenError):
+                    native_module.generate(p, "pulse", params, **options)
+            self.assertFalse((p / "native/CMakeLists.txt").exists())
+
+    def test_existing_cpp_project_keeps_mode_and_local_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = project(tmp)
+            write(p, native_module.generate(p, "pulse", [], fledge=False))
+            self.assertEqual(native_module.generate(p, "pulse", []), [])
+            second = native_module.generate(p, "other", [])
+            self.assertEqual(second, native_module.generate(p, "other", [], fledge=False))
+            self.assertIn("native/other/OtherModule.cpp", [name for name, _, _ in second])
+            with self.assertRaises(native_module.GenError):
+                native_module.generate(p, "other", [], fledge=True)
+            projection = p / "native/project_native.fdg"
+            source = "// existing custom projection\n"
+            projection.write_text(source)
+            self.assertEqual(native_module.generate(p, "pulse", []), [])
+            self.assertEqual(native_module.generate(p, "other", []), second)
+            self.assertEqual(projection.read_text(), source)
+            for index, name in enumerate(("PulseModule.cpp", "CMakeLists.txt")):
+                q = project(pathlib.Path(tmp) / str(index))
+                foreign = q / "native/pulse" / name
+                foreign.parent.mkdir(parents=True)
+                foreign.write_text("// private module implementation\n")
+                for mode in (None, True, False):
+                    with self.subTest(name=name, mode=mode), self.assertRaises(native_module.GenError):
+                        native_module.generate(q, "pulse", [], fledge=mode)
+                self.assertEqual(foreign.read_text(), "// private module implementation\n")
 
     def test_numeric_config_uses_q16_in_both_modes(self):
         params = [native_module.parse_param(p) for p in ("offset:int=-2", "rate:fixed=-0.125:-0.5")]
@@ -98,7 +150,7 @@ class NativeModuleTests(unittest.TestCase):
             for body in [None,"","  "]:
                 with self.assertRaises(native_module.GenError):
                     native_module.generate(p,"pulse",[],twin_tick=body)
-            write(p,native_module.generate(p,"pulse",[],twin_tick=TWIN_TICK))
+            write(p,native_module.generate(p,"pulse",[],twin_tick=TWIN_TICK,fledge=False))
             self.assertEqual(legacy.read_bytes(),original)
             self.assertEqual(native_module.generate(p,"pulse",[]),[])
             twin=legacy.with_suffix(".fdg")
@@ -132,7 +184,7 @@ class NativeModuleTests(unittest.TestCase):
             self.assertIn("default 10",cpp)
             self.assertNotIn("rules.json",[rel for rel,_,_ in again])   # already listed: no duplicate entry
             q=project(pathlib.Path(tmp)/"b",'{\n  "nativeModules": [],\n  "types": {}\n}\n')
-            rules={rel:new for rel,_,new in native_module.generate(q,"a_b",[])}["rules.json"]
+            rules={rel:new for rel,_,new in native_module.generate(q,"a_b",[],fledge=False)}["rules.json"]
             self.assertIn('"nativeModules": [{"id": "a_b", "config": {}}]',rules)
 
     def test_standalone_predicates_preserve_independent_bodies(self):
@@ -203,7 +255,7 @@ class NativeModuleTests(unittest.TestCase):
             p = project(tmp, '{}\n')
             symbol = "nemi_project_pulse"
             with self.assertRaisesRegex(native_module.GenError, "requires --fledge"):
-                native_module.generate(p, "pulse", [], compiled_tick_symbol=symbol, twin_tick=TWIN_TICK)
+                native_module.generate(p, "pulse", [], fledge=False, compiled_tick_symbol=symbol, twin_tick=TWIN_TICK)
             for body in (None, "", "  "):
                 with self.assertRaises(native_module.GenError):
                     native_module.generate(p, "pulse", [], fledge=True, compiled_tick_symbol=symbol,
@@ -226,7 +278,7 @@ class NativeModuleTests(unittest.TestCase):
             p = project(tmp)
             for key in ("twin_script_command", "twin_filter"):
                 with self.assertRaises(native_module.GenError):
-                    native_module.generate(p, "pulse", [], **{key: "return true"})
+                    native_module.generate(p, "pulse", [], fledge=False, **{key: "return true"})
                 for bad in (" ", "// LOGIC-TICK-END", "return true\0", "x"*262145):
                     with self.assertRaises(native_module.GenError):
                         native_module.generate(p, "pulse", [], fledge=True, **{key: bad})

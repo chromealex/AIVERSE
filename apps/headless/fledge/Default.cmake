@@ -597,11 +597,20 @@ function(nemi_headless_default result)
         # A compiled installer may keep its checked twin as source even
         # when this executable deliberately omits the interpreter.
         set(check_twins "${NEMI_FLEDGE_INTERPRETER}")
-        if(NOT "${NEMI_FLEDGE_COMPILED_BINDINGS}" STREQUAL "" AND NOT sample
-           AND NOT _kit_candidate AND EXISTS "${_native_dir}/project_native.fdg")
-            set(check_twins ON)
+        set(generated_twins OFF)
+        if(NOT check_twins AND NOT sample AND NOT _kit_candidate
+           AND EXISTS "${_native_dir}/project_native.fdg")
+            if(NOT "${NEMI_FLEDGE_COMPILED_BINDINGS}" STREQUAL "")
+                set(check_twins ON)
+            else()
+                # Only a compiler-backed project with extra native inputs
+                # needs the generator's complete signed layout check.
+                set(generated_twins "${native_inputs}")
+                list(REMOVE_ITEM generated_twins "${_native_dir}" "${_native_dir}/project_native.fdg"
+                    "${_native_dir}/project_ai.fdg")
+            endif()
         endif()
-        if(check_twins AND NOT sample AND NOT IS_SYMLINK "${_native_dir}")
+        if((check_twins OR generated_twins) AND NOT sample AND NOT IS_SYMLINK "${_native_dir}")
             # A new or removed nested twin changes eligibility even when
             # its module directory and every top-level entry stay in place.
             foreach(entry IN LISTS native_inputs)
@@ -680,6 +689,11 @@ function(nemi_headless_default result)
             # It must never make an otherwise invalid rules binding eligible.
             if(check_twins)
                 list(APPEND binding --interpreter)
+            elseif(generated_twins)
+                list(APPEND binding --generated-twins)
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                    "${PROJECT_SOURCE_DIR}/tools/agent_bridge/native_module.py"
+                    "${PROJECT_SOURCE_DIR}/tools/agent_bridge/fledge_module.py")
             endif()
             execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" ${binding}
                 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RESULT_VARIABLE status
