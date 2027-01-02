@@ -3075,29 +3075,31 @@ fn hash_archived_state(g: game.Game, h: digest.Hasher, layout: long) {
 		digest.point(h, g.transform.data[t].pos)
 		digest.label(h, "Unit")
 		digest.number(h, g.unit.data[i2].energy)
-		let ord = pools.find(g.orders, e)
-		if ord!=none {
+		let orders_row = pools.row(g.orders, e)
+		if orders_row>=0 {
+			let ord = pools.at(g.orders, orders_row)
 			digest.label(h, "Orders")
-			digest.narrow(h, len(pairs.the(ord).queue))
-			if len(pairs.the(ord).queue)>0 {
-				digest.narrow(h, components.ordinal_order_type(pairs.the(ord).queue[0].type_))
-				digest.narrow(h, pairs.the(ord).queue[0].state)
+			digest.narrow(h, len(ord.queue))
+			if len(ord.queue)>0 {
+				digest.narrow(h, components.ordinal_order_type(ord.queue[0].type_))
+				digest.narrow(h, ord.queue[0].state)
 			}
 		}
-		let c = pools.find(g.combat, e)
-		if c!=none {
+		let combat_row = pools.row(g.combat, e)
+		if combat_row>=0 {
+			let c = pools.at(g.combat, combat_row)
 			digest.label(h, "Combat")
-			digest.entity(h, pairs.the(c).target_)
-			digest.signed_narrow(h, pairs.the(c).slot)
-			digest.entity(h, pairs.the(c).slot_target)
+			digest.entity(h, c.target_)
+			digest.signed_narrow(h, c.slot)
+			digest.entity(h, c.slot_target)
 			let weapons_ = pairs.the(g.core.rules).types[g.unit.data[i2].type_].weapons
 			var i3 = 0
 			while i3<len(weapons_)&&i3<4 {
 				if (layout&save.HASH_CADENCE)!=0&&(weapons_[i3].precise_cooldown||game_data.has_attack_timing(weapons_[i3])) {
 					digest.narrow(h, i3)
-					digest.number(h, pairs.the(c).cooldown[i3])
+					digest.number(h, c.cooldown[i3])
 					if game_data.has_attack_timing(weapons_[i3]) {
-						let phase = pairs.the(c).attack_timing[i3]
+						let phase = c.attack_timing[i3]
 						digest.narrow(h, attack_timing.ordinal_weapon_attack_phase(phase.phase))
 						digest.entity(h, phase.target_)
 						digest.number(h, phase.remaining)
@@ -3106,14 +3108,15 @@ fn hash_archived_state(g: game.Game, h: digest.Hasher, layout: long) {
 				i3 += 1
 			}
 		}
-		let mb = pools.find(g.mobile, e)
-		if mb!=none {
+		let mobile_row = pools.row(g.mobile, e)
+		if mobile_row>=0 {
+			let mb = pools.at(g.mobile, mobile_row)
 			digest.label(h, "Mobile")
-			digest.point(h, pairs.the(mb).vel)
-			digest.narrow(h, pairs.the(mb).yielded ? 1 : 0)
-			digest.narrow(h, pairs.the(mb).yield_until)
-			digest.narrow(h, pairs.the(mb).path_pos)
-			digest.narrow(h, pairs.the(mb).moving ? 1 : 0)
+			digest.point(h, mb.vel)
+			digest.narrow(h, mb.yielded ? 1 : 0)
+			digest.narrow(h, mb.yield_until)
+			digest.narrow(h, mb.path_pos)
+			digest.narrow(h, mb.moving ? 1 : 0)
 		}
 		let g_ = pools.row(g.garrison, e)
 		if g_>=0 {
@@ -3122,15 +3125,16 @@ fn hash_archived_state(g: game.Game, h: digest.Hasher, layout: long) {
 			digest.number(h, g.garrison.data[g_].growth)
 			digest.signed_narrow(h, g.garrison.data[g_].pending_out)
 		}
-		let p = pools.find(g.production, e)
-		if p!=none {
+		let production_row = pools.row(g.production, e)
+		if production_row>=0 {
+			let p = pools.at(g.production, production_row)
 			digest.label(h, "Production")
-			digest.narrow(h, len(pairs.the(p).queue))
-			if len(pairs.the(p).queue)>0 {
-				digest.number(h, pairs.the(p).queue[0].progress)
+			digest.narrow(h, len(p.queue))
+			if len(p.queue)>0 {
+				digest.number(h, p.queue[0].progress)
 			}
-			digest.narrow(h, pairs.the(p).ready)
-			digest.signed_narrow(h, pairs.the(p).charges)
+			digest.narrow(h, p.ready)
+			digest.signed_narrow(h, p.charges)
 		}
 		let r = pools.row(g.resource_stock, e)
 		if r>=0 {
