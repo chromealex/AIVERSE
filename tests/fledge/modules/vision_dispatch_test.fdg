@@ -1,3 +1,5 @@
+use cube_sphere as cube
+use planet_sight as sight
 use game/clones
 use game/game_state as state
 use game/match_run as run
@@ -137,6 +139,77 @@ test "planet vision preserves order across cached overlaps and changing observer
 			let owner = turn==6 ? 2 : 1
 			assert fog[1][p]==1&&fog[owner][q]==2
 			assert len(order[owner])>0&&len(order[owner])<len(original[1])&&len(order[3-owner])==0
+		}
+	}
+}
+
+// The scalar walk before 8fe5766e75: visit each offset independently,
+// including a second attempt from the displaced row at ambiguous corners.
+fn _square(ball:cube.CubeSphere[num.Num],base,w,c,r:int) -> [int] {
+	let side = ball.side
+	let out:[int] = []
+	if r<0 { return out }
+	if r>=side {
+		for row in 0..6*side {
+			for x in 0..side { push(out,(base+row)*w+x) }
+		}
+		return out
+	}
+	for y in -r..r+1 {
+		let mid = cube.beside(ball,c,0,y)
+		for x in -r..r+1 {
+			var k = cube.beside(ball,c,x,y)
+			if k<0&&mid>=0 { k = cube.beside(ball,mid,x,0) }
+			if k>=0 { push(out,(base+k/side)*w+k%side) }
+		}
+	}
+	return out
+}
+
+test "planet sight walks keep seam and repeated corner cells in offset order" {
+	let z = num.zero()
+	var repeated = false
+	for side in [1,3,6,9] {
+		let ball = cube.sphere(side,z)
+		let w = side+4
+		let base = 17
+		let planet = sight.SightPlanet {w,base,ball,corner_base:0,corner:[],
+			middle:z,radius:num.of(20),size:num.one(),ways:[],places:[],walls:[],squares:[]}
+		for c in 0..6*side*side {
+			for r in [-1,0,1,side/2,side-1,side,side+1] {
+				let expected = _square(ball,base,w,c,r)
+				let actual = sight._around(planet,c,r)
+				assert clones.same_list_int(actual,expected)
+				if c==0&&!repeated {
+					let visited = array((base+6*side)*w,false)
+					for k in expected {
+						if visited[k] { repeated = true }
+						visited[k] = true
+					}
+				}
+			}
+		}
+	}
+	assert repeated
+}
+
+test "planet sight finds the same cell from the observer and the old midpoint" {
+	for side in [1,5,8,31] {
+		let ball = cube.sphere(side,num.zero())
+		for front in [num.of(1),num.ratio(13,4),num.of(241)] {
+			for edge in ball.edges {
+				for step in [-1,0,1] {
+					let off = edge*front+num.from_steps(step)
+					let ratio = off/front
+					var expected = 0
+					for i in 1..side {
+						if ball.edges[i]<=ratio { expected = i }
+					}
+					for start in 0..side {
+						assert sight._walk(ball.edges,side,start,off,front)==expected
+					}
+				}
+			}
 		}
 	}
 }

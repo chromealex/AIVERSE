@@ -58,11 +58,12 @@ fn _around[T: real.Real](p: SightPlanet[T], c, r: int) -> [int] {
 	if r<0 { return [] }
 	let side = p.ball.side
 	if r>=side { return map(range(0, 6*side*side), i => _on_map(p, i)) }
+	if c<0||c>=6*side*side { return [] }
 	let at = cube_sphere.cell_of(p.ball, c)
+	let width = 2*r+1
+	let cells: [int] = array(width*width, 0)
+	let first = _on_map(p, c)-r*p.w-r
 	if at.x>=r&&at.y>=r&&at.x+r<side&&at.y+r<side {
-		let width = 2*r+1
-		let cells: [int] = array(width*width, 0)
-		let first = _on_map(p, c)-r*p.w-r
 		for y in 0..width {
 			let row = first+y*p.w
 			let offset = y*width
@@ -70,16 +71,33 @@ fn _around[T: real.Real](p: SightPlanet[T], c, r: int) -> [int] {
 		}
 		return cells
 	}
-	let out: [int] = []
-	for y in -r..r+1 {
-		let mid = cube_sphere.beside(p.ball, c, 0, y)
-		for x in -r..r+1 {
-			var i = cube_sphere.beside(p.ball, c, x, y)
-			if i<0&&mid>=0 { i = cube_sphere.beside(p.ball, mid, x, 0) }
-			if i>=0 { push(out, _on_map(p, i)) }
+	// Keep row order and repeated corner cells. Only offsets that leave
+	// this face need the cube walk, including its alternate corner path.
+	let left = max(0, r-at.x)
+	let right = min(width, side+r-at.x)
+	var used = 0
+	for y in 0..width {
+		let row = first+y*p.w
+		let inside = at.y+y>=r&&at.y+y<side+r
+		var mid = -2
+		for x in 0..width {
+			if inside&&x>=left&&x<right {
+				cells[used] = row+x
+			} else {
+				var i = cube_sphere.beside(p.ball, c, x-r, y-r)
+				if i<0 {
+					if mid == -2 { mid = cube_sphere.beside(p.ball, c, 0, y-r) }
+					if mid<0 { continue }
+					i = cube_sphere.beside(p.ball, mid, x-r, 0)
+					if i<0 { continue }
+				}
+				cells[used] = _on_map(p, i)
+			}
+			used += 1
 		}
 	}
-	return out
+	while len(cells)>used { pop(cells) }
+	return cells
 }
 
 // The cells that a unit at `at` sees not farther than `sight`. With `hides` lines go from `eye` to `up` over the ground of a cell, a step for each cell or so,
@@ -103,6 +121,7 @@ fn seen[T: real.Real+Sight](p: SightPlanet[T], at, eye: [T], sight, up: T, hides
 	let marks: [u8] = array(tiles&&hides ? across*((p.base+6*side+15)/16) : 0, 0)
 	let parts: [[T]] = [] // for each number of steps: how far each is
 	let from = cube_sphere.cell_at(ball, space_of(ax-middle, ay, az))
+	let observer = cube_sphere.cell_of(ball, from)
 	// Cells near the corners of the cube are smaller.
 	let r = int(real.floored(sight/(p.size*real.ratio(sight, 8, 10))))+1
 	let out: [int] = [0]
@@ -131,9 +150,9 @@ fn seen[T: real.Real+Sight](p: SightPlanet[T], at, eye: [T], sight, up: T, hides
 		let dy = cy+p.ways[c*3+1]*up-ey
 		let dz = cz+p.ways[c*3+2]*up-ez
 		var free = true
-		var face = -1
-		var a = 0
-		var b = 0
+		var face = observer.face
+		var a = observer.x
+		var b = observer.y
 		for s in 1..len(part) {
 			let x = ex+dx*part[s]-middle
 			let y = ey+dy*part[s]
