@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Use the standalone Fledge runner for shared actor grids whose loose script files never enter the match. Preserve rejection of embedded handlers, native factories and unsupported maps. Check build time validation, cross-loading and timings against the native host. See [checks](../agent-handoffs/fledge-apps-actor-loose-inputs.md).
+
 Move native headless command selection, offline reports and manifest planning to Fledge. Check command precedence, diagnostics, project loading and timing against the prior executable. See [checks](../agent-handoffs/fledge-apps-native-dispatch.md).
 
 Enable the pinned Strategy and Libraries sample installers with the deterministic Windows x64 generic kit. Verify changed factory inputs and compare against Windows C++ builds with the same registrations. See [checks](../agent-handoffs/fledge-apps-mingw-skirmish-factories.md).
