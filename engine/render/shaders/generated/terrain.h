@@ -7221,7 +7221,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float probe_shadow(text
     float3 at = cube_side(q);
     float2 texel = (at.yz * 0.5f + 0.5f) * 4.0f - 0.5f;
     float2 f = fract(texel);
-    float plain = 0.0f;
+    float plain = float(0.0f);
     float2 both = float2(0.0f);
     for (int i = 0, i_end10 = 4; i < i_end10; i++) {
         float2 corner = float2(float(i % 2), float(i / 2));
@@ -7336,7 +7336,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_shadow(textu
     if (taps <= 1) {
         return cube_smooth(light_map, width, s, int2(0), f);
     }
-    float lit = 0.0f;
+    float lit = float(0.0f);
     if (taps < 6) {
         for (int j = 0, j_end11 = 4; j < j_end11; j++) {
             float y = select(select(1.0f, f.y, j == 3), 1.0f - f.y, j == 0);
@@ -7347,7 +7347,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_shadow(textu
         }
         return lit / 9.0f;
     }
-    float spread_var = 1.0f;
+    float spread_var = float(1.0f);
     float source = fract(head.x);
     if (source > 0.0f) {
         float2 before = float2(0.0f);
@@ -7614,7 +7614,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_GridLamp grid_lamp_b
     }
     float fade = 1.0f - square / (source.w * source.w);
     float4 energy = number(light_map, width, at + 1);
-    float emits = 1.0f;
+    float emits = float(1.0f);
     if (energy.w > 0.0f) {
         float4 head = number(light_map, width, int(energy.w));
         if (head.z > 0.5f) {
@@ -7654,15 +7654,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3(con
     float3 three = axis(last);
     float3 parts = float3(dot(f, one), dot(f, two), dot(f, three));
     float4 sum = float4(0.0f);
-    float total = 0.0f;
+    float total = float(0.0f);
     float4 all_ = float4(0.0f);
-    float all_total = 0.0f;
+    float all_total = float(0.0f);
     for (int i = 0, i_end18 = 8; i < i_end18; i++) {
         if ((phone && (i == 4)) && (total >= 0.05f)) {
             break;
         }
         float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4));
-        float weight = 0.0f;
+        float weight = float(0.0f);
         if (phone) {
             if (i == 0) {
                 corner = float3(0.0f);
@@ -7709,13 +7709,13 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3(con
         }
         float3 delta = place - (grid.xyz + (cell + 0.5f) / grid.w);
         float distance_ = length(delta);
-        float seen = 1.0f;
+        float seen = float(1.0f);
         if (flag(head.w, 16)) {
             float3 to_probe = select(n, (-delta) / max(distance_, 1e-5f), distance_ > 1e-5f);
             float facing = 0.5f * dot(to_probe, n) + 0.5f;
             float3 off = delta + n * (0.24f / grid.w);
             float reach = length(off);
-            float v = 1.0f;
+            float v = float(1.0f);
             if (reach > 1e-5f) {
                 v = max(probe_shadow(light_map, width, offset, off, reach, true), 0.05f);
             }
@@ -7742,7 +7742,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3(con
         if (flag(head.w, 4) && (dot(lamps[25].xyz, lamps[25].xyz) > 0.0f)) {
             value = value + three_dots(light_map, width, offset + 103, side) * lamps[25].xyz;
         }
-        float sky = 0.0f;
+        float sky = float(0.0f);
         if (flag(head.w, 8)) {
             sky = clamp(dot(number(light_map, width, offset + 106), side) / max(0.1f, 0.5f + 0.5f * n.y), 0.0f, 1.0f);
         }
@@ -8021,7 +8021,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_GridLamp grid_lamp_b
     }
     float fade = 1.0f - square / (source.w * source.w);
     float4 energy = number(light_map, width, at + 1);
-    float emits = 1.0f;
+    float emits = float(1.0f);
     if (energy.w > 0.0f) {
         float4 head = number(light_map, width, int(energy.w));
         if (head.z > 0.5f) {
@@ -8061,15 +8061,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf5(con
     float3 three = axis(last);
     float3 parts = float3(dot(f, one), dot(f, two), dot(f, three));
     float4 sum = float4(0.0f);
-    float total = 0.0f;
+    float total = float(0.0f);
     float4 all_ = float4(0.0f);
-    float all_total = 0.0f;
+    float all_total = float(0.0f);
     for (int i = 0, i_end20 = 8; i < i_end20; i++) {
         if ((phone && (i == 4)) && (total >= 0.05f)) {
             break;
         }
         float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4));
-        float weight = 0.0f;
+        float weight = float(0.0f);
         if (phone) {
             if (i == 0) {
                 corner = float3(0.0f);
@@ -8116,13 +8116,13 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf5(con
         }
         float3 delta = place - (grid.xyz + (cell + 0.5f) / grid.w);
         float distance_ = length(delta);
-        float seen = 1.0f;
+        float seen = float(1.0f);
         if (flag(head.w, 16)) {
             float3 to_probe = select(n, (-delta) / max(distance_, 1e-5f), distance_ > 1e-5f);
             float facing = 0.5f * dot(to_probe, n) + 0.5f;
             float3 off = delta + n * (0.24f / grid.w);
             float reach = length(off);
-            float v = 1.0f;
+            float v = float(1.0f);
             if (reach > 1e-5f) {
                 v = max(probe_shadow(light_map, width, offset, off, reach, true), 0.05f);
             }
@@ -8149,7 +8149,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf5(con
         if (flag(head.w, 4) && (dot(lamps[25].xyz, lamps[25].xyz) > 0.0f)) {
             value = value + three_dots(light_map, width, offset + 103, side) * lamps[25].xyz;
         }
-        float sky = 0.0f;
+        float sky = float(0.0f);
         if (flag(head.w, 8)) {
             sky = clamp(dot(number(light_map, width, offset + 106), side) / max(0.1f, 0.5f + 0.5f * n.y), 0.0f, 1.0f);
         }
@@ -9568,7 +9568,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_GridLamp grid_lamp_b
     }
     float fade = 1.0f - square / (source.w * source.w);
     float4 energy = number(light_map, width, at + 1);
-    float emits = 1.0f;
+    float emits = float(1.0f);
     if (energy.w > 0.0f) {
         float4 head = number(light_map, width, int(energy.w));
         if (head.z > 0.5f) {
@@ -9608,15 +9608,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3_res
     float3 three = axis(last);
     float3 parts = float3(dot(f, one), dot(f, two), dot(f, three));
     float4 sum = float4(0.0f);
-    float total = 0.0f;
+    float total = float(0.0f);
     float4 all_ = float4(0.0f);
-    float all_total = 0.0f;
+    float all_total = float(0.0f);
     for (int i = 0, i_end26 = 8; i < i_end26; i++) {
         if ((phone && (i == 4)) && (total >= 0.05f)) {
             break;
         }
         float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4));
-        float weight = 0.0f;
+        float weight = float(0.0f);
         if (phone) {
             if (i == 0) {
                 corner = float3(0.0f);
@@ -9663,13 +9663,13 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3_res
         }
         float3 delta = place - (grid.xyz + (cell + 0.5f) / grid.w);
         float distance_ = length(delta);
-        float seen = 1.0f;
+        float seen = float(1.0f);
         if (flag(head.w, 16)) {
             float3 to_probe = select(n, (-delta) / max(distance_, 1e-5f), distance_ > 1e-5f);
             float facing = 0.5f * dot(to_probe, n) + 0.5f;
             float3 off = delta + n * (0.24f / grid.w);
             float reach = length(off);
-            float v = 1.0f;
+            float v = float(1.0f);
             if (reach > 1e-5f) {
                 v = max(probe_shadow(light_map, width, offset, off, reach, true), 0.05f);
             }
@@ -9696,7 +9696,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3_res
         if (flag(head.w, 4) && (dot(lamps[25].xyz, lamps[25].xyz) > 0.0f)) {
             value = value + three_dots(light_map, width, offset + 103, side) * lamps[25].xyz;
         }
-        float sky = 0.0f;
+        float sky = float(0.0f);
         if (flag(head.w, 8)) {
             sky = clamp(dot(number(light_map, width, offset + 106), side) / max(0.1f, 0.5f + 0.5f * n.y), 0.0f, 1.0f);
         }

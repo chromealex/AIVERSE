@@ -15,9 +15,10 @@ inline gfx::ComputeHandle createPipeline(gfx::Device& device, const Kernel& kern
     desc.writesVertexInput = writesVertexInput;
     desc.localSizeX = kernel.groupX;
     desc.localSizeY = kernel.groupY;
-    if (kernel.images || kernel.textures) {
-        desc.vulkanLayout = gfx::VulkanComputeLayout::TextureResources;
+    if (kernel.images || kernel.textures || kernel.rays) {
+        desc.vulkanLayout = kernel.rays ? gfx::VulkanComputeLayout::TextureResourcesRayQuery : gfx::VulkanComputeLayout::TextureResources;
         desc.sampledTextureSlots = kernel.textures > 8 ? kernel.textures : 8;
+        desc.textureTableCapacity = kernel.table;
     } else {
         desc.vulkanLayout = gfx::VulkanComputeLayout::StorageUniforms;
         desc.storageUniformSlots = 9;

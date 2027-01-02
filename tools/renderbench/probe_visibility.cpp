@@ -1,5 +1,5 @@
 // Offline probe-visibility diagnostics for cached probe GI (.avgic).
-// Reproduces the High (eight-probe) interpolation of LightShaders.h on the CPU for camera-ray
+// Reproduces the High (eight-probe) interpolation of lamp_light.fdg on the CPU for camera-ray
 // receivers and compares the cached plane visibility with exact BVH visibility.
 #include "apps/renderbench/LightCacheKey.h"
 #include "apps/renderbench/ShadowGeometry.h"
@@ -23,7 +23,7 @@ float3 v3(const Json& j) {return {float(j[0].toDouble()),float(j[1].toDouble()),
 
 uint64_t recipeKey(const Json& config) {return bench::lightCacheKey(config);}
 
-// Same math as probePlaneVisible / probeVisibility(highQuality) in LightShaders.h.
+// Same math as probePlaneVisible / probeVisibility(highQuality) in lamp_light.fdg.
 float planeVisible(float4 plane,float3 q,float distance) {
     float3 n{plane.y,plane.z,plane.w};float normal2=dot(n,n),ratio=dot(n,q);
     if(ratio>0&&ratio*ratio>.0001f*normal2*distance*distance)return ratio<=1+.03f*std::sqrt(normal2)?1.0f:0.0f;

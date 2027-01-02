@@ -1,12 +1,12 @@
 // CPU-only contract test, also built with simulated Web storage and opt-out.
 #include "engine/render/shaders/generated/model_draw.h"
 #include "engine/render/shaders/generated/model_shadow.h"
-#include "engine/render/RtReflectionShadersMetal.h"
+#include "engine/render/shaders/generated/ray_mirror.h"
+#include "engine/render/shaders/generated/ray_asks.h"
 #include "engine/render/LumaWeaveHybridMaterialQuery.h"
 #include "engine/render/LumaWeaveHybridAoNativeAssist.h"
 #include "engine/render/LumaWeaveHybridAoNativeDiagnostic.h"
-#include "engine/render/RtDebugShaders.h"
-#include "engine/render/RtDebugShadersMetal.h"
+#include "engine/compute/shaders/generated/ray_view.h"
 #include "engine/render/shaders/generated/particle_crystals.h"
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/macro_screen.h"
@@ -51,8 +51,7 @@ constexpr bool modelMetalContract(){
 }
 static_assert(modelMetalContract());
 constexpr const char* kNativeRaySources[]={
-    rt_debug::kComputeGlsl,rt_debug::kComputeMetal,
-    rt_debug::kBlitVertex,rt_debug::kBlitFragment,rt_debug::kBlitMetal
+    nemi::compute::ray_view::kGlsl[2],nemi::compute::ray_view::kMetal[1]
 };
 constexpr bool raySourceContract(){
     for(const auto* source:kNativeRaySources){
@@ -66,7 +65,7 @@ constexpr bool raySourceContract(){
 }
 static_assert(raySourceContract());
 constexpr const char* kSpectraNativeComputeSources[]={
-    nemi::compute::particles::kGlsl[1],nemi::compute::particles::kMetal[1],
+    nemi::compute::particles::kGlsl[1],nemi::compute::particles::kMetal[5],
     nemi::compute::emitter::kGlsl[1],nemi::compute::emitter::kMetal[1]
 };
 constexpr bool spectraComputeStorageContract(){
@@ -81,9 +80,8 @@ constexpr bool spectraComputeStorageContract(){
 }
 static_assert(spectraComputeStorageContract());
 constexpr const char* kNativeQuerySources[]={
-    rtrefl::kRtGeometryGlsl,rtrefl::kRtGeometryMsl,
-    rtrefl::kRtTraversalGlsl,rtrefl::kRtTraversalMsl,
-    hybrid::hybridNativeGLSL,hybrid::hybridNativeMetal
+    nemi::compute::ray_mirror::kGlsl[2],nemi::compute::ray_mirror::kMetal[2],
+    nemi::compute::ray_asks::kGlsl[7],nemi::compute::ray_asks::kMetal[6]
 };
 constexpr bool nativeQueryStorageContract(){
     for(const auto* source:kNativeQuerySources){
@@ -96,60 +94,21 @@ constexpr bool nativeQueryStorageContract(){
     return true;
 }
 static_assert(nativeQueryStorageContract());
-constexpr const char* kNativeAoSources[]={
-    hybrid::hybridAoNativeOpaqueQueryGLSL,
-    hybrid::hybridAoNativeOpaqueQueryMetal
-};
-constexpr bool nativeAoStorageContract(){
-    for(const auto* source:kNativeAoSources){
-#if defined(__EMSCRIPTEN__)
-        if(!source||source[0]!='\0')return false;
-#else
-        if(!source||std::string_view(source).size()<100)return false;
-#endif
-    }
-    return true;
-}
-static_assert(nativeAoStorageContract());
 int main() {
-    const char* sharedRtBodies[]={rt::kRtHitGlsl,rt::kRtHitMsl};
-    for(const auto* source:sharedRtBodies){
+    const auto asks=nemi::compute::withTextures(nemi::compute::ray_asks::thingsMet(),32),
+        mirror=nemi::compute::withTextures(nemi::compute::ray_mirror::mirror(),32);
+    for(const auto* kernel:{&asks,&mirror}){
 #if defined(__EMSCRIPTEN__)
-        if(!source||source[0]!='\0'){
-            std::cerr<<"FAIL native shared RT source retained\n";return 1;
+        if(!kernel->glsl.empty()||!kernel->metal.empty()){
+            std::cerr<<"FAIL native ray query source retained\n";return 1;
         }
 #else
-        if(!source||std::string_view(source).size()<100){
-            std::cerr<<"FAIL native shared RT source missing\n";return 1;
+        if(kernel->glsl.find("rayQueryEXT")==std::string::npos||
+           kernel->metal.find("metal_raytracing")==std::string::npos){
+            std::cerr<<"FAIL native ray query source missing\n";return 1;
         }
 #endif
     }
-    const auto materialGlsl=hybrid::hybridMaterialQueryGLSL(32),
-        materialMsl=hybrid::hybridMaterialQueryMetal(32);
-#if defined(__EMSCRIPTEN__)
-    if(!materialGlsl.empty()||!materialMsl.empty()){
-        std::cerr<<"FAIL hardware material query generated on Web\n";return 1;
-    }
-#else
-    if(materialGlsl.find("rayQueryEXT")==std::string::npos||
-       materialMsl.find("metal_raytracing")==std::string::npos){
-        std::cerr<<"FAIL native hardware material query source missing\n";return 1;
-    }
-#endif
-    const auto rtGlsl=rtrefl::glslKernel(32),rtMetal=rtrefl::mslKernel(32);
-#if defined(__EMSCRIPTEN__)
-    if(!rtGlsl.empty()||!rtMetal.empty()||!rtrefl::glslKernelCommon(32).empty()||
-       !rtrefl::rtHitLightingGlsl().empty()||!rtrefl::rtLumaGlsl().empty()||
-       !rtrefl::rtLumaMsl().empty()){
-        std::cerr<<"FAIL native ray query source retained\n";return 1;
-    }
-#else
-    if(rtGlsl.find("rayQueryEXT")==std::string::npos||
-       rtMetal.find("metal_raytracing")==std::string::npos||
-       rtrefl::glslKernelCommon(32).empty()){
-        std::cerr<<"FAIL native ray query source missing\n";return 1;
-    }
-#endif
     const std::string vs=model_draw::whole::kVertex,fs=model_draw::whole::kFragment,
         sv=model_shadow::whole::kVertex,sf=model_shadow::whole::kFragment;
     if(!unique(vs,"/*vertex_graph*/\n")||!unique(sv,"/*vertex_graph*/\n")||

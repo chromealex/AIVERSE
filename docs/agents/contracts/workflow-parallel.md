@@ -110,7 +110,7 @@ by its exact path. A cloud agent registers its worktree so both sides see it: `.
 | Localization | `engine/i18n`, `engine/assets/lang`, `templates/*/lang`, `tools/i18n`, `modules/rts/RtsLocalize.*` | i18n agent |
 | Audio | `engine/audio`, `engine/audio`, `tools/audiopack`, `third_party/miniaudio`, `third_party/vorbis`, `templates/*/audio.json`, `docs/game-format.md` § audio.json | audio agent |
 | 2D games: ortho camera, sprites, tile maps + autotile, tile tool | `engine/render/{SpriteBatch,TextureCache}*`, `modules/rts/RtsTiles.*`, `modules/rts/view/{Rts2DView.h,RtsSprites,RtsTileView,RtsCamera.h}*`, `apps/editor/core/TileOps.*`, `apps/editor/windows/TilesWindow.cpp`, `templates/tiles2d`, `templates/km2d`, `tools/art2d` | 2D-mode agent |
-| Dynamic lighting (point lights, light map, flashes, night) | `engine/render/Lights.*`, `engine/render/LightShaders.h`, `modules/rts/view/GameLights.*` | lighting agent |
+| Dynamic lighting (point lights, light map, flashes, night) | `engine/render/Lights.*`, `engine/render/shaders/lamp_light.fdg`, `modules/rts/view/GameLights.*` | lighting agent |
 | Platforms, device testing, CI (window/input/keyboard per OS, packaging templates) | `engine/platform`, `platform/`, `.github/` | platforms agent |
 | Native plugins: bridge (`Plugins.h`), store/ads services, SDK plugins, nemibuild plugin step | `engine/platform/Plugins*`, `engine/platform/apple/`, `engine/services`, `plugins/`, `tools/nemibuild/fledge/plugin_files.fdg`, `docs/plugins.md` | platforms agent |
 | Particles: CPU sim + RHI render, event effects, Effects window | `engine/fx`, `engine/fx`, `templates/*/fx`, `apps/client/ClientFx.*`, `apps/editor/windows/FxWindow.cpp`, `docs/particles.md` | particles agent |

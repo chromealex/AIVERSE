@@ -8945,12 +8945,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_ground_tread_glsl_test PRIVATE nemi_glslang nemi_engine)
         add_test(NAME ground_tread_glsl COMMAND nemi_ground_tread_glsl_test)
         set_tests_properties(ground_tread_glsl PROPERTIES LABELS "RENDER;SHADERS")
-        # Shared light GLSL (static light grid, baked point shadows) on GL 3.3, ES 3.00 and 4.50.
-        add_executable(nemi_light_shaders_glsl_test tests/render/light_shaders_glsl_test.cpp)
-        target_include_directories(nemi_light_shaders_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_light_shaders_glsl_test PRIVATE nemi_glslang)
-        add_test(NAME light_shaders_glsl COMMAND nemi_light_shaders_glsl_test)
-        set_tests_properties(light_shaders_glsl PROPERTIES LABELS "RENDER;LIGHTS;SHADERS")
         # Sun shadow receiver-plane slope bound (shadowAtSurface) in the model FS, GLSL/MSL twins.
         add_executable(nemi_sun_shadow_slope_glsl_test tests/render/sun_shadow_slope_glsl_test.cpp)
         target_include_directories(nemi_sun_shadow_slope_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

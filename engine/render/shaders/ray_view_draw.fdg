@@ -1,0 +1,16 @@
+// The picture of engine/compute/shaders/ray_view.fdg over the whole screen. Its first row is the top one.
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> Corner {
+	return Corner { position: vec4(at, 0.0, 1.0), uv: vec2(at.x*0.5+0.5, 0.5-at.y*0.5) }
+}
+
+@fragment
+fn fs_main(corner: Corner, picture: texture2d, picture_sampler: sampler) -> vec4 {
+	return vec4(sample(picture, picture_sampler, corner.uv).xyz, 1.0)
+}

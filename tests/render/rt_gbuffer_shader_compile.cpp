@@ -2,13 +2,10 @@
 //  * the variants of the model shader that write the surface G-buffer (SurfaceGBuffer.h) for
 //    GLSL ES 3.00, GLSL 3.30 and Vulkan SPIR-V, HDR and LDR;
 //  * PRISMA screenSpaceReflections with the G-buffer (and the unchanged depth-normal pass);
-//  * the RT hit shading include (RtHitShading.h) in a fragment harness and as a Vulkan compute shader
-//    reading the bindless texture table (descriptor indexing, nonuniformEXT);
 //  * the same outputs in MSL (MSL itself is compiled on the Mac: "check on Mac");
 //  * a model variant without a request has no G-buffer output.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
-#include "engine/render/RtHitShading.h"
 #include "engine/render/SurfaceGBuffer.h"
 #include "engine/render/shaders/generated/prisma_rays.h"
 #include "ModelVariants.h"
@@ -157,64 +154,6 @@ int main() {
     check("PRISMA RT reflections SSR hit (hybrid)", prisma_rays::reflection_hits::kVertex, prisma_rays::reflection_hits::kFragment);
     check("PRISMA RT reflections temporal", prisma_rays::traced_history::kVertex, prisma_rays::traced_history::kFragment);
     check("PRISMA RT reflections composite", prisma_rays::traced_apply::kVertex, prisma_rays::traced_apply::kFragment);
-
-    // ---- RT hit shading, fragment harness (GLSL ES 3.00 / 3.30 / SPIR-V).
-    for (const char* defines : {"", "#define RT_HIT_ENVIRONMENT 1\n", "#define DYNAMIC_GI 1\n",
-                                "#define RT_HIT_SHADOW_RAY 1\nfloat rtShadowVisibility(vec3 p, vec3 l) { return 0.5; }\n"}) {
-        std::string fs = std::string(defines) +
-            "uniform sampler2D tex0;\n#define RT_TEXTURE_LOD(i, uv, l) textureLod(tex0, (uv) + vec2(float(i) * 0.0), l)\n";
-        if (std::string(defines).find("RT_HIT_ENVIRONMENT") != std::string::npos)
-            fs += "uniform highp sampler2D tex13;\nlayout(std140) uniform U6 { vec4 u_environment; };\n";
-        if (std::string(defines).find("DYNAMIC_GI") != std::string::npos) fs += NEMI_GLSL_DYNAMIC_GI_AT("tex12");
-        fs += std::string(rt::kRtHitGlsl) +
-            "layout(std140) uniform U0 { vec4 u_light[4]; RtMaterial u_mat; RtInstance u_inst; };\n"
-            "in vec2 v_uv;\nout vec4 o_color;\n"
-            "void main() {\n"
-            "    RtHitLight L; L.sunDir = normalize(u_light[0].xyz); L.sunIntensity = u_light[0].w; L.sunColor = u_light[1].xyz;\n"
-            "    L.ambientScale = u_light[1].w; L.skyColor = u_light[2].xyz; L.environmentIntensity = u_light[2].w;\n"
-            "    L.groundColor = u_light[3].xyz; L.pad = 0.0;\n"
-            "    if (!rtAlphaTest(u_mat, u_inst, v_uv, 0.0)) discard;\n"
-            "    RtSurface s = rtEvaluateMaterial(u_mat, u_inst, v_uv, vec3(0.0, 1.0, 0.0), vec4(1.0, 0.0, 0.0, 1.0), vec4(1.0), true, 0.0);\n"
-            "    o_color = vec4(rtShadeHit(s, vec3(0.0), vec3(0.0, 0.0, 1.0), L), 1.0);\n"
-            "}\n";
-        std::string label = std::string("RT hit shading fragment ") + (defines[0] ? defines : "(base)");
-        label = label.substr(0, label.find('\n') == std::string::npos ? label.size() : label.find('\n'));
-        check(label, "layout(location = 0) in vec2 a_pos;\nout vec2 v_uv;\nvoid main() { v_uv = a_pos; gl_Position = vec4(a_pos, 0.0, 1.0); }\n", fs);
-    }
-
-    // ---- RT hit shading as a Vulkan compute shader on the bindless table (stage 4 binding model).
-    {
-        const std::string cs = std::string(
-            "#extension GL_EXT_nonuniform_qualifier : require\n"
-            "layout(set = 1, binding = 0) uniform sampler2D nemiTextureTable[4096];\n"
-            "#define RT_TEXTURE_LOD(i, uv, l) textureLod(nemiTextureTable[nonuniformEXT(i)], uv, l)\n") +
-            rt::kRtHitGlsl +
-            "layout(std430, set = 0, binding = 12) readonly buffer Materials { RtMaterial materials[]; };\n"
-            "layout(std430, set = 0, binding = 13) readonly buffer Instances { RtInstance instances[]; };\n"
-            "layout(std430, set = 0, binding = 14) buffer Out { vec4 radiance[]; };\n"
-            "void main() {\n"
-            "    uint i = gl_GlobalInvocationID.x;\n"
-            "    RtInstance inst = instances[i];\n"
-            "    RtMaterial m = materials[inst.materialIndex];\n"
-            "    RtHitLight L; L.sunDir = vec3(0.0, 1.0, 0.0); L.sunIntensity = 1.0; L.sunColor = vec3(1.0); L.ambientScale = 1.0;\n"
-            "    L.skyColor = vec3(0.4, 0.6, 1.0); L.environmentIntensity = 1.0; L.groundColor = vec3(0.2); L.pad = 0.0;\n"
-            "    vec2 uv = vec2(0.5);\n"
-            "    if (!rtAlphaTest(m, inst, uv, 0.0)) { radiance[i] = vec4(0.0); return; }\n"
-            "    RtSurface s = rtEvaluateMaterial(m, inst, uv, vec3(0.0, 1.0, 0.0), vec4(1.0, 0.0, 0.0, 1.0), vec4(1.0), true, 0.0);\n"
-            "    radiance[i] = vec4(rtShadeHit(s, vec3(0.0), vec3(0.0, 1.0, 0.0), L), 1.0);\n"
-            "}\n";
-        std::vector<uint32_t> spirv;
-        std::string error;
-        const bool ok = gfx::vk::compileComputeProgram(cs, spirv, error);
-        std::printf("%s RT hit shading compute, bindless table [Vulkan SPIR-V]\n", ok ? "PASS" : "FAIL");
-        if (!ok) { std::printf("%s\n", error.c_str()); ++failures; }
-    }
-    {   // MSL hit shading: structure only (check on Mac).
-        const std::string msl = rt::kRtHitMsl;
-        require(msl.find("struct NemiTextureTable") != std::string::npos && msl.find("packed_float3 emissive") != std::string::npos &&
-                msl.find("static RtSurface rtEvaluateMaterial(") != std::string::npos && msl.find("static float3 rtShadeHit(") != std::string::npos,
-                "MSL hit shading declarations (compile on Mac)");
-    }
 
     glslang::FinalizeProcess();
     std::printf("rt_gbuffer_shader_compile: %s\n", failures ? "FAIL" : "PASS");

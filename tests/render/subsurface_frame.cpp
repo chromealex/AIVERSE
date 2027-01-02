@@ -276,7 +276,7 @@ void evidence(const std::string& name, const Frame& f) {
 }
 #if defined(NEMI_HAS_SUBSURFACE_BLOCK)
 // Ray-traced reflections (Vulkan ray query): a mirror floor reflecting a leaf that has the sun behind it. The hit
-// shading (RtHitShading.h / RtReflectionShaders.h) evaluates the same subsurface core as the raster shader.
+// shading (ray_things.fdg / ray_mirror.fdg) evaluates the same subsurface core as the raster shader.
 // Returns the mean luminance of the floor rows (bottom third) or -1 when RT is unavailable.
 double rtFloorLuma(gfx::Device& dev, const Material& leafMat, bool rt) {
     Material mirror; mirror.baseColor = {1, 1, 1, 1}; mirror.metallic = 1; mirror.roughness = 0.05f; mirror.doubleSided = true;

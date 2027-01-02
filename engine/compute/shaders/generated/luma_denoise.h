@@ -265,7 +265,7 @@ struct Params {
 layout(binding = 0,rgba16f) writeonly uniform highp image2D t_result;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(layout(binding = 1,rgba32f) writeonly uniform highp image2D t_result_normal;
+NEMI_COMPUTE_GLSL(R"(layout(binding = 1,rgba16f) writeonly uniform highp image2D t_result_normal;
 
 )"),
 NEMI_COMPUTE_GLSL(R"(layout(binding = 4) uniform highp sampler2D t_light;

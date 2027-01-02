@@ -1,0 +1,68 @@
+// What the rays of the graphics card see (RtDebugView in engine/render/RtScene.h): one ray of the camera for each pixel, drawn as the
+// colour of an instance, a distance, a class of visibility or a triangle. Row 0 is the top one.
+
+struct View {
+	back: mat4 // from the picture to the world
+	eye: vec4
+	params: vec4 // width, height, what to show, farthest distance
+	near: vec4 // depth of the nearest plane: -1, or 0 on Metal
+}
+
+struct Seen {
+	hit: bool
+	t: float
+	instance: u32
+	triangle: u32
+}
+
+fn colour_of(number: u32) -> vec3 {
+	var v = number*747796405+2891336453
+	v = ((v>>((v>>28)+4))^v)*277803737
+	v = (v>>22)^v
+	return vec3(float(v&255), float((v>>8)&255), float((v>>16)&255))/255.0*0.75+0.2
+}
+
+// The nearest hit. A triangle with holes counts as a whole one in this view.
+fn nearest(scene: acceleration_structure, from, way: vec3, classes: u32) -> Seen {
+	var q = ray_query(scene, from, way, 0.0, 1.0e30, 0, classes)
+	while ray_proceed(q) {
+		let c = ray_candidate(q)
+		if c.kind==1 { ray_confirm(q) }
+	}
+	let h = ray_committed(q)
+	if h.kind==0 { return Seen { hit: false, t: 0.0, instance: 0, triangle: 0 } }
+	return Seen { hit: true, t: h.t, instance: h.instance_custom_index, triangle: h.primitive_index+h.geometry_index*65537 }
+}
+
+@compute(64)
+fn view(@builtin(global_invocation_id) id: uvec3, scene: acceleration_structure, @format(rgba8unorm) picture: image2d, params: View) {
+	if id.x>=u32(params.params.x)||id.y>=u32(params.params.y) { return }
+	let at = vec2((float(id.x)+0.5)/params.params.x*2.0-1.0, 1.0-(float(id.y)+0.5)/params.params.y*2.0)
+	let n = params.back*vec4(at, params.near.x, 1.0)
+	let f = params.back*vec4(at, 1.0, 1.0)
+	let from = n.xyz/n.w
+	let way = normalize(f.xyz/f.w-from)
+	let what = int(params.params.z+0.5)
+	var c = mix(vec3(0.02, 0.03, 0.08), vec3(0.08, 0.12, 0.25), 0.5+0.5*way.y)
+	let all = nearest(scene, from, way, 255)
+	if all.hit {
+		if what==2 {
+			let x = clamp(all.t/max(params.params.w, 0.001), 0.0, 1.0)
+			c = mix(vec3(1.0, 0.95, 0.6), vec3(0.1, 0.15, 0.6), x)*(0.85+0.15*fract(all.t))
+		} else if what==3 {
+			let solid = nearest(scene, from, way, 1)
+			let glass = nearest(scene, from, way, 2)
+			let holes = nearest(scene, from, way, 4)
+			let near = 0.0001*max(1.0, all.t)
+			c = vec3(0.6) // of no class
+			if solid.hit&&abs(solid.t-all.t)<=near {
+				c = vec3(0.85)
+			} else if holes.hit&&abs(holes.t-all.t)<=near {
+				c = vec3(0.2, 0.85, 0.25)
+			} else if glass.hit&&abs(glass.t-all.t)<=near { c = vec3(0.25, 0.45, 1.0) }
+		} else if what==4 {
+			c = colour_of(all.triangle*2654435761+all.instance)
+		} else { c = colour_of(all.instance+1) }
+	}
+	store(picture, ivec2(id.xy), vec4(c, 1.0))
+}

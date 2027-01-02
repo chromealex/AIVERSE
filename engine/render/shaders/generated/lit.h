@@ -6161,7 +6161,7 @@ inline __attribute__((always_inline)) float probe_shadow(texture2d<float> light_
     float3 at = cube_side(q);
     float2 texel = (at.yz * 0.5f + 0.5f) * 4.0f - 0.5f;
     float2 f = fract(texel);
-    float plain = 0.0f;
+    float plain = float(0.0f);
     float2 both = float2(0.0f);
     for (int i = 0, i_end14 = 4; i < i_end14; i++) {
         float2 corner = float2(float(i % 2), float(i / 2));
@@ -6268,7 +6268,7 @@ inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_m
     if (taps <= 1) {
         return cube_smooth(light_map, width, s, int2(0), f);
     }
-    float lit = 0.0f;
+    float lit = float(0.0f);
     if (taps < 6) {
         for (int j = 0, j_end15 = 4; j < j_end15; j++) {
             float y = select(select(1.0f, f.y, j == 3), 1.0f - f.y, j == 0);
@@ -6279,7 +6279,7 @@ inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_m
         }
         return lit / 9.0f;
     }
-    float spread = 1.0f;
+    float spread = float(1.0f);
     float source = fract(head.x);
     if (source > 0.0f) {
         float2 before = float2(0.0f);
@@ -6358,11 +6358,11 @@ inline __attribute__((always_inline)) float3 place_at(S7_Frame frame, float2 uv,
 
 inline __attribute__((always_inline)) S8_Place place_seen(S7_Frame frame, texture2d<float> depths, sampler depths_sampler, float2 uv) {
     float depth = depths.sample(depths_sampler, picture_uv(frame, uv), level(0.0f)).x;
-    return S8_Place{place_at(frame, uv, depth), depth >= 0.9999f};
+)"
+R"(    return S8_Place{place_at(frame, uv, depth), depth >= 0.9999f};
 }
 
-)"
-R"(inline __attribute__((always_inline)) float brightness(float3 c) {
+inline __attribute__((always_inline)) float brightness(float3 c) {
     return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
 }
 
@@ -6633,9 +6633,9 @@ inline __attribute__((always_inline)) float night_glow_buf2(constant float4* lam
 
 inline __attribute__((always_inline)) float room_distance_buf3(constant float4* lamps, int row, float3 place) {
     float4 turn = lamps[row + 3];
-    float3 q = place - lamps[row].xyz;
 )"
-R"(    return length(max(abs(float3(q.x * turn.x + q.z * turn.y, q.y, q.z * turn.x - q.x * turn.y)) - lamps[row + 1].xyz, float3(0.0f)));
+R"(    float3 q = place - lamps[row].xyz;
+    return length(max(abs(float3(q.x * turn.x + q.z * turn.y, q.y, q.z * turn.x - q.x * turn.y)) - lamps[row + 1].xyz, float3(0.0f)));
 }
 
 inline __attribute__((always_inline)) float room_least_buf4(constant float4* lamps, float3 place) {
@@ -6685,7 +6685,7 @@ inline __attribute__((always_inline)) S3_GridLamp grid_lamp_buf7(constant float4
     }
     float fade = 1.0f - square / (source.w * source.w);
     float4 energy = number(light_map, width, at + 1);
-    float emits = 1.0f;
+    float emits = float(1.0f);
     if (energy.w > 0.0f) {
         float4 head = number(light_map, width, int(energy.w));
         if (head.z > 0.5f) {
@@ -6724,15 +6724,15 @@ inline __attribute__((always_inline)) float4 bounced_buf8(constant float4* lamps
     float3 three = axis(last);
     float3 parts = float3(dot(f, one), dot(f, two), dot(f, three));
     float4 sum = float4(0.0f);
-    float total = 0.0f;
+    float total = float(0.0f);
     float4 all_ = float4(0.0f);
-    float all_total = 0.0f;
+    float all_total = float(0.0f);
     for (int i = 0, i_end27 = 8; i < i_end27; i++) {
         if ((phone && (i == 4)) && (total >= 0.05f)) {
             break;
         }
         float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4));
-        float weight = 0.0f;
+        float weight = float(0.0f);
         if (phone) {
             if (i == 0) {
                 corner = float3(0.0f);
@@ -6779,13 +6779,13 @@ inline __attribute__((always_inline)) float4 bounced_buf8(constant float4* lamps
         }
         float3 delta = place - (grid.xyz + (cell_var + 0.5f) / grid.w);
         float distance_ = length(delta);
-        float seen = 1.0f;
+        float seen = float(1.0f);
         if (flag(head.w, 16)) {
             float3 to_probe = select(n, (-delta) / max(distance_, 1e-5f), distance_ > 1e-5f);
             float facing = 0.5f * dot(to_probe, n) + 0.5f;
             float3 off = delta + n * (0.24f / grid.w);
             float reach = length(off);
-            float v = 1.0f;
+            float v = float(1.0f);
             if (reach > 1e-5f) {
                 v = max(probe_shadow(light_map, width, offset, off, reach, true), 0.05f);
             }
@@ -6814,7 +6814,7 @@ inline __attribute__((always_inline)) float4 bounced_buf8(constant float4* lamps
         if (flag(head.w, 4) && (dot(lamps[25].xyz, lamps[25].xyz) > 0.0f)) {
             value = value + three_dots(light_map, width, offset + 103, side) * lamps[25].xyz;
         }
-        float sky = 0.0f;
+        float sky = float(0.0f);
         if (flag(head.w, 8)) {
             sky = clamp(dot(number(light_map, width, offset + 106), side) / max(0.1f, 0.5f + 0.5f * n.y), 0.0f, 1.0f);
         }
@@ -6923,10 +6923,10 @@ inline __attribute__((always_inline)) float4 simple_light_and_sky_buf13(constant
     float open = room_open_buf12(lamps, place, n);
     if (has_grid_buf10(lamps)) {
         S3_Lit lit = grid_light_buf9(lamps, light_map, place, n, eye, 0.5f, 1.0f);
-        return float4(lit.diffuse + lit.shine * shine, max(open * lit.open, room_least_buf4(lamps, place)));
-    }
 )"
-R"(    return float4(lamp_light_simple_light_buf11(lamps, light_map, light_sampler, place, n, eye, shine), max(open, room_least_buf4(lamps, place)));
+R"(        return float4(lit.diffuse + lit.shine * shine, max(open * lit.open, room_least_buf4(lamps, place)));
+    }
+    return float4(lamp_light_simple_light_buf11(lamps, light_map, light_sampler, place, n, eye, shine), max(open, room_least_buf4(lamps, place)));
 }
 
 inline __attribute__((always_inline)) float spot_light_buf14(constant float4* rows, float3 place, texture2d<float> sun_map_spot) {
@@ -7211,11 +7211,11 @@ fragment Drawn fs_main(Corner corner [[stage_in]], constant Thing& thing [[buffe
     }
     float4 paint = float4(corner.paint.xyz * select(thing.colour.xyz, float3(1.0f), is_water), corner.paint.w * thing.colour.w);
     float cover = clamp(paint.w, 0.0f, 1.0f);
-#if defined(NEMI_NEREID_SHOW_COEFFICIENTS)
+)"
+R"(#if defined(NEMI_NEREID_SHOW_COEFFICIENTS)
     {
         if (is_water) {
-)"
-R"(            return finished(float4(thing.colour.x * 0.25f, thing.colour.y, thing.colour.z, 1.0f), owner);
+            return finished(float4(thing.colour.x * 0.25f, thing.colour.y, thing.colour.z, 1.0f), owner);
         }
     }
 #endif
@@ -7508,13 +7508,13 @@ R"(            return finished(float4(thing.colour.x * 0.25f, thing.colour.y, th
         }
 #else
         {
-            near = simple_light_and_sky_buf13(lamps, light_map, light_sampler, place, n, eye, look.y);
+)"
+R"(            near = simple_light_and_sky_buf13(lamps, light_map, light_sampler, place, n, eye, look.y);
         }
 #endif
     }
 #endif
-)"
-R"(    float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), n.y * 0.5f + 0.5f) * near.w;
+    float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), n.y * 0.5f + 0.5f) * near.w;
     float shiny = max(dot(n, normalize(sun_way + eye)), 0.0f);
     float shine = powr(shiny, 40.0f) * look.y;
     if ((look.y >= 0.85f) && (place.y >= 0.04f)) {

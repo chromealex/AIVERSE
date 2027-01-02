@@ -483,13 +483,13 @@ struct Past {
 layout(binding = 0,rgba16f) writeonly uniform highp image2D t_colors;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(layout(binding = 1,rgba32f) writeonly uniform highp image2D t_moments;
+NEMI_COMPUTE_GLSL(R"(layout(binding = 1,rgba16f) writeonly uniform highp image2D t_moments;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(layout(binding = 2,rgba32f) writeonly uniform highp image2D t_geometry;
+NEMI_COMPUTE_GLSL(R"(layout(binding = 2,rgba16f) writeonly uniform highp image2D t_geometry;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(layout(binding = 3,rgba32f) writeonly uniform highp image2D t_variance;
+NEMI_COMPUTE_GLSL(R"(layout(binding = 3,rgba16f) writeonly uniform highp image2D t_variance;
 
 )"),
 NEMI_COMPUTE_GLSL(R"(layout(binding = 4) uniform highp sampler2D t_reflection;
@@ -1034,7 +1034,7 @@ NEMI_COMPUTE_GLSL(R"(struct Params {
 layout(binding = 0,rgba16f) writeonly uniform highp image2D t_colors;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(layout(binding = 1,rgba32f) writeonly uniform highp image2D t_variance;
+NEMI_COMPUTE_GLSL(R"(layout(binding = 1,rgba16f) writeonly uniform highp image2D t_variance;
 
 )"),
 NEMI_COMPUTE_GLSL(R"(layout(binding = 4) uniform highp sampler2D t_colors_in;

@@ -1,6 +1,6 @@
 // Reflections of rooms: a picture taken at a point inside of a box stands for what is seen from anywhere in that box
 // (engine/render/ReflectionProbes.h). Which rooms count in a frame, how much each counts at a point, and where to look in its picture.
-// GPU-TWIN: engine/render/ReflectionProbeShaders.h does `share` and `look` for each pixel. SIMD: exempt, at most 15 rooms a frame
+// GPU-TWIN: engine/render/shaders/room_probes.fdg does `share` and `look` for each pixel. SIMD: exempt, at most 15 rooms a frame
 
 const ROOMS = 15 // of a scene
 const SHOWN = 8 // in a frame

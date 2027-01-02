@@ -4439,7 +4439,7 @@ parameter nothing is allocated and model shader sources are byte-identical.
 
 Example: `"postfx": {"effects": [{"type": "screenSpaceReflections", "surfaceGBuffer": 1}]}`.
 Native consumers (stage 4 RT pass) call `Renderer3D::setSurfaceGBufferRequested(true)` and read
-`Renderer3D::surfaceGBuffer()`. <!-- internal:start -->RT hit materials (`RtMaterials.h`, `RtHitShading.h`) and bindless texture tables
+`Renderer3D::surfaceGBuffer()`. <!-- internal:start -->RT hit materials (`RtMaterials.h`, `ray_things.fdg`) and bindless texture tables
 (`gfx::Device::createTextureTable`) are described in `docs/handoffs/rt-materials-2026-11-29.md`.<!-- internal:end -->
 
 ## Ray-traced reflections — `rayTracedReflections` (2026-11-29, rt/reflections stages 4 + 6)
@@ -4543,7 +4543,7 @@ mask opaque | alpha-tested: frames are byte-identical to before.
 wall behind it in the mirror.
 
 **Hit lighting, the rest.** Point / spot lights at hits take TLAS shadow rays with `shadowRays` on Metal too
-(`NEMI_LIGHT_SHADOW` hook in the MSL `dynLight`, `LightShaders.h`). **LumaWeave**: while a LumaWeave post chain is
+(`NEMI_LIGHT_SHADOW` hook in the MSL `dynLight`, `lamp_light.fdg`). **LumaWeave**: while a LumaWeave post chain is
 on and has published sources, `LumaWeavePostProcess::acceptRayTracing` adds its packet (lights, cluster CSR,
 candidates) to `RtFrameResources::luma`; hits evaluate every candidate of their cluster with LumaWeave's own
 `lumaPbrReflected` (shader text reused, not copied), shadow-casting lights through the TLAS with `shadowRays`

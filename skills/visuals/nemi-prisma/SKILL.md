@@ -1636,7 +1636,7 @@ Shared engine capability (NO GENRE SPLIT): `engine/gfx` + `engine/render`, no ga
   (report `rayTracing` block). Off = zero cost.
 - Tests: `rt_scene_contract` (CPU), `rt_shader_compile` (GL_EXT_ray_query SPIR-V), `rt_vulkan_accel`
   (real ray queries, BLAS refit, lavapipe; SKIP 77 without RT), `rt_renderer_vulkan` (Renderer3D:
-  object behind the camera / out of frustum hit by a backward ray, registered objects, stable rows). Metal kernel `RtDebugShadersMetal.h` compiles only
+  object behind the camera / out of frustum hit by a backward ray, registered objects, stable rows). Metal kernel `ray_view.fdg` compiles only
   on a Mac. Handoff: `docs/handoffs/rt-accel-2026-11-29.md`.
 
 ### Stage 19B8b8 — MACRO Focus (far defocus)

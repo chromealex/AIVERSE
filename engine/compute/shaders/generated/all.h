@@ -98,6 +98,7 @@
 #include "engine/compute/shaders/generated/radix_sort.h"
 #include "engine/compute/shaders/generated/ray_boxes.h"
 #include "engine/compute/shaders/generated/ray_casters.h"
+#include "engine/compute/shaders/generated/ray_view.h"
 #include "engine/compute/shaders/generated/resonance.h"
 #include "engine/compute/shaders/generated/ripples.h"
 #include "engine/compute/shaders/generated/rt_deform.h"
@@ -528,6 +529,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"ray_casters scan", ray_casters::scan()},
         {"ray_casters fromClusters", ray_casters::fromClusters()},
         {"ray_casters refit", ray_casters::refit()},
+        {"ray_view view", ray_view::view()},
         {"resonance levels", resonance::levels(exact)},
         {"ripples seen", ripples::seen()},
         {"ripples nearest", ripples::nearest()},

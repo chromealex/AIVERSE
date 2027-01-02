@@ -471,7 +471,7 @@ public:
     bool dynamicGiOverlayEnabled() const noexcept { return dynamicGiAtlas_.valid(); }
     // Generic custom terrain/foliage/mesh hook: call ONLY inside a valid
     // custom graphics draw, after its shader pipeline has been bound.
-    // That shader must explicitly include GiDynamicShaders.h and declare
+    // That shader must explicitly read probe_boxes.fdg and declare
     // U6 + tex13 (GLSL) / buffer(7) + texture(13) (Metal). No implicit
     // material inference, no sampling during a shadow/depth-only pass.
     // The producer must stay alive through the GPU completion fence.
@@ -1740,7 +1740,7 @@ private:
     std::vector<uint32_t> order_;
     gfx::TextureHandle white_, black_, flatNormal_;
     // One-view borrowed atlas; beginScene drops it before the next view.
-    // U6 (nine float4, GiDynamicShaders.h): per cascade origin+1/spacing,
+    // U6 (nine float4, probe_boxes.fdg): per cascade origin+1/spacing,
     // dimensions+probe offset, ring(+cascade count in cascade 0).
     gfx::TextureHandle dynamicGiAtlas_{};
     std::array<float,36> dynamicGiUniforms_{};

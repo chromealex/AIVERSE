@@ -122,9 +122,8 @@ previous main on GLES3 and Vulkan (`subsurface_frame` with `NEMI_SSS_BASELINE_DI
 ## Ray tracing
 
 RT reflection hits evaluate the same block: `RtMaterialGpu` (176 bytes) carries the five rows after the PBR
-fields, `RtSurface::sss` holds them at the hit, and the hit shading (`RtHitShading.h`, `RtReflectionShaders.h`,
-`RtReflectionShadersMetal.h`) calls the shared core of `SubsurfaceShaders.h` (`NEMI_GLSL/MSL_SUBSURFACE_CORE`
-and `_LOCAL`, the functions the model shader uses):
+fields, `RtSurface::sss` holds them at the hit, and the hit shading (`ray_things.fdg`, `ray_mirror.fdg`)
+calls `model_inner.fdg`, the functions the model shader uses:
 
 - sun: thin split with the far side's visibility from a shadow ray started below the surface (shadowRays on),
   wrap + backlight; there is no sun shadow map at a hit, so `volume` uses the constant path thickness / 2;

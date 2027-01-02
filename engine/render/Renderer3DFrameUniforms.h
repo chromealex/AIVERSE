@@ -13,7 +13,7 @@ struct FrameUniforms {
     float sunDir[4], sunColor[4], skyColor[4], groundColor[4], fog[4], camPos[4], shadow[4], quality[4];
     float trace0[4], trace1[4], trace2[4], trace3[4];   // traced terrain shadows + SSR
     float sunFarViewProj[16], sunFar[4];   // far sun cascade (setSunShadowCascade)
-    // Read only by model shaders built with NEMI_REFLECTION_PROBES (ReflectionProbeShaders.h).
+    // Read only by model shaders built with NEMI_REFLECTION_PROBES (room_probes.fdg).
     float reflectionProbe[reflection_probe::kUniformVec4 * 4];
 };
 struct SunVsmExtendedFrameUniforms {

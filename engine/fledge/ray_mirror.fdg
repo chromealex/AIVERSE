@@ -1,17 +1,14 @@
-// Reflections made with rays of the graphics card: the numbers and buffers of the kernel (RtReflectionShaders.h) and its call.
+// Reflections made with rays of the graphics card: the numbers and buffers of the kernel (engine/render/shaders/ray_mirror.fdg) and its call.
 use gpu
 use gpu_rays as rays
 
 // What the pass keeps from frame to frame.
 const KERNEL = 0
 const LIGHTS = 1 // buffers
-const GLOW = 2
-const PROBES = 3
-const LUMA = 4
-const GLOW_BYTES = 5
-const LUMA_BYTES = 6
-const LIGHTS_NOW = 7 // of LumaWeave, in the last call
-const STATE = 8
+const GLOW = 2 // boxes of probes, pictures of rooms, lights of LumaWeave: `around` of the kernel
+const GLOW_BYTES = 3
+const LIGHTS_NOW = 4 // of LumaWeave, in the last call
+const STATE = 5
 
 const LIGHT_NUMBERS = 332
 const GLOW_NUMBERS = 36
@@ -69,8 +66,6 @@ fn error_text(code: int) -> str {
 		10 => "kernel unavailable: "
 		11 => "RT hit lights buffer: "
 		12 => "RT hit dynamic GI + probes buffer: "
-		13 => "RT hit probes buffer: "
-		14 => "RT hit LumaWeave lights buffer: "
 		_ => ""
 	}
 }
@@ -84,7 +79,7 @@ const NO_COMPUTE = 7
 const NO_TABLES = 8
 const WRONG_TABLE = 9
 const NO_KERNEL = 10 // here too
-const NO_BUFFER = 11 // so are these four
+const NO_BUFFER = 11 // so are both of these
 
 // Whether the device can have the kernel with a table of so many pictures.
 fn refusal(g: gpu.Gpu, pictures: long) -> int {
@@ -98,8 +93,6 @@ fn _label(i: int) -> str {
 	return match i {
 		0 => "RT hit lights"
 		1 => "RT hit dynamic GI + probes"
-		2 => "RT hit probes"
-		3 => "RT hit LumaWeave lights"
 		_ => ""
 	}
 }
@@ -110,8 +103,8 @@ fn open(g: gpu.Gpu, s: [long], metal, glsl: str, pictures: int) -> int {
 	d.table = pictures
 	s[KERNEL] = gpu.create_compute(g, d)
 	if s[KERNEL]==0 { return NO_KERNEL }
-	let bytes = [4*LIGHT_NUMBERS, 4*_BOTH, 4*PROBE_NUMBERS, 64]
-	for i in 0..4 {
+	let bytes = [4*LIGHT_NUMBERS, 4*_BOTH]
+	for i in 0..2 {
 		s[LIGHTS+i] = gpu.create_buffer(g, gpu.STORAGE, bytes[i], gpu.DYNAMIC, _label(i))
 		if s[LIGHTS+i]==0 {
 			close(g, s)
@@ -119,13 +112,12 @@ fn open(g: gpu.Gpu, s: [long], metal, glsl: str, pictures: int) -> int {
 		}
 	}
 	s[GLOW_BYTES] = bytes[1]
-	s[LUMA_BYTES] = bytes[3]
 	return 0
 }
 
 fn close(g: gpu.Gpu, s: [long]) {
 	if s[KERNEL]!=0 { gpu.destroy_compute(g, int(s[KERNEL])) }
-	for i in LIGHTS..LUMA+1 {
+	for i in LIGHTS..GLOW+1 {
 		if s[i]!=0 { gpu.destroy_buffer(g, int(s[i])) }
 	}
 	for i in 0..STATE { s[i] = 0 }
@@ -145,7 +137,7 @@ fn _yes(v: bool) -> f32 = v ? 1.0 : 0.0
 
 const _LUMA_AT = 72
 
-// `RtrU` of the kernel.
+// `View` of the kernel.
 fn numbers(v: MirrorView, s: MirrorScene, matrix: [f32], eye: vec3, grid: MirrorGrid) -> [f32] {
 	let u: [f32] = array(88, 0.0)
 	for i in 0..16 { u[i] = matrix[i] }
@@ -203,10 +195,7 @@ fn _send_luma(g: gpu.Gpu, s: [long], both: [f32], lights, cells, order: [u32]) -
 	gpu.copy(_words_at(words, 0), _words_at(lights, 0), 4*long(len(lights)))
 	gpu.copy(_words_at(words, 4*long(len(lights))), _words_at(cells, 0), 4*long(len(cells)))
 	if len(order)>0 { gpu.copy(_words_at(words, 4*long(len(lights)+len(cells))), _words_at(order, 0), 4*long(len(order))) }
-	if gpu.fact(g, gpu.BACKEND)==gpu.METAL {
-		return _room(g, s, LUMA, LUMA_BYTES, bytes, _label(3))&&_send(g, s[LUMA], 0, _words_at(words, 0), bytes)
-	}
-	// Elsewhere behind the light and the probes, which a new buffer needs again.
+	// Behind the light and the probes, which a new buffer needs again.
 	let head = 4*long(_BOTH)
 	return _room(g, s, GLOW, GLOW_BYTES, head+bytes, _label(1))&&_send(g, s[GLOW], 0, _floats_at(both, 0), head)&&_send(g, s[GLOW], head, _words_at(words, 0), bytes)
 }
@@ -220,21 +209,15 @@ fn _bind(g: gpu.Gpu, s: [long], from: MirrorScene, u: [f32], buffers: [u32]) -> 
 	if !gpu.compute_image(g, 0, from.colour)||!gpu.compute_image(g, 1, from.distances) { return false }
 	// A picture that is missing is not read, but the place has to be filled.
 	let some = from.surface
-	gpu.compute_texture(g, 2, from.depth)
-	gpu.compute_texture(g, 3, some)
-	gpu.compute_texture(g, 4, from.screen!=0 ? from.screen : some)
-	gpu.compute_texture(g, 5, from.around!=0 ? from.around : some)
+	let pictures = [
+		from.depth, some, from.screen!=0 ? from.screen : some, from.around!=0 ? from.around : some, u[56]>0.5 ? from.light_picture : some,
+		u[57]>0.5 ? from.glow_picture : some, u[58]>0.5 ? from.probe_picture : some,
+	]
+	for i in 0..len(pictures) { gpu.compute_texture(g, metal ? 2+i : i, pictures[i]) } // in Metal the two images come first
 	gpu.compute_buffer(g, 0, from.materials)
 	gpu.compute_buffer(g, 1, from.things)
 	gpu.compute_buffer(g, 2, int(s[LIGHTS]))
 	gpu.compute_buffer(g, 3, int(s[GLOW]))
-	gpu.compute_texture(g, 6, u[56]>0.5 ? from.light_picture : some)
-	gpu.compute_texture(g, 7, u[57]>0.5 ? from.glow_picture : some)
-	if metal {
-		gpu.compute_buffer(g, 4, int(s[PROBES]))
-		gpu.compute_buffer(g, 5, int(s[LUMA]))
-	}
-	gpu.compute_texture(g, metal ? 8 : 0, u[58]>0.5 ? from.probe_picture : some)
 	gpu.compute_floats(g, u)
 	return rays.bind_table(g, from.table)&&rays.bind_accel(g, metal ? 1 : 0, from.top)&&gpu.use_buffers(g, buffers)
 }
@@ -258,7 +241,6 @@ fn run(
 	let none_lit: [f32] = array(u[56]>0.5 ? 0 : LIGHT_NUMBERS, 0.0)
 	gpu.update_floats(g, int(s[LIGHTS]), u[56]>0.5 ? light.raster : none_lit, LIGHT_NUMBERS, 0)
 	gpu.update_floats(g, int(s[GLOW]), both, _BOTH, 0)
-	gpu.data_at(g.door, gpu.UPDATE_BUFFER, s[PROBES], 0, _floats_at(both, 4*long(GLOW_NUMBERS)), 4*long(PROBE_NUMBERS))
 	if grid.lights>0&&!_send_luma(g, s, both, lights, cells, order) {
 		u[_LUMA_AT] = 0.0
 		u[_LUMA_AT+1] = 0.0

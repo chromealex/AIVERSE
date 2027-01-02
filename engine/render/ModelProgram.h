@@ -4,7 +4,6 @@
 #include "engine/gfx/GpuIcbMacroContract.h"
 #include "engine/render/MacroSurfaceRayText.h"
 #include "engine/render/ModelDrawText.h"
-#include "engine/render/ReflectionProbeShaders.h"
 #include "engine/render/shaders/generated/model_draw.h"
 #include "engine/render/shaders/generated/model_shadow.h"
 
@@ -66,7 +65,7 @@ inline std::string modelDefines(const ModelVariant& v) {
     if (v.morph) text += on("MORPH");
     if (v.normalMap) text += on("NORMALMAP");
     if (v.environment) text += on("NEMI_MODEL_ENVIRONMENT");
-    if (v.roomsSlot >= 0) text += reflection_probe::defines(v.roomsSlot);
+    if (v.roomsSlot >= 0) text += on("NEMI_REFLECTION_PROBES") + "#define REFLECTION_PROBE_SLOT " + std::to_string(v.roomsSlot) + "\n";
     if (v.mask) text += on("ALPHAMASK");
     if (v.alphaR8) text += on("VIRTUAL_ALPHA_MASK");
     if (v.pages != ModelVariant::Pages::None) text += on("NEMI_MODEL_VT");

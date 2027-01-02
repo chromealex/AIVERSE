@@ -8,7 +8,7 @@
 // so a floor reflects the walls of its own hall instead of the sky. Diffuse ambient stays global
 // (baked GI / light grid own it). Outside every box the shader takes the old global path unchanged.
 // Everything here is GPU-free (engine/fledge/mirror_rooms.fdg, unit-tested in tests/render/reflection_probes.cpp); the passes are
-// in Renderer3DProbes.cpp and the shader side in ReflectionProbeShaders.h.
+// in Renderer3DProbes.cpp and the shader side in room_probes.fdg.
 #pragma once
 #include "Math3D.h"
 #include "../data/Json.h"
@@ -90,7 +90,7 @@ Blend blendAt(const std::vector<ReflectionProbe>& probes, const std::vector<int>
 std::vector<int> selectActive(const std::vector<ReflectionProbe>& probes, const std::vector<uint8_t>& baked, float3 camera,
                               const std::function<bool(const ReflectionProbe&)>& visible);
 
-// Shader constants (U1 tail of the model shaders, ReflectionProbeShaders.h):
+// Shader constants (U1 tail of the model shaders, room_probes.fdg):
 // [0] = (active count, atlas columns, 1 / atlas width, 1 / atlas height)
 // probe k: [1+3k] = (boxMin, intensity), [2+3k] = (boxMax, blendDistance), [3+3k] = (position, atlas tile)
 void packUniforms(const std::vector<ReflectionProbe>& probes, const std::vector<int>& active, const std::vector<int>& tiles, int atlasProbes,

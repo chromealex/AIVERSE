@@ -10,7 +10,7 @@ struct StaticPointShadow {
     int resolution=0;
     float bias=.025f;
     // Cheap receiver filter: at most the 4x4 tent PCF (no 6x6 B-spline, no PCSS widening).
-    // Rides in the sign of the packed bias (StaticLightGrid.h, LightShaders.h gridVisibility).
+    // Rides in the sign of the packed bias (StaticLightGrid.h, lamp_light.fdg gridVisibility).
     bool fastFilter=false;
     float3 emitterNormal{}; // Nonzero: diffuse-only hemisphere emitter for a baked bounce.
     std::vector<float> distances;

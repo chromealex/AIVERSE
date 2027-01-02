@@ -13,7 +13,7 @@ struct Params {
 }
 
 @compute(64)
-fn denoise(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) result, result_normal: image2d, light, before, before_normal, depth, normals, velocity: texture2d, nearest_clamp: sampler, params: Params) {
+fn denoise(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) result: image2d, @format(rgba16float) result_normal: image2d, light, before, before_normal, depth, normals, velocity: texture2d, nearest_clamp: sampler, params: Params) {
 	if id.x>=params.now.limits.z { return }
 	let wide = int(params.now.size.x)
 	let high = int(params.now.size.y)

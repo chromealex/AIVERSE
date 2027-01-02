@@ -1,0 +1,534 @@
+// What a surface mirrors, by rays of the graphics card through the scene (engine/render/RtReflections.h, engine/fledge/ray_mirror.fdg).
+//
+// For each pixel of the result one pixel of the picture: its place from the depth, its normal and roughness from `surface`. Where the picture
+// itself has the reflection (`screen`, w: how sure) no ray is needed. A ray goes off like from a mirror, or spread as GGX has it, and what it
+// meets is lit like a model (model_draw.fdg) without the shadow map: sun, lamps, light that bounced, the sky, the pictures of rooms.
+// A ray that meets nothing gives nothing: the surface has the sky already.
+//
+// colour: light, and how sure. distances: how far what is mirrored is (0: nothing, -1: from the picture), roughness, distance of the surface,
+// rays for each sample.
+// shaders.py: textures table = ray_things.picture
+
+use lamp_light
+use luma_light
+use model_inner
+use probe_boxes
+use ray_things
+use room_probes
+use scene as scenery
+use sky_picture
+
+const PI = 3.1415927
+const SOLID = 5 // classes of things: all but the clear ones
+const ALL = 7
+const NOTHING = 4294967295
+
+// Rows of `around`: boxes of probes, pictures of rooms, and the lights of LumaWeave as words
+const ROOMS = 9
+const LUMA = 34
+
+struct View {
+	from_clip: mat4
+	eye: vec4 // w: 1: the first row is the top one
+	size: vec4 // of the result, of the picture
+	rays: vec4 // largest roughness, how far, number of the frame, below this roughness a mirror
+	way: vec4 // 1: depth from 0 on; 1: no reflections from the picture; samples; 1: shadows
+	sun_way: vec4 // w: strength
+	sun: vec4 // w: strength of the light from everywhere
+	above: vec4 // w: strength of the sky
+	below: vec4 // w: turn of the sky
+	start: vec4 // 1: there is a sky; how sure the picture has to be; how far a ray starts from its surface, and for each unit of distance
+	path: vec4 // 1: the picture where no ray met a thing; rays one after the other; roughness that ends it; least light that goes on
+	has: vec4 // lamps, boxes of probes, rooms; 1: each thing in a colour of its own
+	fog: vec4 // w: density
+	clear: vec4 // 1: things one sees through; how many; how much they tint; how many things there are
+	corners: vec4 // rays for dark corners, how far, how dark; how many materials there are
+	luma: vec4 // 1: there are lights of LumaWeave; how many; 1: none outside of the grid
+	luma_from: vec4 // where the grid begins
+	luma_cell: vec4 // size of a cell; w: as luma.z
+	luma_cells: vec4 // how many; w: all
+}
+
+struct Seen {
+	body: vec3 // light that goes out to all sides, the shine of sun and lamps, what glows
+	mirrored: vec3 // what is around, as the surface mirrors it
+	weight: vec3 // and how much of it that is
+}
+
+struct Layer {
+	t: float
+	thing: u32
+	triangle: u32
+	at: vec2
+}
+
+// The nearest clear things along a ray, each behind the one before, and the solid one behind them.
+struct Layers {
+	a: Layer
+	b: Layer
+	c: Layer
+	d: Layer
+	behind: ray_things.Hit
+}
+
+struct Way {
+	light: vec3
+	rays: float
+}
+
+fn most(view: View) -> uvec2 { return uvec2(u32(view.clear.w), u32(view.corners.w)) }
+
+fn noise(p: vec2) -> float { return fract(52.982918*fract(dot(p, vec2(0.06711056, 0.00583715)))) }
+
+// Two numbers that are even over pixels next to each other and over frames.
+fn even(p: uvec2, frame, sample: float) -> vec2 {
+	let f = frame+sample*7.0
+	let q = vec2(p)+vec2(5.588238*f, 5.588238*f*0.7548777)
+	return fract(vec2(noise(q), noise(q.yx+vec2(17.0, 59.0)))+f*vec2(0.7548777, 0.5698403))
+}
+
+// A normal of those that the eye sees (Heitz 2018), z: away from the surface.
+fn seen_normal(eye: vec3, alpha: float, by: vec2) -> vec3 {
+	let v = normalize(vec3(alpha*eye.x, alpha*eye.y, eye.z))
+	let square = v.x*v.x+v.y*v.y
+	var one = vec3(1.0, 0.0, 0.0)
+	if square>0.0 { one = vec3(-v.y, v.x, 0.0)*inversesqrt(square) }
+	let r = sqrt(by.x)
+	let turn = 2.0*PI*by.y
+	let a = r*cos(turn)
+	let s = 0.5*(1.0+v.z)
+	let b = (1.0-s)*sqrt(max(1.0-a*a, 0.0))+s*r*sin(turn)
+	let n = a*one+b*cross(v, one)+sqrt(max(0.0, 1.0-a*a-b*b))*v
+	return normalize(vec3(alpha*n.x, alpha*n.y, max(n.z, 0.000001)))
+}
+
+fn beside(n: vec3) -> vec3 {
+	if abs(n.z)<0.999 { return normalize(cross(vec3(0.0, 0.0, 1.0), n)) }
+	return normalize(cross(vec3(1.0, 0.0, 0.0), n))
+}
+
+fn thrown(n, eye: vec3, rough: float, by: vec2, mirror: float) -> vec3 {
+	let r = reflect(-eye, n)
+	if rough<mirror { return r }
+	let t = beside(n)
+	let b = cross(n, t)
+	let h = seen_normal(vec3(dot(eye, t), dot(eye, b), dot(eye, n)), rough*rough, by)
+	let l = reflect(-eye, t*h.x+b*h.y+n*h.z)
+	if dot(l, n)>0.0001 { return normalize(l) }
+	return r
+}
+
+fn normal_of(e: vec2) -> vec3 {
+	let z = 1.0-abs(e.x)-abs(e.y)
+	let t = max(-z, 0.0)
+	return normalize(vec3(e.x+select(t, -t, e.x>=0.0), e.y+select(t, -t, e.y>=0.0), z))
+}
+
+// How much of the light of a lamp arrives.
+fn passes(scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, view: View, place, way: vec3, distance: float) -> float {
+	if view.way.w<0.5 { return 1.0 }
+	if ray_things.trace(scene, materials, things, most(view), table, s, place+way*0.02, way, max(distance-0.05, 0.0), SOLID, true).found { return 0.0 }
+	return 1.0
+}
+
+fn sun_passes(scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, view: View, place, way: vec3) -> float {
+	if ray_things.trace(scene, materials, things, most(view), table, s, place, way, 10000.0, SOLID, true).found { return 0.0 }
+	return 1.0
+}
+
+fn luma_word(around: [vec4], i: u32) -> u32 { return bitcast_u32(around[LUMA+int(i/4)][int(i%4)]) }
+
+// The lights of LumaWeave: 5 rows for each, a row for each cell of the grid (first, how many, all, 1: too many, so all count), then their numbers.
+fn luma_lights(scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, view: View, around: [vec4], surface: ray_things.Surface, place, eye: vec3) -> vec3 {
+	let lights = u32(view.luma.y+0.5)
+	if lights==0 { return vec3(0.0) }
+	let head = lights*5
+	let cells = u32(view.luma_cells.w+0.5)
+	let size = ivec3(view.luma_cells.xyz+0.5)
+	let cell = ivec3(floor((place-view.luma_from.xyz)/view.luma_cell.xyz))
+	var first = u32(0)
+	var count = lights
+	var all = true
+	if cell.x<0||cell.y<0||cell.z<0||cell.x>=size.x||cell.y>=size.y||cell.z>=size.z {
+		if view.luma_cell.w>0.5 { return vec3(0.0) }
+	} else {
+		let c = u32(cell.x+size.x*(cell.y+size.y*cell.z))
+		if c>=cells { return vec3(0.0) }
+		all = (luma_word(around, (head+c)*4+3)&1)!=0
+		if !all {
+			// Never more than there are: numbers from behind the buffer stopped an Apple M3.
+			first = luma_word(around, (head+c)*4)
+			count = min(luma_word(around, (head+c)*4+1), lights)
+		}
+	}
+	var sum = vec3(0.0)
+	for j in 0..int(count) {
+		var i = u32(j)
+		if !all { i = luma_word(around, (head+cells)*4+first+u32(j)) }
+		if i>=lights { continue }
+		let row = LUMA+int(i)*5
+		let at = around[row]
+		let way = around[row+2]
+		let settings = around[row+3]
+		let kind = bitcast_u32(around[row+4].z)
+		var c = luma_light.luma_reflected(at, around[row+1], way, settings, kind, place, surface.n, eye, surface.base, surface.metallic, surface.rough)
+		if !(max(c.x, max(c.y, c.z))>0.0) { continue }
+		if settings.z>0.5 {
+			let to = luma_light.luma_point(at, way, kind, place)-place
+			let d = length(to)
+			if d>0.05 { c = c*passes(scene, materials, things, table, s, view, place+surface.n*0.02, to/d, d) }
+		}
+		sum += c
+	}
+	return sum
+}
+
+// Lamps and light that bounced; w: how much of the light from everywhere arrives.
+fn near_light(
+	scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, view: View, lamps, around: [vec4],
+	light_map, box_probes: texture2d, surface: ray_things.Surface, place, eye: vec3,
+) -> vec4 {
+	let n = surface.n
+	let body = surface.base*(1.0-surface.metallic)
+	var sum = vec3(0.0)
+	var open = float(1.0)
+	if view.has.x>0.5 {
+		var lit = lamp_light.light_without_lamps(lamps, light_map, s, place, n, eye, surface.rough, surface.open)
+		let sheet = model_inner.sheet_of(surface.inner, surface.metallic)
+		let inside = model_inner.is_any(surface.inner)&&model_inner.flag(surface.inner, 1)
+		var behind = vec3(0.0)
+		if lamp_light.has_grid(lamps) {
+			if inside { behind = model_inner.from_lamps(surface.inner, lamps, light_map, place, n, eye, sheet, surface.inner.depth.w*0.5, surface.inner.colour.rgb) }
+		} else {
+			for i in 0..min(int(lamps[lamp_light.INFO].x), 8) {
+				let lamp = lamp_light.near_lamp(lamps, i, place)
+				if lamp.fade<=0.0 { continue }
+				let fade = lamp.fade*passes(scene, materials, things, table, s, view, place, lamp.way, lamp.distance)
+				let light = lamps[lamp_light.COLOURS+i].rgb
+				lit = lamp_light.with_lamp(lit, light, lamp.way, fade, n, eye, surface.rough)
+				if inside { behind += light*(fade*0.6)*model_inner.from_lamp(surface.inner, n, lamp.way, eye, sheet, surface.inner.depth.w*0.5, surface.inner.colour.rgb) }
+			}
+			lit.diffuse = max(lit.diffuse, vec3(0.0))
+		}
+		open = lit.open
+		sum = body*(lit.diffuse+behind)+(mix(vec3(0.04), surface.base, surface.metallic)+0.15*(1.0-surface.rough)*(1.0-surface.metallic))*lit.shine
+	}
+	if view.has.y>0.5 { sum += body*probe_boxes.boxes_light(around, box_probes, place, n)*surface.open }
+	if view.luma.x>0.5 { sum += luma_lights(scene, materials, things, table, s, view, around, surface, place, eye) }
+	return vec4(sum, open)
+}
+
+// Dark corners of what is mirrored, as the picture itself has them: short rays from the place.
+fn corner_dark(scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, view: View, place, n: vec3, p: uvec2, sample: float) -> float {
+	let rays = clamp(int(view.corners.x+0.5), 0, 2)
+	if rays==0||view.corners.y<=0.0 { return 1.0 }
+	let t = beside(n)
+	let b = cross(n, t)
+	var dark = float(0.0)
+	for k in 0..rays {
+		let by = even(p, view.rays.z, 17.0+sample*2.0+float(k))
+		let r = sqrt(by.x)
+		let turn = 2.0*PI*by.y
+		let way = normalize(t*(r*cos(turn))+b*(r*sin(turn))+n*sqrt(max(1.0-by.x, 0.0)))
+		let h = ray_things.trace(scene, materials, things, most(view), table, s, place+n*0.01, way, view.corners.y, SOLID, false)
+		if h.found { dark += 1.0-h.t/view.corners.y }
+	}
+	return clamp(1.0-view.corners.z*dark/float(rays), 0.0, 1.0)
+}
+
+fn sky_how(view: View) -> vec4 { return vec4(view.below.w, view.above.w, 0.0, 0.0) }
+
+fn sky_light(view: View, sky: texture2d, s: sampler, way: vec3, rough: float) -> vec3 {
+	let band = clamp(rough, 0.0, 1.0)*3.0
+	let low = floor(band)
+	return mix(sky_picture.band(sky, s, sky_how(view), way, low), sky_picture.band(sky, s, sky_how(view), way, min(low+1.0, 3.0)), fract(band))*view.sun.w
+}
+
+// A surface that a ray met, as a model shows itself. `eye`: to where the ray came from.
+fn lit(
+	scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, view: View, lamps, around: [vec4],
+	light_map, box_probes, rooms, sky: texture2d, surface: ray_things.Surface, place, eye: vec3,
+) -> Seen {
+	let n = surface.n
+	let rough = surface.rough
+	let near = near_light(scene, materials, things, table, s, view, lamps, around, light_map, box_probes, surface, place, eye)
+	let above = view.above.rgb*near.w
+	let below = view.below.rgb*near.w
+	let way = normalize(view.sun_way.xyz)
+	let sun = view.sun.rgb*view.sun_way.w
+	let facing = max(dot(n, way), 0.0)
+	let to_eye = max(dot(n, eye), 0.0001)
+	let shadows = view.way.w>0.5
+	var arrives = float(1.0)
+	if shadows&&facing>0.0 { arrives = sun_passes(scene, materials, things, table, s, view, place+n*0.02, way) }
+	let has_sky = view.start.x>0.5
+	var all_around = mix(below, above, n.y*0.5+0.5)*view.sun.w
+	if has_sky { all_around = sky_picture.band(sky, s, sky_how(view), n, 4.0)*(view.sun.w*near.w) }
+	let body = surface.base*(1.0-surface.metallic)
+	let straight = mix(vec3(0.04), surface.base, surface.metallic)
+	let half = normalize(way+eye)
+	let to_half = max(dot(n, half), 0.0)
+	let a2 = rough*rough*rough*rough
+	let d = to_half*to_half*(a2-1.0)+1.0
+	let k = (rough+1.0)*(rough+1.0)*0.125
+	let masks = 0.25/((facing*(1.0-k)+k)*(to_eye*(1.0-k)+k))
+	let shine = (straight+(1.0-straight)*pow(1.0-max(dot(way, half), 0.0), 5.0))*(a2/(PI*d*d)*masks*facing*PI)
+	let r = reflect(-eye, n)
+	var env = mix(mix(below, above, clamp(r.y*0.5+0.5, 0.0, 1.0)), all_around, rough)
+	var parts = sky_picture.thrown_back_about(to_eye, rough)
+	if has_sky {
+		env = sky_light(view, sky, s, r, rough)*near.w
+		parts = sky_picture.thrown_back(sky, s, to_eye, rough, parts)
+	}
+	if view.has.z>0.5 {
+		let room = room_probes.seen_in(around, ROOMS, rooms, s, place, r, rough)
+		if room.share>0.0 { env = mix(env, room.light, room.share) }
+	}
+	var c = body*(all_around*surface.open+sun*(facing*arrives))+sun*shine*arrives+all_around*surface.open*surface.base*(pow(1.0-to_eye, 3.0)*0.25)
+	if model_inner.is_any(surface.inner) {
+		var arrives_behind = float(1.0)
+		if shadows&&dot(n, way)<0.0 { arrives_behind = sun_passes(scene, materials, things, table, s, view, place-n*0.02, way) }
+		var other = mix(below, above, -n.y*0.5+0.5)*view.sun.w
+		if has_sky { other = sky_picture.band(sky, s, sky_how(view), -n, 4.0)*(view.sun.w*near.w) }
+		c += body*model_inner.from_sun_and_around(surface.inner, surface.metallic, n, eye, way, sun, arrives, arrives_behind, all_around, other, surface.open)
+	}
+	let weight = (straight*parts.x+parts.y)*surface.open
+	return Seen { body: c+near.rgb+surface.glow, mirrored: env*weight, weight: weight }
+}
+
+// What a ray sees that meets nothing, for those through clear things.
+fn nothing_met(view: View, around: [vec4], rooms, sky: texture2d, s: sampler, from, way: vec3) -> vec3 {
+	var env = mix(view.below.rgb, view.above.rgb, clamp(way.y*0.5+0.5, 0.0, 1.0))
+	if view.start.x>0.5 { env = sky_light(view, sky, s, way, 0.0) }
+	if view.has.z>0.5 {
+		let room = room_probes.seen_in(around, ROOMS, rooms, s, from, way, 0.0)
+		if room.share>0.0 { env = mix(env, room.light, room.share) }
+	}
+	return env
+}
+
+const FAR = 1.0e30
+
+fn layer(l: Layers, i: int) -> Layer {
+	if i==0 { return l.a }
+	if i==1 { return l.b }
+	if i==2 { return l.c }
+	return l.d
+}
+
+// The clear things in front of the solid one. Each of their triangles comes as a candidate, in any order; none of them is taken.
+fn trace_clear(scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], most: uvec2, table: texture2d, s: sampler, from, way: vec3, far: float) -> Layers {
+	let none = Layer { t: FAR, thing: NOTHING, triangle: 0, at: vec2(0.0) }
+	var a = none
+	var b = none
+	var c = none
+	var d = none
+	let flags = u32(0)
+	var q = ray_query(scene, from, way, 0.0, far, flags, u32(ALL))
+	while ray_proceed(q) {
+		let h = ray_candidate(q)
+		if h.kind!=1||!ray_things.can_read(things, most, h.instance_custom_index, h.primitive_index) { continue }
+		let thing = things[h.instance_custom_index]
+		if !ray_things.is_there(table, s, materials[thing.material], thing, h.primitive_index, h.barycentrics) { continue }
+		if !ray_things.has(thing.classes, ray_things.CLEAR) {
+			ray_confirm(q)
+			continue
+		}
+		let one = Layer { t: h.t, thing: h.instance_custom_index, triangle: h.primitive_index, at: h.barycentrics }
+		if one.t<a.t {
+			d = c
+			c = b
+			b = a
+			a = one
+		} else if one.t<b.t {
+			d = c
+			c = b
+			b = one
+		} else if one.t<c.t {
+			d = c
+			c = one
+		} else if one.t<d.t { d = one }
+	}
+	let h = ray_committed(q)
+	var hit = ray_things.Hit { found: h.kind==1&&ray_things.can_read(things, most, h.instance_custom_index, h.primitive_index), t: h.t, thing: h.instance_custom_index, triangle: h.primitive_index, at: h.barycentrics, front: true }
+	if hit.found { hit.front = ray_things.is_front(things[hit.thing], hit.triangle, way) }
+	return Layers { a: a, b: b, c: c, d: d, behind: hit }
+}
+
+fn surface_met(materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, row, triangle: u32, at: vec2, front: bool) -> ray_things.Surface {
+	let thing = things[row]
+	return ray_things.surface_of(table, s, materials[thing.material], thing, ray_things.corner_of(thing, triangle, at), front)
+}
+
+// Light through clear things, from the front to the back: each adds its own and what it mirrors, and leaves less of what is behind it.
+fn through_layers(
+	scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, view: View, lamps, around: [vec4],
+	light_map, box_probes, rooms, sky: texture2d, layers: Layers, count: int, from, way, behind: vec3,
+) -> vec3 {
+	var sum = vec3(0.0)
+	var left = vec3(1.0)
+	for i in 0..count {
+		let l = layer(layers, i)
+		var surface = surface_met(materials, things, table, s, l.thing, l.triangle, l.at, ray_things.is_front(things[l.thing], l.triangle, way))
+		if dot(surface.n, way)>0.0 { surface.n = -surface.n } // both sides of glass show themselves to the ray
+		let a = clamp(surface.alpha, 0.0, 1.0)
+		let seen = lit(scene, materials, things, table, s, view, lamps, around, light_map, box_probes, rooms, sky, surface, from+way*l.t, -way)
+		sum += left*(a*seen.body+seen.mirrored)
+		left = left*((1.0-a)*(vec3(1.0)-clamp(seen.weight, 0.0, 1.0))*mix(vec3(1.0), surface.base, a*clamp(view.clear.z, 0.0, 1.0)))
+		if max(left.x, max(left.y, left.z))<0.001 { return sum }
+	}
+	return sum+left*behind
+}
+
+// The light of a thing that was met, and of up to 3 more rays from there on. Such a ray takes the place of the sky that the surface would mirror,
+// less the rougher it is, so that light never gets more with each ray.
+fn on_path(
+	scene: acceleration_structure, materials: [ray_things.Material], things: [ray_things.Thing], table: texture2d, s: sampler, view: View, lamps, around: [vec4],
+	light_map, box_probes, rooms, sky: texture2d, p: uvec2, sample: float, met: ray_things.Surface, at, by: vec3, so_far: float,
+) -> Way {
+	let most_rays = clamp(int(view.path.y+0.5), 1, 4)
+	let roughest = view.path.z
+	var surface = met
+	var place = at
+	var way = by
+	var distance = so_far
+	var light = vec3(0.0)
+	var left = vec3(1.0)
+	var rays = float(1.0)
+	for b in 1..5 {
+		let seen = lit(scene, materials, things, table, s, view, lamps, around, light_map, box_probes, rooms, sky, surface, place, -way)
+		light += left*seen.body
+		var share = float(0.0)
+		// A surface without a colour of its own (base 0, not metal) still mirrors; one that only glows does not go on.
+		if b<most_rays&&surface.goes_on&&surface.rough<=roughest { share = 1.0-smoothstep(roughest*0.75, roughest, surface.rough) }
+		let next = left*seen.weight*share
+		if share<=0.0||max(next.x, max(next.y, next.z))<view.path.w { return Way { light: light+left*seen.mirrored, rays: rays } }
+		let n = select(surface.n, -surface.n, dot(surface.n, way)>0.0)
+		let on = thrown(n, -way, surface.rough, even(p, view.rays.z, sample+4.0*float(b)), view.rays.w)
+		let from = place+n*(view.start.z+view.start.w*distance)
+		let h = ray_things.trace(scene, materials, things, most(view), table, s, from, on, view.rays.y, SOLID, false)
+		rays += 1.0
+		if !h.found { return Way { light: light+left*seen.mirrored, rays: rays } }
+		light += left*seen.mirrored*(1.0-share)
+		place = from+on*h.t
+		distance += h.t
+		way = on
+		surface = surface_met(materials, things, table, s, h.thing, h.triangle, h.at, h.front)
+		left = next
+	}
+	return Way { light: light, rays: rays }
+}
+
+fn colour_of(number: u32) -> vec3 {
+	var v = number*747796405+2891336453
+	v = ((v>>((v>>28)+4))^v)*277803737
+	v = (v>>22)^v
+	return vec3(float(v&255), float((v>>8)&255), float((v>>16)&255))/255.0*0.75+0.2
+}
+
+@compute(64)
+fn mirror(
+	@builtin(global_invocation_id) id: uvec3, scene: acceleration_structure, @format(rgba16float) colour: image2d, @format(rgba16float) distances: image2d, depth, surface, screen, sky, light_map, box_probes, rooms, table: texture2d, linear_repeat: sampler,
+	materials: [ray_things.Material], things: [ray_things.Thing], lamps, around: [vec4], view: View,
+) {
+	let p = id.xy
+	if p.x>=u32(view.size.x)||p.y>=u32(view.size.y) { return }
+	let full = ivec2(view.size.zw)
+	let pixel = clamp(ivec2((vec2(p)+0.5)*view.size.zw/view.size.xy), ivec2(0), full-1)
+	var light = vec4(0.0)
+	var about = vec4(0.0)
+	var first = u32(0) // number of the first thing that was met, from 1
+	let d = load(depth, pixel).x
+	let g = load(surface, pixel)
+	let rough = g.z
+	if d<0.99999&&rough>0.02&&rough<=view.rays.x {
+		var uv = (vec2(pixel)+0.5)/vec2(full)
+		if view.eye.w>0.5 { uv = vec2(uv.x, 1.0-uv.y) }
+		let clip = view.from_clip*vec4(uv*2.0-1.0, select(d*2.0-1.0, d, view.way.x>0.5), 1.0)
+		let place = clip.xyz/clip.w
+		let to = view.eye.xyz-place
+		let far = length(to)
+		let eye = to/max(far, 0.0001)
+		var n = normal_of(g.xy)
+		if dot(n, eye)<0.0 { n = -n }
+		let mixed = view.way.y<0.5
+		let from_screen = mixed||view.path.x>0.5
+		var there = vec4(0.0)
+		if from_screen { there = load(screen, pixel) }
+		// Just below where the picture is sure enough both are mixed, so that there is no edge.
+		var share = float(0.0)
+		if mixed {
+			share = smoothstep(max(view.start.y-0.4, 0.0), view.start.y, there.w)
+			if there.w>=view.start.y { share = 1.0 }
+		}
+		about = vec4(0.0, rough, far, 0.0)
+		if share>=1.0 {
+			light = vec4(there.rgb, 1.0)
+			about.x = -1.0
+		} else {
+			let from = place+n*(view.start.z+view.start.w*far)
+			let samples = clamp(int(view.way.z+0.5), 1, 4)
+			let many = view.path.y>1.5
+			var sum = vec3(0.0)
+			var hits = float(0.0)
+			var long = float(0.0)
+			var rays = float(0.0)
+			for i in 0..samples {
+				let way = thrown(n, eye, rough, even(p, view.rays.z, float(i)), view.rays.w)
+				var hit = ray_things.Hit { found: false, t: 0.0, thing: NOTHING, triangle: 0, at: vec2(0.0), front: true }
+				let none = Layer { t: FAR, thing: NOTHING, triangle: 0, at: vec2(0.0) }
+				var layers = Layers { a: none, b: none, c: none, d: none, behind: hit }
+				var clear = int(0)
+				if view.clear.x>0.5 {
+					layers = trace_clear(scene, materials, things, most(view), table, linear_repeat, from, way, view.rays.y)
+					hit = layers.behind
+					let end = select(FAR, hit.t, hit.found)
+					for k in 0..clamp(int(view.clear.y+0.5), 1, 4) {
+						if layer(layers, k).t<end { clear += 1 }
+					}
+				} else {
+					hit = ray_things.trace(scene, materials, things, most(view), table, linear_repeat, from, way, view.rays.y, SOLID, false)
+				}
+				rays += 1.0
+				if !hit.found&&clear==0 { continue }
+				if first==0 { first = select(hit.thing, layers.a.thing, clear>0)+1 }
+				var c = vec3(0.0)
+				if hit.found {
+					let met = surface_met(materials, things, table, linear_repeat, hit.thing, hit.triangle, hit.at, hit.front)
+					let at = from+way*hit.t
+					let on = on_path(scene, materials, things, table, linear_repeat, view, lamps, around, light_map, box_probes, rooms, sky, p, float(i), met, at, way, far+hit.t)
+					c = on.light
+					rays += on.rays-1.0
+					if view.corners.x>0.5 { c = c*corner_dark(scene, materials, things, table, linear_repeat, view, at, select(met.n, -met.n, dot(met.n, way)>0.0), p, float(i)) }
+				} else {
+					c = nothing_met(view, around, rooms, sky, linear_repeat, from, way)
+				}
+				var near = hit.t
+				if clear>0 {
+					near = layers.a.t
+					if hit.found { c = scenery.fogged(c, view.fog.rgb, view.fog.w, hit.t-near) }
+					c = through_layers(scene, materials, things, table, linear_repeat, view, lamps, around, light_map, box_probes, rooms, sky, layers, clear, from, way, c)
+				}
+				sum += scenery.fogged(c, view.fog.rgb, view.fog.w, near)
+				hits += 1.0
+				long += near
+			}
+			if hits>0.0 {
+				let sure = hits/float(samples)
+				light = vec4(mix(sum/hits, there.rgb, share), mix(sure, 1.0, share))
+				about.x = long/hits
+			} else if from_screen&&there.w>0.0 {
+				// What is drawn and not in the scene of the rays: ground, people, particles.
+				light = there
+				about.x = -1.0
+			}
+			about.w = select(1.0, rays/float(samples), many)
+		}
+	}
+	if view.has.w>0.5 {
+		light = vec4(0.0)
+		if first!=0 { light = vec4(colour_of(first), 1.0) }
+	}
+	store(colour, ivec2(p), light)
+	store(distances, ivec2(p), about)
+}

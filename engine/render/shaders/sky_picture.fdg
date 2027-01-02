@@ -18,3 +18,10 @@ fn thrown_back(sky: texture2d, sky_sampler: sampler, facing, rough: float, other
 	let found = sample_level(sky, sky_sampler, vec2((1.0+clamp(facing, 0.0, 1.0)*128.0)/130.0, (331.0+clamp(rough, 0.0, 1.0)*128.0)/460.0), 0.0).rg
 	return select(other, found, all.x==130&&all.y==460)
 }
+
+// How much of a surface's own colour (x) and of white (y) it throws back of light from everywhere, without a picture.
+fn thrown_back_about(facing, rough: float) -> vec2 {
+	let r = rough*vec4(-1.0, -0.0275, -0.572, 0.022)+vec4(1.0, 0.0425, 1.04, -0.04)
+	let a = min(r.x*r.x, exp2(-9.28*facing))*r.x+r.y
+	return vec2(-1.04, 1.04)*a+r.zw
+}

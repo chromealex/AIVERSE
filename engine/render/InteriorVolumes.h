@@ -2,7 +2,7 @@
 // environment IBL band) is the open sky seen through walls and roofs, an interior volume says how much sky
 // that room really sees. Rooms are boxes turned about +Y; a doorway (portal) lets the outside ambient in again near it,
 // on surfaces that face it. GPU-free data, JSON and the CPU twin of the shader function; LightSystem packs
-// up to kMaxInteriorVolumes into the light block (LightShaders.h interiorSky, GLSL and MSL).
+// up to kMaxInteriorVolumes into the light block (lamp_light.fdg interiorSky, GLSL and MSL).
 //
 // Visibility of the hemisphere ambient at p (normal n): the minimum over volumes of
 //   mix(1, inside', w),  w = 1 inside the box (centre, half size, local X axis = (cos yaw, 0, sin yaw)), falling to 0 at `blend` metres outside it (author the box to

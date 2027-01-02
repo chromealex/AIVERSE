@@ -59,6 +59,7 @@ template<class T,access A=access::sample> struct texture3d{typedef typename veco
 template<class T,access A=access::sample> struct texturecube{typedef typename vecof<T,4>::t V;V sample(sampler,float3)const;V sample(sampler,float3,level)const;};
 template<class T,access A=access::sample> struct depth2d{T sample(sampler,float2)const;T sample(sampler,float2,level)const;T read(uint2,uint=0)const;T sample_compare(sampler,float2,float)const;T sample_compare(sampler,float2,float,level)const;float4 gather(sampler,float2,int2=int2{0,0})const;float4 gather_compare(sampler,float2,float,int2=int2{0,0})const;uint get_width(uint=0)const;uint get_height(uint=0)const;};
 template<class T,access A=access::sample> struct depth2d_array{T sample(sampler,float2,uint)const;T sample(sampler,float2,uint,level)const;T read(uint2,uint,uint=0)const;T sample_compare(sampler,float2,uint,float)const;T sample_compare(sampler,float2,uint,float,level)const;uint get_width(uint=0)const;uint get_height(uint=0)const;};
+template<class T,int N> struct array{const T& operator[](uint)const;};
 namespace topology{enum t{triangle,line,point};}
 template<class V,class P,int N,int M,topology::t K> struct mesh{void set_index(uint,uint);void set_vertex(uint,V);void set_primitive_count(uint);};
 namespace precise{template<class T> T divide(T,T);float2 divide(float2,float);using metal::sqrt;using metal::floor;using metal::normalize;using metal::isnan;}
@@ -69,6 +70,12 @@ AT(atomic_fetch_add_explicit)AT(atomic_fetch_sub_explicit)AT(atomic_fetch_min_ex
 template<class T,class V> void atomic_store_explicit(atomic<T>*,V,memory_order);template<class T> T atomic_load_explicit(const atomic<T>*,memory_order);
 template<class T,class V> bool atomic_compare_exchange_weak_explicit(atomic<T>*,T*,V,memory_order,memory_order);
 enum class mem_flags{mem_none,mem_device,mem_threadgroup,mem_texture};void threadgroup_barrier(mem_flags);
+namespace raytracing{enum class intersection_type{none,triangle,bounding_box,curve};enum class forced_opacity{none,opaque,non_opaque};enum class triangle_cull_mode{none,front,back};enum class opacity_cull_mode{none,opaque,non_opaque};
+enum class geometry_type{none,triangle,bounding_box,curve,all};struct triangle_data{};struct instancing{};struct instance_acceleration_structure{};struct ray{ray(float3,float3,float,float);};
+struct intersection_params{void assume_geometry_type(geometry_type);void force_opacity(forced_opacity);void accept_any_intersection(bool);void set_triangle_cull_mode(triangle_cull_mode);void set_opacity_cull_mode(opacity_cull_mode);};
+template<class... T> struct intersection_query{void reset(ray,instance_acceleration_structure,uint,intersection_params);bool next();void abort();void commit_triangle_intersection();
+#define RQ(K) intersection_type get_##K##_intersection_type();uint get_##K##_user_instance_id();uint get_##K##_instance_id();uint get_##K##_geometry_id();uint get_##K##_primitive_id();float2 get_##K##_triangle_barycentric_coord();bool is_##K##_triangle_front_facing();
+RQ(candidate)RQ(committed)float get_candidate_triangle_distance();float get_committed_distance();};}
 }
 void discard_();
 #define discard_fragment() discard_()
