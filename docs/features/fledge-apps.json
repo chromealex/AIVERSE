@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_parity.fdg",
+    "tests/tools/fledge_parity_isolation.py",
+    "tests/fledge/modules/headless_parity_test.fdg",
+    "docs/agent-handoffs/fledge-apps-parity-isolation.md",
     "tests/libraries/toolkit_tools.py",
     "docs/native-toolkit.md",
     "skills/core/nemi-hot-reload/SKILL.md",
