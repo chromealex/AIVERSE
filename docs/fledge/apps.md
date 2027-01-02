@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Run pure actor projects inside the shared Fledge simulation even in the native headless host. Retain the native content reader and native shared grid extensions. Verify saves, restore and timing. See [checks](../agent-handoffs/fledge-apps-actor-host.md).
+
 Replace the scalar ScriptIeee implementation with the same Fledge arithmetic used by headless. Check exact bits and legacy host speed before switching. See [checks](../agent-handoffs/fledge-apps-ieee-scalar.md).
 
 Separate the standalone Fledge interpreter comparison from legacy Lua twin discovery and execution. Check report parity and timing against native Pulse. See [checks](../agent-handoffs/fledge-apps-parity-isolation.md).
