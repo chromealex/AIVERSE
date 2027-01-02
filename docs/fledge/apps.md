@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Regenerate the view library with the engine compiler pin and normalize trailing blanks in generated loops. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
+
 Include migrated stock views in the default compiled script table so the native client can resolve their content hashes. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
 
 Carry the Scripted war panel and player notifications into migrated Fledge projects. Verify the pinned presentation source and compare host events and frame time with Lua. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
