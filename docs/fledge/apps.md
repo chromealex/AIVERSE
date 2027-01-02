@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Build the deterministic Windows x64 headless from an explicitly targeted Fledge source kit with MinGW. Check target identity, codec completeness and the production CMake path. See [checks](../agent-handoffs/fledge-apps-mingw-source-kit.md).
+
 Admit verified interpreter-only Income projects with an explicit local native directory in headless AUTO, including offline kits. Recheck the script inventory at build time. See [checks](../agent-handoffs/fledge-apps-explicit-income-twin.md).
 
 Move headless prefab validation into Fledge. Check native catalog fingerprints, static domain preflight, read-only inspector snapshots and rollback of references in registered ECS pools. See [checks](../agent-handoffs/fledge-apps-prefab-configs.md).

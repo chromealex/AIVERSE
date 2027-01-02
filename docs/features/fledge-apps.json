@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_mingw.py",
+    "docs/agent-handoffs/fledge-apps-mingw-source-kit.md",
     "docs/agent-handoffs/fledge-apps-explicit-income-twin.md",
     "engine/fledge/ecs_world.fdg",
     "engine/fledge/config_inspectors.fdg",
