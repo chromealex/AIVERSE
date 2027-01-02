@@ -111,3 +111,14 @@ test "match crossing preserves narrow limits and nonzero boolean words" {
 	assert len(wire.take_list_int(r))==0
 	assert wire.next(r)==55&&r.at==len(r.w)
 }
+
+test "match crossing replaces a moved generation and retains the displaced owner" {
+	let p = pools.pool(()=>Cell {value:0})
+	_fill(p,[2,4294967298,10,4294967304,20,0])?
+	let kept = p.data[0]
+	let detached = p.data[1]
+	_fill(p,[2,8589934600,21,4294967298,11,0])?
+	assert kept.value==11&&detached.value==20
+	detached.value = 99
+	assert p.data[0].value==21
+}
