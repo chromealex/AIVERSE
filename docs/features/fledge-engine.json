@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-pack-sealed.md",
+    "tests/fledge/compare/old_sums/pack_sealed.cpp",
+    "apps/headless/fledge/Runtime.cmake",
     "engine/fledge/game/hash_sections.fdg",
     "tests/fledge/modules/hash_incremental_test.fdg",
     "tests/fledge/compare/old_sums/hash_incremental.cpp",

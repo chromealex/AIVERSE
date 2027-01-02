@@ -1,8 +1,12 @@
 use digests
+use encoding
 use fs
 use game/actor_content as content
 use pack_writer as pw
+use pack_access as access
 use pack_compression
+use pack_reader as packs
+use sealing
 
 // tests/fledge/compare/old_sums/pack_writer.cpp prints these exact bytes
 // using PackWriter::writeToString and writeSplit with one and three workers.
@@ -169,4 +173,109 @@ test "pack compression byte streams keep native checksums across worker counts" 
 		let row = pack_compression.checksums(raw,width)
 		for i in 0..len(raw) { assert row[i]==expected[i] }
 	}
+}
+
+// tests/fledge/compare/old_sums/pack_sealed.cpp prints these sums: what the C++ PackWriter wrote with this key.
+fn _close(key:[u8],table:bool) -> pw.Seal = pw.Seal {close:(out,once,plain)=>sealing.seal(out,key,once,[],plain),table}
+fn _sum(b:[u8]) -> str = str(digests.hex(digests.sha256(b),false))
+
+fn _keep(s:access.Scratch) {}
+
+const SEALED_PART = "22266031f1e0f74136aab7f740500081613a867ad81065dc35d8ffefb8d0c3d0"
+
+test "protected packs have the bytes of the native writer and open only with their key" {
+	let w = pw.writer()
+	pw.add_data(w,"ui/Z.txt",_text())?
+	pw.add_data(w,"./ui//z.txt","hello")?
+	pw.add_data(w,"img/a.png",join(array(80,"X"),""))?
+	pw.add_data(w,"boot",_text())?
+	pw.add_data(w,"a","A"+chr(0)+"B")?
+	pw.add_data(w,"nil","")?
+	let opt = pw.options()
+	opt.rules = [pw.Rule {pattern:"boot",level:3},pw.Rule {pattern:"*",level:0}]
+	let s = pw.split_options()
+	s.prefix = "data"
+	s.chunk_size = 1024
+	s.base = ["ui/Z.txt"]
+	s.priority = ["ui/*"]
+	let sums = ["326ec4eadcc0c908f42ba1e6ed3726bc71a44f39231719cdd1e01c5762f6fcc3","d2cbfdea2e4978d30426760bac2a5fa6223f95b1566459e1d079439f55d3158b",
+		"656026571fd600201519a6456d866092a403e4b1d7d1893314859826bbbb0010","3116e21021d5034b63ca9bea8a6596276fb287306403f6f608c6563eb48ca5df",
+		"56c1635bf9d59efad7ebbdc86b8df7eb28cb31146503906201bd981ff5640c5e","a43132ec7f9c2d8f2182fb8b78d5fb36811b3d42575b616f20c92e6e49749433",
+		"e1a2e3986c39555a219c1db22f161dd1259874db2857c17c908a8113c9cb40c2","71afa7a7e8b486337e3cea2d77b5a9c6442e1f7aab9ed930674ee7e788943c24"]
+	let key:[u8] = array(32,42)
+	for i in 0..8 {
+		opt.compress = i&1!=0
+		opt.seal = _close(key,i&2!=0)
+		let b = pw.build(w,opt,i&4!=0 ? s : none)?
+		assert _sum(b.base)==sums[i]
+		for part in b.chunks { assert _sum(part.data)==SEALED_PART }
+		if let _ = packs.open(packs.memory(str(b.base))) { assert false } else why { assert why==packs.SEALED }
+		if let p = packs.listed(packs.memory(str(b.base))) {
+			assert i&2==0&&p.locked&&join(p.names,"|")==join(b.names,"|")&&p.entries["boot"].size==160
+			if let _ = packs.read(p,"boot",false) { assert false } else why { assert i&4!=0||why=="boot: encrypted pack opened without a key" }
+		} else why { assert i&2!=0&&why=="protected pack: the table of contents needs the build's key" }
+		for right in [true,false] {
+			let k:[u8] = right ? key : array(32,43)
+			let a = access.Access {approve:d=>true,open:(out,once,raw)=>access.unlock(k,out,once,raw),wipe:_keep}
+			if let p = packs.protected_directory(packs.memory(str(b.base)),100000,100000,a) {
+				assert right||i&2==0
+				for k in 0..len(b.chunks) { packs.attach(p,k+1,packs.memory(str(b.chunks[k].data)))? }
+				if let got = packs.read(p,"boot",true) { assert right&&got==_text() } else _ { assert !right }
+				if right { assert packs.read(p,"a",true)?=="A"+chr(0)+"B"&&packs.read(p,"nil",true)?=="" }
+			} else _ { assert !right&&i&2!=0 }
+		}
+	}
+}
+
+fn _roll(dice:[long],n:int) -> int {
+	dice[0] = (dice[0]*1664525+1013904223)&4294967295
+	return int((dice[0]>>8)%n)
+}
+
+test "protected packs of made up files have the bytes of the native writer" {
+	let dice:[long] = [7]
+	let all:[u8] = []
+	var refused = 0
+	for _ in 0..200 {
+		let w = pw.writer()
+		let bodies:[str] = []
+		for _ in 0..1+_roll(dice,12) {
+			let folder = chr(97+_roll(dice,4))
+			let number = _roll(dice,40)
+			let name = folder+"/"+str(number)+(_roll(dice,3)!=0 ? ".txt" : ".png")
+			var body = ""
+			if len(bodies)>0&&_roll(dice,4)==0 { body = bodies[_roll(dice,len(bodies))] }
+			else {
+				let kinds = _roll(dice,2)!=0 ? 3 : 251
+				let bytes:[u8] = []
+				for _ in 0.._roll(dice,700) { push(bytes,_roll(dice,kinds)) }
+				body = str(bytes)
+			}
+			push(bodies,body)
+			if let _ = pw.add_data(w,name,body) {} else _ {}
+		}
+		let o = pw.options()
+		let key:[u8] = []
+		for _ in 0..32 { push(key,_roll(dice,256)) }
+		o.compress = _roll(dice,3)!=0
+		o.seal = _close(key,_roll(dice,2)!=0)
+		o.external = _roll(dice,2)!=0
+		o.level = 1+_roll(dice,9)
+		o.threads = 1
+		let s = pw.split_options()
+		s.chunk_size = 1024+_roll(dice,1500)
+		s.base_size = _roll(dice,2)!=0 ? 400+_roll(dice,3000) : 0
+		s.fill_base = s.base_size!=0&&_roll(dice,2)!=0
+		s.base = ["a/*"]
+		s.priority = ["c/*"]
+		let whole = _roll(dice,2)!=0
+		if let b = pw.build(w,o,whole ? none : s) {
+			for c in b.base { push(all,c) }
+			for part in b.chunks { for c in part.data { push(all,c) } }
+		} else _ {
+			refused += 1
+			push(all,45)
+		}
+	}
+	assert $"{refused} {len(all)} {_sum(all)}"=="17 345786 78541d94d72412cc1ab43a6b63017d0c224fa0c8d5d717aa7e84017e843e3e8f"
 }

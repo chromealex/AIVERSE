@@ -1,9 +1,11 @@
-// PackWriter.cpp for open content. Host file admission and file layout are
+// PackWriter.cpp. Host file admission and file layout are
 // GPU-TWIN/SIMD exempt. Compression work is independent for each unique blob.
 use amounts
 use digests
 use fs
+use encoding
 use hashes
+use pack_access as access
 use pack_file as pack
 use pack_folder as folder
 use pack_compression
@@ -11,7 +13,10 @@ use pack_compression
 struct Input { path,disk:str, data:str? }
 struct Writer { inputs:[Input], index:{str:int}, external:bool }
 struct Rule { pattern:str, level:int }
-struct Options { level,threads:int, compress,external:bool, rules:[Rule] }
+// A protected build. `close` writes the hidden bytes and the mark of one blob with the key of the host (sealing.seal), which
+// never comes here. `table`: hide the names and sizes too. Nothing random goes in, so the same content gives the same file.
+struct Seal { close:fn([u8],[u8],[u8]), table:bool }
+struct Options { level,threads:int, compress,external:bool, rules:[Rule], seal:Seal? }
 struct Split {
 	chunk_size,base_size,total_budget:long, fill_base:bool
 	base,priority:[str], prefix:str
@@ -23,7 +28,7 @@ struct Built {
 }
 
 fn writer() -> Writer = Writer {inputs:[],index:{},external:false}
-fn options() -> Options = Options {level:9,threads:0,compress:true,external:false,rules:[]}
+fn options() -> Options = Options {level:9,threads:0,compress:true,external:false,rules:[],seal:none}
 fn split_options() -> Split = Split {chunk_size:8<<20,base_size:0,total_budget:0,fill_base:false,base:[],priority:[],prefix:"content"}
 fn defaults() -> [str] = ["*.rpl","*.rpak","*~","Thumbs.db","desktop.ini","*.tmp","*.swp"]
 
@@ -96,6 +101,12 @@ fn _write(dst:[u8],at:int,s:str) {
 	}
 }
 
+fn _sealed(s:Seal,once:[u8],plain:str) -> str {
+	let out:[u8] = array(len(plain)+pack.MAC,0)
+	s.close(out,once,encoding.bytes(plain))
+	return str(out)
+}
+
 fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
 	let n = len(w.inputs)
 	let names:[str] = []
@@ -115,10 +126,11 @@ fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
 	let same = pack.same(raw,sizes,sums)
 	let compressed = opt.compress ? pack_compression.compress_files(raw,names,sizes,same,opt.threads,opt.level,
 		map(opt.rules,r=>r.pattern),map(opt.rules,r=>r.level)) : array(n,"")
+	let mark = opt.seal==none ? 0 : pack.MAC
 	let places:[pack.PackBlob] = []
 	for i in 0..n {
 		let stored = compressed[i]=="" ? sizes[i] : long(len(compressed[i]))
-		push(places,pack.PackBlob {stored,same:same[i],chunk:0})
+		push(places,pack.PackBlob {stored:stored+mark,same:same[i],chunk:0})
 	}
 	var prefix = ""
 	var budget:long = 0
@@ -152,7 +164,9 @@ fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
 			continue
 		}
 		counts[chunk] += 1
-		_write(data[chunk],int(offsets[i]),codec==pack.STORED ? raw[i] : compressed[i])
+		var blob = codec==pack.STORED ? raw[i] : compressed[i]
+		if let s = opt.seal { blob = _sealed(s,access.entry_nonce(content,chunk,offsets[i]),blob) }
+		_write(data[chunk],int(offsets[i]),blob)
 	}
 	let base = data[0]
 	let toc = pack.table(names,entries)
@@ -181,7 +195,14 @@ fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
 	let raw_table = str(toc)
 	let small = opt.compress&&len(toc)>=64 ? pack_compression.smaller(raw_table,opt.level,0) : ""
 	if small!="" { flags = flags|pack.TOC_ZSTD }
-	let stored = small=="" ? raw_table : small
+	var stored = small=="" ? raw_table : small
+	if let s = opt.seal {
+		flags = flags|pack.ENCRYPTED
+		if s.table {
+			flags = flags|pack.TOC_ENCRYPTED
+			stored = _sealed(s,access.directory_nonce(content),stored)
+		}
+	}
 	if long(len(base))+15+len(stored)>2147483647 { fail("pack output too large") }
 	while len(base)%16!=0 { push(base,0) }
 	let h = pack.PackHead {toc_at:len(base),toc_stored:len(stored),toc_raw:len(toc),

@@ -90,6 +90,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | [Disk project paths](../agent-handoffs/fledge-core-actor-pack-root.md) | `game/actor_content.fdg`, `pack_reader.fdg` | Reuse the selected entry for verified reads. Resolve disk roots lexically before looking up open packs, adjacent chunks and loose files. Retain the injected file namespace |
 | [Adjacent actor pack chunks](../agent-handoffs/fledge-core-actor-pack-mount.md) | `game/actor_content.fdg`, `pack_reader.fdg` | Attach local chunks at reader construction for the headless actor runner and actor authority. Keep cache-driven reads live |
 | [Open pack reader](../agent-handoffs/fledge-core-pack-reader.md) | `engine/fledge/pack_reader.fdg`, `game/actor_content.fdg` | Open validated directories, read and verify entries, attach chunks and resolve ordered mounts for open content |
+| [Protected pack writer](../agent-handoffs/fledge-core-pack-sealed.md) | `engine/fledge/pack_writer.fdg`, `pack_reader.fdg` | Seal files and the table of contents through a callback of the host that has the key. List a protected pack without its key |
 | [Open pack publication](../agent-handoffs/fledge-core-pack-publication.md) | `engine/fledge/pack_writer.fdg` | Publish an ordinary pack or a base and chunks with per-file replacement |
 | [Open pack writer](../agent-handoffs/fledge-core-pack-writer.md) | `engine/fledge/pack_writer.fdg` | Collect inputs and build ordinary or split packs. Compare bytes, budgets and compression across worker counts |
 | [Native writer compression](../agent-handoffs/fledge-core-pack-compression.md) | `engine/fledge/pack_compression.fdg` | Compute checksums, level rules and independent compression jobs for PackWriter |
@@ -253,6 +254,10 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 - `engine/pack/Chunks.h`: `chunk_store.fdg` for the manager and fetch callbacks. Platform HTTP and Android VM setup remain external.
 - `engine/pack/Sha256.h`: `digests.fdg`, `chunk_store.fdg` for the pack digest and hex helpers.
 
+- `engine/pack/Pack.cpp`: `pack_reader.fdg`, `pack_access.fdg` for open and protected packs, chunks and mounts. The key, its mask and its wiping belong to the host behind `Access`. [Checks](../agent-handoffs/fledge-core-pack-sealed.md).
+- `engine/pack/Pack.h`: `pack_reader.fdg`, `pack_file.fdg`. `listed` shows a protected pack with an open table without its key.
+- `engine/pack/PackWriter.cpp`: `pack_writer.fdg`, `pack_compression.fdg`, `pack_folder.fdg` for ordinary, split and protected packs. [Checks](../agent-handoffs/fledge-core-pack-sealed.md).
+- `engine/pack/PackWriter.h`: `pack_writer.fdg`.
 - `engine/pack/FileCopy.h`: `pack_cache.fdg` for replacing and copying package files.
 - `engine/pack/Packages.h`: `pack_cache.fdg`, `chunk_loads.fdg` for installed versions and package roots.
 
