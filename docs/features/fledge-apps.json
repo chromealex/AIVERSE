@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tools/fledge/scripts.py",
+    "engine/fledge/scripts/generated/nemi_scripts.c",
+    "engine/fledge/scripts/generated/nemi_scripts.h",
+    "engine/fledge/scripts/generated/scripts.inc",
     "tools/fledge/views/notices.fdg",
     "tests/fledge/view_scripts.cpp",
     "docs/agent-handoffs/fledge-apps-scripted-notices.md",

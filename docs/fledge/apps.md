@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Include migrated stock views in the default compiled script table so the native client can resolve their content hashes. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
+
 Carry the Scripted war panel and player notifications into migrated Fledge projects. Verify the pinned presentation source and compare host events and frame time with Lua. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
 
 Keep the actor timeline and standalone arena construction independent of grid-only modules so the same code can be linked as a library. See [checks](../agent-handoffs/fledge-apps-actor-host.md).
