@@ -707,6 +707,11 @@ fn find_spot(g: game.Game, me: computer_player_system.ComputerPlayerSystem, type
 	let now = g.tick
 	var found = false
 	var best_score: long = 0
+	// On a flat grid cell_of already validated and packed the centre.
+	let cx = s==none ? c0%g_.w : 0
+	let cy = s==none ? c0/g_.w : 0
+	let x0: [int] = [0]
+	let y0: [int] = [0]
 	for dy in -radius..radius+1 {
 		for dx in -radius..radius+1 {
 			var p = vec.new_v3()
@@ -717,13 +722,8 @@ fn find_spot(g: game.Game, me: computer_player_system.ComputerPlayerSystem, type
 				}
 				p = game_core.snap_to_footprint(g, t, surface.cell_center(pairs.the(s), n), s)
 			} else {
-				let cx: [int] = [0]
-				let cy: [int] = [0]
-				map_grid.cell_xy(g_, near, cx, cy)
-				p = game_core.snap_to_footprint(g, t, vec.V3 { x: num.of(cx[0]+dx)+num.ratio(1, 2), y: num.zero(), z: num.of(cy[0]+dy)+num.ratio(1, 2) }, none)
+				p = game_core.snap_to_footprint(g, t, vec.V3 { x: num.of(cx+dx)+num.ratio(1, 2), y: num.zero(), z: num.of(cy+dy)+num.ratio(1, 2) }, none)
 			}
-			let x0: [int] = [0]
-			let y0: [int] = [0]
 			game_core.footprint_at(g, t, p, x0, y0, s)
 			if x0[0]<0&&s!=none {
 				continue

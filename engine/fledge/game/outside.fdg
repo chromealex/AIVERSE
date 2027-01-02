@@ -990,8 +990,9 @@ fn _of_three(v: engine_space.Three[num.Num]) -> vec.V3 = vec.V3 { x: v.x, y: v.y
 fn cube_sphere_dir_from_face(s: cube_sphere.CubeSphere, face: int, a, b: num.Num) -> vec.V3 = _of_three(engine_sphere.towards(_cube(s), face, a, b))
 fn cube_sphere_cell_center_dir(s: cube_sphere.CubeSphere, id: int) -> vec.V3 = _of_three(engine_sphere.cell_way(_cube(s), id))
 fn cube_sphere_cell_from_dir(s: cube_sphere.CubeSphere, dir: vec.V3) -> int = engine_sphere.cell_at(_cube(s), _three(dir))
+fn cube_sphere_spot(s: cube_sphere.CubeSphere, dir: vec.V3) -> engine_sphere.CubeSpot[num.Num] = engine_sphere.spot_at(_cube(s), _three(dir))
 fn cube_sphere_face_from_dir(s: cube_sphere.CubeSphere, dir: vec.V3, face: [int], a, b: [num.Num]) {
-	let at = engine_sphere.spot_at(_cube(s), _three(dir))
+	let at = cube_sphere_spot(s, dir)
 	face[0] = at.face
 	a[0] = at.x
 	b[0] = at.y

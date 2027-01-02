@@ -282,19 +282,20 @@ fn cancel_weapon_windups(g: game.Game, e: pools.Entity, combat_: components.Comb
 	}
 }
 
-// Planets: face coordinates of a footprint whose centre is near p; false if it would cross a face seam.
-fn sphere_footprint(s: surface.Surface, t: game_data.UnitType, p: vec.V3, body: [int], face: [int], fx0: [int], fy0: [int]) -> bool {
-	body[0] = surface.body_at(s, p)
-	let b = s.bodies[body[0]]
+// A footprint must fit entirely inside a single face.
+value struct SphereFootprint { body, face, x, y: int, valid: bool }
+
+fn sphere_footprint(s: surface.Surface, t: game_data.UnitType, p: vec.V3) -> SphereFootprint {
+	let body = surface.body_at(s, p)
+	let b = s.bodies[body]
 	if !surface.has_surface(b) {
-		return false
+		return SphereFootprint { body, face: 0, x: 0, y: 0, valid: false }
 	}
-	let a: [num.Num] = [num.zero()]
-	let c: [num.Num] = [num.zero()]
-	outside.cube_sphere_face_from_dir(surface.cube_of(s, body[0]), p-surface.anchor(body[0]), face, a, c)
-	fx0[0] = int(num.floored(a[0]-num.part(num.of(t.footprint_w), 2)+helpers.half()))
-	fy0[0] = int(num.floored(c[0]-num.part(num.of(t.footprint_h), 2)+helpers.half()))
-	return fx0[0]>=0&&fy0[0]>=0&&fx0[0]+t.footprint_w<=b.face_size&&fy0[0]+t.footprint_h<=b.face_size
+	let at = outside.cube_sphere_spot(surface.cube_of(s, body), p-surface.anchor(body))
+	let x = int(num.floored(at.x-num.part(num.of(t.footprint_w), 2)+helpers.half()))
+	let y = int(num.floored(at.y-num.part(num.of(t.footprint_h), 2)+helpers.half()))
+	let valid = x>=0&&y>=0&&x+t.footprint_w<=b.face_size&&y+t.footprint_h<=b.face_size
+	return SphereFootprint { body, face: at.face, x, y, valid }
 }
 
 // Fractional weapon cadence (rules weapon "preciseCooldown").
@@ -1333,14 +1334,11 @@ fn requirements_met(g: game.Game, player: int, req: [game_data.Requirement]) -> 
 
 fn snap_to_footprint(g: game.Game, t: game_data.UnitType, p: vec.V3, s: surface.Surface?) -> vec.V3 {
 	if s!=none&&surface.on_sphere(p) {
-		let b: [int] = [0]
-		let f: [int] = [0]
-		let fx: [int] = [0]
-		let fy: [int] = [0]
-		if !sphere_footprint(pairs.the(s), t, p, b, f, fx, fy) {
+		let spot = sphere_footprint(pairs.the(s), t, p)
+		if !spot.valid {
 			return surface.project(pairs.the(s), p, num.zero())
 		}
-		return surface.anchor(b[0])+surface.face_point(pairs.the(s), b[0], f[0], num.of(fx[0])+num.part(num.of(t.footprint_w), 2), num.of(fy[0])+num.part(num.of(t.footprint_h), 2), true)
+		return surface.anchor(spot.body)+surface.face_point(pairs.the(s), spot.body, spot.face, num.of(spot.x)+num.part(num.of(t.footprint_w), 2), num.of(spot.y)+num.part(num.of(t.footprint_h), 2), true)
 	}
 	let x0: [int] = [0]
 	let y0: [int] = [0]
@@ -1350,16 +1348,13 @@ fn snap_to_footprint(g: game.Game, t: game_data.UnitType, p: vec.V3, s: surface.
 
 fn footprint_at(g: game.Game, t: game_data.UnitType, c: vec.V3, x0: [int], y0: [int], s: surface.Surface?) {
 	if s!=none&&surface.on_sphere(c) {
-		let b: [int] = [0]
-		let f: [int] = [0]
-		let fx: [int] = [0]
-		let fy: [int] = [0]
-		if !sphere_footprint(pairs.the(s), t, c, b, f, fx, fy) {
+		let spot = sphere_footprint(pairs.the(s), t, c)
+		if !spot.valid {
 			y0[0] = -1
 			x0[0] = y0[0]
 			return
 		}
-		let g_ = surface.grid_cell(pairs.the(s), b[0], f[0], fx[0], fy[0])
+		let g_ = surface.grid_cell(pairs.the(s), spot.body, spot.face, spot.x, spot.y)
 		x0[0] = g_%pairs.the(s).w
 		y0[0] = g_/pairs.the(s).w
 		// a footprint inside one face is a plain rect of grid rows
