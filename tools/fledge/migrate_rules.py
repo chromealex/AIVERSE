@@ -11,8 +11,8 @@ from tools.fledge.headless_data import inputs
 from tools.fledge.headless_lab import _catalog_pins, _check_sources, _registrations
 from tools.fledge.wizard_export import inventory_project
 
-# Only these two stock presentation scripts can be omitted from an explicitly
-# headless-only copy. The client project and its views remain untouched.
+# Only byte-verified stock views may be replaced or explicitly omitted.
+PORTS = {"scripts/view/notices.lua": "scripts/view/notices.fdg"}
 VIEWS = {
     "scripts/view/notices.lua": "3d9fe2fd3a23b02769442f9613a98016e4b966bdd560ecfd0eab2d265c7c158f",
     "scripts/view/levelup.lua": "75b82ed9bc3281d0541ad75fe00d83c15f0a5caef26e7578551ea1ada4ca4cdb",
@@ -55,7 +55,9 @@ def _copy(root, files, rules, maps, output, omit_stock_views):
         files = {item for item in files if path not in item.parents}
 
     documents = {name: _document(root / name) for name in rules + maps}
-    omitted = set()
+    converted = set()
+    replacements = {}
+    occupied = {path.as_posix().casefold() for path in files}
     changed = set()
     for name, doc in documents.items():
         if any(key in doc for key in ("fledgeRules", "wizardData", "$scriptSources")):
@@ -64,18 +66,28 @@ def _copy(root, files, rules, maps, output, omit_stock_views):
             entries = doc.get(key, [])
             if not isinstance(entries, list) or not all(isinstance(item, str) for item in entries):
                 raise ValueError("invalid script list")
+        views = []
         for view in doc.get("viewScripts", []):
             if not view.endswith(".lua"):
+                views.append(view)
                 continue
-            if not omit_stock_views or view not in VIEWS or Path(view) not in files:
-                raise ValueError("stock Lua presentation requires --omit-stock-views for a headless copy")
+            if view not in VIEWS or Path(view) not in files:
+                raise ValueError("unknown or missing presentation script")
             source = (root / view).read_bytes().replace(b"\r\n", b"\n")
             if hashlib.sha256(source).hexdigest() != VIEWS[view]:
                 raise ValueError("modified view")
-            omitted.add(view)
+            if not omit_stock_views:
+                if view not in PORTS:
+                    raise ValueError("stock Lua presentation requires --omit-stock-views for a headless copy")
+                target = PORTS[view]
+                if target.casefold() in occupied:
+                    raise ValueError("view replacement already exists")
+                replacements[target] = Path(__file__).with_name("views") / Path(target).name
+                views.append(target)
+            converted.add(view)
             changed.add(name)
         if name in changed:
-            doc["viewScripts"] = [s for s in doc["viewScripts"] if s not in omitted]
+            doc["viewScripts"] = views
 
     source = _registrations()
     base = tuple(dict.fromkeys(s for name in rules for s in documents[name].get("scripts", [])))
@@ -96,9 +108,9 @@ def _copy(root, files, rules, maps, output, omit_stock_views):
     if not pins:
         raise ValueError("missing stock simulation")
     lua = {path.as_posix() for path in files if path.suffix.lower() == ".lua"}
-    if lua != set(pins) | omitted:
+    if lua != set(pins) | converted:
         raise ValueError("unregistered or missing Lua source")
-    _check_sources(root, lua - omitted, pins)
+    _check_sources(root, lua - converted, pins)
     if common:
         documents[rules[0]]["fledgeRules"] = common
         changed.add(rules[0])
@@ -115,6 +127,11 @@ def _copy(root, files, rules, maps, output, omit_stock_views):
             target.write_bytes(text.encode("utf-8") + b"\n")
         else:
             shutil.copyfile(root / path, target)
+    for name, source in replacements.items():
+        target = output / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as stream:
+            stream.write(source.read_bytes().replace(b"\r\n", b"\n"))
     inputs(output, view_only=(output / "scripts").exists())
 
 

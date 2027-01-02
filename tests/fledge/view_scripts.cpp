@@ -12,6 +12,7 @@
 #include "engine/data/Json.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
+#include "engine/game/Script.h"
 #include "engine/sim/Simulation.h"
 #include "engine/view/game/GameOverlayData.h"
 #include "engine/view/game/GameViewScript.h"
@@ -164,7 +165,7 @@ struct Match {
     game::ViewScripts view;
     Speech speech;
 
-    Match(const std::string& file, const std::string& text) {
+    Match(const std::string& file, const std::string& text, uint8_t player = 1, std::vector<SimEvent>* events = nullptr) {
         rules = Json::parse(R"({"types":{"scout":{"health":{"max":10}},"tower":{"health":{"max":10}}},
             "resources":{"gold":{"name":"Gold","kind":"stock","start":500}},"nativeModules":[{"id":"ai_gather_lab"}],
             "commands":{"rally":{"args":[{"name":"at","type":"point"},{"name":"how","type":"enum","values":["walk","run"]}]}}})");
@@ -197,7 +198,12 @@ struct Match {
         view.setUiCall([this](lua_State* L) { return menus.lua(L); });
         view.setMenus([this](const std::string& key) { return menus.there ? menus.text(key) : std::string(); },
                       [this](const std::string& action, const Json& args) { return menus.there ? menus.act(action, args) : Json(); });
-        CHECK(view.load(sim, rules, map, 1));
+        CHECK(view.load(sim, rules, map, player));
+        if (events) sim.addSystem(SystemAccess::named("test.notices").stage("presentation.collect").hasOrderedEffects(),
+            [events](Simulation& s) {
+                for (const auto& event : *events) s.emit(event);
+                events->clear();
+            });
         view.attach(sim);
     }
 
@@ -423,11 +429,101 @@ double frameTime(const Script& script, const std::string& name, const std::strin
     }
     return best;
 }
+// Canonical ScriptStore table. Slot 2 alone is a sparse table, not a one-element array.
+void setTrained(Simulation& sim, bool sparse) {
+    auto* store = sim.world().resource<game::ScriptStore>();
+    CHECK(store);
+    if (!store) return;
+    std::string bytes;
+    const auto put = [&](char tag, uint64_t n) {
+        bytes += tag;
+        for (int i = 0; i < 8; ++i) bytes += char(uint8_t(n >> (8 * i)));
+    };
+    put('{', 1); put('s', 7); bytes += "trained";
+    put('{', sparse ? 1 : 2);
+    if (!sparse) { put('i', 1); put('i', 13); }
+    put('i', 2); put('i', sparse ? 7 : 21);
+    store->state = std::move(bytes);
+    store->userScripts = true;
+    ++store->serial;
+}
+
+std::string notices(const char* file, const std::string& text, uint8_t me) {
+    std::vector<SimEvent> events;
+    Match m(file, text, me, &events);
+    std::string all;
+    const auto check = [&](const std::string& got, const std::string& expected) {
+        if (got != expected) {
+            ++failures;
+            std::printf("notices player %u tick %u: expected [%s] got [%s]\n", unsigned(me), unsigned(m.sim.tick()),
+                        expected.c_str(), got.c_str());
+        }
+        all += got;
+    };
+    const auto show = [&](const char* panel, std::string messages = {}) {
+        std::string got;
+        const auto before = m.sim.checksum();
+        frame(m, got);
+        CHECK(m.sim.checksum() == before);
+        check(got, std::string("frame\n") + (me ? panel : "") + messages);
+    };
+    check(m.asked(), me ? "ui 1 war {}\n" : "");
+    show("ui 0 chest 30\nui 0 lost 0\nui 0 trained 0\n");
+    const auto message = [&](uint8_t to, const char* words) {
+        SimEvent e{game::kEvMessage, to};
+        e.value = -1;
+        if (words) e.message = std::make_shared<MatchMessage>(MatchMessage{words, "", 2.5f});
+        events.push_back(e);
+    };
+    message(0, "all");
+    message(1, "first");
+    message(2, "second");
+    message(0, nullptr);  // no text field
+    message(0, "");       // a present, empty string is truthy
+    for (uint8_t owner : {0, 1, 2}) events.insert(events.end(), 9, SimEvent{game::kEvDied, owner});
+    m.sim.step();
+    setTrained(m.sim, true);
+    std::string sent = "view 0 all 2.5 \n";
+    if (me) sent += me == 1 ? "view 0 first 2.5 \n" : "view 0 second 2.5 \n";
+    show(me == 2 ? "ui 0 lost 9\nui 0 trained 7\n" : "ui 0 lost 9\n", sent + "view 0  2.5 \n");
+    for (uint8_t owner : {0, 1, 2}) events.insert(events.end(), 11, SimEvent{game::kEvDied, owner});
+    m.sim.step();
+    setTrained(m.sim, false);
+    show(me == 2 ? "ui 0 lost 20\nui 0 trained 21\n" : "ui 0 lost 20\nui 0 trained 13\n",
+         me ? "view 0 10 units lost 2.5 \nview 0 20 units lost 2.5 \n" : "");
+    const auto advance = [&](uint32_t seconds) {
+        while (m.sim.tick() < seconds * m.sim.tickRate()) m.sim.step();
+    };
+    advance(1); show("ui 0 chest 29\n");
+    advance(29); show("ui 0 chest 1\n");
+    advance(30); show("ui 0 chest 30\n");
+    std::string hide;
+    press(m, hide, "hide", "[]");
+    check(hide, "hide=0\nui 2 war null\n");
+    return all;
+}
+
+void checkNotices(const std::filesystem::path& root, const char* legacy) {
+    const Script script{"tools/fledge/views/notices", nullptr, nullptr};
+    const std::string text = read(root / "tools/fledge/views/notices.fdg");
+    const std::string old = legacy ? read(legacy) : "";
+    for (uint8_t me : {1, 2, 0}) {
+        const auto got = notices("scripts/view/notices.fdg", text, me);
+        if (legacy) CHECK(got == notices("scripts/view/notices.lua", old, me));
+    }
+    if (legacy) std::printf("notices frame %.0f ns, Lua %.0f ns\n",
+                            frameTime(script, "notices.fdg", text), frameTime(script, "notices.lua", old));
+}
 } // namespace
 
 int main(int count, char** given) {
+    if (count == 3 && std::string(given[1]) == "--notices") {
+        checkNotices(".", given[2]);
+        return failures != 0;
+    }
     const std::filesystem::path root = count > 1 ? given[1] : ".";
     const std::filesystem::path lua = count > 2 ? given[2] : "";
+    checkNotices(root, nullptr);
     for (const Script& script : kScripts) {
         const std::string text = read(root / (std::string(script.path) + ".fdg"));
         const std::string got = run(script, "scripts/view/a.fdg", text);

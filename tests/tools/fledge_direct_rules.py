@@ -86,6 +86,34 @@ def prepare(folder):
         inputs(game.resolve(), view_only=(game == direct))
 
 
+def scripted_view(source, direct):
+    original = snapshot(source)
+    previous = source / "scripts/view/notices.lua"
+    new = Path("scripts/view/notices.fdg")
+    for path, contents in ((previous, previous.read_bytes() + b"\n-- custom\n"),
+                           (source / new, b"existing view")):
+        path.write_bytes(contents)
+        try:
+            migrate(source, direct)
+        except ValueError:
+            assert not direct.exists()
+        else:
+            raise AssertionError("overwrote a custom view")
+        finally:
+            if path == previous:
+                path.write_bytes(original[path.relative_to(source)])
+            else:
+                path.unlink()
+    migrate(source, direct)
+    assert _document(direct / "rules.json")["viewScripts"] == [new.as_posix()]
+    assert (direct / new).read_text() == (ROOT / "tools/fledge/views/notices.fdg").read_text()
+    assert snapshot(source) == original
+    stripped = direct.with_name("simulation only")
+    migrate(source, stripped, omit_stock_views=True)
+    assert not _document(stripped / "rules.json")["viewScripts"]
+    assert not (stripped / new).exists()
+
+
 def compare(folder, runner, native, source, direct, scene, *, long_lab=False):
     title = source.name + "/" + scene
     # Cross the first 30 s war chest and restore just before it fires.
@@ -209,14 +237,17 @@ if __name__ == "__main__":
                 case.mkdir()
                 source, direct = case / name, case / (name + " direct")
                 shutil.copytree(args.templates / name, source)
-                if name in ("scripted", "perk_arena"):
+                if name == "perk_arena":
                     try:
                         migrate(source, direct)
                     except ValueError:
                         assert not direct.exists()
                     else:
                         raise AssertionError("silently omitted a presentation script")
-                migrate(source, direct, omit_stock_views=True)
+                if name == "scripted":
+                    scripted_view(source, direct)
+                else:
+                    migrate(source, direct, omit_stock_views=True)
                 assert not list(direct.rglob("*.lua"))
                 assert _document(direct / "rules.json")["fledgeRules"] == [name]
                 compare(case, runner, native, source, direct, _document(source / "game.json")["maps"][0]["file"])

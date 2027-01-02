@@ -60,8 +60,15 @@ void hostListen(const char* event) {
     else running->logLine(true, std::string("view.listen(\"") + event + "\"): only in start()");
 }
 double hostNumber(const char* key) {
-    if (!running->event && !running->args) return std::strcmp(key, "dt") == 0 ? running->dt : 0;
+    if (!running->event && !running->args) {
+        if (std::strcmp(key, "dt") == 0) return running->dt;
+        if (!starting && std::strcmp(key, "tick_rate") == 0) return running->vm.sim->tickRate();
+        return 0;
+    }
     if (running->args) { const Json& v = (*running->args)[key]; return v.fx().toDouble(); }
+    // Lua treats an empty string as present, unlike a missing field.
+    if (std::strcmp(key, "has_text") == 0)
+        return eventField("text", 0.0, [](double& out, const auto&) { out = 1.0; });
     return eventField(key, 0.0, [](double& out, const auto& v) {
         if constexpr (std::is_arithmetic_v<std::decay_t<decltype(v)>>) out = double(v);
     });

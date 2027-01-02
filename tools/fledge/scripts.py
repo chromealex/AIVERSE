@@ -100,6 +100,7 @@ def main():
     files = [file for project in ([options.project] if options.project else projects()) for file in scripts_of(project)]
     if not options.project:
         files += sorted(KIT.rglob("*.fdg"))
+        files += sorted((ROOT / "tools/fledge/views").glob("*.fdg"))
     if options.project and ready(files):
         # a demo of this repository needs no compiler
         shutil.copytree(API / "generated", out, dirs_exist_ok=True)
@@ -112,6 +113,8 @@ def main():
         table = assemble(files, Path(source))
         generate.LIBRARIES[NAME] = Path(source)
         made = generate.make(NAME, compiler, Path(folder), "tools/fledge/scripts.py from the view scripts of games")
+    # The compiler emits a space after the opening brace of some loops.
+    made[NAME + ".c"] = re.sub(r"(?m)^(for \(.*\) \{) +$", r"\1", made[NAME + ".c"])
     made["scripts.inc"] = f"// Made by tools/fledge/scripts.py. Do not edit.\n{table}"
     old = {name: (out / name).read_text(encoding="utf-8") if (out / name).is_file() else "" for name in made}
     if options.check:
