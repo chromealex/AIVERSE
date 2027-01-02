@@ -321,9 +321,19 @@ fn drop[T](p: Pool[T], e: ecs.Entity) {
 struct World {
 	entities: Entities
 	leave: [fn(int)]
+	checking_owner: bool
 }
 
-fn world() -> World = World { entities: entities(), leave: [] }
+fn world() -> World = World { entities: entities(), leave: [], checking_owner: false }
+
+// Owner-only setup, before publishing the registry. Equal entity lists
+// need not belong to the same world. No identity enters a save or a hash.
+fn same_owner(a, b: World) -> bool {
+	a.checking_owner = true
+	let same = b.checking_owner
+	a.checking_owner = false
+	return same
+}
 
 // A pool whose components go when their entity goes.
 fn member[T](w: World) -> Pool[T] {
