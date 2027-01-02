@@ -45,6 +45,18 @@ fn _record(h: Hasher, kind: int, v: long) {
 	push(h.said, v)
 }
 
+// Four little-endian bytes, including sign extension of a signed room id.
+// The common grid word has only flags in its high byte.
+fn fold32(at, word: long) -> long {
+	if word==0 { return unchecked(at*_STEP4) }
+	let high = (word>>24)&255
+	if (word&0xFFFFFF)==0 { return unchecked(((at*_STEP3)^high)*_STEP) }
+	let a = unchecked((at^(word&255))*_STEP)
+	let b = unchecked((a^((word>>8)&255))*_STEP)
+	let c = unchecked((b^((word>>16)&255))*_STEP)
+	return unchecked((c^high)*_STEP)
+}
+
 fn _feed(h: Hasher, kind: int, v: long, bytes: int) {
 	if h.by_parts {
 		_record(h, kind, v)

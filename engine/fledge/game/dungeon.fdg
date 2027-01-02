@@ -1992,19 +1992,36 @@ fn ability_available(g: game.Game, tick: long, player: int, index: int) -> bool 
 	return game_core.can_pay_cost(g, player, a.cost, num.zero(), [])
 }
 
-fn hash_dungeon(g: game.Game, h: digest.Hasher) {
-	let gs = game_core.state(g)
-	let g_ = gs.grid
+fn _cell_word(g_: map_grid.MapGrid, i: int) -> long =
+	long(g_.dig[i])|(long(g_.dig_mark[i])<<8)|(long(g_.territory[i])<<16)|(long(g_.flags[i])<<24)
+
+fn hash_cells(g_: map_grid.MapGrid, h: digest.Hasher) {
+	if h.by_parts {
+		for i in 0..len(g_.dig) {
+			digest.narrow(h, _cell_word(g_, i))
+			digest.signed_narrow(h, g_.room[i])
+			if g_.wall[i]!=0 { digest.narrow(h, g_.wall[i]|(long(i)<<8)) }
+			if g_.dig[i]!=0 { digest.number(h, g_.dig_hp[i]) }
+		}
+		return
+	}
+	var at = h.at
 	for i in 0..len(g_.dig) {
-		digest.narrow(h, g_.dig[i]|(g_.dig_mark[i]<<8&4294967295)|(g_.territory[i]<<16&4294967295)|(g_.flags[i]<<24&4294967295))
-		digest.signed_narrow(h, g_.room[i])
+		at = digest.fold32(at, _cell_word(g_, i))
+		at = digest.fold32(at, g_.room[i])
 		if g_.wall[i]!=0 {
-			digest.narrow(h, g_.wall[i]|(i<<8&4294967295))
+			at = digest.fold32(at, g_.wall[i]|(long(i)<<8))
 		}
 		if g_.dig[i]!=0 {
-			digest.number(h, g_.dig_hp[i])
+			let bits = unchecked(long(num.bits(g_.dig_hp[i])))
+			at = digest.fold32(digest.fold32(at, bits&0xFFFFFFFF), bits>>32)
 		}
 	}
+	h.at = at
+}
+
+fn hash_dungeon(g: game.Game, h: digest.Hasher) {
+	hash_cells(game_core.state(g).grid, h)
 	for p in 0..sides.sides_of(g, g.side_territory) {
 		digest.signed_narrow(h, sides.of(g, g.side_territory, p).cells)
 	}
