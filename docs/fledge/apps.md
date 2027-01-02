@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Migrate the Perk Arena level-up view to Fledge. Compare progression cards, command revisions, XP, ground geometry, notices and frame time with the original Lua script. See [checks](../agent-handoffs/fledge-apps-perk-view.md).
+
 Regenerate the view library with the engine compiler pin and normalize trailing blanks in generated loops. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).
 
 Include migrated stock views in the default compiled script table so the native client can resolve their content hashes. See [checks](../agent-handoffs/fledge-apps-scripted-notices.md).

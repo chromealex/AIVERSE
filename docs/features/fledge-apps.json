@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tools/fledge/views/levelup.fdg",
+    "engine/fledge/scripts/Host.h",
+    "engine/fledge/scripts/view.fdg",
+    "engine/view/game/GameViewScript.cpp",
+    "docs/agent-handoffs/fledge-apps-perk-view.md",
     "engine/fledge/scripts/generated/VERSION",
     "tools/fledge/scripts.py",
     "engine/fledge/scripts/generated/nemi_scripts.c",
