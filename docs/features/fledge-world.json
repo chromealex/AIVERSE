@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/Internal.h",
+    "engine/game/GameState.h",
+    "engine/game/Save.cpp",
+    "tests/fledge/modules/vision_dispatch_test.fdg",
+    "docs/agent-handoffs/fledge-world-vision-dispatch.md",
     "tests/tests_view.cpp",
     "docs/agent-handoffs/fledge-world-generator-symmetry.md",
     "tools/fledge/game_translator/glue.py",

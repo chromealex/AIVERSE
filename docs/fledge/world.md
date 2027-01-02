@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Retire the unused C++ vision cache and test wrapper. Verify direct Fledge match dispatch, five-tick cadence and ordered visibility against the historical flat and planetary digests See [checks](../agent-handoffs/fledge-world-vision-dispatch.md).
+
 Retire the test-only generator symmetry bridge after checking layout selection, folded cell and corner coordinates against the native fixture. Keep the public generator, noise and GPU twins intact. See [checks](../agent-handoffs/fledge-world-generator-symmetry.md).
 
 Restore matching ECS rows in place and decode scalar lists in one allocation. Compare against native takeRows and the existing Fledge snapshot path. See [checks](../agent-handoffs/fledge-world-crossing-restore.md).
