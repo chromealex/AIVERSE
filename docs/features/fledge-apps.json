@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/native-toolkit.md",
+    "skills/core/nemi-hot-reload/SKILL.md",
+    "docs/agent-handoffs/fledge-apps-fledge-default-projects.md",
     "tests/tools/fledge_compiled_extension.py",
     "tests/tools/fledge_compiled_selection.py",
     "docs/agent-handoffs/fledge-apps-compiled-extension.md",

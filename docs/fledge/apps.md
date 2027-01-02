@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Generate standalone Fledge installers and editable ticks by default for new gameplay counters. Preserve explicit C++ extensions and existing native registrations. Validate generated projects on the interpreted and compiled-only headless paths, including source inventory, saves and replay. See [checks](../agent-handoffs/fledge-apps-fledge-default-projects.md).
+
 Allow a standalone Fledge installer to call a trusted C or C++ tick through a declared C ABI. Keep setup, parameters, live configuration, saves and replay in Fledge. Compare the Pulse module against its old C++ runner and editable Fledge tick, including timing and invalid inputs. See [checks](../agent-handoffs/fledge-apps-compiled-extension.md).
 
 Deliver new Gather replies outside the reserved LiveEdit channel, preserve local legacy replay checks and exercise an actual strategy answer through both hosts See [checks](../agent-handoffs/fledge-apps-gather-reply.md).
