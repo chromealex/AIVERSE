@@ -630,8 +630,6 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/world/heat/HeatField.cpp`: `heat.fdg`, `heat_world.fdg`, `game/matter_setup.fdg`
 - `engine/game/gen/MapGen.h`: `game/match_setup.fdg`, `game/map_made.fdg`, `game/battle_map.fdg`, `map_request.fdg`, `map_maker.fdg`, `hashes.fdg`
 - `engine/game/gen/GenDistance.h`: `map_ground.fdg`
-- `engine/game/gen/GenField.h`: `map_ground.fdg`, `map_build.fdg`, `map_shape.fdg`
-- `engine/game/gen/GenField.cpp`: `map_ground.fdg`, `map_build.fdg`, `map_join.fdg`
 - `engine/game/gen/GenNoise.h`: `map_noise.fdg`, `hashes.fdg`, `soft_ground.fdg`
 - `engine/game/gen/GenNoise.cpp`: `map_noise.fdg`, `hashes.fdg`, `soft_ground.fdg`
 - `engine/game/gen/GenSeed.h`: `map_request.fdg`, `rules_doc.fdg`

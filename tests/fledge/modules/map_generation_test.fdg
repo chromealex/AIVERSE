@@ -89,6 +89,11 @@ test "generation noise matches the integer corpus in tests_view" {
 }
 
 test "generation exact symmetry maps all 8000 cell centres back to themselves" {
+	// tests_view.cpp::gen_symmetry_images
+	assert map_build.symmetry("auto",4,40,40)?==ground.TURN_4
+	assert map_build.symmetry("auto",4,48,32)?==ground.MIRROR_4
+	if let _=map_build.symmetry("mirror",3,40,40) { assert false }
+	else why { assert contains(why,"needs 2 players") }
 	for name in ["point","mirror","mirror-y","rot4","mirror4"] {
 		let n=name=="rot4"||name=="mirror4" ? 4 : 2
 		let k=map_build.symmetry(name,n,40,40)?
@@ -102,6 +107,35 @@ test "generation exact symmetry maps all 8000 cell centres back to themselves" {
 			assert back.x==i%40&&back.y==i/40&&ground.fold_cell(m,x,y).part==0
 		}
 	}
+}
+
+test "generation corner heights and quantiles remain integer in both numeric modes" {
+	// GenField.h Grid::cell uses a 64-bit sum of Q12 corners and
+	// truncates towards zero. A 3 by 2 cell grid has four corners per row.
+	let g=ground.MapGround {wide:4,high:3,h:[
+		-4096,-4095,2000000000,2000000000,
+		-4096,-4096,2000000000,2000000000,
+		4096,4099,0,1
+	]}
+	assert ground.cell_height(g,0,0)==-4095
+	assert ground.cell_height(g,1,0)==999997952
+	assert ground.cell_height(g,2,0)==2000000000
+	assert ground.cell_height(g,0,1)==0
+	assert ground.cell_height(g,1,1)==500000000
+	assert ground.cell_height(g,2,1)==1000000000
+
+	// GenField.cpp::quantile selected rank floor((n-1)*clamp(q)/65536)
+	// with nth_element. map_shape passes the values already sorted.
+	let ordered=[-4096,-99,17,17,8192]
+	assert ground.share_of([],32768)==0
+	assert ground.share_of([55],65536)==55
+	assert ground.share_of(ordered,-1)==-4096
+	assert ground.share_of(ordered,16383)==-4096
+	assert ground.share_of(ordered,16384)==-99
+	assert ground.share_of(ordered,32768)==17
+	assert ground.share_of(ordered,65535)==17
+	assert ground.share_of(ordered,65536)==8192
+	assert ground.share_of(ordered,65537)==8192
 }
 
 test "generation seeds retain integer precision and distances use eight neighbours" {
@@ -150,4 +184,22 @@ test "generation body-only request matches the C++ planet seed independent of th
 	let terrain=data.member(body,"terrain")
 	assert len(data.member(terrain,"faces").items)==6&&len(data.member(terrain,"corners").items)==6*13*13
 	if !num.FLOAT { assert hashes.fnv64(data.write(a))==0x88818babb637e26f }
+}
+
+fn _corners() -> u64! {
+	var h:u64 = 1469598103934665603
+	for name in ["point","mirror","mirror-y","rot4","mirror4"] {
+		let n = name=="rot4"||name=="mirror4" ? 4 : 2
+		let k = map_build.symmetry(name,n,40,40)?
+		let m = ground.MapFold {kind:k,n,wide:40,high:40,exact:!num.FLOAT}
+		for i in 0..1681 {
+			let q = ground.fold_corner(m,i%41,i/41)
+			h = hashes.mix64(h,u64(q.y*41+q.x))
+		}
+	}
+	return h
+}
+
+test "generation folds 8405 corners as GenField did at 22a27d7fed" {
+	assert _corners()?==0xeba0202b0b6ee041
 }

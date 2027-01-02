@@ -54,7 +54,6 @@ use look_fields
 use look_graph
 use map_cells
 use map_fields
-use map_build
 use map_maker
 use map_request
 use map_ground
@@ -661,20 +660,6 @@ fn view_of(s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, heigh
 @export(nemi_fdg_map_distances) fn map_distances(wide, high: int, sources: [u8], most: int) -> [int] {
 	return map_ground.distances(wide, high, map(sources, s => s!=0), most)
 }
-// x and y of the place like it, and for `fold` the part it was in.
-@export(nemi_fdg_map_image) fn map_image(m: map_ground.MapFold, part: int, x, y: long) -> map_ground.MapPlace {
-	return map_ground.image(m, part, map_ground.MapPlace { x, y })
-}
-@export(nemi_fdg_map_part) fn map_part(m: map_ground.MapFold, x, y: long) -> int = map_ground.part_of(m, map_ground.MapPlace { x, y })
-@export(nemi_fdg_map_fold) fn map_fold(m: map_ground.MapFold, x, y: long) -> map_ground.MapPlace = map_ground.fold(m, map_ground.MapPlace { x, y })
-// The value that `share` of 65536 of all are not above. Orders the list.
-@export(nemi_fdg_map_share) fn map_share(list: [int], share: int) -> int {
-	sort(list)
-	return map_ground.share_of(list, share)
-}
-// Lists of the ground of a map are changed in place; what comes back is of join.
-
-
 
 // Caves: see cave_field.fdg. An index may be empty, then everything is looked at.
 @export(nemi_fdg_cave_at) fn cave_at(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], x, y, z: long) -> long {
@@ -2133,7 +2118,6 @@ fn _map_book(texts: [u8], spots: [game_data.TextSpot]) -> rules_doc.Book[real.Fi
 	let out = map_request.prepare(_map_book(texts, spots), game_rows.At { row: 0 }, read)?
 	return out.kind==game_data.NOTHING ? "" : game_data.write(out)
 }
-@export(nemi_fdg_map_symmetry) fn map_symmetry(name: str, players, wide, high: int) -> int! = map_build.symmetry(name, players, wide, high)?
 @export(nemi_fdg_map_generate) fn map_generate(
 	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), facts: map_request.MapFacts, things: [map_request.MapThing],
 	names, resources: [str], fields: [bool], tags: [str], letters: [u8], ask: fn(int, long, long, long, long) -> long, start: fn(str) -> str,
