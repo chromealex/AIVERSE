@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/exports/world.fdg",
+    "engine/game/ScriptIeee.cpp",
+    "tests/fledge/script_float.cpp",
+    "docs/agent-handoffs/fledge-apps-ieee-scalar.md",
     "engine/fledge/game/headless_parity.fdg",
     "tests/tools/fledge_parity_isolation.py",
     "tests/fledge/modules/headless_parity_test.fdg",

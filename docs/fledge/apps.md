@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Replace the scalar ScriptIeee implementation with the same Fledge arithmetic used by headless. Check exact bits and legacy host speed before switching. See [checks](../agent-handoffs/fledge-apps-ieee-scalar.md).
+
 Separate the standalone Fledge interpreter comparison from legacy Lua twin discovery and execution. Check report parity and timing against native Pulse. See [checks](../agent-handoffs/fledge-apps-parity-isolation.md).
 
 Generate standalone Fledge installers and editable ticks by default for new gameplay counters. Preserve explicit C++ extensions and existing native registrations. Validate generated projects on the interpreted and compiled-only headless paths, including source inventory, saves and replay. Link the generated typed C++ consumer test to the real simulation loan return implementation. See [checks](../agent-handoffs/fledge-apps-fledge-default-projects.md).
