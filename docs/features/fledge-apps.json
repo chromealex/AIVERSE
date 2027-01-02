@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-income-auto-vm.md",
     "engine/scene/SceneResourcePipeline.h",
     "tests/ecs_scene_resource_pipeline_test.cpp",
     "tests/fledge/modules/scene_residency_test.fdg",

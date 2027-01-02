@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Enable the local Fledge interpreter automatically for verified Income registries with the shipped twin. Enforce the factory pin and project inventory on reconfiguration and rebuild and retain explicit overrides. See [checks](../agent-handoffs/fledge-apps-income-auto-vm.md).
+
 Move the headless ECS scene residency fixture to scene_loading and retire the duplicate C++ pipeline once rollback, lease and publication checks agree. Keep the native backend worker tests. See [checks](../agent-handoffs/fledge-apps-scene-residency.md).
 
 Keep verified Fledge project installers on standalone headless when the desktop client builds its native hot loader. Reject any new native registry during the build. See [checks](../agent-handoffs/fledge-apps-reload-projects.md).
