@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/ecs_world.fdg",
     "engine/fledge/config_inspectors.fdg",
     "tests/fledge/modules/prefab_catalog_test.fdg",
     "tests/fledge/modules/prefab_domains_test.fdg",
